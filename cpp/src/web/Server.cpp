@@ -446,17 +446,13 @@ Server::RequestHandler handler_for(const Handlers& handlers, string_view uri) {
 
 // The next piece of the response's body, read as it is sent, of at most size
 // bytes, or nothing if the reader ends or throws, which is logged.
-Converter::Bytes next_piece(Response& response, size_t size) {
-    Converter::Bytes piece(size);
-
+string next_piece(Response& response, size_t size) {
     try {
-        piece.resize(response.read_body(piece.data(), size).value_or(0));
+        return response.read_body(size);
     } catch (const exception& error) {
         lWarn << "Could not read the body of an answer:" << error.what();
-        piece.clear();
+        return {};
     }
-
-    return piece;
 }
 
 // Sends the client the response's body, as it reads it. Returns whether it
@@ -474,7 +470,7 @@ bool send_body(ISocket& client, Response& response) {
             return false;
         }
 
-        client.send_all(Converter::text_of(piece));
+        client.send_all(piece);
         sent += piece.size();
     }
 

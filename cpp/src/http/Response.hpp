@@ -47,9 +47,9 @@ public:
     [[nodiscard]] std::size_t body_length() const noexcept;
     // Whether the body is read as it is sent, rather than held as a string.
     [[nodiscard]] bool is_body_read() const noexcept;
-    // The next of a body read as it is sent, as IReader::read_some() gives it;
-    // nothing for a body held as a string.
-    [[nodiscard]] std::optional<std::size_t> read_body(std::byte* data, std::size_t size);
+    // The next of a body read as it is sent, at most most_bytes of it; empty
+    // once it ends, or for a body held as a string.
+    [[nodiscard]] std::string read_body(std::size_t most_bytes);
 
     void set_version(std::string new_version);
     void set_status_code(std::uint16_t new_status_code);
@@ -117,8 +117,15 @@ inline bool Response::is_body_read() const noexcept {
     return nullptr != m_body_reader;
 }
 
-inline std::optional<std::size_t> Response::read_body(std::byte* data, std::size_t size) {
-    return m_body_reader ? m_body_reader->read_some(data, size) : std::nullopt;
+inline std::string Response::read_body(std::size_t most_bytes) {
+    if (!m_body_reader) {
+        return {};
+    }
+
+    types::Converter::Bytes piece(most_bytes);
+
+    piece.resize(m_body_reader->read_some(piece.data(), piece.size()).value_or(0));
+    return types::Converter::text_of(piece);
 }
 
 inline void Response::set_version(std::string new_version) {

@@ -8,7 +8,6 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
-#include <vector>
 
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
@@ -18,7 +17,6 @@
 #include "io/SocketReader.hpp"
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
-#include "types/Converter.hpp"
 
 using http::Response;
 using http::ResponseCode;
@@ -29,7 +27,6 @@ using io::MeteredReader;
 using io::SocketReader;
 using net::Address;
 using net::ISocket;
-using types::Converter;
 
 namespace {
 
@@ -76,11 +73,10 @@ MeteredReader connection_of(std::string text) {
 // What is left of a body read as it is sent.
 std::string rest_of_body(Response& response) {
     std::string text;
-    std::vector<std::byte> piece(StringReader::chunk_size);
 
-    while (const auto read = response.read_body(piece.data(), piece.size())) {
-        text += Converter::text_of({piece.begin(),
-                                    piece.begin() + static_cast<std::ptrdiff_t>(*read)});
+    for (auto piece = response.read_body(StringReader::chunk_size); !piece.empty();
+         piece = response.read_body(StringReader::chunk_size)) {
+        text += piece;
     }
 
     return text;
@@ -241,7 +237,8 @@ TEST(ResponseTest, BodyReadAsItIsSent) {
     EXPECT_EQ(response.body_length(), 4U);
     EXPECT_EQ(response.body(), "");
     EXPECT_EQ(response.to_string(), "HTTP/1.1 200 OK\r\n\r\n");
-    EXPECT_EQ(rest_of_body(response), "read");
+    EXPECT_EQ(response.read_body(1), "r");
+    EXPECT_EQ(rest_of_body(response), "ead");
 }
 
 TEST(ResponseTest, BodyHeldTakesThePlaceOfOneReadAsItIsSent) {
