@@ -9,18 +9,26 @@
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
+using std::array;
+using std::find_if;
+using std::optional;
+using std::string;
+using std::string_view;
+using types::Converter;
+using types::octet_stream_content_type;
+
 namespace {
 
 struct KnownType {
-    std::string_view extension; // In lower case, with its dot
-    std::string_view media_type;
+    string_view extension; // In lower case, with its dot
+    string_view media_type;
 };
 
 // Python 3.14's mimetypes table, with its common types, as the Python node
 // uses. It leaves out .gz, and has no other compression's extension, so that
 // a compressed file is served as bytes: its type would describe what it holds
 // once decompressed (HTTP API §13).
-constexpr std::array known_types{
+constexpr array known_types{
     KnownType{".3g2", "audio/3gpp2"},
     KnownType{".3gp", "audio/3gpp"},
     KnownType{".3gpp", "audio/3gpp"},
@@ -229,12 +237,12 @@ constexpr std::array known_types{
 
 // The extension of the file at path, with its dot, or nothing if it has none.
 // The dots a hidden file's name starts with do not start an extension.
-std::string_view extension_of(std::string_view path) {
+string_view extension_of(string_view path) {
     const auto name = path.substr(path.rfind('/') + 1); // npos + 1 is 0
     const auto name_start = name.find_first_not_of('.');
     const auto last_dot = name.rfind('.');
 
-    if (std::string_view::npos == last_dot || last_dot < name_start) {
+    if (string_view::npos == last_dot || last_dot < name_start) {
         return {};
     }
 
@@ -245,23 +253,22 @@ std::string_view extension_of(std::string_view path) {
 
 namespace http {
 
-std::string MediaTypes::for_file(std::string_view path,
-                                 const std::optional<std::string>& bundle_content_type) {
+string MediaTypes::for_file(string_view path, const optional<string>& bundle_content_type) {
     if (bundle_content_type) {
         return *bundle_content_type;
     }
 
-    const auto extension = types::Converter::lower_case(extension_of(path));
+    const auto extension = Converter::lower_case(extension_of(path));
     const auto has_extension = [&extension](const KnownType& type) {
         return type.extension == extension;
     };
-    const auto* const known = std::find_if(known_types.begin(), known_types.end(), has_extension);
+    const auto* const known = find_if(known_types.begin(), known_types.end(), has_extension);
 
     if (known == known_types.end()) {
-        return std::string(types::octet_stream_content_type);
+        return string(octet_stream_content_type);
     }
 
-    return std::string(known->media_type);
+    return string(known->media_type);
 }
 
 } // namespace http
