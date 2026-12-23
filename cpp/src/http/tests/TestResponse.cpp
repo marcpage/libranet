@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
@@ -17,6 +18,7 @@
 #include "io/SocketReader.hpp"
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
+#include "types/Converter.hpp"
 
 using http::Response;
 using http::ResponseCode;
@@ -27,6 +29,7 @@ using io::MeteredReader;
 using io::SocketReader;
 using net::Address;
 using net::ISocket;
+using types::Converter;
 
 namespace {
 
@@ -68,6 +71,19 @@ private:
 MeteredReader connection_of(std::string text) {
     return MeteredReader(
         std::make_unique<BufferedReader>(std::make_unique<StringReader>(std::move(text))), 0);
+}
+
+// What is left of a body read as it is sent.
+std::string rest_of_body(Response& response) {
+    std::string text;
+    std::vector<std::byte> piece(StringReader::chunk_size);
+
+    while (const auto read = response.read_body(piece.data(), piece.size())) {
+        text += Converter::text_of({piece.begin(),
+                                    piece.begin() + static_cast<std::ptrdiff_t>(*read)});
+    }
+
+    return text;
 }
 
 } // namespace
@@ -221,24 +237,25 @@ TEST(ResponseTest, BodyReadAsItIsSent) {
     response.set_body("held");
     response.set_body(std::make_unique<StringReader>("read"), 4);
 
-    ASSERT_NE(response.body_reader(), nullptr);
+    EXPECT_TRUE(response.is_body_read());
     EXPECT_EQ(response.body_length(), 4U);
     EXPECT_EQ(response.body(), "");
     EXPECT_EQ(response.to_string(), "HTTP/1.1 200 OK\r\n\r\n");
-    EXPECT_EQ(response.body_reader()->read_until('\n'), "read");
+    EXPECT_EQ(rest_of_body(response), "read");
 }
 
 TEST(ResponseTest, BodyHeldTakesThePlaceOfOneReadAsItIsSent) {
     Response response;
 
-    EXPECT_EQ(response.body_reader(), nullptr);
+    EXPECT_FALSE(response.is_body_read());
     EXPECT_EQ(response.body_length(), 0U);
     response.set_body(std::make_unique<StringReader>("read"), 4);
     response.set_body("held body");
 
-    EXPECT_EQ(response.body_reader(), nullptr);
+    EXPECT_FALSE(response.is_body_read());
     EXPECT_EQ(response.body_length(), 9U);
     EXPECT_EQ(response.body(), "held body");
+    EXPECT_EQ(rest_of_body(response), "");
 }
 
 TEST(ResponseTest, BodyWithoutAReaderIsRefused) {
@@ -255,7 +272,7 @@ TEST(ResponseTest, StreamTakesThePlaceOfABodyReadAsItIsSent) {
     response.set_body(std::make_unique<StringReader>("read"), 4);
     in_stream >> response;
 
-    EXPECT_EQ(response.body_reader(), nullptr);
+    EXPECT_FALSE(response.is_body_read());
     EXPECT_EQ(response.body(), "hello");
 }
 

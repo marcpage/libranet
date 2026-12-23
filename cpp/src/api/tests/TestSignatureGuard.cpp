@@ -257,7 +257,7 @@ TEST_F(SignatureGuardTest, AnswerReadAsItIsSentIsSignedWithoutItsBody) {
     for (const auto* const method : {"GET", "HEAD"}) {
         const auto response = answer(guarded, request_of(method), connection);
 
-        EXPECT_NE(response.body_reader(), nullptr) << method;
+        EXPECT_TRUE(response.is_body_read()) << method;
         EXPECT_EQ(response.body_length(), served.size()) << method;
         EXPECT_FALSE(response.headers().has("Content-Digest")) << method;
         EXPECT_TRUE(is_signed_by_node(response)) << method;

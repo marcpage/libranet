@@ -79,7 +79,7 @@ size_t checked_signers(size_t tracked_signers) {
 // without its body, so its signature covers none.
 void sign_answer(const MessageSigner& signer, const Request& request, Response& response) {
     // A body read as it is sent is never signed, and so is left in place.
-    if ("HEAD" != request.method() || nullptr != response.body_reader()) {
+    if ("HEAD" != request.method() || response.is_body_read()) {
         signer.sign(response);
         return;
     }

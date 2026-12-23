@@ -26,7 +26,6 @@
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
 #include "io/BufferedReader.hpp"
-#include "io/IReader.hpp"
 #include "io/MeteredReader.hpp"
 #include "io/SocketReader.hpp"
 #include "logger/Logger.hpp"
@@ -41,7 +40,6 @@ using http::Request;
 using http::Response;
 using http::ResponseCode;
 using io::BufferedReader;
-using io::IReader;
 using io::LimitExceeded;
 using io::MeteredReader;
 using io::SocketReader;
@@ -446,13 +444,13 @@ Server::RequestHandler handler_for(const Handlers& handlers, string_view uri) {
     return best_handler;
 }
 
-// The next piece of a body read as it is sent, of at most size bytes, or
-// nothing if the reader ends or throws, which is logged.
-Converter::Bytes next_piece(IReader& body, size_t size) {
+// The next piece of the response's body, read as it is sent, of at most size
+// bytes, or nothing if the reader ends or throws, which is logged.
+Converter::Bytes next_piece(Response& response, size_t size) {
     Converter::Bytes piece(size);
 
     try {
-        piece.resize(body.read_some(piece.data(), size).value_or(0));
+        piece.resize(response.read_body(piece.data(), size).value_or(0));
     } catch (const exception& error) {
         lWarn << "Could not read the body of an answer:" << error.what();
         piece.clear();
@@ -461,13 +459,14 @@ Converter::Bytes next_piece(IReader& body, size_t size) {
     return piece;
 }
 
-// Sends the client length bytes of body, as it reads them. Returns whether
-// it sent them all: the reader may fail first.
-bool send_body(ISocket& client, IReader& body, size_t length) {
+// Sends the client the response's body, as it reads it. Returns whether it
+// sent it all: the reader may fail first.
+bool send_body(ISocket& client, Response& response) {
+    const auto length = response.body_length();
     size_t sent = 0;
 
     while (sent < length) {
-        const auto piece = next_piece(body, std::min(piece_size, length - sent));
+        const auto piece = next_piece(response, std::min(piece_size, length - sent));
 
         if (piece.empty()) {
             lWarn << "Ended an answer after" << sent << "of the" << length
@@ -517,8 +516,7 @@ bool answer_next(const Server::Limits& limits, const Handlers& handlers,
 
     // A body cut short leaves the client waiting for the rest, so the
     // connection closes (HTTP API §13.2).
-    if (auto* const body = response.body_reader();
-        nullptr != body && !send_body(client, *body, response.body_length())) {
+    if (response.is_body_read() && !send_body(client, response)) {
         return false;
     }
 

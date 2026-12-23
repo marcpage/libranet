@@ -1,11 +1,13 @@
 #include <gtest/gtest.h>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "crypto/ISignKey.hpp"
 #include "http/Headers.hpp"
@@ -245,8 +247,11 @@ TEST_F(MessageSignerTest, AnswerWithABodyReadAsItIsSentIsSignedWithoutIt) {
 
     EXPECT_FALSE(response.headers().has("Content-Digest"));
     EXPECT_EQ(response.headers().to_string(), without_body.headers().to_string());
-    ASSERT_NE(response.body_reader(), nullptr);
-    EXPECT_EQ(response.body_reader()->read_until('\n'), body);
+    EXPECT_TRUE(response.is_body_read());
+    // One byte more than the body, so that all of it would be read.
+    std::vector<std::byte> unread(body.size() + 1);
+
+    EXPECT_EQ(response.read_body(unread.data(), unread.size()), body.size());
 }
 
 // The fields of an earlier signature, and the digest of an earlier body, are

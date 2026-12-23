@@ -45,8 +45,11 @@ public:
     [[nodiscard]] std::string_view body() const noexcept;
     // Of either kind of body.
     [[nodiscard]] std::size_t body_length() const noexcept;
-    // What reads the body as it is sent, or null for one held as a string.
-    [[nodiscard]] io::IReader* body_reader() const noexcept;
+    // Whether the body is read as it is sent, rather than held as a string.
+    [[nodiscard]] bool is_body_read() const noexcept;
+    // The next of a body read as it is sent, as IReader::read_some() gives it;
+    // nothing for a body held as a string.
+    [[nodiscard]] std::optional<std::size_t> read_body(std::byte* data, std::size_t size);
 
     void set_version(std::string new_version);
     void set_status_code(std::uint16_t new_status_code);
@@ -54,8 +57,9 @@ public:
     void set_reason_phrase(std::string new_reason_phrase);
     // Each takes the place of a body of either kind.
     void set_body(std::string new_body);
-    // A body read from reader as it is sent, length bytes of it. Throws
-    // std::invalid_argument for no reader.
+    // A body read from reader as it is sent, length bytes of it. That is after
+    // the handler giving it returns, so reader must own, or share, what it
+    // reads from. Throws std::invalid_argument for no reader.
     void set_body(io::IReader::Ptr reader, std::size_t length);
 
     bool parse_status_line(std::string_view line);
@@ -109,8 +113,12 @@ inline std::size_t Response::body_length() const noexcept {
     return m_body_reader ? m_body_reader_length : m_body.size();
 }
 
-inline io::IReader* Response::body_reader() const noexcept {
-    return m_body_reader.get();
+inline bool Response::is_body_read() const noexcept {
+    return nullptr != m_body_reader;
+}
+
+inline std::optional<std::size_t> Response::read_body(std::byte* data, std::size_t size) {
+    return m_body_reader ? m_body_reader->read_some(data, size) : std::nullopt;
 }
 
 inline void Response::set_version(std::string new_version) {
