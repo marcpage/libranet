@@ -2,7 +2,7 @@
 // input it cannot parse with std::invalid_argument; anything else it does
 // with an input, such as crash, hang, or throw something else, is a fault.
 // What it parses, it must write in a form it reads back as the same value,
-// both compact and indented.
+// both compact and indented, and, when its strings are UTF-8, in ASCII.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
@@ -34,6 +35,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
         if (reread != value || reread.dump(indent) != text) {
             std::cerr << "Json did not read back what it wrote: " << text << '\n';
+            std::abort();
+        }
+
+        if (types::Converter::is_utf8(text)
+            && types::Json::parse(value.dump_ascii(indent)) != value) {
+            std::cerr << "Json did not read back what it wrote in ASCII: " << text << '\n';
             std::abort();
         }
     }
