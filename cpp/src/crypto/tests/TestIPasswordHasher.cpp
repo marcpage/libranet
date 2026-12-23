@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
+#include <stdexcept>
 #include <string>
 
+#include "Fixtures.hpp"
 #include "crypto/IPasswordHasher.hpp"
 
 using crypto::IPasswordHasher;
@@ -30,6 +32,19 @@ constexpr auto python_four_lanes =
 constexpr auto python_one_lane =
     "$argon2id$v=19$m=65536,t=3,p=1$bGlicmFuZXQtc2FsdC0xNg"
     "$78lwJ582sqaKETY34LOhZjG0nobCJOV7u97RWaaxZEQ";
+
+// The salt a bundle's key is derived with for the username "alice", the
+// SHA-256 of "libranet-user:alice" (Bundle Specification §6.2.1).
+constexpr auto alice_salt = "13caa615f3947c1fd4ddc7fc99e21164ad31a26c1a28d20197061afa85744f99";
+
+// Keys Python's cryptography package derived from
+// "correct horse battery staple" and that salt, with Argon2id(...).derive():
+// at the specification's costs, iterations=3, lanes=4, memory_cost=65536, and
+// length=32; and with iterations=2, lanes=1, memory_cost=1024, and length=16.
+constexpr auto python_bundle_key =
+    "0ba963235e99d5e86faf0c964ac81c76edd60ab873be3e23560f35b920693084";
+constexpr auto python_quick_key = "e6e32c4f4c566d1c39f5a5ec4aa88ccb";
+constexpr auto quick_key_length = 16U;
 
 } // namespace
 
@@ -106,4 +121,39 @@ TEST(IPasswordHasherTest, RejectsMalformedHashes) {
          }) {
         EXPECT_FALSE(hasher->verify_password(password, malformed)) << malformed;
     }
+}
+
+TEST(IPasswordHasherTest, DerivesPythonKeys) {
+    const auto hasher = IPasswordHasher::Argon2id(memory_cost_kib, iterations, parallelism,
+                                                  salt_length, hash_length);
+    const auto quick = IPasswordHasher::Argon2id(quick_memory_cost_kib, quick_iterations, 1,
+                                                 salt_length, quick_key_length);
+    const std::string password = "correct horse battery staple";
+    const auto salt = fixtures::bytes(alice_salt);
+
+    EXPECT_EQ(hasher->derive_key(password, salt), fixtures::bytes(python_bundle_key));
+    EXPECT_EQ(quick->derive_key(password, salt), fixtures::bytes(python_quick_key));
+}
+
+TEST(IPasswordHasherTest, DerivedKeyDependsOnPasswordAndSalt) {
+    const auto hasher = IPasswordHasher::Argon2id(quick_memory_cost_kib, quick_iterations, 1,
+                                                  salt_length, quick_key_length);
+    const auto salt = fixtures::bytes(alice_salt);
+    auto other_salt = salt;
+
+    other_salt.pop_back();
+
+    const auto key = hasher->derive_key("password", salt);
+
+    EXPECT_NE(hasher->derive_key("passwore", salt), key);
+    EXPECT_NE(hasher->derive_key("password", other_salt), key);
+}
+
+TEST(IPasswordHasherTest, RefusesShortSaltForKey) {
+    const auto hasher = IPasswordHasher::Argon2id(quick_memory_cost_kib, quick_iterations, 1,
+                                                  salt_length, hash_length);
+
+    // Argon2 takes no salt under 8 bytes.
+    EXPECT_THROW((void)hasher->derive_key("password", fixtures::bytes("00010203040506")),
+                 std::runtime_error);
 }
