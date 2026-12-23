@@ -55,7 +55,7 @@ TEST(MediaTypesTest, DotsThatStartANameAreNoExtension) {
     EXPECT_EQ(MediaTypes::for_file(".hidden.html"), "text/html");
 }
 
-TEST(MediaTypesTest, TypeGivenComesFirst) {
+TEST(MediaTypesTest, BundleContentTypeComesFirst) {
     EXPECT_EQ(MediaTypes::for_file("song.mp4", "audio/mp4"), "audio/mp4");
     EXPECT_EQ(MediaTypes::for_file("archive.tar.gz", "application/gzip"), "application/gzip");
     EXPECT_EQ(MediaTypes::for_file("README", "text/plain"), "text/plain");

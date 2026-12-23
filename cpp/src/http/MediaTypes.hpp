@@ -10,11 +10,13 @@ namespace http {
 // node's own, so that it does not depend on its host's.
 class MediaTypes {
 public:
-    // given, the type the file's bundle gives it, or else the one its name's
-    // extension has, in either case: application/octet-stream for a name that
-    // is not known, or that says the file is compressed.
+    // bundle_content_type, the content_type the file's bundle records for it,
+    // or, where it records none, the type of path's extension, in either case:
+    // application/octet-stream for a name that is not known, or that says the
+    // file is compressed.
     [[nodiscard]] static std::string
-    for_file(std::string_view path, const std::optional<std::string>& given = std::nullopt);
+    for_file(std::string_view path,
+             const std::optional<std::string>& bundle_content_type = std::nullopt);
 
     MediaTypes() = delete;
     ~MediaTypes() = delete;

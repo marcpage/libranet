@@ -245,9 +245,10 @@ std::string_view extension_of(std::string_view path) {
 
 namespace http {
 
-std::string MediaTypes::for_file(std::string_view path, const std::optional<std::string>& given) {
-    if (given) {
-        return *given;
+std::string MediaTypes::for_file(std::string_view path,
+                                 const std::optional<std::string>& bundle_content_type) {
+    if (bundle_content_type) {
+        return *bundle_content_type;
     }
 
     const auto extension = types::Converter::lower_case(extension_of(path));
