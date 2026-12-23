@@ -2,6 +2,7 @@
 
 #include <array>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -20,6 +21,7 @@
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "web/ConnectionInfo.hpp"
+#include "web/RefererPage.hpp"
 #include "web/SiteChecks.hpp"
 
 using config::Credential;
@@ -32,24 +34,23 @@ using http::Response;
 using http::Url;
 using net::IpAddress;
 using std::array;
+using std::invalid_argument;
 using std::nullopt;
 using std::optional;
 using std::string;
 using std::string_view;
-using std::to_string;
 using std::vector;
 using types::config_api_path;
 using types::config_path;
 using types::Converter;
 using web::ConnectionInfo;
+using web::RefererPage;
 using web::SiteChecks;
 
 namespace {
 
 using Handler = Guard::Handler;
 using Status = http::ResponseCode::Status;
-
-constexpr string_view referer_header = "Referer";
 
 // What a browser sends with a page another page of the same site opens in a
 // window of its own (W3C Fetch Metadata Request Headers): a page of the same
@@ -137,86 +138,27 @@ bool is_opened_from_same_site(const Request& request) {
            && says(request, fetch_dest_header, document);
 }
 
-// The page referer, as a Referer header gives it, names: an address of a page
-// served over HTTP. Nothing when it names none.
-optional<Url> page_named_by(string_view referer) {
-    auto page = Url::parse(Headers::trim_whitespace(referer));
-
-    if (!page || page->host().empty()) {
-        return nullopt;
-    }
-
-    const auto scheme = Converter::lower_case(page->scheme());
-
-    if ("http" != scheme && "https" != scheme) {
-        return nullopt;
-    }
-
-    return page;
-}
-
-// Whether page is at the host and port host, as a Host header gives it,
-// names. A port host leaves out is the default of page's scheme. The scheme
-// is not compared, since host carries none.
-bool is_at(const Url& page, string_view host) {
-    auto here = Url::parse(Headers::trim_whitespace(host));
-
-    if (!here || !here->scheme().empty() || here->host().empty()) {
-        return false;
-    }
-
-    here->set_scheme(string(page.scheme()));
-    return Converter::lower_case(page.host()) == Converter::lower_case(here->host())
-           && page.effective_port() == here->effective_port();
-}
-
-// The host and port of page, as a refusal names them. Never its path, which
-// could be a page's the operator would not have repeated.
-string host_and_port(const Url& page) {
-    const auto host = string(page.host());
-    const auto port = to_string(page.effective_port().value_or(0));
-
-    return (string::npos == host.find(':') ? host : "[" + host + "]") + ":" + port;
-}
-
 // A refusal of a request beneath /config/api, for reason.
 SiteChecks::Refusal referer_refused(const string& reason) {
     auto detail = "/config/api is served only to the /config application's pages" + reason;
 
-    return {referer_header, std::move(detail)};
+    return {RefererPage::referer_header, std::move(detail)};
 }
 
 // Why request, beneath /config/api, is from no page of /config, as its
 // Referer names it at the host and port its Host names (HTTP API §2.5); or
-// nothing, when it is from one. A script names the page it stands in for, as
-// curl -e does, so this is not a protection: it keeps out a request that no
-// page of /config made.
+// nothing, when it is from one.
 optional<SiteChecks::Refusal> referer_refusal(const Request& request) {
-    const auto& headers = request.headers();
-    const auto referer = headers.get(referer_header);
-
-    if (!referer) {
-        return referer_refused(": the request carries no Referer.");
+    try {
+        if (is_config_page(RefererPage::of(request).path())) {
+            return nullopt;
+        }
+    } catch (const invalid_argument& error) {
+        // It names no page of this node's.
+        return referer_refused(": " + string(error.what()) + ".");
     }
 
-    const auto page = page_named_by(*referer);
-
-    if (!page) {
-        return referer_refused(": the Referer is not an address of a page served over HTTP.");
-    }
-
-    const auto host = headers.get(SiteChecks::host_header).value_or("");
-
-    if (!is_at(*page, host)) {
-        return referer_refused(": the Referer names a page at " + host_and_port(*page)
-                               + ", and the Host header names '" + string(host) + "'.");
-    }
-
-    if (!is_config_page(page->path())) {
-        return referer_refused("; the Referer names a page outside it.");
-    }
-
-    return nullopt;
+    return referer_refused("; the Referer names a page outside it.");
 }
 
 // Has response carry Guard::policy, and no header granting another origin's
