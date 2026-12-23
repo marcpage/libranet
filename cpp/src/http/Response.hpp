@@ -41,29 +41,15 @@ public:
     [[nodiscard]] const Headers& headers() const noexcept;
     Headers& headers() noexcept;
 
-    // Empty for a body read as it is sent.
     [[nodiscard]] std::string_view body() const noexcept;
-    // Of either kind of body.
-    [[nodiscard]] std::size_t body_length() const noexcept;
-    // Whether the body is read as it is sent, rather than held as a string.
-    [[nodiscard]] bool is_body_read() const noexcept;
-    // The next of a body read as it is sent, at most most_bytes of it; empty
-    // once it ends, or for a body held as a string.
-    [[nodiscard]] std::string read_body(std::size_t most_bytes);
 
     void set_version(std::string new_version);
     void set_status_code(std::uint16_t new_status_code);
     void set_status_code(ResponseCode::Status new_status_code);
     void set_reason_phrase(std::string new_reason_phrase);
-    // Each takes the place of a body of either kind.
     void set_body(std::string new_body);
-    // A body read from reader as it is sent, length bytes of it. That is after
-    // the handler giving it returns, so reader must own, or share, what it
-    // reads from. Throws std::invalid_argument for no reader.
-    void set_body(io::IReader::Ptr reader, std::size_t length);
 
     bool parse_status_line(std::string_view line);
-    // Leaves out a body read as it is sent.
     [[nodiscard]] std::string to_string() const;
 
     friend std::istream& operator>>(std::istream& in_stream, Response& response);
@@ -75,8 +61,6 @@ private:
     ResponseCode m_status{ResponseCode::Status::Ok};
     Headers m_headers;
     std::string m_body;
-    io::IReader::Ptr m_body_reader;      // Null for a body held in m_body
-    std::size_t m_body_reader_length{0}; // What m_body_reader is to give
 
     [[nodiscard]] std::size_t _body_length(const Limits& limits) const;
 };
@@ -109,25 +93,6 @@ inline std::string_view Response::body() const noexcept {
     return m_body;
 }
 
-inline std::size_t Response::body_length() const noexcept {
-    return m_body_reader ? m_body_reader_length : m_body.size();
-}
-
-inline bool Response::is_body_read() const noexcept {
-    return nullptr != m_body_reader;
-}
-
-inline std::string Response::read_body(std::size_t most_bytes) {
-    if (!m_body_reader) {
-        return {};
-    }
-
-    types::Converter::Bytes piece(most_bytes);
-
-    piece.resize(m_body_reader->read_some(piece.data(), piece.size()).value_or(0));
-    return types::Converter::text_of(piece);
-}
-
 inline void Response::set_version(std::string new_version) {
     m_version = std::move(new_version);
 }
@@ -146,18 +111,6 @@ inline void Response::set_reason_phrase(std::string new_reason_phrase) {
 
 inline void Response::set_body(std::string new_body) {
     m_body = std::move(new_body);
-    m_body_reader.reset();
-    m_body_reader_length = 0;
-}
-
-inline void Response::set_body(io::IReader::Ptr reader, std::size_t length) {
-    if (!reader) {
-        throw std::invalid_argument("A body read as it is sent needs a reader");
-    }
-
-    m_body.clear();
-    m_body_reader = std::move(reader);
-    m_body_reader_length = length;
 }
 
 inline bool Response::parse_status_line(std::string_view line) {
@@ -323,11 +276,10 @@ inline std::istream& operator>>(std::istream& in_stream, Response& response) {
         return in_stream;
     }
 
-    response.set_body("");
-
     const auto content_length = response.m_headers.get("Content-Length");
 
     if (!content_length.has_value()) {
+        response.m_body.clear();
         return in_stream;
     }
 

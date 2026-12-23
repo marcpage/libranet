@@ -186,8 +186,7 @@ void answer_index(const string& index, const Request& request, Response& respons
 // Signs response with signer as it is sent: an answer to a HEAD goes
 // without its body, so its signature covers none.
 void sign_answer(const MessageSigner& signer, const Request& request, Response& response) {
-    // A body read as it is sent is never signed, and so is left in place.
-    if ("HEAD" != request.method() || response.is_body_read()) {
+    if ("HEAD" != request.method()) {
         signer.sign(response);
         return;
     }

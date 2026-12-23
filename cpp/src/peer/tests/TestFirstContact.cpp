@@ -278,15 +278,13 @@ protected:
     [[nodiscard]] Answers peer_answers() const {
         const auto signer = peer_signer();
 
-        Answers answers;
-
-        answers[put_line()] = signed_by(signer, answer(Status::Created));
-        answers[key_line()] = signed_by(signer, answer(Status::Ok, m_peer.public_pem()));
-        answers["POST /data/nodes"] = signed_by(signer, answer(Status::Accepted));
-        answers["GET /data/seek"] = signed_by(signer, answer(Status::Ok, peer_seek_text()));
-        answers["GET /data/nodes"] =
-            signed_by(signer, answer(Status::Ok, peer_list().to_string()));
-        return answers;
+        return {
+            {put_line(), signed_by(signer, answer(Status::Created))},
+            {key_line(), signed_by(signer, answer(Status::Ok, m_peer.public_pem()))},
+            {"POST /data/nodes", signed_by(signer, answer(Status::Accepted))},
+            {"GET /data/seek", signed_by(signer, answer(Status::Ok, peer_seek_text()))},
+            {"GET /data/nodes", signed_by(signer, answer(Status::Ok, peer_list().to_string()))},
+        };
     }
 
     // The node list this node posts.
@@ -425,7 +423,7 @@ TEST_F(FirstContactTest, SessionIsWithTheNodeThatAnswered) {
     auto answers = peer_answers();
 
     for (auto& [line, given] : answers) {
-        given = signed_by(other_signer(), std::move(given));
+        given = signed_by(other_signer(), given);
     }
 
     const StandInNode node(std::move(answers));
@@ -635,13 +633,13 @@ TEST_F(FirstContactTest, ContentTooLargeOnceDecompressedIsNotKept) {
     const auto world = Converter::bytes_of("world");
     const auto identifier = Identifier::of(world);
     const auto compressed = Converter::text_of(Zlib::compress(world, Zlib::max_level));
-    const auto contact_taking = [this, &compressed, &identifier](std::size_t content_bytes) {
-        auto answers = peer_answers();
+    auto answers = peer_answers();
 
-        answers["GET " + data_path(identifier)] =
-            signed_by(peer_signer(), answer(Status::Ok, compressed));
+    answers["GET " + data_path(identifier)] =
+        signed_by(peer_signer(), answer(Status::Ok, compressed));
 
-        const StandInNode node(std::move(answers));
+    const auto contact_taking = [this, &answers, &identifier](std::size_t content_bytes) {
+        const StandInNode node(answers);
         const FirstContact first_contact(this_node(), store(), verifier(), fulfiller(),
                                          content_bytes);
         const auto contact = first_contact.make(
@@ -676,7 +674,7 @@ TEST_F(FirstContactTest, PeerTurningThisNodeAwayWhileFulfilledIsTold) {
     closing.headers().set("Connection", "close");
     answers["GET /data/seek"] =
         signed_by(peer_signer(), answer(Status::Ok, sought.body().text));
-    answers["PUT " + data_path(hello)] = signed_by(peer_signer(), std::move(closing));
+    answers["PUT " + data_path(hello)] = signed_by(peer_signer(), closing);
     answers["PUT " + data_path(world)] = signed_by(peer_signer(), answer(Status::Created));
     answers["GET " + data_path(there)] = signed_by(peer_signer(), answer(Status::Ok, "there"));
 
@@ -753,7 +751,7 @@ TEST_F(FirstContactTest, PeerTurningThisNodeAwayIsTold) {
     auto closing = answer(Status::Ok, peer_list().to_string());
 
     closing.headers().set("Connection", "close");
-    answers["GET /data/nodes"] = signed_by(peer_signer(), std::move(closing));
+    answers["GET /data/nodes"] = signed_by(peer_signer(), closing);
 
     const StandInNode node(std::move(answers));
     const auto contact = contact_at(node.address());
@@ -778,7 +776,7 @@ TEST_F(FirstContactTest, FirstAnswerWhoseSignatureFailsIsRefused) {
     auto changed = signed_by(peer_signer(), answer(Status::Created, "hello"));
 
     changed.set_body("jello");
-    answers[put_line()] = std::move(changed);
+    answers[put_line()] = changed;
 
     const StandInNode node(std::move(answers));
 

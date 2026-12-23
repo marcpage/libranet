@@ -258,7 +258,7 @@ Response python_ok() {
     response.headers().set("Content-Type", "application/octet-stream");
     response.headers().set("Content-Digest", std::string(python_digest));
     response.set_body("hello");
-    return python_signed(std::move(response), answer_components_with_body, python_ok_signature);
+    return python_signed(response, answer_components_with_body, python_ok_signature);
 }
 
 Response python_not_found() {
@@ -471,12 +471,12 @@ TEST(MessageVerifierTest, AnswerSignatureCoveringTooLittleIsRefused) {
     const auto store = std::make_shared<MemorySource>();
     const TestNode node(*store);
     const auto verifier = verifier_of(store);
-    const auto empty = [] { return answer_of(http::ResponseCode::Status::NoContent); };
-    const auto full = [] { return answer_of(http::ResponseCode::Status::Ok, "hello"); };
+    const auto empty = answer_of(http::ResponseCode::Status::NoContent);
+    const auto full = answer_of(http::ResponseCode::Status::Ok, "hello");
 
-    EXPECT_TRUE(refused(verifier, node.sign(empty(), node.params(""))));
-    EXPECT_TRUE(refused(verifier, node.sign(full(), node.params(answer_components))));
-    EXPECT_TRUE(verified_as(verifier, node.sign(full(), node.params(answer_components_with_body)),
+    EXPECT_TRUE(refused(verifier, node.sign(empty, node.params(""))));
+    EXPECT_TRUE(refused(verifier, node.sign(full, node.params(answer_components))));
+    EXPECT_TRUE(verified_as(verifier, node.sign(full, node.params(answer_components_with_body)),
                             node.id()));
 }
 
@@ -486,13 +486,11 @@ TEST(MessageVerifierTest, DigestOfNoBodyMustBeCovered) {
     const auto store = std::make_shared<MemorySource>();
     const TestNode node(*store);
     const auto verifier = verifier_of(store);
-    const auto answer = [] {
-        return with_header(answer_of(http::ResponseCode::Status::NoContent), "Content-Digest",
-                           ContentDigest::of("").to_string());
-    };
+    const auto answer = with_header(answer_of(http::ResponseCode::Status::NoContent),
+                                    "Content-Digest", ContentDigest::of("").to_string());
 
-    EXPECT_TRUE(refused(verifier, node.sign(answer(), node.params(answer_components))));
-    EXPECT_TRUE(verified_as(verifier, node.sign(answer(), node.params(answer_components_with_body)),
+    EXPECT_TRUE(refused(verifier, node.sign(answer, node.params(answer_components))));
+    EXPECT_TRUE(verified_as(verifier, node.sign(answer, node.params(answer_components_with_body)),
                             node.id()));
 }
 

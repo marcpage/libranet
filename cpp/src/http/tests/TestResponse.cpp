@@ -70,18 +70,6 @@ MeteredReader connection_of(std::string text) {
         std::make_unique<BufferedReader>(std::make_unique<StringReader>(std::move(text))), 0);
 }
 
-// What is left of a body read as it is sent.
-std::string rest_of_body(Response& response) {
-    std::string text;
-
-    for (auto piece = response.read_body(StringReader::chunk_size); !piece.empty();
-         piece = response.read_body(StringReader::chunk_size)) {
-        text += piece;
-    }
-
-    return text;
-}
-
 } // namespace
 
 TEST(ResponseTest, ConstructorsAndAccessors) {
@@ -223,54 +211,6 @@ TEST(ResponseTest, SerializationWithoutAReasonPhrase) {
 
     ASSERT_TRUE(response.parse_status_line("HTTP/1.1 299"));
     EXPECT_EQ(response.to_string(), "HTTP/1.1 299\r\n\r\n");
-}
-
-// A body read as it is sent has a length, and is left out of body() and
-// to_string().
-TEST(ResponseTest, BodyReadAsItIsSent) {
-    Response response;
-
-    response.set_body("held");
-    response.set_body(std::make_unique<StringReader>("read"), 4);
-
-    EXPECT_TRUE(response.is_body_read());
-    EXPECT_EQ(response.body_length(), 4U);
-    EXPECT_EQ(response.body(), "");
-    EXPECT_EQ(response.to_string(), "HTTP/1.1 200 OK\r\n\r\n");
-    EXPECT_EQ(response.read_body(1), "r");
-    EXPECT_EQ(rest_of_body(response), "ead");
-}
-
-TEST(ResponseTest, BodyHeldTakesThePlaceOfOneReadAsItIsSent) {
-    Response response;
-
-    EXPECT_FALSE(response.is_body_read());
-    EXPECT_EQ(response.body_length(), 0U);
-    response.set_body(std::make_unique<StringReader>("read"), 4);
-    response.set_body("held body");
-
-    EXPECT_FALSE(response.is_body_read());
-    EXPECT_EQ(response.body_length(), 9U);
-    EXPECT_EQ(response.body(), "held body");
-    EXPECT_EQ(rest_of_body(response), "");
-}
-
-TEST(ResponseTest, BodyWithoutAReaderIsRefused) {
-    Response response;
-
-    EXPECT_THROW(response.set_body(nullptr, 4), std::invalid_argument);
-}
-
-// A response read from a stream keeps no reader it had.
-TEST(ResponseTest, StreamTakesThePlaceOfABodyReadAsItIsSent) {
-    std::istringstream in_stream("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello");
-    Response response;
-
-    response.set_body(std::make_unique<StringReader>("read"), 4);
-    in_stream >> response;
-
-    EXPECT_FALSE(response.is_body_read());
-    EXPECT_EQ(response.body(), "hello");
 }
 
 TEST(ResponseTest, StatusCodeFromAStatus) {

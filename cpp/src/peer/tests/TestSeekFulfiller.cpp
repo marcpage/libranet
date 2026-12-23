@@ -261,7 +261,7 @@ Response StandInNode::_answer_to(Request request) {
     auto given = answer(Status::NotFound);
 
     if ("GET /data/seek" == line_of(request)) {
-        given = answer(m_seek_answer.code().status(), std::string(m_seek_answer.body()));
+        given = m_seek_answer;
     } else if ("PUT" == method) {
         given = answer(Status::Created);
     } else if ("POST" == method) {
