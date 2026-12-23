@@ -213,6 +213,52 @@ TEST(ResponseTest, SerializationWithoutAReasonPhrase) {
     EXPECT_EQ(response.to_string(), "HTTP/1.1 299\r\n\r\n");
 }
 
+// A body read as it is sent has a length, and is left out of body() and
+// to_string().
+TEST(ResponseTest, BodyReadAsItIsSent) {
+    Response response;
+
+    response.set_body("held");
+    response.set_body(std::make_unique<StringReader>("read"), 4);
+
+    ASSERT_NE(response.body_reader(), nullptr);
+    EXPECT_EQ(response.body_length(), 4U);
+    EXPECT_EQ(response.body(), "");
+    EXPECT_EQ(response.to_string(), "HTTP/1.1 200 OK\r\n\r\n");
+    EXPECT_EQ(response.body_reader()->read_until('\n'), "read");
+}
+
+TEST(ResponseTest, BodyHeldTakesThePlaceOfOneReadAsItIsSent) {
+    Response response;
+
+    EXPECT_EQ(response.body_reader(), nullptr);
+    EXPECT_EQ(response.body_length(), 0U);
+    response.set_body(std::make_unique<StringReader>("read"), 4);
+    response.set_body("held body");
+
+    EXPECT_EQ(response.body_reader(), nullptr);
+    EXPECT_EQ(response.body_length(), 9U);
+    EXPECT_EQ(response.body(), "held body");
+}
+
+TEST(ResponseTest, BodyWithoutAReaderIsRefused) {
+    Response response;
+
+    EXPECT_THROW(response.set_body(nullptr, 4), std::invalid_argument);
+}
+
+// A response read from a stream keeps no reader it had.
+TEST(ResponseTest, StreamTakesThePlaceOfABodyReadAsItIsSent) {
+    std::istringstream in_stream("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello");
+    Response response;
+
+    response.set_body(std::make_unique<StringReader>("read"), 4);
+    in_stream >> response;
+
+    EXPECT_EQ(response.body_reader(), nullptr);
+    EXPECT_EQ(response.body(), "hello");
+}
+
 TEST(ResponseTest, StatusCodeFromAStatus) {
     Response response;
 

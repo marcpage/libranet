@@ -22,6 +22,8 @@ public:
     // Each throws std::invalid_argument for a message SignatureBase::of()
     // cannot sign.
     void sign(http::Request& request) const;
+    // Signs the headers alone of a response whose body is read as it is sent
+    // (HTTP API §13.2).
     void sign(http::Response& response) const;
 
 private:

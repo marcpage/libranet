@@ -26,6 +26,7 @@
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
 #include "io/BufferedReader.hpp"
+#include "io/IReader.hpp"
 #include "io/MeteredReader.hpp"
 #include "io/SocketReader.hpp"
 #include "logger/Logger.hpp"
@@ -40,6 +41,7 @@ using http::Request;
 using http::Response;
 using http::ResponseCode;
 using io::BufferedReader;
+using io::IReader;
 using io::LimitExceeded;
 using io::MeteredReader;
 using io::SocketReader;
@@ -66,6 +68,7 @@ using std::unordered_map;
 using std::vector;
 using types::Converter;
 using types::decimal_digits;
+using types::piece_size;
 using web::ConnectionInfo;
 using web::Server;
 using Status = http::ResponseCode::Status;
@@ -342,7 +345,7 @@ void make_ready(Response& response, const Received& received, bool closing) {
         return;
     }
 
-    headers.set("Content-Length", std::to_string(response.body().size()));
+    headers.set("Content-Length", std::to_string(response.body_length()));
 
     if ("HEAD" == received.request.method()) {
         response.set_body("");
@@ -356,7 +359,7 @@ void log_answer(const Received& received, const Response& response,
                 const ConnectionInfo& connection) {
     const auto from = connection.remote_address().to_string() + ":";
     const auto status = std::to_string(response.status_code()) + ",";
-    const auto bytes = response.body().size();
+    const auto bytes = response.body_length();
 
     if (received.line_read) {
         lInfo << "Answered" << received.request.method() << received.request.uri() << "from"
@@ -443,6 +446,42 @@ Server::RequestHandler handler_for(const Handlers& handlers, string_view uri) {
     return best_handler;
 }
 
+// The next piece of a body read as it is sent, of at most size bytes, or
+// nothing if the reader ends or throws, which is logged.
+Converter::Bytes next_piece(IReader& body, size_t size) {
+    Converter::Bytes piece(size);
+
+    try {
+        piece.resize(body.read_some(piece.data(), size).value_or(0));
+    } catch (const exception& error) {
+        lWarn << "Could not read the body of an answer:" << error.what();
+        piece.clear();
+    }
+
+    return piece;
+}
+
+// Sends the client length bytes of body, as it reads them. Returns whether
+// it sent them all: the reader may fail first.
+bool send_body(ISocket& client, IReader& body, size_t length) {
+    size_t sent = 0;
+
+    while (sent < length) {
+        const auto piece = next_piece(body, std::min(piece_size, length - sent));
+
+        if (piece.empty()) {
+            lWarn << "Ended an answer after" << sent << "of the" << length
+                  << "bytes of its body";
+            return false;
+        }
+
+        client.send_all(Converter::text_of(piece));
+        sent += piece.size();
+    }
+
+    return true;
+}
+
 // Reads the next request on the connection, from the reader, within limits,
 // and answers it with the handler in handlers that has it, carrying each of
 // every_answer. Returns whether the connection stays open for another.
@@ -475,6 +514,14 @@ bool answer_next(const Server::Limits& limits, const Handlers& handlers,
     make_ready(response, *received, closing);
     log_answer(*received, response, connection);
     client.send_all(response.to_string());
+
+    // A body cut short leaves the client waiting for the rest, so the
+    // connection closes (HTTP API §13.2).
+    if (auto* const body = response.body_reader();
+        nullptr != body && !send_body(client, *body, response.body_length())) {
+        return false;
+    }
+
     return !closing;
 }
 

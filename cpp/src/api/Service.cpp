@@ -200,7 +200,8 @@ void answer_moved_config(Address::Port config_port, const Request& request, Resp
 // stands in front of: an answer to a HEAD goes without its body, so its
 // signature covers none.
 void sign_answer(const MessageSigner& signer, const Request& request, Response& response) {
-    if ("HEAD" != request.method()) {
+    // A body read as it is sent is never signed, and so is left in place.
+    if ("HEAD" != request.method() || nullptr != response.body_reader()) {
         signer.sign(response);
         return;
     }

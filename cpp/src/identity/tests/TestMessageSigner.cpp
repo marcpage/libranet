@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -15,6 +16,7 @@
 #include "identity/MessageSigner.hpp"
 #include "identity/NodeIdentity.hpp"
 #include "identity/SignatureBase.hpp"
+#include "io/FileReader.hpp"
 #include "storage/tests/Fixtures.hpp"
 
 using crypto::ISignKey;
@@ -25,6 +27,7 @@ using http::StructuredField;
 using identity::MessageSigner;
 using identity::NodeIdentity;
 using identity::SignatureBase;
+using io::FileReader;
 using std::string;
 using std::string_view;
 using std::filesystem::perms;
@@ -133,6 +136,14 @@ protected:
         return NodeIdentity(key_file, m_store);
     }
 
+    // Reads a file of the test's own, which holds text.
+    [[nodiscard]] std::unique_ptr<FileReader> reader_of(string_view text) const {
+        const auto file = m_directory.path() / "body";
+
+        fixtures::write_file(file, text);
+        return std::make_unique<FileReader>(file);
+    }
+
     // An identity with a new key, as a node makes the first time it starts.
     [[nodiscard]] NodeIdentity new_identity() const {
         return NodeIdentity(m_directory.path() / "new-key.pem", m_store);
@@ -218,6 +229,24 @@ TEST_F(MessageSignerTest, PythonAnswerWithoutBody) {
     EXPECT_EQ(field(response.headers(), "Signature"),
               "libranet=:yB156y/jTYmkK1iUwn2nHvX2DkLZ8lpURdVvLIV0kaBEXbgCTzE1UKywkJeZBs77BI1A"
               "2MXzMtqCIYE7MNfwDQ==:");
+}
+
+// An answer whose body is read as it is sent is signed as one without a body
+// is, and none of the body is read.
+TEST_F(MessageSignerTest, AnswerWithABodyReadAsItIsSentIsSignedWithoutIt) {
+    constexpr string_view body = "hello";
+    const auto identity = rfc_identity();
+    Response response;
+    Response without_body;
+
+    response.set_body(reader_of(body), body.size());
+    python_signer(identity).sign(response);
+    python_signer(identity).sign(without_body);
+
+    EXPECT_FALSE(response.headers().has("Content-Digest"));
+    EXPECT_EQ(response.headers().to_string(), without_body.headers().to_string());
+    ASSERT_NE(response.body_reader(), nullptr);
+    EXPECT_EQ(response.body_reader()->read_until('\n'), body);
 }
 
 // The fields of an earlier signature, and the digest of an earlier body, are

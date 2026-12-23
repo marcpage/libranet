@@ -17,6 +17,7 @@
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
 #include "identity/NodeIdentity.hpp"
+#include "io/FileReader.hpp"
 #include "net/Address.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/tests/Fixtures.hpp"
@@ -31,6 +32,7 @@ using identity::KnownKeys;
 using identity::MessageSigner;
 using identity::MessageVerifier;
 using identity::NodeIdentity;
+using io::FileReader;
 using net::Address;
 using types::Converter;
 using types::Json;
@@ -144,6 +146,17 @@ protected:
         };
     }
 
+    // A handler that answers 200 with served, read from a file as it is sent.
+    [[nodiscard]] Handler reading_handler() const {
+        const auto file = m_directory.path() / "served";
+
+        fixtures::write_file(file, served);
+        return [file](const Request& /*request*/, Response& response,
+                      ConnectionInfo& /*connection*/) {
+            response.set_body(std::make_unique<FileReader>(file), served.size());
+        };
+    }
+
     // A peer, whose key this node's store does not hold.
     [[nodiscard]] NodeIdentity new_peer(std::string_view name) const {
         return NodeIdentity(m_directory.path() / (std::string(name) + "-key.pem"), m_peer_store);
@@ -232,6 +245,23 @@ TEST_F(SignatureGuardTest, AnswerToHeadIsSignedWithoutItsBody) {
     EXPECT_FALSE(response.headers().has("Content-Digest"));
     response.set_body("");
     EXPECT_TRUE(is_signed_by_node(response));
+}
+
+// A body read as it is sent stays, and is not covered by the signature,
+// whether it is to be sent or not.
+TEST_F(SignatureGuardTest, AnswerReadAsItIsSentIsSignedWithoutItsBody) {
+    const auto guard = new_guard();
+    const auto guarded = guard->in_front_of(reading_handler());
+    auto connection = new_connection();
+
+    for (const auto* const method : {"GET", "HEAD"}) {
+        const auto response = answer(guarded, request_of(method), connection);
+
+        EXPECT_NE(response.body_reader(), nullptr) << method;
+        EXPECT_EQ(response.body_length(), served.size()) << method;
+        EXPECT_FALSE(response.headers().has("Content-Digest")) << method;
+        EXPECT_TRUE(is_signed_by_node(response)) << method;
+    }
 }
 
 TEST_F(SignatureGuardTest, VerifiedRequestIsServedAsFromItsSigner) {
