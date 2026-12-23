@@ -1,5 +1,6 @@
 #include "Arrivals.hpp"
 
+#include <exception>
 #include <mutex>
 #include <string>
 
@@ -11,6 +12,7 @@
 
 using msg::IMessage;
 using msg::value_of;
+using std::exception;
 using std::scoped_lock;
 using std::string;
 using std::unique_lock;
@@ -50,7 +52,7 @@ bool Arrivals::await(const Identifier& identifier, Clock::time_point deadline,
 
     try {
         arrived = is_here() || _wait_for(awaited, deadline);
-    } catch (...) {
+    } catch (const exception&) {
         _forget(awaited);
         throw;
     }
