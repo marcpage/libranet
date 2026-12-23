@@ -72,7 +72,7 @@ void Arrivals::stop() {
 Arrivals::Awaited::iterator Arrivals::_expect(const Identifier& identifier) {
     const scoped_lock lock(m_mutex);
 
-    return m_awaited.emplace(identifier.to_string(), false);
+    return m_awaited.emplace(identifier.to_string(), State::Waiting);
 }
 
 // Whether what awaited waits for arrives by deadline, and before this is
@@ -80,8 +80,10 @@ Arrivals::Awaited::iterator Arrivals::_expect(const Identifier& identifier) {
 bool Arrivals::_wait_for(Awaited::const_iterator awaited, Clock::time_point deadline) {
     unique_lock lock(m_mutex);
 
-    m_changed.wait_until(lock, deadline, [this, awaited] { return m_stopped || awaited->second; });
-    return awaited->second;
+    m_changed.wait_until(lock, deadline, [this, awaited] {
+        return m_stopped || State::Arrived == awaited->second;
+    });
+    return State::Arrived == awaited->second;
 }
 
 // The request awaited stands for waits no longer.
@@ -114,7 +116,7 @@ void Arrivals::_take(const IMessage::Ptr& message) {
     }
 
     for (auto awaited = first; awaited != last; ++awaited) {
-        awaited->second = true;
+        awaited->second = State::Arrived;
     }
 
     m_changed.notify_all();

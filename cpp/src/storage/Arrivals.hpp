@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <mutex>
@@ -43,8 +44,13 @@ public:
     Arrivals& operator=(Arrivals&&) = delete;
 
 private:
-    // Whether what each request waits for has arrived, by its identifier.
-    using Awaited = std::multimap<std::string, bool>;
+    enum class State : std::uint8_t {
+        Waiting,
+        Arrived,
+    };
+
+    // The state of what each request waits for, by its identifier.
+    using Awaited = std::multimap<std::string, State>;
 
     std::mutex m_mutex;
     std::condition_variable m_changed;
