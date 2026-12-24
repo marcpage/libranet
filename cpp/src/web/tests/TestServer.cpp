@@ -708,16 +708,15 @@ TEST_F(ServerTest, HeadOfABodyReadAsItIsSentIsAnsweredWithTheLengthAlone) {
 // does the next answer on the connection.
 TEST_F(ServerTest, BodyReadAsItIsSentIsNotKeptForTheNextAnswer) {
     constexpr std::size_t body_bytes = 5;
-    const auto reading = answer_reading("abcde", body_bytes);
 
-    server().register_handler("/empty", [reading](const Request& request, Response& response,
-                                                  ConnectionInfo& connection) {
-        reading(request, response, connection);
+    server().register_handler("/empty", [](const Request& /*request*/, Response& response,
+                                           ConnectionInfo& connection) {
+        connection.send_body(std::make_unique<ChunkReader>("abcde"), body_bytes);
         response.set_status_code(ResponseCode::Status::NoContent);
     });
-    server().register_handler("/data", [reading](const Request& request, Response& response,
-                                                 ConnectionInfo& connection) {
-        reading(request, response, connection);
+    server().register_handler("/data", [](const Request& request, Response& response,
+                                          ConnectionInfo& connection) {
+        connection.send_body(std::make_unique<ChunkReader>("abcde"), body_bytes);
         throw_invalid_identifier(request, response, connection);
     });
     server().register_handler("/hello", answer_with("Hello"));
