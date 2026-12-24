@@ -46,8 +46,8 @@ bool is_hidden(string_view path) {
     return (!path.empty() && '.' == path.front()) || path.find("/.") != string_view::npos;
 }
 
-// Why path is left out of a bundle, or nothing if it is not.
-optional<string> refusal(const string& path) {
+// Why the file at path is skipped, or nothing if it is not.
+optional<string> reason_to_skip(const string& path) {
     if (!Converter::is_utf8(path)) {
         return "Path is not UTF-8";
     }
@@ -177,10 +177,10 @@ Builder::Builder(IDataSource::Ptr store, size_t max_object_bytes)
 }
 
 void Builder::add(const string& path, const Data& content) {
-    const auto reason = refusal(path);
+    const auto reason = reason_to_skip(path);
 
     if (reason) {
-        m_left_out.insert_or_assign(path, *reason);
+        m_skipped_files.insert_or_assign(path, *reason);
         return;
     }
 
@@ -188,14 +188,14 @@ void Builder::add(const string& path, const Data& content) {
                              store_file(content, *m_store, m_max_object_bytes));
 }
 
+const Builder::ReasonsByPath& Builder::skipped_files() const noexcept {
+    return m_skipped_files;
+}
+
 Identifier Builder::store_bundle() const {
     const auto text = json_of(m_files).dump_ascii();
 
     return store_object(Converter::bytes_of(text), *m_store, m_max_object_bytes);
-}
-
-const Builder::LeftOut& Builder::left_out() const noexcept {
-    return m_left_out;
 }
 
 } // namespace bundle

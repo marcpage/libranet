@@ -18,8 +18,7 @@ namespace bundle {
 class Builder {
 public:
     using Data = storage::IDataSource::Data;
-    // Why each path was left out, by path.
-    using LeftOut = std::map<std::string, std::string>;
+    using ReasonsByPath = std::map<std::string, std::string>;
 
     // Files are cut into parts of max_object_bytes, and nothing larger is
     // stored. Throws std::invalid_argument for no store, or for
@@ -27,13 +26,14 @@ public:
     Builder(storage::IDataSource::Ptr store, std::size_t max_object_bytes);
 
     // Stores the file's parts, in place of any file added at path before. A
-    // path that a bundle cannot hold, or with a hidden segment, one starting
-    // with ".", is left out instead.
+    // file is skipped, so that the bundle does not have it, if a bundle cannot
+    // hold its path, or if it is hidden: a segment of its path starts with ".".
     void add(const std::string& path, const Data& content);
+    // Each file add() skipped, and why, as {".DS_Store", "Hidden"}.
+    [[nodiscard]] const ReasonsByPath& skipped_files() const noexcept;
     // Stores the bundle of the files added, and names it. Throws
     // std::logic_error if it is over max_object_bytes even compressed.
     [[nodiscard]] storage::Identifier store_bundle() const;
-    [[nodiscard]] const LeftOut& left_out() const noexcept;
 
 private:
     storage::IDataSource::Ptr m_store;
@@ -41,7 +41,7 @@ private:
     // cppcheck-suppress uninitMemberVarNoCtor
     std::size_t m_max_object_bytes;
     std::map<EntryPath, Bundle::File> m_files;
-    LeftOut m_left_out;
+    ReasonsByPath m_skipped_files;
 };
 
 } // namespace bundle

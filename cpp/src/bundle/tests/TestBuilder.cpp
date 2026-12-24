@@ -94,17 +94,17 @@ Bundle::File file_at(const IDataSource& store, const Identifier& identifier,
     return *file;
 }
 
-// Whether a builder leaves the file at path out, giving reason among its why,
-// and stores nothing of it.
-bool left_out(const std::string& path, const std::string& reason) {
+// Whether a builder skips the file at path, giving reason among its why, and
+// stores nothing of it.
+bool skipped(const std::string& path, const std::string& reason) {
     const auto store = std::make_shared<MemorySource>();
     Builder builder(store, max_object_bytes);
 
     add_text(builder, path, hello);
 
-    const auto found = builder.left_out().find(path);
+    const auto found = builder.skipped_files().find(path);
 
-    return found != builder.left_out().end()
+    return found != builder.skipped_files().end()
            && found->second.find(reason) != std::string::npos
            && 0 == store->size()
            && builder.store_bundle().to_string() == empty_bundle;
@@ -121,7 +121,7 @@ TEST(BuilderTest, NamesWhatThePythonNodeDoes) {
     add_files(builder);
 
     EXPECT_EQ(builder.store_bundle().to_string(), files_bundle);
-    EXPECT_TRUE(builder.left_out().empty());
+    EXPECT_TRUE(builder.skipped_files().empty());
 }
 
 TEST(BuilderTest, CutsAFileIntoParts) {
@@ -192,20 +192,20 @@ TEST(BuilderTest, AFileAddedAgainIsReplaced) {
     EXPECT_EQ(file.parts(), Bundle::CasPaths{hello_part});
 }
 
-TEST(BuilderTest, PathsABundleCannotHoldAreLeftOut) {
-    EXPECT_TRUE(left_out("", "must not be empty"));
-    EXPECT_TRUE(left_out("/index.html", "start or end"));
-    EXPECT_TRUE(left_out("js//app.js", "repeat"));
-    EXPECT_TRUE(left_out("js/../app.js", "\"..\" segment"));
-    EXPECT_TRUE(left_out(std::string("nul\0", 4), "NUL"));
-    EXPECT_TRUE(left_out("\xFF.html", "not UTF-8"));
+TEST(BuilderTest, PathsABundleCannotHoldAreSkipped) {
+    EXPECT_TRUE(skipped("", "must not be empty"));
+    EXPECT_TRUE(skipped("/index.html", "start or end"));
+    EXPECT_TRUE(skipped("js//app.js", "repeat"));
+    EXPECT_TRUE(skipped("js/../app.js", "\"..\" segment"));
+    EXPECT_TRUE(skipped(std::string("nul\0", 4), "NUL"));
+    EXPECT_TRUE(skipped("\xFF.html", "not UTF-8"));
 }
 
-TEST(BuilderTest, HiddenFilesAreLeftOut) {
-    EXPECT_TRUE(left_out(".DS_Store", "Hidden"));
-    EXPECT_TRUE(left_out("js/.DS_Store", "Hidden"));
-    EXPECT_TRUE(left_out(".git/config", "Hidden"));
-    EXPECT_FALSE(left_out("js/app.min.js", ""));
+TEST(BuilderTest, HiddenFilesAreSkipped) {
+    EXPECT_TRUE(skipped(".DS_Store", "Hidden"));
+    EXPECT_TRUE(skipped("js/.DS_Store", "Hidden"));
+    EXPECT_TRUE(skipped(".git/config", "Hidden"));
+    EXPECT_FALSE(skipped("js/app.min.js", ""));
 }
 
 TEST(BuilderTest, ABundleTooLargeIsRefused) {
