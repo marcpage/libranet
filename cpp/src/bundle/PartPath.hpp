@@ -1,0 +1,41 @@
+#pragma once
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "storage/Identifier.hpp"
+
+namespace bundle {
+
+// A part stored encrypted, named with its key, as
+// "{algorithm}/{hash}/AES256-CBC[-IV:{hex}]/{key}" (BundleSpecification §7).
+// No error shows the key, which is what keeps the part unread.
+class PartPath {
+public:
+    using Data = std::vector<std::byte>;
+
+    // Throws std::invalid_argument, saying why, for text that is not one, as
+    // a part named without a key is not.
+    [[nodiscard]] static PartPath parse(std::string_view text);
+
+    // Of the ciphertext, not of what it holds.
+    [[nodiscard]] const storage::Identifier& identifier() const noexcept;
+    // Its hex in lower case, and with no IV when that is all zeros.
+    [[nodiscard]] std::string to_string() const;
+    // What the part holds, given the ciphertext identifier() names. Throws
+    // std::invalid_argument when ciphertext does not decrypt to what the key
+    // is the SHA-256 of, or to a zlib stream of it, or when that stream holds
+    // more than limit bytes.
+    [[nodiscard]] Data open(const Data& ciphertext, std::size_t limit) const;
+
+private:
+    storage::Identifier m_identifier;
+    Data m_vector;
+    Data m_key;
+
+    PartPath(storage::Identifier identifier, Data vector, Data key);
+};
+
+} // namespace bundle

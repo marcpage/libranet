@@ -1,0 +1,247 @@
+#include <gtest/gtest.h>
+#include <cstddef>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+
+#include "bundle/PartPath.hpp"
+#include "crypto/IEncryptKey.hpp"
+#include "storage/Identifier.hpp"
+#include "storage/Zlib.hpp"
+#include "types/Converter.hpp"
+
+using bundle::PartPath;
+using crypto::IEncryptKey;
+using storage::Identifier;
+using storage::Zlib;
+using types::Converter;
+
+namespace {
+
+// Enough for a test's part to decompress to.
+constexpr std::size_t enough = 1'024;
+
+// Parts the Python node encrypted, with its PartWriter: one encrypted as it
+// is, and one it compressed first; and the first again, with the IV its path
+// names, which the Python node reads but does not write.
+constexpr std::string_view part = "Libranet part";
+constexpr std::string_view part_id =
+    "sha256/21cbb1524905e47cc734e7e8ab1ebf63ea6ac07b59b9b07b89d5344960cff474";
+constexpr std::string_view part_key =
+    "3afe0bfa5fdff1803599686b07cad9f54fa1c642b5b68ccb871523ba01493318";
+constexpr std::string_view part_ciphertext = "1c2c100849fb709a2e58866687edbeda";
+constexpr std::string_view cipher = "AES256-CBC";
+
+constexpr std::string_view compressed_path =
+    "sha256/e043173f476d455119a9a04e3e83945deb04a8b9e404ababeed516fcd8f4a4a1/AES256-CBC/"
+    "762845040f05fb5feddae16e7ca992ea10bc7000dd0fdf3b96ac53aeb4595422";
+constexpr std::string_view compressed_ciphertext =
+    "11bc78e261812ea77fb147b8d70e6e1bd730d96361edf4d6fca5d75bdb6cc984";
+constexpr std::size_t compressed_part_size = 180;
+
+constexpr std::string_view vector_path =
+    "sha256/2a96d761f1b2ac17b45bf1f9523a7a15f3c3c03f2ed8daa3a6acafb06d09f0df/AES256-CBC-IV:"
+    "000102030405060708090a0b0c0d0e0f/"
+    "3afe0bfa5fdff1803599686b07cad9f54fa1c642b5b68ccb871523ba01493318";
+constexpr std::string_view vector_ciphertext = "3cf5891475cf5ac9c01bf81959dd338f";
+
+// The path that names the part's ciphertext, with named_cipher and key after it.
+std::string path_with(std::string_view named_cipher, std::string_view key = part_key) {
+    return std::string(part_id) + "/" + std::string(named_cipher) + "/" + std::string(key);
+}
+
+// The bytes that lowercase hex names.
+PartPath::Data bytes(std::string_view hex) {
+    constexpr std::size_t digits_per_byte = 2;
+    PartPath::Data data;
+
+    for (std::size_t start = 0; start < hex.size(); start += digits_per_byte) {
+        data.push_back(
+            static_cast<std::byte>(Converter::parse_hex(hex.substr(start, digits_per_byte))));
+    }
+
+    return data;
+}
+
+// The part, as text, that path names and ciphertext, in hex, holds.
+std::string opened(std::string_view path, std::string_view ciphertext) {
+    return Converter::text_of(PartPath::parse(path).open(bytes(ciphertext), enough));
+}
+
+// What encrypts to a part named with part_key, whatever it is.
+PartPath::Data encrypted(std::string_view plaintext) {
+    const auto key = IEncryptKey::Aes(bytes(part_key), IEncryptKey::AesMode::Cbc,
+                                      IEncryptKey::AesPadding::Pkcs7);
+
+    return key->encrypt(plaintext, {});
+}
+
+// text as a zlib stream, in text.
+std::string zlib_of(std::string_view text) {
+    return Converter::text_of(Zlib::compress(Converter::bytes_of(text), Zlib::max_level));
+}
+
+// Why PartPath::parse() turns down text as invalid, or nothing if it does
+// not.
+std::string refusal(std::string_view text) {
+    try {
+        (void)PartPath::parse(text);
+    } catch (const std::invalid_argument& error) {
+        return error.what();
+    }
+
+    return "";
+}
+
+// Whether PartPath::parse() turns down text, giving reason among its why, and
+// not showing the key.
+bool refused(std::string_view text, const std::string& reason) {
+    const auto why = refusal(text);
+
+    return why.find(reason) != std::string::npos
+           && why.find(part_key.substr(0, part_key.size() / 2)) == std::string::npos;
+}
+
+// Whether opening ciphertext as the part's path names it is refused, giving
+// reason among its why, and naming the part but not its key.
+bool not_opened(const PartPath::Data& ciphertext, const std::string& reason,
+                std::size_t limit = enough) {
+    try {
+        (void)PartPath::parse(path_with(cipher)).open(ciphertext, limit);
+    } catch (const std::invalid_argument& error) {
+        const std::string why = error.what();
+
+        return why.find(reason) != std::string::npos && why.find(part_id) != std::string::npos
+               && why.find(part_key) == std::string::npos;
+    }
+
+    return false;
+}
+
+} // namespace
+
+TEST(PartPathTest, NamesTheCiphertext) {
+    const auto path = PartPath::parse(path_with(cipher));
+
+    EXPECT_EQ(path.identifier().to_string(), part_id);
+    EXPECT_EQ(path.identifier().hash(), Identifier::of(bytes(part_ciphertext)).hash());
+    EXPECT_EQ(path.to_string(), path_with(cipher));
+}
+
+TEST(PartPathTest, MayNameAnIv) {
+    EXPECT_EQ(PartPath::parse(vector_path).to_string(), vector_path);
+}
+
+// It is what is used when none is named (BundleSpecification §7.1).
+TEST(PartPathTest, IvOfZerosIsLeftOut) {
+    const auto path = PartPath::parse(path_with("AES256-CBC-IV:00000000000000000000000000000000"));
+
+    EXPECT_EQ(path.to_string(), path_with(cipher));
+}
+
+TEST(PartPathTest, HexIsReadInEitherCase) {
+    const auto path = PartPath::parse(
+        "sha256/2A96D761F1B2AC17B45BF1F9523A7A15F3C3C03F2ED8DAA3A6ACAFB06D09F0DF/AES256-CBC-IV:"
+        "000102030405060708090A0B0C0D0E0F/"
+        "3AFE0BFA5FDFF1803599686B07CAD9F54FA1C642B5B68CCB871523BA01493318");
+
+    EXPECT_EQ(path.to_string(), vector_path);
+}
+
+TEST(PartPathTest, OtherNumbersOfSegmentsAreRefused) {
+    const std::string reason = "algorithm, hash, cipher, and key";
+    const auto path = path_with(cipher);
+
+    EXPECT_TRUE(refused("", reason));
+    EXPECT_TRUE(refused(part_id, reason));
+    EXPECT_TRUE(refused(path.substr(0, path.rfind('/')), reason));
+    EXPECT_TRUE(refused("/" + path, reason));
+    EXPECT_TRUE(refused(path + "/", reason));
+    EXPECT_TRUE(refused(path + "/extra", reason));
+}
+
+TEST(PartPathTest, BadIdentifierIsRefused) {
+    const auto path = path_with(cipher);
+    const auto hash = path.find('/');
+
+    EXPECT_TRUE(refused("blake3" + path.substr(hash), "unsupported algorithm"));
+    EXPECT_TRUE(refused(path.substr(hash), "unsupported algorithm"));
+    EXPECT_TRUE(refused("sha256/zz" + path.substr(part_id.size()), "hash is not hex"));
+}
+
+TEST(PartPathTest, OtherCiphersAreRefused) {
+    const std::string reason = "cipher must be AES256-CBC";
+
+    EXPECT_TRUE(refused(path_with(""), reason));
+    EXPECT_TRUE(refused(path_with("DES-CBC"), reason));
+    EXPECT_TRUE(refused(path_with("aes256-cbc"), reason));
+    EXPECT_TRUE(refused(path_with("AES256-CBC-"), reason));
+    EXPECT_TRUE(refused(path_with("AES256-CBC-iv:000102030405060708090a0b0c0d0e0f"), reason));
+    EXPECT_TRUE(refused(path_with(part_key, "AES256-CBC"), reason));
+}
+
+TEST(PartPathTest, BadIvIsRefused) {
+    const std::string reason = "IV must be 16 bytes in hex";
+
+    EXPECT_TRUE(refused(path_with("AES256-CBC-IV:"), reason));
+    EXPECT_TRUE(refused(path_with("AES256-CBC-IV:00"), reason));
+    EXPECT_TRUE(refused(path_with("AES256-CBC-IV:000102030405060708090a0b0c0d0e0f00"), reason));
+    EXPECT_TRUE(refused(path_with("AES256-CBC-IV:000102030405060708090a0b0c0d0e0z"), reason));
+}
+
+TEST(PartPathTest, BadKeyIsRefused) {
+    const std::string reason = "key must be 32 bytes in hex";
+    const auto shorter = std::string(part_key.substr(0, part_key.size() - 1));
+
+    EXPECT_TRUE(refused(path_with(cipher, ""), reason));
+    EXPECT_TRUE(refused(path_with(cipher, shorter), reason));
+    EXPECT_TRUE(refused(path_with(cipher, shorter + "z"), reason));
+    EXPECT_TRUE(refused(path_with(cipher, shorter + "800"), reason));
+}
+
+TEST(PartPathTest, OpensAPart) {
+    EXPECT_EQ(opened(path_with(cipher), part_ciphertext), part);
+}
+
+TEST(PartPathTest, OpensAPartWithTheIvItNames) {
+    EXPECT_EQ(opened(vector_path, vector_ciphertext), part);
+}
+
+TEST(PartPathTest, OpensACompressedPart) {
+    std::string expected;
+
+    while (expected.size() < compressed_part_size) {
+        expected += "Libranet ";
+    }
+
+    EXPECT_EQ(opened(compressed_path, compressed_ciphertext), expected);
+}
+
+TEST(PartPathTest, PartIsDecompressedOnlyWithinTheLimit) {
+    const auto path = PartPath::parse(compressed_path);
+    const auto ciphertext = bytes(compressed_ciphertext);
+
+    EXPECT_EQ(path.open(ciphertext, compressed_part_size).size(), 180);
+    EXPECT_THROW((void)path.open(ciphertext, compressed_part_size - 1), std::invalid_argument);
+}
+
+TEST(PartPathTest, WhatDoesNotDecryptIsRefused) {
+    const std::string reason = "does not decrypt under its key";
+    auto cut = bytes(part_ciphertext);
+
+    cut.pop_back();
+
+    EXPECT_TRUE(not_opened({}, reason));
+    EXPECT_TRUE(not_opened(cut, reason));
+    // Encrypted under another key.
+    EXPECT_TRUE(not_opened(bytes(compressed_ciphertext), reason));
+}
+
+TEST(PartPathTest, WhatTheKeyDoesNotNameIsRefused) {
+    const std::string reason = "does not hold what its key names";
+
+    EXPECT_TRUE(not_opened(encrypted("neither the part nor a stream of it"), reason));
+    EXPECT_TRUE(not_opened(encrypted(zlib_of("another part")), reason));
+    EXPECT_TRUE(not_opened(encrypted(zlib_of(part) + "more"), reason));
+    EXPECT_TRUE(not_opened(encrypted(zlib_of(part)), "over 12 bytes", part.size() - 1));
+}
