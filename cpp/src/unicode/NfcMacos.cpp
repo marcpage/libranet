@@ -6,7 +6,9 @@
 #include <string>
 #include <string_view>
 
-#include <CoreFoundation/CoreFoundation.h>
+#include <CoreFoundation/CFBase.h>
+#include <CoreFoundation/CFData.h>
+#include <CoreFoundation/CFString.h>
 
 #include "crypto/CFBytes.hpp"
 #include "crypto/CFObject.hpp"
