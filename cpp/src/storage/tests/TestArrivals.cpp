@@ -62,8 +62,8 @@ void post_stored(const Identifier& identifier) {
 // Whether identifier's content arrives, waited for from a thread of its own.
 // waiting is told once no arrival can be missed.
 future<bool> await_on(Arrivals& arrivals, const Identifier& identifier, promise<void>& waiting) {
-    return async(launch::async, [&arrivals, identifier, &waiting] {
-        return arrivals.await(identifier, Clock::now() + patience, [&waiting] {
+    return async(launch::async, [&arrivals, awaited = identifier, &waiting] {
+        return arrivals.await(awaited, Clock::now() + patience, [&waiting] {
             waiting.set_value();
             return false;
         });
