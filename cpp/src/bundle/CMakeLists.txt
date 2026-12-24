@@ -1,4 +1,5 @@
 add_library(libranet_bundle STATIC
+    EntryPath.cpp
     PartPath.cpp
 )
 add_library(libranet::bundle ALIAS libranet_bundle)
@@ -13,6 +14,7 @@ target_link_libraries(libranet_bundle
 
 if(BUILD_TESTING)
     add_executable(bundle_tests
+        tests/TestEntryPath.cpp
         tests/TestPartPath.cpp
     )
     target_link_libraries(bundle_tests PRIVATE libranet::bundle GTest::gtest_main)
@@ -20,5 +22,6 @@ if(BUILD_TESTING)
 endif()
 
 if(LIBRANET_FUZZERS)
+    libranet_add_fuzzer(entry_path_fuzzer fuzz/FuzzEntryPath.cpp libranet::bundle)
     libranet_add_fuzzer(part_path_fuzzer fuzz/FuzzPartPath.cpp libranet::bundle)
 endif()
