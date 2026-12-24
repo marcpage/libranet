@@ -201,16 +201,22 @@ protected:
         return {file, span, m_store, m_arrivals, impatient()};
     }
 
-    // Whether no reader can be made of span of file, or of all of it.
-    [[nodiscard]] bool refused(const Bundle::File& file, const optional<Span>& span = nullopt,
-                               const Settings& settings = impatient()) {
+    // Why no reader can be made of span of file, or of all of it, or nothing if
+    // one can.
+    [[nodiscard]] string refusal(const Bundle::File& file, const optional<Span>& span = nullopt,
+                                 const Settings& settings = impatient()) {
         try {
             const FileReader made(file, span, m_store, m_arrivals, settings);
-        } catch (const std::invalid_argument&) {
-            return true;
+        } catch (const std::invalid_argument& error) {
+            return error.what();
         }
 
-        return false;
+        return "";
+    }
+
+    [[nodiscard]] bool refused(const Bundle::File& file, const optional<Span>& span = nullopt,
+                               const Settings& settings = impatient()) {
+        return !refusal(file, span, settings).empty();
     }
 
     [[nodiscard]] const IDataSource::Ptr& source() const noexcept {
@@ -328,11 +334,24 @@ TEST_F(BundleFileReaderTest, PartsMayBeStoredCompressedOrEncrypted) {
 
 TEST_F(BundleFileReaderTest, WhatTheNodeCannotReadIsRefused) {
     const auto path = id_of(first).to_string();
-    const Bundle::Metadata other_hash{nullopt, Bundle::WholeHash{"other", "00"}, nullopt};
+    const Bundle::Metadata other_hash{nullopt, Bundle::WholeHash{"sha256", "00"}, nullopt};
 
     EXPECT_TRUE(refused(Bundle::File({"other/00"}, nullopt, {})));
     EXPECT_TRUE(refused(Bundle::File({path + "/AES256-CBC"}, nullopt, {})));
     EXPECT_TRUE(refused(Bundle::File({path}, nullopt, other_hash)));
+}
+
+// By the reader itself, whatever algorithms an identifier may have, so that no
+// file is checked with another algorithm's hasher.
+TEST_F(BundleFileReaderTest, HashUnderAnAlgorithmWithNoHasherIsRefused) {
+    auto metadata = metadata_of(first);
+
+    ASSERT_TRUE(metadata.whole_hash.has_value());
+    metadata.whole_hash->algorithm = "sha512";
+
+    const Bundle::File file(paths_of({first}), nullopt, metadata);
+
+    EXPECT_NE(refusal(file).find("cannot check: sha512"), string::npos);
 }
 
 TEST_F(BundleFileReaderTest, SettingsAndStoreAreChecked) {

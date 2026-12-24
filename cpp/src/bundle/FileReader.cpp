@@ -9,6 +9,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "Bundle.hpp"
@@ -34,6 +35,7 @@ using std::ptrdiff_t;
 using std::runtime_error;
 using std::size_t;
 using std::string;
+using std::string_view;
 using std::uint64_t;
 using storage::Arrivals;
 using storage::DataNotFound;
@@ -96,6 +98,19 @@ void check_span(const Bundle::File& file, const FileReader::Span& span) {
     }
 }
 
+// What makes hashes under algorithm. Throws invalid_argument for one there is
+// no hasher for, rather than check a file with another's.
+IHasher::Ptr hasher_of(const string& algorithm) {
+    constexpr string_view sha256 = "sha256";
+
+    if (sha256 == algorithm) {
+        return IHasher::Sha256();
+    }
+
+    throw invalid_argument("A file's hash is under an algorithm the node cannot check: "
+                           + algorithm);
+}
+
 // What the part body is stored as holds, decrypted if it is encrypted. Throws
 // invalid_argument when body is not what identifier names, or the part is not
 // what its key names, or holds more than limit bytes.
@@ -142,9 +157,8 @@ FileReader::FileReader(const Bundle::File& file, const optional<Span>& span,
     const auto& whole_hash = file.metadata().whole_hash;
 
     if (m_is_whole && whole_hash) {
-        // SHA-256 is the only algorithm an identifier may have.
+        m_hasher = hasher_of(whole_hash->algorithm);
         m_whole_hash = Identifier(whole_hash->algorithm, whole_hash->hash).hash();
-        m_hasher = IHasher::Sha256();
     }
 
     if (m_is_whole && m_pieces.empty()) {
