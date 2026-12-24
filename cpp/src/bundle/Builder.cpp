@@ -93,16 +93,14 @@ Identifier store_object(const Data& content, const IDataSource& store, size_t ma
 Bundle::File store_file(const Data& content, const IDataSource& store, size_t max_object_bytes) {
     Bundle::CasPaths parts;
     Bundle::Sizes sizes;
-    auto rest = content.begin();
 
-    while (rest < content.end()) {
-        const auto left = static_cast<size_t>(std::distance(rest, content.end()));
-        const auto size = std::min(left, max_object_bytes);
-        const auto part_end = std::next(rest, static_cast<Data::difference_type>(size));
+    for (size_t offset = 0; offset < content.size(); offset += max_object_bytes) {
+        const auto size = std::min(content.size() - offset, max_object_bytes);
+        const auto begin = std::next(content.begin(), static_cast<Data::difference_type>(offset));
+        const auto end = std::next(begin, static_cast<Data::difference_type>(size));
 
-        parts.push_back(store_object(Data(rest, part_end), store, max_object_bytes).to_string());
+        parts.push_back(store_object(Data(begin, end), store, max_object_bytes).to_string());
         sizes.push_back(size);
-        rest = part_end;
     }
 
     const auto whole = Identifier::of(content);
