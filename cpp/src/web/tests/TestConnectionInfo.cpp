@@ -1,11 +1,18 @@
 #include <gtest/gtest.h>
+#include <cstddef>
+#include <memory>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
+#include "io/IReader.hpp"
 #include "net/Address.hpp"
 #include "storage/Identifier.hpp"
 #include "web/ConnectionInfo.hpp"
 
+using io::IReader;
 using net::Address;
 using storage::Identifier;
 using web::ConnectionInfo;
@@ -41,6 +48,15 @@ std::string node_of(const ConnectionInfo& connection) {
 
     return node.has_value() ? node->to_string() : "";
 }
+
+// A reader of nothing.
+class EmptyReader final : public IReader {
+public:
+    [[nodiscard]] std::optional<std::size_t> read_some(std::byte* /*data*/,
+                                                       std::size_t /*size*/) override {
+        return std::nullopt;
+    }
+};
 
 } // namespace
 
@@ -96,4 +112,34 @@ TEST(ConnectionInfoTest, StaysOpenUntilClosedAfterTheAnswer) {
 
     connection.close_after_answer();
     EXPECT_TRUE(connection.is_closing());
+}
+
+// The body given last is the one sent, and is held only until it is taken.
+TEST(ConnectionInfoTest, HoldsABodyUntilItIsTaken) {
+    constexpr std::size_t length = 5;
+    auto connection = from_remote();
+    auto reader = std::make_unique<EmptyReader>();
+    const auto* const given = reader.get();
+
+    EXPECT_FALSE(connection.take_body().has_value());
+
+    connection.send_body(std::make_unique<EmptyReader>(), 1);
+    connection.send_body(std::move(reader), length);
+
+    const auto body = connection.take_body();
+
+    ASSERT_TRUE(body.has_value());
+    // The check does not follow ASSERT_TRUE.
+    // NOLINTBEGIN(bugprone-unchecked-optional-access)
+    EXPECT_EQ(body->reader.get(), given);
+    EXPECT_EQ(body->length, length);
+    // NOLINTEND(bugprone-unchecked-optional-access)
+    EXPECT_FALSE(connection.take_body().has_value());
+}
+
+TEST(ConnectionInfoTest, BodyWithoutAReaderIsRefused) {
+    auto connection = from_remote();
+
+    EXPECT_THROW(connection.send_body(nullptr, 1), std::invalid_argument);
+    EXPECT_FALSE(connection.take_body().has_value());
 }

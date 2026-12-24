@@ -26,6 +26,7 @@
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
 #include "io/BufferedReader.hpp"
+#include "io/IReader.hpp"
 #include "io/MeteredReader.hpp"
 #include "io/SocketReader.hpp"
 #include "logger/Logger.hpp"
@@ -40,6 +41,7 @@ using http::Request;
 using http::Response;
 using http::ResponseCode;
 using io::BufferedReader;
+using io::IReader;
 using io::LimitExceeded;
 using io::MeteredReader;
 using io::SocketReader;
@@ -66,6 +68,7 @@ using std::unordered_map;
 using std::vector;
 using types::Converter;
 using types::decimal_digits;
+using types::piece_size;
 using web::ConnectionInfo;
 using web::Server;
 using Status = http::ResponseCode::Status;
@@ -75,6 +78,8 @@ namespace {
 using Handlers = unordered_map<string, Server::RequestHandler>;
 // Header names, each with its value.
 using HeaderValues = vector<pair<string, string>>;
+// A body read as it is sent, or nothing for the response's own.
+using ReadBody = optional<ConnectionInfo::Body>;
 
 // The header that names the request an answer answers.
 constexpr auto request_path_header = "X-Request-Path";
@@ -321,11 +326,16 @@ bool is_bodiless(const ResponseCode& code) {
     return code.is_informational() || code == Status::NoContent || code == Status::NotModified;
 }
 
-// Readies the response to be sent: naming its request, giving its body's
-// length, saying whether the connection closes, and dropping its body when
-// none is sent. The answer to a HEAD gives the length its handler's body
-// has, as a GET's would.
-void make_ready(Response& response, const Received& received, bool closing) {
+// The length of the body to send: read_body's, or else the response's own.
+size_t body_size(const Response& response, const ReadBody& read_body) {
+    return read_body.has_value() ? read_body->length : response.body().size();
+}
+
+// Readies the response to be sent: naming its request, giving the length of
+// its body, or of read_body in its place, saying whether the connection
+// closes, and dropping both when none is sent. The answer to a HEAD gives the
+// length its handler's body has, as a GET's would.
+void make_ready(Response& response, ReadBody& read_body, const Received& received, bool closing) {
     auto& headers = response.headers();
 
     if (received.line_read) {
@@ -339,24 +349,30 @@ void make_ready(Response& response, const Received& received, bool closing) {
     if (is_bodiless(response.code())) {
         headers.remove("Content-Length");
         response.set_body("");
+        read_body.reset();
         return;
     }
 
-    headers.set("Content-Length", std::to_string(response.body().size()));
+    if (read_body.has_value()) {
+        response.set_body("");
+    }
+
+    headers.set("Content-Length", std::to_string(body_size(response, read_body)));
 
     if ("HEAD" == received.request.method()) {
         response.set_body("");
+        read_body.reset();
     }
 }
 
 // Logs the answer, ready to send, to the request received on connection: its
 // method and target, where its line was read, who asked, and the answer's
 // status and length.
-void log_answer(const Received& received, const Response& response,
+void log_answer(const Received& received, const Response& response, const ReadBody& read_body,
                 const ConnectionInfo& connection) {
     const auto from = connection.remote_address().to_string() + ":";
     const auto status = std::to_string(response.status_code()) + ",";
-    const auto bytes = response.body().size();
+    const auto bytes = body_size(response, read_body);
 
     if (received.line_read) {
         lInfo << "Answered" << received.request.method() << received.request.uri() << "from"
@@ -386,8 +402,8 @@ Address wake_address(const ISocket::Ptr& listener) {
     return bound;
 }
 
-// A handler that throws is answered with an Internal Server Error, and
-// logged, and the server goes on to the next request.
+// A handler that throws is answered with an Internal Server Error, in place of
+// any body it gave, and logged, and the server goes on to the next request.
 void respond(const Server::RequestHandler& handler, const Request& request, Response& response,
              ConnectionInfo& connection) {
     try {
@@ -396,6 +412,7 @@ void respond(const Server::RequestHandler& handler, const Request& request, Resp
         lErr << "Could not answer" << request.method() << request.uri() << "from"
              << connection.remote_address().to_string() + ":" << error.what();
         response = Response();
+        (void)connection.take_body();
         Problem(ResponseCode::Status::InternalServerError, "The request could not be answered.")
             .answer(response);
     }
@@ -443,6 +460,42 @@ Server::RequestHandler handler_for(const Handlers& handlers, string_view uri) {
     return best_handler;
 }
 
+// The next piece of a body read as it is sent, of at most size bytes, or
+// nothing if the reader ends or throws, which is logged.
+string next_piece(IReader& reader, size_t size) {
+    Converter::Bytes piece(size);
+
+    try {
+        piece.resize(reader.read_some(piece.data(), size).value_or(0));
+    } catch (const exception& error) {
+        lWarn << "Could not read the body of an answer:" << error.what();
+        return {};
+    }
+
+    return Converter::text_of(piece);
+}
+
+// Sends the client the body, as it reads it. Returns whether it sent it all:
+// the reader may fail first.
+bool send_body(ISocket& client, const ConnectionInfo::Body& body) {
+    size_t sent = 0;
+
+    while (sent < body.length) {
+        const auto piece = next_piece(*body.reader, std::min(piece_size, body.length - sent));
+
+        if (piece.empty()) {
+            lWarn << "Ended an answer after" << sent << "of the" << body.length
+                  << "bytes of its body";
+            return false;
+        }
+
+        client.send_all(piece);
+        sent += piece.size();
+    }
+
+    return true;
+}
+
 // Reads the next request on the connection, from the reader, within limits,
 // and answers it with the handler in handlers that has it, carrying each of
 // every_answer. Returns whether the connection stays open for another.
@@ -471,10 +524,18 @@ bool answer_next(const Server::Limits& limits, const Handlers& handlers,
     }
 
     const auto closing = closes(*received, response, connection);
+    auto read_body = connection.take_body();
 
-    make_ready(response, *received, closing);
-    log_answer(*received, response, connection);
+    make_ready(response, read_body, *received, closing);
+    log_answer(*received, response, read_body, connection);
     client.send_all(response.to_string());
+
+    // A body cut short leaves the client waiting for the rest, so the
+    // connection closes (HTTP API §13.2).
+    if (read_body.has_value() && !send_body(client, *read_body)) {
+        return false;
+    }
+
     return !closing;
 }
 

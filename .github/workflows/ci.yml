@@ -25,6 +25,8 @@ jobs:
   # a run started by hand, and a push that cannot be compared run everything.
   # Python is built from its own directory, the applications and seed list it
   # packages, and the workspace files at the top; C++ only from its own.
+  # Markdown is built by neither, wherever it is. A renamed file counts under
+  # both its names, so that code renamed to Markdown is still a change to code.
   changes:
     name: What changed
     runs-on: ubuntu-latest
@@ -64,12 +66,14 @@ jobs:
               ;;
           esac
 
-          changed=$(git diff --name-only "$base" HEAD) || everything
+          changed=$(git diff --name-only --no-renames "$base" HEAD) || everything
           printf '%s\n' "$changed"
 
           if grep -q '^\.github/workflows/' <<< "$changed"; then
             everything
           fi
+
+          changed=$(grep -v '\.md$' <<< "$changed") || true
 
           python=false
           cpp=false
