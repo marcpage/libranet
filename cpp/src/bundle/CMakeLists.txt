@@ -1,7 +1,9 @@
 add_library(libranet_bundle STATIC
+    Builder.cpp
     Bundle.cpp
     EntryPath.cpp
     FileReader.cpp
+    Layers.cpp
     PartPath.cpp
 )
 add_library(libranet::bundle ALIAS libranet_bundle)
@@ -18,9 +20,11 @@ target_link_libraries(libranet_bundle
 
 if(BUILD_TESTING)
     add_executable(bundle_tests
+        tests/TestBuilder.cpp
         tests/TestBundle.cpp
         tests/TestEntryPath.cpp
         tests/TestFileReader.cpp
+        tests/TestLayers.cpp
         tests/TestPartPath.cpp
     )
     target_link_libraries(bundle_tests PRIVATE libranet::bundle GTest::gtest_main)
