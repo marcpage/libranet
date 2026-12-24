@@ -28,6 +28,7 @@ if(BUILD_TESTING)
         tests/TestHashPrefix.cpp
         tests/TestIdentifier.cpp
         tests/TestManager.cpp
+        tests/TestMemorySource.cpp
         tests/TestSearchAnswered.cpp
         tests/TestSearchAnswers.cpp
         tests/TestZlib.cpp
