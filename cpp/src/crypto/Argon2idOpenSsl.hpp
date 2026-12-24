@@ -38,6 +38,8 @@ public:
     [[nodiscard]] std::string hash_password(std::string_view password) const override;
     [[nodiscard]] bool verify_password(std::string_view password,
                                        std::string_view hash) const override;
+    // Throws OpenSslError for a salt under 8 bytes, the least Argon2 takes.
+    [[nodiscard]] Data derive_key(std::string_view password, const Data& salt) const override;
 
     ~Argon2idOpenSsl() override = default;
     Argon2idOpenSsl(Argon2idOpenSsl&&) noexcept = default;
@@ -47,8 +49,6 @@ public:
     Argon2idOpenSsl& operator=(const Argon2idOpenSsl&) = delete;
 
 private:
-    using Data = std::vector<std::byte>;
-
     // What a hash is made with, besides the password.
     struct Parameters {
         std::uint32_t memory_cost_kib = 0;
@@ -121,6 +121,12 @@ inline bool Argon2idOpenSsl::verify_password(std::string_view password,
     const auto encoded = PhcString::parse(hash);
 
     return encoded && encoded->matches(password);
+}
+
+inline Argon2idOpenSsl::Data Argon2idOpenSsl::derive_key(std::string_view password,
+                                                         const Data& salt) const {
+    return _derive(password, {m_memory_cost_kib, m_iterations, m_parallelism, salt},
+                   m_hash_length);
 }
 
 inline Argon2idOpenSsl::Data Argon2idOpenSsl::_derive(std::string_view password,
