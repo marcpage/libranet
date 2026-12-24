@@ -1,6 +1,7 @@
 find_package(ZLIB REQUIRED)
 
 add_library(libranet_storage STATIC
+    Arrivals.cpp
     Manager.cpp
     SearchAnswers.cpp
     Zlib.cpp
@@ -12,6 +13,7 @@ target_link_libraries(libranet_storage
         libranet::crypto
         libranet::io
         libranet::logger
+        libranet::msg
         libranet::types
     PRIVATE
         ZLIB::ZLIB
@@ -20,6 +22,7 @@ target_compile_definitions(libranet_storage PRIVATE ZLIB_CONST)
 
 if(BUILD_TESTING)
     add_executable(storage_tests
+        tests/TestArrivals.cpp
         tests/TestDataDeleted.cpp
         tests/TestDataDir.cpp
         tests/TestDataNotFound.cpp
