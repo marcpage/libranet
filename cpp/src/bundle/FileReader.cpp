@@ -71,7 +71,9 @@ optional<PartPath> encrypted_part(const string& path) {
 
 // How many bytes the file holds, where it records it.
 optional<uint64_t> size_of(const Bundle::File& file) {
-    if (const auto& sizes = file.sizes(); sizes) {
+    const auto& sizes = file.sizes();
+
+    if (sizes) {
         return std::accumulate(sizes->begin(), sizes->end(), uint64_t{0});
     }
 
@@ -129,13 +131,17 @@ FileReader::FileReader(const Bundle::File& file, const optional<Span>& span,
         m_size = span->stop - span->start;
     }
 
-    if (const auto& sizes = file.sizes(); sizes) {
+    const auto& sizes = file.sizes();
+
+    if (sizes) {
         _add_pieces(file, *sizes, span.value_or(Span{0, m_size.value_or(0)}));
     } else {
         _add_pieces(file);
     }
 
-    if (const auto& whole_hash = file.metadata().whole_hash; m_is_whole && whole_hash) {
+    const auto& whole_hash = file.metadata().whole_hash;
+
+    if (m_is_whole && whole_hash) {
         // SHA-256 is the only algorithm an identifier may have.
         m_whole_hash = Identifier(whole_hash->algorithm, whole_hash->hash).hash();
         m_hasher = IHasher::Sha256();
