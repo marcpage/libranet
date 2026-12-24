@@ -344,12 +344,8 @@ TEST_F(BundleFileReaderTest, WhatTheNodeCannotReadIsRefused) {
 // By the reader itself, whatever algorithms an identifier may have, so that no
 // file is checked with another algorithm's hasher.
 TEST_F(BundleFileReaderTest, HashUnderAnAlgorithmWithNoHasherIsRefused) {
-    auto metadata = metadata_of(first);
-
-    ASSERT_TRUE(metadata.whole_hash.has_value());
-    metadata.whole_hash->algorithm = "sha512";
-
-    const Bundle::File file(paths_of({first}), nullopt, metadata);
+    const Bundle::WholeHash whole_hash{"sha512", id_of(first).hash()};
+    const Bundle::File file(paths_of({first}), nullopt, {nullopt, whole_hash, nullopt});
 
     EXPECT_NE(refusal(file).find("cannot check: sha512"), string::npos);
 }
