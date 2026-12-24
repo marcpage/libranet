@@ -667,6 +667,24 @@ counts blank lines and comments with the code, so it is not set to.
 branches and loops, and how deeply, which a short function can still
 overdo.
 
+### 6.9 One Statement at a Time
+
+An `if` does not hold a statement before its condition, as C++17 lets it. The
+two are read more easily as two:
+
+```cpp
+// Not: if (const auto& sizes = file.sizes(); sizes) {
+const auto& sizes = file.sizes();
+
+if (sizes) {
+    check(*sizes);
+}
+```
+
+A `switch` is held to this too. A declaration that is itself the condition is
+one statement, and is used where the value is needed only if there is one, as
+in §10.2.
+
 ## 7. Constants
 
 ```cpp
