@@ -325,6 +325,45 @@ TEST(JsonTest, EscapesWritten) {
     EXPECT_EQ(text.dump(), R"("\"\\\b\f\n\r\t/")");
 }
 
+// Each expected text is what Python's json.dumps writes.
+TEST(JsonTest, AsciiEscapesWritten) {
+    // The first and last characters of each length in UTF-8, and those on
+    // either side of the surrogates.
+    EXPECT_EQ(Json("~\x7f").dump_ascii(), R"("~\u007f")");
+    EXPECT_EQ(Json("\xc2\x80\xdf\xbf").dump_ascii(), R"("\u0080\u07ff")");
+    EXPECT_EQ(Json("\xe0\xa0\x80\xef\xbf\xbf").dump_ascii(), R"("\u0800\uffff")");
+    EXPECT_EQ(Json("\xed\x9f\xbf\xee\x80\x80").dump_ascii(), R"("\ud7ff\ue000")");
+    EXPECT_EQ(Json("\xf0\x90\x80\x80\xf4\x8f\xbf\xbf").dump_ascii(),
+              R"("\ud800\udc00\udbff\udfff")");
+    EXPECT_EQ(Json("\xf0\x9f\x98\x80").dump_ascii(), R"("\ud83d\ude00")");
+    // What dump() escapes is escaped once.
+    EXPECT_EQ(Json("\"\\\n\x01/").dump_ascii(), R"("\"\\\n\u0001/")");
+}
+
+TEST(JsonTest, AsciiKeysAndNestedStrings) {
+    const Json list(Json::Array{Json("\xe2\x82\xac"), Json(1)});
+    const Json value(Json::Object{{"caf\xc3\xa9", list}});
+
+    EXPECT_EQ(value.dump_ascii(), R"({"caf\u00e9":["\u20ac",1]})");
+    EXPECT_EQ(value.dump_ascii(2), "{\n"
+                                   "  \"caf\\u00e9\": [\n"
+                                   "    \"\\u20ac\",\n"
+                                   "    1\n"
+                                   "  ]\n"
+                                   "}");
+    EXPECT_EQ(Json::parse(value.dump_ascii()), value);
+    // dump() still writes each character as it is.
+    EXPECT_EQ(value.dump(), "{\"caf\xc3\xa9\":[\"\xe2\x82\xac\",1]}");
+}
+
+TEST(JsonTest, AsciiNeedsUtf8) {
+    const Json stray_byte("\xff");
+    const Json cut_short("\xe2\x82");
+
+    EXPECT_THROW((void)stray_byte.dump_ascii(), std::domain_error);
+    EXPECT_THROW((void)cut_short.dump_ascii(), std::domain_error);
+}
+
 // An escape JSON does not name is read as the character escaped.
 TEST(JsonTest, EscapesRead) {
     EXPECT_EQ(Json::parse(R"("\"\\\/\b\f\n\r\t")").string(), "\"\\/\b\f\n\r\t");
