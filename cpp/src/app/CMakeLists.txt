@@ -18,6 +18,7 @@ endforeach()
 configure_file(ShippedFiles.cpp.in ShippedFiles.cpp @ONLY)
 
 add_library(libranet_app STATIC
+    Registry.cpp
     Shipped.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/ShippedFiles.cpp
     Store.cpp
@@ -37,6 +38,7 @@ target_link_libraries(libranet_app
 
 if(BUILD_TESTING)
     add_executable(app_tests
+        tests/TestRegistry.cpp
         tests/TestShipped.cpp
         tests/TestStore.cpp
     )
