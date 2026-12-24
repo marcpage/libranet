@@ -8,6 +8,7 @@ target_link_libraries(libranet_http PUBLIC libranet::crypto libranet::io librane
 if(BUILD_TESTING)
     add_executable(http_tests
         tests/TestBasicCredentials.cpp
+        tests/TestByteRange.cpp
         tests/TestHeaders.cpp
         tests/TestMediaTypes.cpp
         tests/TestProblem.cpp
@@ -24,6 +25,7 @@ endif()
 
 if(LIBRANET_FUZZERS)
     libranet_add_fuzzer(basic_credentials_fuzzer fuzz/FuzzBasicCredentials.cpp libranet::http)
+    libranet_add_fuzzer(byte_range_fuzzer fuzz/FuzzByteRange.cpp libranet::http)
     libranet_add_fuzzer(headers_fuzzer fuzz/FuzzHeaders.cpp libranet::http)
     libranet_add_fuzzer(query_fuzzer fuzz/FuzzQuery.cpp libranet::http)
     libranet_add_fuzzer(request_fuzzer fuzz/FuzzRequest.cpp libranet::http)
