@@ -125,7 +125,7 @@ Bundle::File file_of(const vector<string_view>& parts) {
 Settings impatient() {
     Settings settings;
 
-    settings.part_wait = brief;
+    settings.part_wait_ms = brief;
     return settings;
 }
 
@@ -340,8 +340,8 @@ TEST_F(BundleFileReaderTest, SettingsAndStoreAreChecked) {
     auto no_wait = impatient();
     auto no_retry = impatient();
 
-    no_wait.part_wait = -1ms;
-    no_retry.retry_after = -1ms;
+    no_wait.part_wait_ms = -1ms;
+    no_retry.retry_after_ms = -1ms;
 
     EXPECT_TRUE(refused(file, nullopt, no_wait));
     EXPECT_TRUE(refused(file, nullopt, no_retry));
@@ -467,8 +467,8 @@ TEST_F(BundleFileReaderTest, PartIsReadAsItArrives) {
     Channel lacked(DataNotFound::name);
     Settings settings;
 
-    settings.part_wait = patience;
-    settings.retry_after = patience;
+    settings.part_wait_ms = patience;
+    settings.retry_after_ms = patience;
     settings.read_ahead_parts = 0;
     store(first);
 
@@ -487,9 +487,9 @@ TEST_F(BundleFileReaderTest, PartStillLackedIsAskedForAgain) {
     Channel lacked(DataNotFound::name);
     Settings settings;
 
-    settings.part_wait = patience;
+    settings.part_wait_ms = patience;
     // Taken as the least it may be, rather than asked for without rest.
-    settings.retry_after = 0ms;
+    settings.retry_after_ms = 0ms;
 
     auto reader = reader_of(file_of({first}), settings);
     const auto start = Clock::now();

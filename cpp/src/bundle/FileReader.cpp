@@ -46,17 +46,17 @@ namespace {
 using Data = IDataSource::Data;
 
 // So that a node set to ask again at once does not ask without rest.
-constexpr FileReader::Milliseconds shortest_retry(250);
+constexpr FileReader::Milliseconds shortest_retry_ms(250);
 
 // settings, asking again no sooner than it may. Throws invalid_argument for a
 // negative time.
 FileReader::Settings usable(FileReader::Settings settings) {
-    if (settings.part_wait.count() < 0 || settings.retry_after.count() < 0) {
+    if (settings.part_wait_ms.count() < 0 || settings.retry_after_ms.count() < 0) {
         throw invalid_argument("The time to wait for a part, and to ask again for it, "
                                "must not be negative");
     }
 
-    settings.retry_after = std::max(settings.retry_after, shortest_retry);
+    settings.retry_after_ms = std::max(settings.retry_after_ms, shortest_retry_ms);
     return settings;
 }
 
@@ -166,7 +166,7 @@ optional<size_t> FileReader::read_some(byte* data, size_t size) {
             return nullopt;
         }
 
-        if (!_next_part(Clock::now() + m_settings.part_wait)) {
+        if (!_next_part(Clock::now() + m_settings.part_wait_ms)) {
             throw runtime_error("A part did not come in time: "
                                 + m_pieces.at(m_next).identifier.to_string());
         }
@@ -309,7 +309,7 @@ FileReader::Clock::time_point FileReader::_ask(const Identifier& identifier) {
     auto& ask_again = m_ask_again.try_emplace(identifier.to_string(), now).first->second;
 
     if (now >= ask_again) {
-        ask_again = now + m_settings.retry_after;
+        ask_again = now + m_settings.retry_after_ms;
         Channel::post(DataNotFound::name, DataNotFound{identifier});
     }
 

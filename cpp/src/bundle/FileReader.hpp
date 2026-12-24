@@ -35,15 +35,15 @@ public:
 
     struct Settings {
         // As the Python node's are.
-        static constexpr Milliseconds default_part_wait = std::chrono::seconds(10);
-        static constexpr Milliseconds default_retry_after = std::chrono::seconds(5);
+        static constexpr Milliseconds default_part_wait_ms{10'000};
+        static constexpr Milliseconds default_retry_after_ms{5'000};
         static constexpr std::size_t default_read_ahead_parts = 8;
 
         // How long read_some() waits for each part the store lacks.
-        Milliseconds part_wait = default_part_wait;
+        Milliseconds part_wait_ms = default_part_wait_ms;
         // How long after a part is asked for it is asked for again. One under
         // 250 ms is taken as 250 ms.
-        Milliseconds retry_after = default_retry_after;
+        Milliseconds retry_after_ms = default_retry_after_ms;
         // How many parts after the one being read are asked for with it.
         std::size_t read_ahead_parts = default_read_ahead_parts;
         // Once decompressed.
