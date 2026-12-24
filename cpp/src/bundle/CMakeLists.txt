@@ -1,24 +1,34 @@
 add_library(libranet_bundle STATIC
+    Builder.cpp
     Bundle.cpp
     EntryPath.cpp
+    FileReader.cpp
+    Layers.cpp
     PartPath.cpp
+    Reader.cpp
     SignedBundle.cpp
 )
 add_library(libranet::bundle ALIAS libranet_bundle)
 target_include_directories(libranet_bundle PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(libranet_bundle
     PUBLIC
+        libranet::crypto
+        libranet::io
         libranet::storage
     PRIVATE
-        libranet::crypto
+        libranet::msg
         libranet::types
 )
 
 if(BUILD_TESTING)
     add_executable(bundle_tests
+        tests/TestBuilder.cpp
         tests/TestBundle.cpp
         tests/TestEntryPath.cpp
+        tests/TestFileReader.cpp
+        tests/TestLayers.cpp
         tests/TestPartPath.cpp
+        tests/TestReader.cpp
         tests/TestSignedBundle.cpp
     )
     target_link_libraries(bundle_tests PRIVATE libranet::bundle GTest::gtest_main)

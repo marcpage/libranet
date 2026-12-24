@@ -240,7 +240,7 @@ deadline it gives, and is let go at once as the node stops.
 **Issue:** not yet created. **Depends on:** nothing. **Python:** Phase 3
 Step 65; `ContentWait` in `webserver/file_stream.py`.
 
-### 1.7 `bundle::FileStream`
+### 1.7 `bundle::FileReader`
 
 **Class implementation.** A file's bytes, from one byte to another, read
 from its parts as an `io::IReader`. It finds the part holding the first byte
@@ -651,7 +651,7 @@ comes with a fuzzer.
 **Issue:** not yet created. **Depends on:** 1.2. **Python:** Phase 4
 Step 80; `bundle/signing.py`.
 
-### 7.6 `bundle::Reader` and `bundle::FileStream` read what is encrypted
+### 7.6 `bundle::Reader` and `bundle::FileReader` read what is encrypted
 
 **Class modification.** A bundle, an extension, or a part may be named with
 its key (7.3), and is read through it. A password-protected bundle is opened
