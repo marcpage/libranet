@@ -1,12 +1,15 @@
-add_library(libranet_http INTERFACE)
+add_library(libranet_http STATIC
+    MediaTypes.cpp
+)
 add_library(libranet::http ALIAS libranet_http)
-target_include_directories(libranet_http INTERFACE ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(libranet_http INTERFACE libranet::crypto libranet::io libranet::types)
+target_include_directories(libranet_http PUBLIC ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(libranet_http PUBLIC libranet::crypto libranet::io libranet::types)
 
 if(BUILD_TESTING)
     add_executable(http_tests
         tests/TestBasicCredentials.cpp
         tests/TestHeaders.cpp
+        tests/TestMediaTypes.cpp
         tests/TestProblem.cpp
         tests/TestQuery.cpp
         tests/TestRequest.cpp
