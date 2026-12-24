@@ -284,11 +284,13 @@ labels. Braces are attached: a function's opening brace is on its line.
   and in snake_case `from_pem`, `to_json`. A name an outside library sets
   keeps its spelling, as Apple's `CF` prefix does in a class that holds its
   objects.
-- **Units go in the name** of a number that holds a quantity in a unit its
-  type does not carry, `key_bits`, `memory_cost_kib`, but for bytes: a
-  size, length, or count with no unit named is in bytes, as `size`,
-  `digest_size()`, and `salt_length` are. A duration is a `std::chrono` type
-  (§5), whose unit is its type.
+- **Units go in the name** of what holds a quantity in a unit, `key_bits`,
+  `memory_cost_kib`, so that the unit is read where the name is used, and not
+  only where it is declared. A duration's name ends in its unit too,
+  `retry_after_ms`, `max_age_seconds`, though its `std::chrono` type (§5)
+  carries it. A point in time, such as a `deadline`, has no unit to name.
+  Bytes are not named: a size, length, or count with no unit named is in
+  bytes, as `size`, `digest_size()`, and `salt_length` are.
 - **Words are spelled out**: `position`, `element`, `buffer`, `result`,
   `object`, not `pos`, `elem`, `buf`, `res`, `obj`. A loop's index is
   `index`, or `…_index`. The two operands of an operator are `left` and
@@ -339,7 +341,8 @@ A type that has a text form gives it with `to_string()`, and reads it with
   type set aside to mean none, unless a C library's calls already use one,
   as -1 for no file descriptor.
 - **`std::chrono` for durations**: a parameter is `std::chrono::milliseconds`
-  or a class's alias for it, `Milliseconds`, never a bare number.
+  or a class's alias for it, `Milliseconds`, never a bare number, and its
+  name ends in its unit (§4).
 - **`enum class`, with the smallest underlying type that holds it**:
   `enum class Direction : std::uint8_t`. `cppcoreguidelines-use-enum-class`
   and `performance-enum-size` check both.
@@ -558,7 +561,8 @@ inline Endpoint::Endpoint(std::string host, Port port)
 - **Two parameters of one type side by side are easily swapped.** A struct
   or a distinct type keeps them apart, as
   `bugprone-easily-swappable-parameters` asks.
-- **A default argument gives the common case**, as `timeout = WaitForever`.
+- **A default argument gives the common case**, as
+  `timeout_ms = WaitForever`.
 - **`[[nodiscard]]` marks a function whose result is its point.**
   `modernize-use-nodiscard` asks it of a `const` method; a factory and a
   parser have it too.
