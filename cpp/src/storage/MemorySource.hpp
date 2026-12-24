@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <utility>
@@ -19,9 +20,7 @@ public:
     [[nodiscard]] bool has(const Identifier& identifier) const override;
     [[nodiscard]] std::optional<Data> get(const Identifier& identifier) const override;
     void put(const Identifier& identifier, const Data& body) const override;
-    // Removes nothing, so that eviction cannot.
     [[nodiscard]] bool remove(const Identifier& identifier) const override;
-    // Always 0, so that what is here does not count against the storage limits.
     [[nodiscard]] std::uintmax_t size() const override;
     [[nodiscard]] Identifiers starting_with(const HashPrefix& prefix) const override;
 
@@ -34,7 +33,7 @@ public:
     MemorySource& operator=(MemorySource&&) = delete;
 
 private:
-    // By identifier. Mutable, as put() is const in IDataSource.
+    // By identifier. Mutable, as put() and remove() are const in IDataSource.
     mutable std::map<std::string, Data> m_bodies;
 };
 
@@ -56,12 +55,15 @@ inline void MemorySource::put(const Identifier& identifier, const Data& body) co
     m_bodies.insert_or_assign(identifier.to_string(), body);
 }
 
-inline bool MemorySource::remove([[maybe_unused]] const Identifier& identifier) const {
-    return false;
+inline bool MemorySource::remove(const Identifier& identifier) const {
+    return m_bodies.erase(identifier.to_string()) > 0;
 }
 
 inline std::uintmax_t MemorySource::size() const {
-    return 0;
+    return std::accumulate(m_bodies.begin(), m_bodies.end(), std::uintmax_t{0},
+                           [](std::uintmax_t total, const auto& held) {
+        return total + held.second.size();
+    });
 }
 
 inline IDataSource::Identifiers MemorySource::starting_with(const HashPrefix& prefix) const {

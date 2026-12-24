@@ -55,22 +55,26 @@ TEST(MemorySourceTest, PutAgainReplacesTheBody) {
     EXPECT_EQ(source.get(identifier), Converter::bytes_of("hello, compressed"));
 }
 
-TEST(MemorySourceTest, RemoveLeavesTheBody) {
+TEST(MemorySourceTest, RemoveSaysWhetherThereWasABody) {
     const MemorySource source;
     const Identifier identifier("sha256", hello_hash);
 
     source.put(identifier, Converter::bytes_of(hello));
 
+    EXPECT_TRUE(source.remove(identifier));
+    EXPECT_FALSE(source.has(identifier));
     EXPECT_FALSE(source.remove(identifier));
-    EXPECT_TRUE(source.has(identifier));
 }
 
-TEST(MemorySourceTest, WhatItHoldsIsNotCounted) {
+TEST(MemorySourceTest, SizeIsOfTheBodiesAsPut) {
     const MemorySource source;
 
-    source.put(Identifier("sha256", hello_hash), Converter::bytes_of(hello));
-
     EXPECT_EQ(source.size(), 0U);
+
+    source.put(Identifier("sha256", hello_hash), Converter::bytes_of(hello));
+    source.put(Identifier("sha256", empty_hash), Converter::bytes_of("abc"));
+
+    EXPECT_EQ(source.size(), 8U);
 }
 
 TEST(MemorySourceTest, StartingWithMatchesTheWholePrefix) {
@@ -87,7 +91,7 @@ TEST(MemorySourceTest, StartingWithMatchesTheWholePrefix) {
 }
 
 // As the node reads it: after the directory content is stored in, which alone
-// is put to, counted, and removed from.
+// is put to.
 TEST(MemorySourceTest, ManagerReadsItAfterItsDirectory) {
     const ScratchDirectory directory;
     const auto manager = Manager::create();
@@ -103,8 +107,4 @@ TEST(MemorySourceTest, ManagerReadsItAfterItsDirectory) {
     EXPECT_FALSE(source->has(stored));
     EXPECT_EQ(manager->get(shipped), Converter::bytes_of(hello));
     EXPECT_EQ(manager->starting_with(HashPrefix::parse("2cf")).size(), 1U);
-    EXPECT_EQ(manager->size(), 3U);
-    EXPECT_TRUE(manager->remove(stored));
-    EXPECT_FALSE(manager->remove(shipped));
-    EXPECT_TRUE(manager->has(shipped));
 }
