@@ -7,6 +7,7 @@
 
 #include "io/IReader.hpp"
 #include "net/Address.hpp"
+#include "net/IpAddress.hpp"
 #include "storage/Identifier.hpp"
 
 namespace web {
@@ -27,6 +28,9 @@ public:
     // The address of this machine the connection reached (HTTP API §2.3,
     // §2.4).
     [[nodiscard]] const net::Address& local_address() const noexcept;
+    // Whether the client is on this machine: it came from a loopback address,
+    // or from the address it reached (HTTP API §2.4).
+    [[nodiscard]] bool has_local_client() const;
 
     // The one being answered included.
     [[nodiscard]] std::size_t requests() const noexcept;
@@ -69,6 +73,19 @@ inline const net::Address& ConnectionInfo::remote_address() const noexcept {
 
 inline const net::Address& ConnectionInfo::local_address() const noexcept {
     return m_local_address;
+}
+
+// A client elsewhere cannot come from the address it reached, since the
+// replies to it never leave this machine. An IPv4-mapped address is the IPv4
+// address it maps, and one that is no IP address is no client's here.
+inline bool ConnectionInfo::has_local_client() const {
+    const auto source = net::IpAddress::parse(m_remote_address.host());
+
+    if (!source) {
+        return false;
+    }
+
+    return source->is_loopback() || source == net::IpAddress::parse(m_local_address.host());
 }
 
 inline std::size_t ConnectionInfo::requests() const noexcept {
