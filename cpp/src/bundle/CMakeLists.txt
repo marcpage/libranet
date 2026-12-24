@@ -4,6 +4,7 @@ add_library(libranet_bundle STATIC
     EntryPath.cpp
     Layers.cpp
     PartPath.cpp
+    Reader.cpp
 )
 add_library(libranet::bundle ALIAS libranet_bundle)
 target_include_directories(libranet_bundle PUBLIC ${PROJECT_SOURCE_DIR}/src)
@@ -22,6 +23,7 @@ if(BUILD_TESTING)
         tests/TestEntryPath.cpp
         tests/TestLayers.cpp
         tests/TestPartPath.cpp
+        tests/TestReader.cpp
     )
     target_link_libraries(bundle_tests PRIVATE libranet::bundle GTest::gtest_main)
     gtest_discover_tests(bundle_tests)
