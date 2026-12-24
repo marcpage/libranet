@@ -1,4 +1,5 @@
 add_library(libranet_bundle STATIC
+    Builder.cpp
     Bundle.cpp
     EntryPath.cpp
     PartPath.cpp
@@ -15,6 +16,7 @@ target_link_libraries(libranet_bundle
 
 if(BUILD_TESTING)
     add_executable(bundle_tests
+        tests/TestBuilder.cpp
         tests/TestBundle.cpp
         tests/TestEntryPath.cpp
         tests/TestPartPath.cpp
