@@ -56,7 +56,6 @@ using std::optional;
 using std::string;
 using std::string_view;
 using std::system_error;
-using std::terminate;
 using std::thread;
 using std::to_string;
 using std::uint32_t;
@@ -277,8 +276,6 @@ Service::~Service() {
         m_server_thread.join();
     } catch (const exception& error) {
         lFatal << "Could not stop the /config web server:" << error.what();
-    } catch (...) {
-        terminate();
     }
 }
 

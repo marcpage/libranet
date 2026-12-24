@@ -512,7 +512,7 @@ void Server::start(int backlog) {
         while (_wait_for_room()) {
             _serve(m_listener->accept());
         }
-    } catch (...) {
+    } catch (const exception&) {
         _end_all();
         throw;
     }
