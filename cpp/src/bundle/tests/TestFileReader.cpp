@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "bundle/Bundle.hpp"
-#include "bundle/FileStream.hpp"
+#include "bundle/FileReader.hpp"
 #include "msg/Channel.hpp"
 #include "msg/Message.hpp"
 #include "storage/Arrivals.hpp"
@@ -27,7 +27,7 @@
 #include "types/Converter.hpp"
 
 using bundle::Bundle;
-using bundle::FileStream;
+using bundle::FileReader;
 using msg::Channel;
 using std::nullopt;
 using std::optional;
@@ -45,7 +45,7 @@ using storage::Zlib;
 using types::Converter;
 using namespace std::chrono_literals;
 
-// The tests only take these, which FileStream posts from another file, so
+// The tests only take these, which FileReader posts from another file, so
 // nothing here would make their messages' virtual to_string(), which next<>()
 // casts to.
 template class msg::Message<DataNotFound>;
@@ -53,14 +53,14 @@ template class msg::Message<DataRequested>;
 
 namespace {
 
-using Clock = FileStream::Clock;
-using Settings = FileStream::Settings;
-using Span = FileStream::Span;
+using Clock = FileReader::Clock;
+using Settings = FileReader::Settings;
+using Span = FileReader::Span;
 
 // Far longer than anything here takes.
 constexpr auto patience = 30s;
 
-// How long a stream waits for what never comes.
+// How long a reader waits for what never comes.
 constexpr auto brief = 20ms;
 
 // The parts of the tests' file, and the file.
@@ -129,12 +129,12 @@ Settings impatient() {
     return settings;
 }
 
-// What stream reads, size bytes at a time, until it ends.
-string text_of(FileStream& stream, std::size_t size = 4) {
+// What reader reads, size bytes at a time, until it ends.
+string text_of(FileReader& reader, std::size_t size = 4) {
     IDataSource::Data piece(size);
     string text;
 
-    while (const auto count = stream.read_some(piece.data(), piece.size())) {
+    while (const auto count = reader.read_some(piece.data(), piece.size())) {
         piece.resize(*count);
         text += Converter::text_of(piece);
         piece.resize(size);
@@ -143,20 +143,20 @@ string text_of(FileStream& stream, std::size_t size = 4) {
     return text;
 }
 
-// Why reading stream to its end fails, and what it read before, or nothing if
+// Why reading reader to its end fails, and what it read before, or nothing if
 // it does not fail.
 struct Failure {
     string why;
     string read;
 };
 
-Failure failure_of(FileStream& stream) {
+Failure failure_of(FileReader& reader) {
     string text;
 
     try {
         std::byte single{};
 
-        while (stream.read_some(&single, 1)) {
+        while (reader.read_some(&single, 1)) {
             text.push_back(static_cast<char>(single));
         }
     } catch (const std::runtime_error& error) {
@@ -178,9 +178,9 @@ vector<string> posted(Channel& channel) {
     return identifiers;
 }
 
-// A store of the test's own, and what wakes the streams waiting on it. What is
+// A store of the test's own, and what wakes the readers waiting on it. What is
 // stored in it may be from any thread.
-class FileStreamTest : public testing::Test {
+class BundleFileReaderTest : public testing::Test {
 protected:
     void store(string_view part) const {
         m_store->put(id_of(part), Converter::bytes_of(part));
@@ -192,20 +192,20 @@ protected:
         Channel::post(DataStored::name, DataStored{id_of(part), nullopt, part.size()});
     }
 
-    [[nodiscard]] FileStream stream(const Bundle::File& file,
-                                    const Settings& settings = impatient()) {
+    [[nodiscard]] FileReader reader_of(const Bundle::File& file,
+                                       const Settings& settings = impatient()) {
         return {file, nullopt, m_store, m_arrivals, settings};
     }
 
-    [[nodiscard]] FileStream stream(const Bundle::File& file, const Span& span) {
+    [[nodiscard]] FileReader reader_of(const Bundle::File& file, const Span& span) {
         return {file, span, m_store, m_arrivals, impatient()};
     }
 
-    // Whether no stream can be made of span of file, or of all of it.
+    // Whether no reader can be made of span of file, or of all of it.
     [[nodiscard]] bool refused(const Bundle::File& file, const optional<Span>& span = nullopt,
                                const Settings& settings = impatient()) {
         try {
-            const FileStream made(file, span, m_store, m_arrivals, settings);
+            const FileReader made(file, span, m_store, m_arrivals, settings);
         } catch (const std::invalid_argument&) {
             return true;
         }
@@ -229,12 +229,12 @@ private:
 
 } // namespace
 
-TEST_F(FileStreamTest, ReadsTheWholeFile) {
+TEST_F(BundleFileReaderTest, ReadsTheWholeFile) {
     store(first);
     store(second);
     store(third);
 
-    auto reader = stream(file_of({first, second, third}));
+    auto reader = reader_of(file_of({first, second, third}));
 
     EXPECT_EQ(reader.size(), whole.size());
     EXPECT_EQ(text_of(reader), whole);
@@ -242,14 +242,14 @@ TEST_F(FileStreamTest, ReadsTheWholeFile) {
     EXPECT_EQ(text_of(reader), "");
 }
 
-TEST_F(FileStreamTest, ReadingNoBytesReadsNoPart) {
-    auto reader = stream(file_of({first}));
+TEST_F(BundleFileReaderTest, ReadingNoBytesReadsNoPart) {
+    auto reader = reader_of(file_of({first}));
     std::byte unread{};
 
     EXPECT_EQ(reader.read_some(&unread, 0), 0U);
 }
 
-TEST_F(FileStreamTest, EachSpanIsTheBytesItNames) {
+TEST_F(BundleFileReaderTest, EachSpanIsTheBytesItNames) {
     store(first);
     store(second);
     store(third);
@@ -258,7 +258,7 @@ TEST_F(FileStreamTest, EachSpanIsTheBytesItNames) {
 
     for (std::uint64_t start = 0; start <= whole.size(); ++start) {
         for (auto stop = start; stop <= whole.size(); ++stop) {
-            auto reader = stream(file, Span{start, stop});
+            auto reader = reader_of(file, Span{start, stop});
 
             EXPECT_EQ(reader.size(), stop - start);
             EXPECT_EQ(text_of(reader), whole.substr(start, stop - start));
@@ -266,20 +266,20 @@ TEST_F(FileStreamTest, EachSpanIsTheBytesItNames) {
     }
 }
 
-TEST_F(FileStreamTest, SpanNeedsOnlyThePartsThatHoldIt) {
+TEST_F(BundleFileReaderTest, SpanNeedsOnlyThePartsThatHoldIt) {
     store(second);
 
     const Channel requested(DataRequested::name);
     const Channel lacked(DataNotFound::name);
-    auto reader = stream(file_of({first, second, third}),
-                         Span{first.size(), first.size() + second.size()});
+    auto reader = reader_of(file_of({first, second, third}),
+                            Span{first.size(), first.size() + second.size()});
 
     EXPECT_EQ(text_of(reader), second);
     EXPECT_EQ(requested.size(), 1U);
     EXPECT_TRUE(lacked.empty());
 }
 
-TEST_F(FileStreamTest, SpanOutsideTheFileIsRefused) {
+TEST_F(BundleFileReaderTest, SpanOutsideTheFileIsRefused) {
     const auto file = file_of({first, second});
     const auto size = first.size() + second.size();
 
@@ -288,20 +288,20 @@ TEST_F(FileStreamTest, SpanOutsideTheFileIsRefused) {
     EXPECT_TRUE(refused(file, Span{2, 1}));
 }
 
-TEST_F(FileStreamTest, FileWithNoSizesIsReadOnlyWhole) {
+TEST_F(BundleFileReaderTest, FileWithNoSizesIsReadOnlyWhole) {
     store(first);
     store(second);
 
     const Bundle::File file(paths_of({first, second}), nullopt, {});
-    auto reader = stream(file);
+    auto reader = reader_of(file);
 
     EXPECT_FALSE(reader.size().has_value());
     EXPECT_EQ(text_of(reader), string(first) + string(second));
     EXPECT_TRUE(refused(file, Span{0, 1}));
 }
 
-TEST_F(FileStreamTest, EmptyFileHasNoPartToWaitFor) {
-    auto reader = stream(file_of({}));
+TEST_F(BundleFileReaderTest, EmptyFileHasNoPartToWaitFor) {
+    auto reader = reader_of(file_of({}));
 
     EXPECT_TRUE(reader.begin(Clock::now()));
     EXPECT_EQ(reader.size(), 0U);
@@ -312,7 +312,7 @@ TEST_F(FileStreamTest, EmptyFileHasNoPartToWaitFor) {
         Bundle::File({}, nullopt, {nullopt, metadata_of(first).whole_hash, nullopt})));
 }
 
-TEST_F(FileStreamTest, PartsMayBeStoredCompressedOrEncrypted) {
+TEST_F(BundleFileReaderTest, PartsMayBeStoredCompressedOrEncrypted) {
     const auto encrypted_file =
         Bundle::File({id_of(first).to_string(), string(encrypted_path)},
                      Bundle::Sizes{first.size(), encrypted_part.size()},
@@ -321,12 +321,12 @@ TEST_F(FileStreamTest, PartsMayBeStoredCompressedOrEncrypted) {
     source()->put(id_of(first), Zlib::compress(Converter::bytes_of(first), Zlib::max_level));
     source()->put(Identifier::parse(encrypted_path), bytes(ciphertext_hex));
 
-    auto reader = stream(encrypted_file);
+    auto reader = reader_of(encrypted_file);
 
     EXPECT_EQ(text_of(reader), string(first) + string(encrypted_part));
 }
 
-TEST_F(FileStreamTest, WhatTheNodeCannotReadIsRefused) {
+TEST_F(BundleFileReaderTest, WhatTheNodeCannotReadIsRefused) {
     const auto path = id_of(first).to_string();
     const Bundle::Metadata other_hash{nullopt, Bundle::WholeHash{"other", "00"}, nullopt};
 
@@ -335,7 +335,7 @@ TEST_F(FileStreamTest, WhatTheNodeCannotReadIsRefused) {
     EXPECT_TRUE(refused(Bundle::File({path}, nullopt, other_hash)));
 }
 
-TEST_F(FileStreamTest, SettingsAndStoreAreChecked) {
+TEST_F(BundleFileReaderTest, SettingsAndStoreAreChecked) {
     const auto file = file_of({first});
     auto no_wait = impatient();
     auto no_retry = impatient();
@@ -345,55 +345,55 @@ TEST_F(FileStreamTest, SettingsAndStoreAreChecked) {
 
     EXPECT_TRUE(refused(file, nullopt, no_wait));
     EXPECT_TRUE(refused(file, nullopt, no_retry));
-    EXPECT_THROW(FileStream(file, nullopt, nullptr, arrivals(), impatient()),
+    EXPECT_THROW(FileReader(file, nullopt, nullptr, arrivals(), impatient()),
                  std::invalid_argument);
 }
 
-TEST_F(FileStreamTest, PartThatDoesNotMatchItsAddressIsNotRead) {
+TEST_F(BundleFileReaderTest, PartThatDoesNotMatchItsAddressIsNotRead) {
     store(first);
     source()->put(id_of(second), Converter::bytes_of("KEEPS "));
 
-    auto reader = stream(file_of({first, second, third}));
+    auto reader = reader_of(file_of({first, second, third}));
     const auto failure = failure_of(reader);
 
     EXPECT_NE(failure.why.find(id_of(second).to_string()), string::npos);
     EXPECT_EQ(failure.read, first);
 }
 
-TEST_F(FileStreamTest, PartThatIsNotItsSizeIsNotRead) {
+TEST_F(BundleFileReaderTest, PartThatIsNotItsSizeIsNotRead) {
     store(first);
     store(second);
 
     // They add up to the file's size, but the first part is a byte longer.
     const Bundle::File file(paths_of({first, second}),
                             Bundle::Sizes{first.size() - 1, second.size() + 1}, {});
-    auto reader = stream(file);
-    auto within_it = stream(file, Span{0, 1});
+    auto reader = reader_of(file);
+    auto within_it = reader_of(file, Span{0, 1});
 
     EXPECT_NE(failure_of(reader).why.find("size"), string::npos);
     EXPECT_NE(failure_of(within_it).why.find("size"), string::npos);
 }
 
-TEST_F(FileStreamTest, PartThatDecompressesPastTheLimitIsNotRead) {
+TEST_F(BundleFileReaderTest, PartThatDecompressesPastTheLimitIsNotRead) {
     auto settings = impatient();
 
     settings.part_bytes = first.size() - 1;
     source()->put(id_of(first), Zlib::compress(Converter::bytes_of(first), Zlib::max_level));
 
-    auto reader = stream(file_of({first}), settings);
+    auto reader = reader_of(file_of({first}), settings);
 
     EXPECT_NE(failure_of(reader).why, "");
 }
 
-TEST_F(FileStreamTest, LastPartIsHeldBackFromAFileThatDoesNotMatchItsHash) {
+TEST_F(BundleFileReaderTest, LastPartIsHeldBackFromAFileThatDoesNotMatchItsHash) {
     store(first);
     store(second);
 
     const auto size = first.size() + second.size();
     const Bundle::File file(paths_of({first, second}), Bundle::Sizes{first.size(), second.size()},
                             {size, metadata_of(third).whole_hash, nullopt});
-    auto reader = stream(file);
-    auto part_of_it = stream(file, Span{1, size});
+    auto reader = reader_of(file);
+    auto part_of_it = reader_of(file, Span{1, size});
 
     const auto failure = failure_of(reader);
 
@@ -405,21 +405,21 @@ TEST_F(FileStreamTest, LastPartIsHeldBackFromAFileThatDoesNotMatchItsHash) {
     EXPECT_EQ(failure_of(part_of_it).why, "");
 }
 
-TEST_F(FileStreamTest, FileWithNoSizesIsCheckedAgainstItsOwn) {
+TEST_F(BundleFileReaderTest, FileWithNoSizesIsCheckedAgainstItsOwn) {
     store(first);
     store(second);
 
     const auto size = first.size() + second.size();
-    auto longer = stream(Bundle::File(paths_of({first, second}), nullopt,
-                                      {size - 1, nullopt, nullopt}));
-    auto shorter = stream(Bundle::File(paths_of({first, second}), nullopt,
-                                       {size + 1, nullopt, nullopt}));
+    auto longer = reader_of(Bundle::File(paths_of({first, second}), nullopt,
+                                         {size - 1, nullopt, nullopt}));
+    auto shorter = reader_of(Bundle::File(paths_of({first, second}), nullopt,
+                                          {size + 1, nullopt, nullopt}));
 
     EXPECT_EQ(failure_of(longer).read, first);
     EXPECT_EQ(failure_of(shorter).read, first);
 }
 
-TEST_F(FileStreamTest, PartsReadAheadAreRequestedAndAskedForOnce) {
+TEST_F(BundleFileReaderTest, PartsReadAheadAreRequestedAndAskedForOnce) {
     Channel requested(DataRequested::name);
     Channel lacked(DataNotFound::name);
     auto settings = impatient();
@@ -427,7 +427,7 @@ TEST_F(FileStreamTest, PartsReadAheadAreRequestedAndAskedForOnce) {
     settings.read_ahead_parts = 1;
     store(first);
 
-    auto reader = stream(file_of({first, second, third}), settings);
+    auto reader = reader_of(file_of({first, second, third}), settings);
 
     ASSERT_TRUE(reader.begin(Clock::now()));
     EXPECT_EQ(posted<DataRequested>(requested), paths_of({first, second}));
@@ -439,18 +439,18 @@ TEST_F(FileStreamTest, PartsReadAheadAreRequestedAndAskedForOnce) {
     EXPECT_EQ(posted<DataNotFound>(lacked), paths_of({third}));
 }
 
-TEST_F(FileStreamTest, BeginningReadsOnlyTheFirstPart) {
+TEST_F(BundleFileReaderTest, BeginningReadsOnlyTheFirstPart) {
     store(first);
 
-    auto reader = stream(file_of({first, second}));
+    auto reader = reader_of(file_of({first, second}));
 
     EXPECT_TRUE(reader.begin(Clock::now()));
     EXPECT_TRUE(reader.begin(Clock::now()));
     EXPECT_EQ(failure_of(reader).read, first);
 }
 
-TEST_F(FileStreamTest, WaitsForAPartNoLongerThanTheDeadline) {
-    auto reader = stream(file_of({first}));
+TEST_F(BundleFileReaderTest, WaitsForAPartNoLongerThanTheDeadline) {
+    auto reader = reader_of(file_of({first}));
     const auto deadline = Clock::now() + brief;
 
     EXPECT_FALSE(reader.begin(deadline));
@@ -463,7 +463,7 @@ TEST_F(FileStreamTest, WaitsForAPartNoLongerThanTheDeadline) {
     EXPECT_EQ(text_of(reader), first);
 }
 
-TEST_F(FileStreamTest, PartIsReadAsItArrives) {
+TEST_F(BundleFileReaderTest, PartIsReadAsItArrives) {
     Channel lacked(DataNotFound::name);
     Settings settings;
 
@@ -472,7 +472,7 @@ TEST_F(FileStreamTest, PartIsReadAsItArrives) {
     settings.read_ahead_parts = 0;
     store(first);
 
-    auto reader = stream(file_of({first, second}), settings);
+    auto reader = reader_of(file_of({first, second}), settings);
     auto text = std::async(std::launch::async, [&reader] { return text_of(reader); });
 
     // Received only once it is asked for, as from a peer.
@@ -483,7 +483,7 @@ TEST_F(FileStreamTest, PartIsReadAsItArrives) {
     EXPECT_TRUE(asked.has_value());
 }
 
-TEST_F(FileStreamTest, PartStillLackedIsAskedForAgain) {
+TEST_F(BundleFileReaderTest, PartStillLackedIsAskedForAgain) {
     Channel lacked(DataNotFound::name);
     Settings settings;
 
@@ -491,7 +491,7 @@ TEST_F(FileStreamTest, PartStillLackedIsAskedForAgain) {
     // Taken as the least it may be, rather than asked for without rest.
     settings.retry_after = 0ms;
 
-    auto reader = stream(file_of({first}), settings);
+    auto reader = reader_of(file_of({first}), settings);
     const auto start = Clock::now();
     auto text = std::async(std::launch::async, [&reader] { return text_of(reader); });
     const auto asked = lacked.next<DataNotFound>(patience);
@@ -504,8 +504,8 @@ TEST_F(FileStreamTest, PartStillLackedIsAskedForAgain) {
     EXPECT_TRUE(asked_again.has_value());
 }
 
-TEST_F(FileStreamTest, StoppingTheArrivalsEndsTheWait) {
-    auto reader = stream(file_of({first}));
+TEST_F(BundleFileReaderTest, StoppingTheArrivalsEndsTheWait) {
+    auto reader = reader_of(file_of({first}));
     const auto start = Clock::now();
 
     arrivals().stop();

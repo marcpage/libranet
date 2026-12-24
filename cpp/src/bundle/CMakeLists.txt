@@ -1,7 +1,7 @@
 add_library(libranet_bundle STATIC
     Bundle.cpp
     EntryPath.cpp
-    FileStream.cpp
+    FileReader.cpp
     PartPath.cpp
 )
 add_library(libranet::bundle ALIAS libranet_bundle)
@@ -20,7 +20,7 @@ if(BUILD_TESTING)
     add_executable(bundle_tests
         tests/TestBundle.cpp
         tests/TestEntryPath.cpp
-        tests/TestFileStream.cpp
+        tests/TestFileReader.cpp
         tests/TestPartPath.cpp
     )
     target_link_libraries(bundle_tests PRIVATE libranet::bundle GTest::gtest_main)

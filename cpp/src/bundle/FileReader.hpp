@@ -22,7 +22,7 @@ namespace bundle {
 // Reads a file, or a span of one, from its parts, holding one at a time. None
 // of a part's bytes are read out before it is checked, nor any of a whole
 // file's last part before the file is (BundleSpecification §2.3).
-class FileStream final : public io::IReader {
+class FileReader final : public io::IReader {
 public:
     using Clock = storage::Arrivals::Clock;
     using Milliseconds = std::chrono::milliseconds;
@@ -55,7 +55,7 @@ public:
     // of a file that does not record its sizes; for a part, or a whole file's
     // hash, named in a way the node cannot read; for an empty file that does
     // not match its metadata; and for no store, or a negative setting.
-    FileStream(const Bundle::File& file, const std::optional<Span>& span,
+    FileReader(const Bundle::File& file, const std::optional<Span>& span,
                storage::IDataSource::Ptr store, storage::Arrivals& arrivals,
                const Settings& settings);
 

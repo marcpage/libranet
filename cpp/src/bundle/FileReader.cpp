@@ -1,4 +1,4 @@
-#include "FileStream.hpp"
+#include "FileReader.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -22,7 +22,7 @@
 #include "storage/Identifier.hpp"
 
 using bundle::Bundle;
-using bundle::FileStream;
+using bundle::FileReader;
 using bundle::PartPath;
 using crypto::IHasher;
 using msg::Channel;
@@ -46,11 +46,11 @@ namespace {
 using Data = IDataSource::Data;
 
 // So that a node set to ask again at once does not ask without rest.
-constexpr FileStream::Milliseconds shortest_retry(250);
+constexpr FileReader::Milliseconds shortest_retry(250);
 
 // settings, asking again no sooner than it may. Throws invalid_argument for a
 // negative time.
-FileStream::Settings usable(FileStream::Settings settings) {
+FileReader::Settings usable(FileReader::Settings settings) {
     if (settings.part_wait.count() < 0 || settings.retry_after.count() < 0) {
         throw invalid_argument("The time to wait for a part, and to ask again for it, "
                                "must not be negative");
@@ -80,7 +80,7 @@ optional<uint64_t> size_of(const Bundle::File& file) {
 
 // Throws invalid_argument unless span is within the file, and its parts can be
 // found.
-void check_span(const Bundle::File& file, const FileStream::Span& span) {
+void check_span(const Bundle::File& file, const FileReader::Span& span) {
     if (!file.sizes()) {
         throw invalid_argument("A file that does not record its parts' sizes is read only whole");
     }
@@ -113,7 +113,7 @@ Data content_of(const Identifier& identifier, const optional<PartPath>& encrypte
 
 namespace bundle {
 
-FileStream::FileStream(const Bundle::File& file, const optional<Span>& span,
+FileReader::FileReader(const Bundle::File& file, const optional<Span>& span,
                        IDataSource::Ptr store, Arrivals& arrivals, const Settings& settings)
     : m_size(size_of(file))
     , m_store(std::move(store))
@@ -146,17 +146,17 @@ FileStream::FileStream(const Bundle::File& file, const optional<Span>& span,
     }
 }
 
-optional<uint64_t> FileStream::size() const noexcept {
+optional<uint64_t> FileReader::size() const noexcept {
     return m_size;
 }
 
-bool FileStream::begin(Clock::time_point deadline) {
+bool FileReader::begin(Clock::time_point deadline) {
     const auto has_begun = m_next > 0;
 
     return has_begun || m_pieces.empty() || _next_part(deadline);
 }
 
-optional<size_t> FileStream::read_some(byte* data, size_t size) {
+optional<size_t> FileReader::read_some(byte* data, size_t size) {
     if (0 == size) {
         return size_t{0};
     }
@@ -180,7 +180,7 @@ optional<size_t> FileStream::read_some(byte* data, size_t size) {
 }
 
 // Every part, whole, of a file that does not record their sizes.
-void FileStream::_add_pieces(const Bundle::File& file) {
+void FileReader::_add_pieces(const Bundle::File& file) {
     const auto& paths = file.parts();
 
     std::transform(paths.begin(), paths.end(), std::back_inserter(m_pieces),
@@ -190,7 +190,7 @@ void FileStream::_add_pieces(const Bundle::File& file) {
 }
 
 // Each part that holds any of span, and what it holds of it.
-void FileStream::_add_pieces(const Bundle::File& file, const Bundle::Sizes& sizes,
+void FileReader::_add_pieces(const Bundle::File& file, const Bundle::Sizes& sizes,
                              const Span& span) {
     uint64_t part_start = 0;
 
@@ -213,8 +213,8 @@ void FileStream::_add_pieces(const Bundle::File& file, const Bundle::Sizes& size
 
 // Whether the next part came by deadline, and is now the one read out. Throws
 // runtime_error when it, or the file it ends, is not what it must be. It is
-// then still the next, so that a stream that failed never seems to end.
-bool FileStream::_next_part(Clock::time_point deadline) {
+// then still the next, so that a reader that failed never seems to end.
+bool FileReader::_next_part(Clock::time_point deadline) {
     const auto& piece = m_pieces.at(m_next);
     const auto body = _fetch(piece.identifier, deadline);
 
@@ -251,7 +251,7 @@ bool FileStream::_next_part(Clock::time_point deadline) {
 
 // The next piece's body as stored, waited for until deadline, or none if it
 // did not come by then, or the node is stopping.
-optional<FileStream::Data> FileStream::_fetch(const Identifier& identifier,
+optional<FileReader::Data> FileReader::_fetch(const Identifier& identifier,
                                               Clock::time_point deadline) {
     while (true) {
         _ask_ahead();
@@ -284,7 +284,7 @@ optional<FileStream::Data> FileStream::_fetch(const Identifier& identifier,
 // Asks for each part the store lacks of the next piece's and those read ahead,
 // and posts each as requested the first time it is one of them, held or not,
 // so that none of a file being read is let go of.
-void FileStream::_ask_ahead() {
+void FileReader::_ask_ahead() {
     const auto after_next = m_pieces.size() - m_next - 1;
     const auto stop = m_next + 1 + std::min(m_settings.read_ahead_parts, after_next);
 
@@ -304,7 +304,7 @@ void FileStream::_ask_ahead() {
 
 // Has the node look for what identifier names, unless it was asked to too
 // lately to be asked again. When it may be asked again comes back.
-FileStream::Clock::time_point FileStream::_ask(const Identifier& identifier) {
+FileReader::Clock::time_point FileReader::_ask(const Identifier& identifier) {
     const auto now = Clock::now();
     auto& ask_again = m_ask_again.try_emplace(identifier.to_string(), now).first->second;
 
@@ -320,7 +320,7 @@ FileStream::Clock::time_point FileStream::_ask(const Identifier& identifier) {
 // last. Throws invalid_argument when the file is not its size, or does not
 // match its hash, having taken in nothing, so that a part read again after it
 // failed fails again.
-void FileStream::_check_file(const Data& part) {
+void FileReader::_check_file(const Data& part) {
     const auto is_last = m_next + 1 >= m_pieces.size();
     const auto total = m_bytes_checked + part.size();
 
