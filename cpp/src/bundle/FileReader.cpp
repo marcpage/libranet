@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
-#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -71,17 +70,6 @@ optional<PartPath> encrypted_part(const string& path) {
     return PartPath::parse(path);
 }
 
-// How many bytes the file holds, where it records it.
-optional<uint64_t> size_of(const Bundle::File& file) {
-    const auto& sizes = file.sizes();
-
-    if (sizes) {
-        return std::accumulate(sizes->begin(), sizes->end(), uint64_t{0});
-    }
-
-    return file.metadata().size;
-}
-
 // Throws invalid_argument unless span is within the file, and its parts can be
 // found.
 void check_span(const Bundle::File& file, const FileReader::Span& span) {
@@ -89,7 +77,7 @@ void check_span(const Bundle::File& file, const FileReader::Span& span) {
         throw invalid_argument("A file that does not record its parts' sizes is read only whole");
     }
 
-    const auto file_size = size_of(file).value_or(0);
+    const auto file_size = file.size().value_or(0);
 
     if (span.start > span.stop || span.stop > file_size) {
         throw invalid_argument("A span must be within the file's " + std::to_string(file_size)
@@ -132,7 +120,7 @@ namespace bundle {
 
 FileReader::FileReader(const Bundle::File& file, const optional<Span>& span,
                        IDataSource::Ptr store, Arrivals& arrivals, const Settings& settings)
-    : m_size(size_of(file))
+    : m_size(file.size())
     , m_store(std::move(store))
     , m_arrivals(&arrivals)
     , m_settings(usable(settings))

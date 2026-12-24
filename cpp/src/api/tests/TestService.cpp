@@ -19,11 +19,13 @@
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
 #include "msg/Channel.hpp"
+#include "msg/Message.hpp"
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
 #include "protocol/NodeList.hpp"
 #include "protocol/SeekList.hpp"
 #include "stats/Recorder.hpp"
+#include "storage/DataNotFound.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/SearchAnswered.hpp"
@@ -39,10 +41,16 @@ using net::Address;
 using net::ISocket;
 using protocol::NodeList;
 using protocol::SeekList;
+using storage::DataNotFound;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::SearchAnswered;
 using types::Converter;
+
+// The tests only take this, which the service posts from another file, so
+// nothing here would make its message's virtual to_string(), which next<>()
+// casts to.
+template class msg::Message<DataNotFound>;
 
 namespace {
 
@@ -230,6 +238,14 @@ protected:
 
     [[nodiscard]] const Address& address() const noexcept {
         return m_service->local_address();
+    }
+
+    // Stores text before anything is asked of the service.
+    [[nodiscard]] Identifier put(std::string_view text) const {
+        auto identifier = Identifier::of(Converter::bytes_of(text));
+
+        m_store->put(identifier, Converter::bytes_of(text));
+        return identifier;
     }
 
     [[nodiscard]] const Identifier& own_id() const noexcept {
@@ -600,6 +616,38 @@ TEST_F(ServiceTest, StopsWithinFiveSecondsWithAClientConnected) {
     const auto client = connect_when_listening(address());
 
     client->send_all("GET /data/");
+
+    const auto stopping = std::chrono::steady_clock::now();
+
+    stop();
+
+    EXPECT_LT(std::chrono::steady_clock::now() - stopping, most);
+}
+
+TEST_F(ServiceTest, ServesAFileOfABundle) {
+    const auto bundle = put(R"({"contents": {"hello.txt": {"contents": [")" + hello_id().to_string()
+                            + R"("], "sizes": [5]}}})");
+
+    const auto answer =
+        answer_to(address(), get("/data/" + bundle.to_string() + "/hello.txt"));
+
+    EXPECT_TRUE(has_status(answer, "200 OK")) << answer;
+    EXPECT_TRUE(has_header(answer, "Content-Length", "5")) << answer;
+    EXPECT_TRUE(has_header(answer, "Content-Type", "text/plain")) << answer;
+    EXPECT_TRUE(has_header(answer, "Content-Security-Policy", "sandbox")) << answer;
+    EXPECT_TRUE(is_signed_by_node(answer)) << answer;
+    EXPECT_EQ(body_of(answer), fixtures::hello);
+}
+
+// A request that waits for a bundle the store lacks, as it does for up to 10
+// seconds, does not keep the service from stopping.
+TEST_F(ServiceTest, StopsWithinFiveSecondsWithARequestWaitingForABundle) {
+    constexpr auto most = std::chrono::seconds(5);
+    Channel not_found(DataNotFound::name);
+    const auto client = connect_when_listening(address());
+
+    client->send_all(get("/data/" + unheld_id().to_string() + "/"));
+    ASSERT_TRUE(not_found.next<DataNotFound>(wait_timeout).has_value());
 
     const auto stopping = std::chrono::steady_clock::now();
 

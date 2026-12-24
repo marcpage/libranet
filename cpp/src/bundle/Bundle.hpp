@@ -49,6 +49,8 @@ public:
         // Of each part, once decrypted and decompressed, where recorded.
         [[nodiscard]] const std::optional<Sizes>& sizes() const noexcept;
         [[nodiscard]] const Metadata& metadata() const noexcept;
+        // Of the file, where its parts' sizes, or its metadata, record it.
+        [[nodiscard]] std::optional<std::uint64_t> size() const noexcept;
 
     private:
         CasPaths m_parts;

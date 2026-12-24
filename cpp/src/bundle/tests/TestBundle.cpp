@@ -69,6 +69,18 @@ bool content_type_refused(const std::string& text) {
 // check does not follow.
 // NOLINTBEGIN(bugprone-unchecked-optional-access)
 
+// Its parts' sizes come first: they are what a reader is sent.
+TEST(BundleTest, FileSizeIsWhatIsRecorded) {
+    const auto size_of = [](const std::string& fields) {
+        return read<Bundle::File>(file_with(fields)).size();
+    };
+
+    EXPECT_EQ(size_of(R"(, "sizes": [3072, 1024])"), 4'096U);
+    EXPECT_EQ(size_of(R"(, "metadata": {"size": 4096})"), 4'096U);
+    EXPECT_FALSE(size_of("").has_value());
+    EXPECT_EQ(read<Bundle::File>(R"({"contents": [], "sizes": []})").size(), 0U);
+}
+
 TEST(BundleTest, FileNeedsOnlyItsContents) {
     const auto file = read<Bundle::File>(R"({"contents": []})");
 

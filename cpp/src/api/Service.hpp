@@ -8,6 +8,7 @@
 #include <thread>
 #include <vector>
 
+#include "BundleReadHandler.hpp"
 #include "DataHandler.hpp"
 #include "NodesHandler.hpp"
 #include "SearchHandler.hpp"
@@ -19,6 +20,7 @@
 #include "msg/AsyncChannel.hpp"
 #include "net/Address.hpp"
 #include "protocol/NodeList.hpp"
+#include "storage/Arrivals.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/SearchAnswers.hpp"
 #include "types/Constants.hpp"
@@ -84,6 +86,8 @@ public:
     Service& operator=(Service&&) = delete;
 
 private:
+    storage::Arrivals m_arrivals;
+    BundleReadHandler m_bundle_read_handler;
     DataHandler m_data_handler;
     SeekHandler m_seek_handler;
     std::shared_ptr<storage::SearchAnswers> m_answers;

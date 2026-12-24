@@ -59,6 +59,7 @@ using Status = ResponseCode::Status;
 struct DataPath {
     string algorithm;
     string hash;
+    bool goes_on = false; // Past the hash, into a bundle
 };
 
 // The methods /data/{algorithm}/{hash} takes, as Allow names them.
@@ -90,9 +91,9 @@ constexpr array endpoint_names{
     "zip"sv,
 };
 
-// What request names, when its path is /data/{algorithm}/{hash}, each part
-// not empty, and the algorithm is not another endpoint's name; nothing
-// otherwise.
+// What request names, when its path is /data/{algorithm}/{hash}, or goes on
+// past it, neither part empty, and the algorithm is not another endpoint's
+// name; nothing otherwise.
 optional<DataPath> data_path(const Request& request) {
     const auto path = request.path();
 
@@ -108,15 +109,16 @@ optional<DataPath> data_path(const Request& request) {
     }
 
     const auto algorithm = rest.substr(0, slash);
-    const auto hash = rest.substr(slash + 1);
+    const auto hash_end = rest.find('/', slash + 1);
+    const auto hash = rest.substr(0, hash_end).substr(slash + 1);
 
-    if (hash.empty() || string_view::npos != hash.find('/')
+    if (hash.empty()
         || std::find(endpoint_names.begin(), endpoint_names.end(), algorithm)
                != endpoint_names.end()) {
         return nullopt;
     }
 
-    return DataPath{string(algorithm), string(hash)};
+    return DataPath{string(algorithm), string(hash), string_view::npos != hash_end};
 }
 
 // The identifier path, of request on connection, names, or nothing when it
@@ -154,25 +156,6 @@ size_t checked_body_bytes(size_t body_bytes) {
     return body_bytes;
 }
 
-// Answers 503 for content not held yet, which the node looks for, telling
-// the client to ask again after retry_after (HttpApi §5.2), and that the
-// answer is not to be kept, as a retry is meant to find the content
-// (HttpApi §20). The problem's retry_after repeats Retry-After (HttpApi
-// §17.2). Each carries whole seconds, so retry_after is rounded up to the
-// second.
-void answer_unavailable(Milliseconds retry_after, Response& response) {
-    const Problem problem(Problem::Type::ContentUnavailable, Status::ServiceUnavailable,
-                          "The content is not stored here yet; it is being looked for.");
-    auto body = problem.to_json();
-    const auto seconds = std::chrono::ceil<std::chrono::seconds>(retry_after).count();
-
-    body["retry_after"] = seconds;
-    problem.answer(response);
-    response.set_body(body.dump());
-    response.headers().set("Retry-After", to_string(seconds));
-    response.headers().set("Cache-Control", "no-store");
-}
-
 // Answers 413 for a body of size bytes, larger than the limit a PUT may
 // have.
 void answer_too_large(size_t size, size_t limit, Response& response) {
@@ -208,7 +191,8 @@ void answer_get(const IDataSource& store, const IsHeldOff& is_held_off,
 
     if (!body) {
         Channel::post(DataNotFound::name, DataNotFound{identifier});
-        answer_unavailable(retry_after, response);
+        Problem::answer_unavailable("The content is not stored here yet; it is being looked for.",
+                                    retry_after, response);
         return;
     }
 
@@ -250,19 +234,25 @@ void answer_put(const IDataSource& store, size_t content_bytes, size_t body_byte
 namespace api {
 
 DataHandler::DataHandler(IDataSource::Ptr store, size_t content_bytes, Milliseconds retry_after,
-                         IsHeldOff is_held_off, size_t body_bytes)
+                         IsHeldOff is_held_off, size_t body_bytes, Handler read_into)
     : m_store(std::move(store))
     , m_content_bytes(content_bytes)
     , m_retry_after(checked(retry_after))
     , m_is_held_off(std::move(is_held_off))
-    , m_body_bytes(checked_body_bytes(body_bytes)) {}
+    , m_body_bytes(checked_body_bytes(body_bytes))
+    , m_read_into(std::move(read_into)) {}
 
 void DataHandler::operator()(const Request& request, Response& response,
-                             const ConnectionInfo& connection) const {
+                             ConnectionInfo& connection) const {
     auto path = data_path(request);
 
-    if (!path) {
+    if (!path || (path->goes_on && !m_read_into)) {
         Problem::answer_not_found(response);
+        return;
+    }
+
+    if (path->goes_on) {
+        m_read_into(request, response, connection);
         return;
     }
 

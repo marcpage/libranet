@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -407,6 +408,14 @@ const optional<Bundle::Sizes>& Bundle::File::sizes() const noexcept {
 
 const Bundle::Metadata& Bundle::File::metadata() const noexcept {
     return m_metadata;
+}
+
+optional<std::uint64_t> Bundle::File::size() const noexcept {
+    if (m_sizes) {
+        return std::accumulate(m_sizes->begin(), m_sizes->end(), std::uint64_t{0});
+    }
+
+    return m_metadata.size;
 }
 
 // MARK: Symlink
