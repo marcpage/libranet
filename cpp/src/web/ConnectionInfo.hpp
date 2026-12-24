@@ -2,8 +2,10 @@
 
 #include <cstddef>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 
+#include "io/IReader.hpp"
 #include "net/Address.hpp"
 #include "storage/Identifier.hpp"
 
@@ -13,6 +15,12 @@ namespace web {
 // thread serving it.
 class ConnectionInfo {
 public:
+    // A body the server reads as it sends it.
+    struct Body {
+        io::IReader::Ptr reader; // Never null
+        std::size_t length{0};
+    };
+
     ConnectionInfo(net::Address remote_address, net::Address local_address);
 
     [[nodiscard]] const net::Address& remote_address() const noexcept;
@@ -32,12 +40,24 @@ public:
     // Once the answer being made is sent, saying so in its Connection header.
     void close_after_answer() noexcept;
 
+    // Has the server send length bytes of reader as the body of the answer
+    // being made, whose Response is left without one. It reads them after the
+    // handler returns, so reader must own, or share, what it reads from.
+    // Throws std::invalid_argument for no reader.
+    void send_body(io::IReader::Ptr reader, std::size_t length);
+    // The body to send, which is then no longer held.
+    [[nodiscard]] std::optional<Body> take_body() noexcept;
+
 private:
+    // Mistaken: cppcheck loses the constructor in files `using` the class.
+    // cppcheck-suppress-begin uninitMemberVarPrivate
     net::Address m_remote_address;
     net::Address m_local_address;
+    // cppcheck-suppress-end uninitMemberVarPrivate
     std::size_t m_requests = 0;
     std::optional<storage::Identifier> m_node;
     bool m_closing = false;
+    std::optional<Body> m_body; // Of the answer being made
 };
 
 inline ConnectionInfo::ConnectionInfo(net::Address remote_address, net::Address local_address)
@@ -73,6 +93,18 @@ inline bool ConnectionInfo::is_closing() const noexcept {
 
 inline void ConnectionInfo::close_after_answer() noexcept {
     m_closing = true;
+}
+
+inline void ConnectionInfo::send_body(io::IReader::Ptr reader, std::size_t length) {
+    if (!reader) {
+        throw std::invalid_argument("A body read as it is sent needs a reader");
+    }
+
+    m_body = Body{std::move(reader), length};
+}
+
+inline std::optional<ConnectionInfo::Body> ConnectionInfo::take_body() noexcept {
+    return std::exchange(m_body, std::nullopt);
 }
 
 } // namespace web
