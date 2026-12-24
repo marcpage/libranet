@@ -1,0 +1,37 @@
+// Made by the build from the files under applications/, which are the ones to
+// change.
+#include "app/Shipped.hpp"
+
+#include <initializer_list>
+#include <string>
+#include <string_view>
+
+using namespace std::string_view_literals;
+
+namespace {
+
+struct Piece {
+    std::string_view path;
+    std::string_view content;
+};
+
+// Each file, a piece at a time, so that no string is longer than every
+// compiler takes, and each byte escaped, so that a file may hold any.
+constexpr std::initializer_list<Piece> pieces{
+@pieces@};
+
+} // namespace
+
+namespace app {
+
+Shipped::Files Shipped::_built_in() {
+    Files files;
+
+    for (const auto& piece : pieces) {
+        files[std::string(piece.path)].append(piece.content);
+    }
+
+    return files;
+}
+
+} // namespace app
