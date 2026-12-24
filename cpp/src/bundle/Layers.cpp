@@ -16,8 +16,9 @@ using std::string;
 
 namespace {
 
-// No bundle can reach itself, since each is named by its hash, so this only
-// bounds the work a hostile one can ask for.
+// As many as the Python node follows. A directory may reach more, as one
+// updated for years does if each version extends the last, and is refused
+// too, since the work a bundle can ask for must have a bound.
 constexpr std::size_t max_extensions = 1024;
 
 // The algorithm and hash path starts with, without the key that may follow
