@@ -1,4 +1,5 @@
 add_library(libranet_web STATIC
+    RefererPage.cpp
     Server.cpp
     SiteChecks.cpp
 )
@@ -17,6 +18,7 @@ target_link_libraries(libranet_web PUBLIC
 if(BUILD_TESTING)
     add_executable(web_tests
         tests/TestConnectionInfo.cpp
+        tests/TestRefererPage.cpp
         tests/TestServer.cpp
         tests/TestSiteChecks.cpp
     )

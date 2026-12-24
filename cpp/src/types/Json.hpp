@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "Constants.hpp"
+#include "Converter.hpp"
 
 namespace types {
 
@@ -99,6 +100,10 @@ public:
     Json& at(const std::string& key);
 
     [[nodiscard]] std::string dump(int indent = -1) const;
+    // As dump(), with each character beyond ASCII, and DEL, as a \u escape,
+    // as Python's json.dumps writes it. Throws std::domain_error for a string
+    // that is not UTF-8, which has no characters to escape.
+    [[nodiscard]] std::string dump_ascii(int indent = -1) const;
 
     friend bool operator==(const Json& left, const Json& right);
     friend bool operator!=(const Json& left, const Json& right);
@@ -149,6 +154,14 @@ private:
         Json _parse_object();
     };
 
+    // A character beyond U+FFFF is escaped as two UTF-16 surrogates, a high
+    // one and then a low one, each holding ten bits of what is past
+    // surrogate_pair_base (RFC 8259, section 7).
+    static constexpr std::uint32_t high_surrogate_first = 0xD800;
+    static constexpr std::uint32_t low_surrogate_first = 0xDC00;
+    static constexpr std::uint32_t surrogate_pair_base = 0x10000;
+    static constexpr unsigned int surrogate_bits = 10;
+
     VariantType m_data;
 
     static bool _is_digit(char character);
@@ -160,6 +173,8 @@ private:
                            int indent, int current_indent);
     static void _escape_string(const std::string& text, std::ostringstream& out_stream);
     static void _write_real(double value, std::ostringstream& out_stream);
+    static std::uint32_t _next_code_point(std::string_view text, std::size_t& cursor);
+    static void _append_escape(std::uint32_t code_unit, std::string& text);
 };
 
 // MARK: Implementation
@@ -648,6 +663,84 @@ inline std::string Json::dump(int indent) const {
     return out_stream.str();
 }
 
+inline std::string Json::dump_ascii(int indent) const {
+    // DEL is ASCII, but Python escapes it too.
+    constexpr std::uint32_t first_escaped = 0x7F;
+    // Only strings hold what is escaped here, so all of the text can be
+    // escaped as one.
+    const std::string text = dump(indent);
+
+    if (!Converter::is_utf8(text)) {
+        throw std::domain_error("Json: a string that is not UTF-8 cannot be written in ASCII");
+    }
+
+    std::string ascii;
+    std::size_t cursor = 0;
+
+    while (cursor < text.size()) {
+        const std::uint32_t code_point = _next_code_point(text, cursor);
+
+        if (code_point < first_escaped) {
+            ascii += static_cast<char>(code_point);
+        } else if (code_point < surrogate_pair_base) {
+            _append_escape(code_point, ascii);
+        } else {
+            constexpr std::uint32_t surrogate_mask = (1U << surrogate_bits) - 1;
+            const std::uint32_t past_base = code_point - surrogate_pair_base;
+
+            _append_escape(high_surrogate_first + (past_base >> surrogate_bits), ascii);
+            _append_escape(low_surrogate_first + (past_base & surrogate_mask), ascii);
+        }
+    }
+
+    return ascii;
+}
+
+// The character at cursor in text, which must be UTF-8. Moves cursor past it.
+inline std::uint32_t Json::_next_code_point(std::string_view text, std::size_t& cursor) {
+    constexpr std::uint32_t two_byte_lead = 0xC0;
+    constexpr std::uint32_t three_byte_lead = 0xE0;
+    constexpr std::uint32_t four_byte_lead = 0xF0;
+    constexpr std::uint32_t continuation_mask = 0x3F;
+    constexpr unsigned int continuation_bits = 6;
+
+    const std::uint32_t lead = static_cast<unsigned char>(text.at(cursor++));
+
+    if (lead < two_byte_lead) {
+        return lead;
+    }
+
+    unsigned int continuations = 1;
+
+    if (lead >= four_byte_lead) {
+        continuations = 3;
+    } else if (lead >= three_byte_lead) {
+        continuations = 2;
+    }
+
+    // Each byte more that a character takes leaves its first byte one bit less.
+    std::uint32_t code_point = lead & (continuation_mask >> continuations);
+
+    for (unsigned int index = 0; index < continuations; ++index) {
+        const std::uint32_t continuation = static_cast<unsigned char>(text.at(cursor++));
+        code_point = (code_point << continuation_bits) | (continuation & continuation_mask);
+    }
+
+    return code_point;
+}
+
+// Appends code_unit, of UTF-16, to text as a \u escape.
+inline void Json::_append_escape(std::uint32_t code_unit, std::string& text) {
+    constexpr std::size_t escape_digits = 4;
+
+    text += "\\u";
+
+    for (std::size_t digits_left = escape_digits; digits_left > 0; --digits_left) {
+        const std::size_t shift = (digits_left - 1) * bits_per_hex_digit;
+        text += hex_digits.at((code_unit >> shift) & hex_digit_mask);
+    }
+}
+
 inline Json Json::parse(std::string_view input) {
     Parser parser(input);
 
@@ -900,29 +993,26 @@ inline std::uint32_t Json::Parser::_parse_hex4() {
 // The character a \u escape names: four hex digits, or, for one beyond
 // U+FFFF, the two escapes of a UTF-16 surrogate pair (RFC 8259, section 7).
 inline std::uint32_t Json::Parser::_parse_code_point() {
-    constexpr std::uint32_t high_first = 0xD800;
-    constexpr std::uint32_t low_first = 0xDC00;
     constexpr std::uint32_t low_end = 0xE000;
-    constexpr std::uint32_t pair_base = 0x10000;
-    constexpr unsigned int pair_shift = 10;
 
     const std::uint32_t first = _parse_hex4();
 
-    if (first < high_first || first >= low_end) {
+    if (first < high_surrogate_first || first >= low_end) {
         return first;
     }
 
-    if (first >= low_first || _get() != '\\' || _get() != 'u') {
+    if (first >= low_surrogate_first || _get() != '\\' || _get() != 'u') {
         throw std::invalid_argument("Json::parse: a \\u escape names half a surrogate pair");
     }
 
     const std::uint32_t second = _parse_hex4();
 
-    if (second < low_first || second >= low_end) {
+    if (second < low_surrogate_first || second >= low_end) {
         throw std::invalid_argument("Json::parse: a \\u escape names half a surrogate pair");
     }
 
-    return pair_base + ((first - high_first) << pair_shift) + (second - low_first);
+    return surrogate_pair_base + ((first - high_surrogate_first) << surrogate_bits)
+           + (second - low_surrogate_first);
 }
 
 // Appends code_point to text, in UTF-8.

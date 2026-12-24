@@ -19,12 +19,15 @@ defaults:
     working-directory: python
 
 jobs:
-  # Which implementations a change touches, so that only their jobs run. A
-  # pull request is compared with its base, as its merge commit's first
-  # parent, and a push with the commit it followed. A change to a workflow,
-  # a run started by hand, and a push that cannot be compared run everything.
+  # Which implementations a pull request touches, so that only their jobs
+  # run. It is compared with its base, as its merge commit's first parent. A
+  # change to a workflow, a run started by hand, and a push run everything: a
+  # push may have cancelled the run of an earlier one, whose changes would
+  # otherwise never be built.
   # Python is built from its own directory, the applications and seed list it
   # packages, and the workspace files at the top; C++ only from its own.
+  # Markdown is built by neither, wherever it is. A renamed file counts under
+  # both its names, so that code renamed to Markdown is still a change to code.
   changes:
     name: What changed
     runs-on: ubuntu-latest
@@ -43,7 +46,6 @@ jobs:
         id: paths
         env:
           EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
         run: |
           everything() {
             echo "python=true" >> "$GITHUB_OUTPUT"
@@ -55,21 +57,19 @@ jobs:
             pull_request)
               base=HEAD^1
               ;;
-            push)
-              base="$BEFORE"
-              git fetch --no-tags --depth=1 origin "$base" || everything
-              ;;
             *)
               everything
               ;;
           esac
 
-          changed=$(git diff --name-only "$base" HEAD) || everything
+          changed=$(git diff --name-only --no-renames "$base" HEAD) || everything
           printf '%s\n' "$changed"
 
           if grep -q '^\.github/workflows/' <<< "$changed"; then
             everything
           fi
+
+          changed=$(grep -v '\.md$' <<< "$changed") || true
 
           python=false
           cpp=false

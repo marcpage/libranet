@@ -2,10 +2,12 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <future>
 #include <initializer_list>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -17,6 +19,7 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
+#include "io/IReader.hpp"
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
 #include "net/Address.hpp"
@@ -30,6 +33,7 @@
 using http::Request;
 using http::Response;
 using http::ResponseCode;
+using io::IReader;
 using logger::ILogOutput;
 using logger::Logger;
 using net::Address;
@@ -227,6 +231,55 @@ Server::RequestHandler answer_with(std::string body) {
     return [body = std::move(body)](const Request& /*request*/, Response& response,
                                     ConnectionInfo& /*connection*/) {
         response.set_body(body);
+    };
+}
+
+// A reader of the text it is given, at most max_chunk bytes a read, which
+// then ends, or throws.
+class ChunkReader final : public IReader {
+public:
+    static constexpr std::size_t max_chunk = 1'000;
+
+    enum class AtEnd : std::uint8_t {
+        Ends,
+        Throws,
+    };
+
+    explicit ChunkReader(std::string text, AtEnd at_end = AtEnd::Ends)
+        : m_text(std::move(text))
+        , m_at_end(at_end) {}
+
+    [[nodiscard]] std::optional<std::size_t> read_some(std::byte* data,
+                                                       std::size_t size) override {
+        if (m_position >= m_text.size()) {
+            if (AtEnd::Throws == m_at_end) {
+                throw std::runtime_error("The part did not arrive.");
+            }
+
+            return std::nullopt;
+        }
+
+        const auto piece = Converter::bytes_of(
+            std::string_view(m_text).substr(m_position, std::min(size, max_chunk)));
+
+        std::copy(piece.begin(), piece.end(), data);
+        m_position += piece.size();
+        return piece.size();
+    }
+
+private:
+    std::string m_text;
+    AtEnd m_at_end;
+    std::size_t m_position{0};
+};
+
+// A handler that answers with length bytes of text, read as they are sent.
+Server::RequestHandler answer_reading(std::string text, std::size_t length,
+                                      ChunkReader::AtEnd at_end = ChunkReader::AtEnd::Ends) {
+    return [text = std::move(text), length, at_end](const Request& /*request*/,
+                                                    Response& /*response*/,
+                                                    ConnectionInfo& connection) {
+        connection.send_body(std::make_unique<ChunkReader>(text, at_end), length);
     };
 }
 
@@ -612,6 +665,89 @@ TEST_F(ServerTest, HeadIsAnsweredWithTheLengthAlone) {
     EXPECT_EQ(read_head(*connection),
               "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nX-Request-Path: /hello\r\n\r\n");
     EXPECT_EQ(read_answer(*connection), answer("200 OK", "/hello", "Hello"));
+}
+
+// A body read as it is sent is sent whole, and no more of it than its length,
+// and the connection stays open for the next request.
+TEST_F(ServerTest, BodyReadAsItIsSentIsSentToItsLength) {
+    constexpr std::size_t body_bytes = 200'000; // More than a piece
+    const std::string body(body_bytes, 'x');
+
+    server().register_handler("/file", answer_reading(body + "more", body_bytes));
+    server().register_handler("/none", answer_reading("more", 0));
+    server().register_handler("/hello", answer_with("Hello"));
+    start();
+
+    const auto connection = connect_when_listening(address());
+
+    connection->send_all(get("/file") + get("/none") + get("/hello"));
+    EXPECT_EQ(read_answer(*connection), answer("200 OK", "/file", body));
+    EXPECT_EQ(read_answer(*connection), answer("200 OK", "/none", ""));
+    EXPECT_EQ(read_answer(*connection), answer("200 OK", "/hello", "Hello"));
+}
+
+// A HEAD is answered with the length of a body read as it is sent, which is
+// not read.
+TEST_F(ServerTest, HeadOfABodyReadAsItIsSentIsAnsweredWithTheLengthAlone) {
+    constexpr std::size_t body_bytes = 5;
+
+    server().register_handler("/file", answer_reading("", body_bytes, ChunkReader::AtEnd::Throws));
+    server().register_handler("/hello", answer_with("Hello"));
+    start();
+
+    const auto connection = connect_when_listening(address());
+
+    connection->send_all("HEAD /file HTTP/1.1\r\n\r\n" + get("/hello"));
+    EXPECT_EQ(read_head(*connection),
+              "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nX-Request-Path: /file\r\n\r\n");
+    EXPECT_EQ(read_answer(*connection), answer("200 OK", "/hello", "Hello"));
+}
+
+// A body read as it is sent goes with the answer it was given for alone: an
+// answer that has none, or whose handler then throws, sends none of it, nor
+// does the next answer on the connection.
+TEST_F(ServerTest, BodyReadAsItIsSentIsNotKeptForTheNextAnswer) {
+    constexpr std::size_t body_bytes = 5;
+
+    server().register_handler("/empty", [](const Request& /*request*/, Response& response,
+                                           ConnectionInfo& connection) {
+        connection.send_body(std::make_unique<ChunkReader>("abcde"), body_bytes);
+        response.set_status_code(ResponseCode::Status::NoContent);
+    });
+    server().register_handler("/data", [](const Request& request, Response& response,
+                                          ConnectionInfo& connection) {
+        connection.send_body(std::make_unique<ChunkReader>("abcde"), body_bytes);
+        throw_invalid_identifier(request, response, connection);
+    });
+    server().register_handler("/hello", answer_with("Hello"));
+    start();
+
+    const auto connection = connect_when_listening(address());
+
+    connection->send_all(get("/empty") + get("/hello") + get("/data") + get("/hello"));
+    EXPECT_EQ(read_answer(*connection),
+              "HTTP/1.1 204 No Content\r\nX-Request-Path: /empty\r\n\r\n");
+    EXPECT_EQ(read_answer(*connection), answer("200 OK", "/hello", "Hello"));
+    EXPECT_EQ(read_answer(*connection),
+              problem("500 Internal Server Error", "/data", internal_server_error));
+    EXPECT_EQ(read_answer(*connection), answer("200 OK", "/hello", "Hello"));
+}
+
+// A reader that ends or throws before the length it was to give ends the
+// answer short, closing the connection, and the server goes on.
+TEST_F(ServerTest, BodyWhoseReaderFailsClosesTheConnection) {
+    constexpr std::size_t body_bytes = 5;
+
+    server().register_handler("/ends", answer_reading("abc", body_bytes));
+    server().register_handler("/throws", answer_reading("abc", body_bytes, ChunkReader::AtEnd::Throws));
+    server().register_handler("/hello", answer_with("Hello"));
+    start();
+
+    EXPECT_EQ(ask_until_closed(address(), get("/ends")),
+              "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nX-Request-Path: /ends\r\n\r\nabc");
+    EXPECT_EQ(ask_until_closed(address(), get("/throws")),
+              "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nX-Request-Path: /throws\r\n\r\nabc");
+    EXPECT_EQ(ask(address(), get("/hello")), answer("200 OK", "/hello", "Hello"));
 }
 
 // An answer with a status that has no body sends none, even if its handler
@@ -1000,6 +1136,14 @@ TEST_F(LoggedServerTest, AnswerIsLogged) {
 
     EXPECT_EQ(ask(address(), get("/hello?x=1")), answer("200 OK", "/hello?x=1", "Hello"));
     EXPECT_TRUE(logged({"[NFO]", "Answered GET /hello?x=1 from 127.0.0.1:", ": 200, 5 bytes"}));
+}
+
+TEST_F(LoggedServerTest, AnswerReadAsItIsSentIsLoggedWithItsLength) {
+    server().register_handler("/file", answer_reading("abc", 3));
+    start();
+
+    EXPECT_EQ(ask(address(), get("/file")), answer("200 OK", "/file", "abc"));
+    EXPECT_TRUE(logged({"Answered GET /file from 127.0.0.1:", ": 200, 3 bytes"}));
 }
 
 TEST_F(LoggedServerTest, AnswerToAPathWithNoHandlerIsLogged) {

@@ -162,7 +162,7 @@ While the node fetches what it lacks, the answer is `503` with
 body. Every answer carries `Content-Security-Policy: sandbox` and
 `X-Content-Type-Options: nosniff`.
 
-### 1.1 `bundle::EntryPath`
+### 1.1 `bundle::EntryPath` ⚡
 
 **Class implementation.** A path within a directory bundle
 ([Bundle Specification §3](../../../docs/specs/BundleSpecification.md#3-raw-directory-bundle)):
@@ -190,7 +190,7 @@ are not JSON and end in a `PW-` descriptor as password-protected
 ([§6.5](../../../docs/specs/BundleSpecification.md#65-decoding-read-path)).
 It comes with a fuzzer.
 
-**Issue:** not yet created. **Depends on:** 1.1. **Python:** Phase 1
+**Issue:** not yet created. **Depends on:** 1.1 ⚡. **Python:** Phase 1
 Step 13, Phase 3 Step 64; `bundle/parsing.py`, `bundle/shapes.py`.
 
 ### 1.3 `bundle::Layers`
@@ -218,7 +218,7 @@ The last `storage.max_cached_bundles` resolved are kept in memory.
 **Issue:** not yet created. **Depends on:** 1.3. **Python:**
 `bundle/loading.py`; the cache in `unbundler/module.py`.
 
-### 1.5 `http::Response` carries a body read as it is sent
+### 1.5 `http::Response` carries a body read as it is sent ⚡
 
 **Class modification.** A body is a string, and `web::Server` sends the
 answer whole. A body may instead be read from an `io::IReader` as it is
@@ -231,7 +231,7 @@ alone, with no `Content-Digest`
 **Issue:** not yet created. **Depends on:** nothing. **Python:** Phase 3
 Step 65.
 
-### 1.6 `storage::Arrivals`
+### 1.6 `storage::Arrivals` ⚡
 
 **Class implementation.** Hears each `data.stored` on a channel of its own,
 and wakes each request waiting for that id. A request waits until a
@@ -254,10 +254,10 @@ lacks (1.6) until the deadline it is given, and then fails. Reading the whole
 file, it holds back the last part until the file's SHA-256 matches its
 `metadata`.
 
-**Issue:** not yet created. **Depends on:** 1.2, 1.6. **Python:** Phase 3
+**Issue:** not yet created. **Depends on:** 1.2, 1.6 ⚡. **Python:** Phase 3
 Step 65; `webserver/file_stream.py`.
 
-### 1.8 `http::MediaTypes`
+### 1.8 `http::MediaTypes` ⚡
 
 **Class implementation.** The media type of a file by its name's
 extension, from a table of the node's own
@@ -290,7 +290,7 @@ and one below `400`
 `Cache-Control: public, max-age=31536000, immutable`. `api::DataHandler`
 hands it any path that goes on past the id, and `api::Service` serves it.
 
-**Issue:** not yet created. **Depends on:** 1.4, 1.5, 1.7, 1.8.
+**Issue:** not yet created. **Depends on:** 1.4, 1.5 ⚡, 1.7, 1.8 ⚡.
 **Python:** Phase 3 Step 71; `webserver/bundle_reads.py`.
 
 ## Step 2 — Seeking in a File
@@ -304,7 +304,7 @@ bundle records no `sizes` is sent whole, with `Accept-Ranges: none`. In a
 browser, the file plays from that path, and seeking to its middle plays from
 there.
 
-### 2.1 `http::ByteRange`
+### 2.1 `http::ByteRange` ⚡
 
 **Class implementation.** The one range a `Range` header asks for
 ([HTTP API §19](../../../docs/specs/HttpApi.md#19-range-requests)), in bytes,
@@ -324,7 +324,7 @@ with `Content-Range: bytes */{size}`. An `If-Range` that is not the file's
 `ETag`, exactly, sends the whole file. A file with no `sizes` is sent whole,
 with `Accept-Ranges: none`.
 
-**Issue:** not yet created. **Depends on:** 1.9, 2.1. **Python:** Phase 3
+**Issue:** not yet created. **Depends on:** 1.9, 2.1 ⚡. **Python:** Phase 3
 Step 66.
 
 ## Step 3 — The Applications It Ships, at Their Paths
@@ -338,7 +338,7 @@ A Python node connected to the C++ node reads that bundle from it, and a
 Python node of the same version names the same ids in its
 `/data/applications`.
 
-### 3.1 `types::Json` writes ASCII only
+### 3.1 `types::Json` writes ASCII only ⚡
 
 **Class modification.** It writes a character beyond ASCII as it is. It may
 instead write each as a `\u` escape, in lowercase hex, and one beyond U+FFFF
@@ -356,10 +356,10 @@ bundle and its parts in a store. A path a bundle cannot hold, or a hidden
 file's, is left out and named. [Phase 4](Phase%204.md) builds folders with
 it.
 
-**Issue:** not yet created. **Depends on:** 1.1, 1.2, 3.1. **Python:**
+**Issue:** not yet created. **Depends on:** 1.1 ⚡, 1.2, 3.1 ⚡. **Python:**
 Phase 1 Step 37; `bundle/building.py`, `applications/packaged.py`.
 
-### 3.3 `storage::MemorySource`
+### 3.3 `storage::MemorySource` ⚡
 
 **Class implementation.** An `IDataSource` held in memory, that is put to as
 it is made and only read after. `storage::Manager` reads it after `cas/`,
@@ -379,7 +379,7 @@ served at: `/` for `root`, then `config`, `movie`, `tv`, `music`, `photos`,
 `directory`, `mail`, `nodes`, and `karma`. `chaos` is built, and named by
 no name, since its name is reserved.
 
-**Issue:** not yet created. **Depends on:** 3.2, 3.3. **Python:** Phase 1
+**Issue:** not yet created. **Depends on:** 3.2, 3.3 ⚡. **Python:** Phase 1
 Steps 37 and 39; `applications/packaged.py`.
 
 ### 3.5 `app::Registry`
@@ -438,7 +438,7 @@ node's machine. From another machine, it says the browser is not.
 `{"applications": {…}, "trusted": […]}`. Without `-e`, or with
 `-e http://attacker.example/`, each is `403`.
 
-### 4.1 `web::RefererPage`
+### 4.1 `web::RefererPage` ⚡
 
 **Refactoring.** `config::Guard` reads the page a `Referer` names, at the
 host and port the `Host` header names, whatever its scheme, in helpers of
@@ -449,7 +449,7 @@ the main port's handlers can use it too
 **Issue:** not yet created. **Depends on:** nothing. **Python:**
 `RefererPage` in `webserver/own_pages.py`.
 
-### 4.2 `web::ConnectionInfo` says whether its client is local
+### 4.2 `web::ConnectionInfo` says whether its client is local ⚡
 
 **Class modification.** `config::Guard` tells a client on the node's
 machine, one connecting from a loopback address, IPv4-mapped forms
@@ -471,7 +471,7 @@ refused: no page of the node's, a page of another application than the one
 asked for, or one of an application that is not trusted. A page beneath
 `/config` is no application's.
 
-**Issue:** not yet created. **Depends on:** 3.5, 4.1. **Python:** Phase 3
+**Issue:** not yet created. **Depends on:** 3.5, 4.1 ⚡. **Python:** Phase 3
 Step 74; `OwnPages` in `webserver/own_pages.py`.
 
 ### 4.4 `api::ClientHandler`
@@ -482,7 +482,7 @@ asked from one of the node's pages (4.3), and `403` otherwise
 ([§2.4](../../../docs/specs/HttpApi.md#24-local-clients)). `api::Service`
 serves it.
 
-**Issue:** not yet created. **Depends on:** 4.2, 4.3. **Python:** Phase 3
+**Issue:** not yet created. **Depends on:** 4.2 ⚡, 4.3. **Python:** Phase 3
 Step 68; `client_handler` in `webserver/local_only.py`.
 
 ### 4.5 `api::ApplicationsHandler`
@@ -513,7 +513,7 @@ or with `-e http://127.0.0.1:8080/tv/`, is `403`. With an `If-Match` the
 value's `ETag` no longer matches, it is `412`, and sent as `text/plain`,
 `415`.
 
-### 5.1 `app::Store`
+### 5.1 `app::Store` ⚡
 
 **Class implementation.** Each application's store: the JSON values it
 keeps on this node, by keys of its choosing
@@ -547,7 +547,7 @@ each answer, but without asking for a signature, as `api::SignatureGuard`
 asks of every `PUT`, since a browser sends none. `node::Node` reads
 `storage.max_application_store_bytes` for it.
 
-**Issue:** not yet created. **Depends on:** 4.2, 4.3, 5.1. **Python:**
+**Issue:** not yet created. **Depends on:** 4.2 ⚡, 4.3, 5.1 ⚡. **Python:**
 Phase 3 Steps 70 and 74; `webserver/app_store.py`.
 
 ## Step 6 — `/config` From Its Bundle
@@ -585,7 +585,7 @@ its import answered. The tests
 open bundles the Python node signed and protected, kept as known-answer
 bytes.
 
-### 7.1 `unicode::Nfc`
+### 7.1 `unicode::Nfc` ⚡
 
 **Class implementation.** Text in Unicode Normalization Form C, as a
 password and a username are taken
@@ -596,7 +596,7 @@ dependency, on Linux. Text that is not UTF-8 is refused.
 **Issue:** not yet created. **Depends on:** nothing. **Python:**
 `unicodedata.normalize` in `bundle/protection.py`.
 
-### 7.2 `crypto::IPasswordHasher` derives a key
+### 7.2 `crypto::IPasswordHasher` derives a key ⚡
 
 **Class modification.** It only hashes a password to a PHC string and
 checks one. It also derives a key of a given length from a password and a
@@ -607,7 +607,7 @@ passes, 64 MiB, 4 lanes, and 32 bytes.
 **Issue:** not yet created. **Depends on:** nothing. **Python:**
 `PasswordKey` in `bundle/protection.py`.
 
-### 7.3 `bundle::PartPath`
+### 7.3 `bundle::PartPath` ⚡
 
 **Class implementation.** A part named with its key
 ([§7](../../../docs/specs/BundleSpecification.md#7-per-entry-cas-encryption)):
@@ -633,7 +633,7 @@ know, or a password that does not open it, is refused. Its tests open
 bundles the Python node protected, one with a username beyond ASCII. It
 comes with a fuzzer.
 
-**Issue:** not yet created. **Depends on:** 7.1, 7.2. **Python:**
+**Issue:** not yet created. **Depends on:** 7.1 ⚡, 7.2 ⚡. **Python:**
 `bundle/protection.py`, `bundle/encryption.py`.
 
 ### 7.5 `bundle::SignedBundle`
@@ -657,7 +657,7 @@ Step 80; `bundle/signing.py`.
 its key (7.3), and is read through it. A password-protected bundle is opened
 given the username and password (7.4).
 
-**Issue:** not yet created. **Depends on:** 1.4, 1.7, 7.3, 7.4.
+**Issue:** not yet created. **Depends on:** 1.4, 1.7, 7.3 ⚡, 7.4.
 **Python:** `bundle/loading.py`, `webserver/file_stream.py`.
 
 ### 7.7 `api::BundleReadHandler` reads into an encrypted bundle
