@@ -10,6 +10,7 @@
 #include "storage/Identifier.hpp"
 #include "types/Constants.hpp"
 #include "web/ConnectionInfo.hpp"
+#include "web/Server.hpp"
 
 namespace api {
 
@@ -19,6 +20,7 @@ public:
     using Milliseconds = std::chrono::milliseconds;
     // As peer::Fetch::is_held_off(). Called from several threads at once.
     using IsHeldOff = std::function<bool(const storage::Identifier& identifier)>;
+    using Handler = web::Server::RequestHandler;
 
     // As sent (HttpApi §7.1).
     static constexpr std::size_t max_body_bytes = 1 * types::Megabyte;
@@ -28,16 +30,19 @@ public:
     // With no is_held_off, no search is held off. Retry-After carries whole
     // seconds, so a client is told retry_after rounded up to the second.
     // Throws std::invalid_argument for a negative retry_after, or body_bytes
-    // of zero or more than max_body_bytes.
+    // of zero or more than max_body_bytes. read_into answers a path that goes
+    // on past the hash, /data/{algorithm}/{hash}/{path}; with none, nothing is
+    // there.
     explicit DataHandler(storage::IDataSource::Ptr store,
                          std::size_t content_bytes = types::max_decompressed_content_size,
                          Milliseconds retry_after = default_retry_after,
-                         IsHeldOff is_held_off = nullptr, std::size_t body_bytes = max_body_bytes);
+                         IsHeldOff is_held_off = nullptr, std::size_t body_bytes = max_body_bytes,
+                         Handler read_into = nullptr);
 
     // Throws what the store throws, and std::bad_alloc if zlib runs out of
     // memory.
     void operator()(const http::Request& request, http::Response& response,
-                    const web::ConnectionInfo& connection) const;
+                    web::ConnectionInfo& connection) const;
 
     ~DataHandler() = default;
     DataHandler(DataHandler&&) = default;
@@ -52,6 +57,7 @@ private:
     Milliseconds m_retry_after;
     IsHeldOff m_is_held_off;
     std::size_t m_body_bytes;
+    Handler m_read_into;
 };
 
 } // namespace api

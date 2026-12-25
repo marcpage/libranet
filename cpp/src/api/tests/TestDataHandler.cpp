@@ -162,7 +162,7 @@ Request put(std::string uri, std::string body) {
 
 // What handler answers request with, on connection.
 Response answer(const DataHandler& handler, const Request& request,
-                const ConnectionInfo& connection) {
+                ConnectionInfo& connection) {
     Response response;
 
     handler(request, response, connection);
@@ -172,8 +172,7 @@ Response answer(const DataHandler& handler, const Request& request,
 // What handler answers request with, on a connection that carries no
 // node's signature.
 Response answer(const DataHandler& handler, const Request& request) {
-    const ConnectionInfo connection(Address(remote_host, remote_port),
-                                    Address(local_host, local_port));
+    ConnectionInfo connection(Address(remote_host, remote_port), Address(local_host, local_port));
 
     return answer(handler, request, connection);
 }
@@ -464,6 +463,26 @@ TEST(DataHandlerTest, OtherPathsAreNotFound) {
     EXPECT_EQ(status_of(handler, get("/data/karma/head")), 404);
     EXPECT_EQ(status_of(handler, get("/database")), 404);
     EXPECT_EQ(status_of(handler, request_of("POST", "/data/nodes/x")), 404);
+}
+
+// What goes on past an identifier is handed on, whatever the method, but not
+// beneath another endpoint.
+TEST(DataHandlerTest, PathPastTheHashIsHandedOn) {
+    const DataHandler handler(std::make_shared<MemoryStore>(), types::max_decompressed_content_size,
+                              DataHandler::default_retry_after, nullptr,
+                              DataHandler::max_body_bytes,
+                              [](const Request& request, Response& response,
+                                 ConnectionInfo& /*connection*/) {
+        response.set_body("Read " + std::string(request.uri()));
+    });
+
+    EXPECT_EQ(answer(handler, get(hello_path() + "/")).body(), "Read " + hello_path() + "/");
+    EXPECT_EQ(answer(handler, get("/data/md5/x/y/z?q=1")).body(), "Read /data/md5/x/y/z?q=1");
+    EXPECT_EQ(answer(handler, request_of("HEAD", hello_path() + "/a")).body(),
+              "Read " + hello_path() + "/a");
+    EXPECT_EQ(status_of(handler, get(hello_path())), 503);
+    EXPECT_EQ(status_of(handler, get("/data/sha256//a")), 404);
+    EXPECT_EQ(status_of(handler, get("/data/karma/head/a")), 404);
 }
 
 TEST(DataHandlerTest, OtherMethodsAreNotAllowed) {

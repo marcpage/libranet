@@ -12,6 +12,8 @@
 #include "NodesHandler.hpp"
 #include "SeekHandler.hpp"
 #include "SignatureGuard.hpp"
+#include "bundle/FileReader.hpp"
+#include "bundle/Reader.hpp"
 #include "http/Headers.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
@@ -40,6 +42,8 @@
 using api::NodesHandler;
 using api::SeekHandler;
 using api::Service;
+using bundle::FileReader;
+using bundle::Reader;
 using http::Headers;
 using http::Problem;
 using http::Request;
@@ -101,6 +105,23 @@ shared_ptr<SearchAnswers> answers_of(const IDataSource::Ptr& store,
     return make_shared<SearchAnswers>(
         [store](const HashPrefix& prefix) { return store->starting_with(prefix); },
         settings.search_min_bits, settings.search_cache_ttl);
+}
+
+// How bundles are read, as settings says.
+Reader::Limits bundle_limits_of(const Service::Settings& settings) {
+    Reader::Limits limits;
+
+    limits.bundle_bytes = settings.content_bytes;
+    return limits;
+}
+
+// How the files in bundles are read, as settings says.
+FileReader::Settings parts_of(const Service::Settings& settings) {
+    FileReader::Settings parts;
+
+    parts.retry_after_ms = settings.retry_after;
+    parts.part_bytes = settings.content_bytes;
+    return parts;
 }
 
 // The limits of the web server, taking no body larger than settings says.
@@ -240,8 +261,13 @@ namespace api {
 
 Service::Service(const Address& address, const IDataSource::Ptr& store,
                  const NodeIdentity& identity, Settings settings)
-    : m_data_handler(store, settings.content_bytes, settings.retry_after,
-                     std::move(settings.is_held_off), settings.object_bytes)
+    : m_bundle_read_handler(store, m_arrivals, bundle_limits_of(settings), parts_of(settings))
+    , m_data_handler(store, settings.content_bytes, settings.retry_after,
+                     std::move(settings.is_held_off), settings.object_bytes,
+                     [this](const Request& request, Response& response,
+                            ConnectionInfo& connection) {
+                         m_bundle_read_handler(request, response, connection);
+                     })
     , m_seek_handler(settings.list_bytes, settings.served_list_bytes)
     , m_answers(answers_of(store, settings))
     , m_search_handler(m_answers, settings.list_bytes)
@@ -296,6 +322,9 @@ Service::~Service() {
     // nothing is safe but to end the program, as thread's destructor
     // would.
     try {
+        // So that no request is left waiting for content, holding up the
+        // server's end.
+        m_arrivals.stop();
         m_server.stop();
         m_server_thread.join();
     } catch (const exception& error) {

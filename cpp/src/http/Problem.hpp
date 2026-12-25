@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
@@ -59,6 +60,11 @@ public:
     // (HTTP API §4, RFC 9110 §15.5.6).
     static void answer_method_not_allowed(const Request& request, std::string_view allowed,
                                           Response& response);
+    // With 503, for content the node lacks and looks for, telling the client
+    // to ask again after retry_after_ms, rounded up to the second (HTTP API
+    // §5.2).
+    static void answer_unavailable(std::string detail, std::chrono::milliseconds retry_after_ms,
+                                   Response& response);
 
 private:
     // What HTTP API §17.2 says of a problem type.
@@ -149,6 +155,24 @@ inline void Problem::answer_method_not_allowed(const Request& request, std::stri
     // cppcheck-suppress danglingTemporaryLifetime
     problem.answer(response);
     response.headers().set("Allow", std::string(allowed));
+}
+
+// The answer is not to be kept, as a retry is meant to find the content (HTTP
+// API §20). The problem's retry_after repeats Retry-After (§17.2), and each
+// carries whole seconds.
+inline void Problem::answer_unavailable(std::string detail,
+                                        std::chrono::milliseconds retry_after_ms,
+                                        Response& response) {
+    const Problem problem(Type::ContentUnavailable, ResponseCode::Status::ServiceUnavailable,
+                          std::move(detail));
+    auto body = problem.to_json();
+    const auto seconds = std::chrono::ceil<std::chrono::seconds>(retry_after_ms).count();
+
+    body["retry_after"] = seconds;
+    problem.answer(response);
+    response.set_body(body.dump());
+    response.headers().set("Retry-After", std::to_string(seconds));
+    response.headers().set("Cache-Control", "no-store");
 }
 
 inline ResponseCode::Status Problem::_checked(ResponseCode::Status status) {
