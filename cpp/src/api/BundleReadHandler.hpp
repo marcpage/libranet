@@ -47,7 +47,7 @@ private:
     struct Target {
         storage::Identifier bundle;
         std::string path; // Empty for the bundle's root
-        bool is_head = false;
+        bool is_http_head_request = false;
         Clock::time_point deadline; // When it stops waiting for what is lacked
     };
 

@@ -466,14 +466,14 @@ void BundleReadHandler::_answer(const Request& request, Response& response,
 optional<BundleReadHandler::Target> BundleReadHandler::_target_of(const Request& request,
                                                                   Response& response) const {
     const auto named = request_path(request);
-    const auto is_head = "HEAD" == request.method();
+    const auto is_http_head_request = "HEAD" == request.method();
 
     if (!named) {
         Problem::answer_not_found(response);
         return nullopt;
     }
 
-    if (!is_head && "GET" != request.method()) {
+    if (!is_http_head_request && "GET" != request.method()) {
         Problem::answer_method_not_allowed(request, "GET, HEAD", response);
         return nullopt;
     }
@@ -494,7 +494,7 @@ optional<BundleReadHandler::Target> BundleReadHandler::_target_of(const Request&
     return Target{
         *std::move(bundle),
         *std::move(path),
-        is_head,
+        is_http_head_request,
         Clock::now() + m_parts.part_wait_ms,
     };
 }
@@ -604,7 +604,7 @@ void BundleReadHandler::_answer_file(const Bundle::File& file, const Target& tar
         reader = make_unique<FileReader>(file, nullopt, m_store, *m_arrivals, m_parts);
 
         // A HEAD sends no part, so it waits for none.
-        if (!target.is_head && !reader->begin(target.deadline)) {
+        if (!target.is_http_head_request && !reader->begin(target.deadline)) {
             Problem::answer_unavailable("The file's parts are not all stored here yet; they are "
                                         "being looked for.",
                                         m_parts.retry_after_ms, response);
