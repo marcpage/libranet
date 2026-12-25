@@ -122,7 +122,7 @@ PartPath PartPath::parse(string_view text) {
     return PartPath(std::move(identifier), std::move(vector), std::move(key_bytes));
 }
 
-bool PartPath::is_cipher(string_view segment) noexcept {
+bool PartPath::is_cipher(string_view segment) {
     return segment.substr(0, segment.find(vector_prefix)) == cipher_name;
 }
 

@@ -21,7 +21,7 @@ public:
     [[nodiscard]] static PartPath parse(std::string_view text);
     // Whether segment, the third of a path, names a cipher the node reads,
     // whatever IV it names.
-    [[nodiscard]] static bool is_cipher(std::string_view segment) noexcept;
+    [[nodiscard]] static bool is_cipher(std::string_view segment);
 
     // Of the ciphertext, not of what it holds.
     [[nodiscard]] const storage::Identifier& identifier() const noexcept;
