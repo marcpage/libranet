@@ -77,6 +77,7 @@ using types::Converter;
 using types::nodes_path;
 using types::search_path_prefix;
 using types::seek_path;
+using types::signed_path_prefix;
 using web::ConnectionInfo;
 using web::Server;
 using web::SiteChecks;
@@ -271,6 +272,7 @@ Service::Service(const Address& address, const IDataSource::Ptr& store,
     , m_seek_handler(settings.list_bytes, settings.served_list_bytes)
     , m_answers(answers_of(store, settings))
     , m_search_handler(m_answers, settings.list_bytes)
+    , m_signed_handler(store, settings.content_bytes, settings.retry_after)
     , m_guard(MessageVerifier(make_shared<KnownKeys>(store), settings.window),
               MessageSigner(identity), settings.provisional_trust_attempts)
     , m_signer(identity)
@@ -303,6 +305,11 @@ Service::Service(const Address& address, const IDataSource::Ptr& store,
                      [this](const Request& request, Response& response,
                             ConnectionInfo& connection) {
         m_search_handler(request, response, connection);
+    });
+    register_guarded(m_server, m_guard, signed_path_prefix,
+                     [this](const Request& request, Response& response,
+                            ConnectionInfo& connection) {
+        m_signed_handler(request, response, connection);
     });
     // Not behind m_guard: anything beneath /config is answered so, whatever
     // signature it carries, or none.

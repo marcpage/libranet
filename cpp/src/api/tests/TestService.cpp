@@ -378,6 +378,16 @@ TEST_F(ServiceTest, AnswersSearchesFromTheStore) {
     EXPECT_EQ(body_of(answer), R"({"results":[")" + hello_id().to_string() + R"("]})");
 }
 
+// Any client may have it check signed content (HttpApi §11.5), which hello is
+// not.
+TEST_F(ServiceTest, ChecksSignedContentTheStoreHolds) {
+    const auto answer = answer_to(address(), get("/data/signed/" + hello_id().to_string()));
+
+    EXPECT_TRUE(has_status(answer, "400 Bad Request")) << answer;
+    EXPECT_TRUE(is_signed_by_node(answer)) << answer;
+    EXPECT_NE(std::string::npos, body_of(answer).find("unusable-bundle")) << answer;
+}
+
 // What a peer names for a search, as it answers one or names what it holds
 // that the seek list's search matches, is listed by a later search, best
 // first (HttpApi §6, §10.7.2).
@@ -411,11 +421,14 @@ TEST_F(ServiceTest, TellsClientsToRetryAfterItsSetting) {
     settings.retry_after = retry_after;
 
     const Service looking(loopback(), store, identity, settings);
-    const auto answer = answer_to(looking.local_address(),
-                                  get("/data/" + unheld_id().to_string()));
 
-    EXPECT_TRUE(has_status(answer, "503 Service Unavailable")) << answer;
-    EXPECT_NE(std::string::npos, answer.find("Retry-After: 7\r\n")) << answer;
+    for (const auto* const path : {"/data/", "/data/signed/"}) {
+        const auto answer =
+            answer_to(looking.local_address(), get(path + unheld_id().to_string()));
+
+        EXPECT_TRUE(has_status(answer, "503 Service Unavailable")) << answer;
+        EXPECT_NE(std::string::npos, answer.find("Retry-After: 7\r\n")) << answer;
+    }
 }
 
 // A body larger than storage.max_object_bytes is refused unread, before it

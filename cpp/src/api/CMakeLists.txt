@@ -6,6 +6,7 @@ add_library(libranet_api STATIC
     SeekHandler.cpp
     Service.cpp
     SignatureGuard.cpp
+    SignedHandler.cpp
 )
 add_library(libranet::api ALIAS libranet_api)
 target_include_directories(libranet_api PUBLIC ${PROJECT_SOURCE_DIR}/src)
@@ -33,6 +34,7 @@ if(BUILD_TESTING)
         tests/TestSeekHandler.cpp
         tests/TestService.cpp
         tests/TestSignatureGuard.cpp
+        tests/TestSignedHandler.cpp
     )
     target_link_libraries(api_tests PRIVATE libranet::api GTest::gtest_main)
     gtest_discover_tests(api_tests)
