@@ -5,6 +5,7 @@ add_library(libranet_bundle STATIC
     FileReader.cpp
     Layers.cpp
     PartPath.cpp
+    Protection.cpp
     Reader.cpp
     SignedBundle.cpp
 )
@@ -18,6 +19,7 @@ target_link_libraries(libranet_bundle
     PRIVATE
         libranet::msg
         libranet::types
+        libranet::unicode
 )
 
 if(BUILD_TESTING)
@@ -28,6 +30,7 @@ if(BUILD_TESTING)
         tests/TestFileReader.cpp
         tests/TestLayers.cpp
         tests/TestPartPath.cpp
+        tests/TestProtection.cpp
         tests/TestReader.cpp
         tests/TestSignedBundle.cpp
     )
@@ -39,5 +42,6 @@ if(LIBRANET_FUZZERS)
     libranet_add_fuzzer(bundle_fuzzer fuzz/FuzzBundle.cpp libranet::bundle)
     libranet_add_fuzzer(entry_path_fuzzer fuzz/FuzzEntryPath.cpp libranet::bundle)
     libranet_add_fuzzer(part_path_fuzzer fuzz/FuzzPartPath.cpp libranet::bundle)
+    libranet_add_fuzzer(protection_fuzzer fuzz/FuzzProtection.cpp libranet::bundle)
     libranet_add_fuzzer(signed_bundle_fuzzer fuzz/FuzzSignedBundle.cpp libranet::bundle)
 endif()
