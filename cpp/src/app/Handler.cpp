@@ -100,9 +100,10 @@ void answer_unusable(const Request& request, const string& why, Response& respon
 namespace app {
 
 Handler::Handler(const Registry& registry, IDataSource::Ptr store, Arrivals& arrivals,
-                 Reader::Limits limits, const FileReader::Settings& parts)
+                 Reader::Limits limits, const FileReader::Settings& parts, Serves serves)
     : m_registry(&registry)
-    , m_paths(std::move(store), arrivals, limits, parts) {}
+    , m_paths(std::move(store), arrivals, limits, parts)
+    , m_serves(serves) {}
 
 void Handler::operator()(const Request& request, Response& response, ConnectionInfo& connection) {
     const auto target = _target_of(request, response);
@@ -118,12 +119,22 @@ void Handler::operator()(const Request& request, Response& response, ConnectionI
     }
 }
 
+// Where path, percent-decoded, leads among the applications this serves.
+optional<Registry::Place> Handler::_place_of(string_view path) const {
+    // No application is served at a path that is not UTF-8.
+    if (!Converter::is_utf8(path)) {
+        return nullopt;
+    }
+
+    return Serves::Config == m_serves ? m_registry->config_place_of(path)
+                                      : m_registry->place_of(path);
+}
+
 // The file request asks for, or none when it names none there can be, or may
 // not be asked, having answered why.
 optional<Handler::Target> Handler::_target_of(const Request& request, Response& response) const {
     const auto path = Url::decode(request.path(), Url::EncodeContext::UriComponent);
-    // No application is served at a path that is not UTF-8.
-    const auto place = Converter::is_utf8(path) ? m_registry->place_of(path) : nullopt;
+    const auto place = _place_of(path);
 
     if (!place) {
         answer_no_file(response);

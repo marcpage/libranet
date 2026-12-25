@@ -1,7 +1,9 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "Registry.hpp"
 #include "bundle/FileReader.hpp"
@@ -19,11 +21,19 @@ namespace app {
 
 // GET and HEAD of the applications' files, at the paths registry serves them
 // at (HTTP API §13, §14). Called from several threads at once.
+// cppcheck-suppress noConstructor
 class Handler {
 public:
+    // Each port serves applications of its own (HTTP API §2.3).
+    enum class Serves : std::uint8_t {
+        Applications, // Registry::place_of()'s, on the main port
+        Config,       // Registry::config_place_of()'s, on /config's
+    };
+
     // registry must outlive this. The rest is as web::BundlePaths takes it.
     Handler(const Registry& registry, storage::IDataSource::Ptr store, storage::Arrivals& arrivals,
-            bundle::Reader::Limits limits, const bundle::FileReader::Settings& parts);
+            bundle::Reader::Limits limits, const bundle::FileReader::Settings& parts,
+            Serves serves = Serves::Applications);
 
     // Throws what the store throws, and std::bad_alloc if zlib runs out of
     // memory.
@@ -49,7 +59,9 @@ private:
 
     const Registry* m_registry;
     web::BundlePaths m_paths;
+    Serves m_serves;
 
+    [[nodiscard]] std::optional<Registry::Place> _place_of(std::string_view path) const;
     [[nodiscard]] std::optional<Target> _target_of(const http::Request& request,
                                                    http::Response& response) const;
     void _answer(const Target& target, const http::Request& request, http::Response& response,

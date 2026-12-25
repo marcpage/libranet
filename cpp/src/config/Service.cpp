@@ -18,7 +18,8 @@
 #include "Guard.hpp"
 #include "NodeHandler.hpp"
 #include "NotOffered.hpp"
-#include "Page.hpp"
+#include "app/Handler.hpp"
+#include "app/Registry.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -27,18 +28,18 @@
 #include "identity/NodeIdentity.hpp"
 #include "logger/Logger.hpp"
 #include "net/Address.hpp"
-#include "peer/PeerConnection.hpp"
+#include "storage/IDataSource.hpp"
 #include "types/Constants.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
 #include "web/Server.hpp"
 
+using app::Registry;
 using config::ConnectHandler;
 using config::Credential;
 using config::Guard;
 using config::NodeHandler;
 using config::NotOffered;
-using config::Page;
 using config::Service;
 using http::Problem;
 using http::Request;
@@ -46,7 +47,6 @@ using http::Response;
 using identity::MessageSigner;
 using identity::NodeIdentity;
 using net::Address;
-using peer::PeerConnection;
 using std::array;
 using std::errc;
 using std::error_code;
@@ -60,8 +60,10 @@ using std::thread;
 using std::to_string;
 using std::uint32_t;
 using std::vector;
+using storage::IDataSource;
 using types::config_api_path;
 using types::config_listen_host;
+using types::config_path;
 using types::Json;
 using types::json_content_type;
 using web::ConnectionInfo;
@@ -221,13 +223,16 @@ void serve(Server& server) {
 
 namespace config {
 
-Service::Service(const NodeIdentity& identity, const std::filesystem::path& data_dir,
+Service::Service(const NodeIdentity& identity, const Registry& registry,
+                 const IDataSource::Ptr& store, const std::filesystem::path& data_dir,
                  const Address& main_address, const vector<string>& own_endpoints,
-                 optional<Port> port, vector<string> hosts, const PeerConnection::Limits& limits)
-    : m_dial_outcomes(limits)
-    , m_server(first_free(ports_to_try(main_address.port(), port)))
+                 Settings settings)
+    : m_dial_outcomes(settings.dial_limits)
+    , m_application_handler(registry, store, m_arrivals, settings.bundle_limits, settings.parts,
+                            app::Handler::Serves::Config)
+    , m_server(first_free(ports_to_try(main_address.port(), settings.port)))
     , m_local_address(m_server.local_address()) {
-    const Guard guard{Credential(data_dir), std::move(hosts)};
+    const Guard guard{Credential(data_dir), std::move(settings.hosts)};
     const MessageSigner signer(identity);
 
     m_server.register_handler(every_path,
@@ -235,7 +240,12 @@ Service::Service(const NodeIdentity& identity, const std::filesystem::path& data
                                       [](const Request&, Response& response, ConnectionInfo&) {
         Problem::answer_not_found(response);
     }));
-    m_server.register_handler(Page::path, guarded(guard, signer, Page()));
+    m_server.register_handler(config_path,
+                              guarded(guard, signer,
+                                      [this](const Request& request, Response& response,
+                                             ConnectionInfo& connection) {
+        m_application_handler(request, response, connection);
+    }));
     m_server.register_handler(config_api_path,
                               guarded(guard, signer,
                                       [index = index_of_endpoints()](const Request& request,
@@ -258,7 +268,7 @@ Service::Service(const NodeIdentity& identity, const std::filesystem::path& data
     m_server.set_on_every_answer(string(Guard::policy_header), string(Guard::policy));
 
     lInfo << "/config is at http://" + string(config_listen_host) + ":"
-                 + to_string(m_local_address.port()) + string(Page::path) + "/";
+                 + to_string(m_local_address.port()) + string(config_path) + "/";
     m_server_thread = thread([this] {
         serve(m_server);
     });
@@ -269,9 +279,11 @@ Service::~Service() {
     // nothing is safe but to end the program, as thread's destructor
     // would.
     try {
-        // A request waiting on a dial would keep its connection's thread as
-        // long as a dial may take, so each is let go first.
+        // A request waiting on a dial, or for the application's bundle, would
+        // keep its connection's thread as long as either may take, so each is
+        // let go first.
         m_dial_outcomes.stop();
+        m_arrivals.stop();
         m_server.stop();
         m_server_thread.join();
     } catch (const exception& error) {

@@ -49,6 +49,9 @@ public:
     // whose first segment is a reserved name, or for one that names no
     // application when there is no root application.
     [[nodiscard]] std::optional<Place> place_of(std::string_view path) const;
+    // As place_of(), but on /config's port (§2.3), which serves the /config
+    // application alone, and never at /config/api or beneath it.
+    [[nodiscard]] std::optional<Place> config_place_of(std::string_view path) const;
 
 private:
     Applications m_applications;

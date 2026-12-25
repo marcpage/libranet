@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "Shipped.hpp"
+#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
 using app::Registry;
@@ -17,6 +18,8 @@ using std::nullopt;
 using std::optional;
 using std::string;
 using std::string_view;
+using types::config_api_path;
+using types::config_path;
 using types::Converter;
 
 namespace {
@@ -49,6 +52,30 @@ void check_name(const string& name) {
     }
 }
 
+// A path's first segment, in lower case, and what follows it.
+struct SplitPath {
+    string name;
+    string rest;
+};
+
+SplitPath split(string_view path) {
+    const auto name_start = 0 == path.find(separator) ? 1U : 0U;
+    const auto name_end = std::min(path.find(separator, name_start), path.size());
+
+    return {
+        Converter::lower_case(path.substr(name_start, name_end - name_start)),
+        string(path.substr(name_end)),
+    };
+}
+
+// Whether rest, what follows /config in a path, is /api, or is beneath it.
+bool is_api(string_view rest) {
+    constexpr auto api = config_api_path.substr(config_path.size());
+
+    return rest.substr(0, api.size()) == api
+           && (rest.size() == api.size() || separator == rest.at(api.size()));
+}
+
 } // namespace
 
 namespace app {
@@ -72,9 +99,7 @@ const Registry::Applications& Registry::applications() const noexcept {
 }
 
 optional<Registry::Place> Registry::place_of(string_view path) const {
-    const auto name_start = 0 == path.find(separator) ? 1U : 0U;
-    const auto name_end = std::min(path.find(separator, name_start), path.size());
-    const auto name = Converter::lower_case(path.substr(name_start, name_end - name_start));
+    const auto [name, rest] = split(path);
 
     if (is_reserved(name)) {
         return nullopt;
@@ -83,7 +108,7 @@ optional<Registry::Place> Registry::place_of(string_view path) const {
     const auto named = m_applications.find(name);
 
     if (m_applications.end() != named) {
-        return Place{name, named->second, string(path.substr(name_end))};
+        return Place{name, named->second, rest};
     }
 
     const auto root = m_applications.find(string(root_name));
@@ -93,6 +118,17 @@ optional<Registry::Place> Registry::place_of(string_view path) const {
     }
 
     return Place{root->first, root->second, string(path)};
+}
+
+optional<Registry::Place> Registry::config_place_of(string_view path) const {
+    const auto [name, rest] = split(path);
+    const auto config = m_applications.find(string(config_name));
+
+    if (config_name != name || m_applications.end() == config || is_api(rest)) {
+        return nullopt;
+    }
+
+    return Place{name, config->second, rest};
 }
 
 } // namespace app

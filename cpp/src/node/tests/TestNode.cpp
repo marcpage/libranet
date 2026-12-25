@@ -352,6 +352,26 @@ Address config_address_of(const Node& node) {
     return {"127.0.0.1", static_cast<Address::Port>(std::stoul(port))};
 }
 
+// The value of the header name in answer, or nothing when it has none.
+string header_of(const string& answer, const string& name) {
+    const auto field = "\r\n" + name + ": ";
+    const auto found = answer.find(field);
+
+    if (string::npos == found) {
+        return "";
+    }
+
+    const auto start = found + field.size();
+
+    return answer.substr(start, answer.find("\r\n", start) - start);
+}
+
+// A GET of /config/'s page, at host, giving a credential.
+string config_page_request(const string& host) {
+    return "GET /config/ HTTP/1.1\r\nHost: " + host
+           + "\r\nAuthorization: Basic YWRtaW46c2VjcmV0\r\nConnection: close\r\n\r\n";
+}
+
 // A GET of /config/api from a page of /config at host, as a Host header names
 // it, giving the credential admin:secret, on a connection the node closes
 // once it answers.
@@ -867,6 +887,40 @@ TEST_F(NodeTest, ServesConfigOnAPortOfItsOwn) {
 
     EXPECT_EQ(answer.rfind("HTTP/1.1 200 OK\r\n", 0), 0U) << answer;
     EXPECT_TRUE(std::filesystem::is_regular_file(data_dir() / "config-credential"));
+}
+
+// Its page is the one in the bundle the node ships, which /data reads too.
+TEST_F(NodeTest, ServesTheConfigApplicationItShips) {
+    const auto node = node_of(settings_of(loopback(data_dir())));
+    const auto config = config_address_of(*node);
+    const auto page = answer_to(config, config_page_request("127.0.0.1"));
+    const auto file = answer_to(node->local_address(),
+                                get("/data/" + shipped_bundle("config").to_string()
+                                    + "/index.html"));
+
+    EXPECT_EQ(page.rfind("HTTP/1.1 200 OK\r\n", 0), 0U) << page;
+    EXPECT_NE(body_of(page).find("</html>"), string::npos) << page;
+    EXPECT_EQ(body_of(page), body_of(file));
+    EXPECT_EQ(header_of(page, "ETag").rfind("\"sha256-", 0), 0U) << page;
+    EXPECT_EQ(header_of(page, "ETag"), header_of(file, "ETag"));
+    EXPECT_EQ(header_of(page, "Content-Security-Policy").rfind("default-src 'self';", 0), 0U)
+        << page;
+}
+
+// The application's bundle is over storage.max_decompressed_bundle_bytes
+// here, which keeps nothing of /config/api from being served.
+TEST_F(NodeTest, ReadsTheConfigApplicationAsItsSettingsSay) {
+    auto values = loopback(data_dir());
+
+    values["storage.max_decompressed_bundle_bytes"] = "10";
+
+    const auto node = node_of(settings_of(values));
+    const auto config = config_address_of(*node);
+    const auto page = answer_to(config, config_page_request("127.0.0.1"));
+    const auto api = answer_to(config, config_api_request("127.0.0.1"));
+
+    EXPECT_EQ(page.rfind("HTTP/1.1 500 Internal Server Error\r\n", 0), 0U) << page;
+    EXPECT_EQ(api.rfind("HTTP/1.1 200 OK\r\n", 0), 0U) << api;
 }
 
 // /config says what the node is: the address its main port was set to listen

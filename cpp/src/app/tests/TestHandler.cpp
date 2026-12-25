@@ -166,15 +166,16 @@ protected:
         return {{"/", put_files(root)}, {"movie", put_files(movie)}};
     }
 
-    [[nodiscard]] static Answer answer_to(const Shipped::BundlesByName& bundles,
-                                          const IDataSource::Ptr& store, const Request& request) {
+    [[nodiscard]] static Answer
+    answer_to(const Shipped::BundlesByName& bundles, const IDataSource::Ptr& store,
+              const Request& request, Handler::Serves serves = Handler::Serves::Applications) {
         const Registry registry(bundles);
         Arrivals arrivals;
         bundle::FileReader::Settings parts;
 
         parts.part_wait_ms = 0ms;
 
-        Handler handler(registry, store, arrivals, Reader::Limits{}, parts);
+        Handler handler(registry, store, arrivals, Reader::Limits{}, parts, serves);
 
         return answer_from(handler, request);
     }
@@ -192,6 +193,15 @@ protected:
     // What answers a GET of path when bundle is served at /wiki.
     [[nodiscard]] Answer get_from(const Identifier& bundle, const string& path) const {
         return answer_to({{"wiki", bundle}}, request_of("GET", path));
+    }
+
+    // What answers a GET of path on /config's port, when bundle is the /config
+    // application's and others are served too.
+    [[nodiscard]] Answer get_from_config(const Identifier& bundle, const string& path) const {
+        auto bundles = two_applications();
+
+        bundles.emplace("config", bundle);
+        return answer_to(bundles, m_store, request_of("GET", path), Handler::Serves::Config);
     }
 
     // Where a GET of path is redirected to when bundle is served at name, or
@@ -309,6 +319,64 @@ TEST_F(HandlerTest, WithNoRootApplicationOnlyNamedPathsAreServed) {
     EXPECT_EQ(get_from(bundle, "/wiki/").status(), 200);
     EXPECT_EQ(get_from(bundle, "/").status(), 404);
     EXPECT_EQ(get_from(bundle, "/index.html").status(), 404);
+}
+
+// MARK: /config
+
+TEST_F(HandlerTest, ConfigIsServedOnItsOwnPort) {
+    const auto config = put_files({
+        {"index.html", "the /config page"},
+        {"docs/api/page.html", "a page"},
+    });
+    const auto moved = get_from_config(config, "/config");
+
+    EXPECT_EQ(get_from_config(config, "/config/").body(), "the /config page");
+    EXPECT_EQ(get_from_config(config, "/config/index.html").body(), "the /config page");
+    EXPECT_EQ(get_from_config(config, "/config/docs/api/page.html").body(), "a page");
+    EXPECT_EQ(get_from_config(config, "/config/nosuch").status(), 404);
+    EXPECT_EQ(moved.status(), found);
+    EXPECT_EQ(moved.header("Location"), "/config/");
+}
+
+TEST_F(HandlerTest, NoOtherApplicationIsServedOnConfigsPort) {
+    const auto config = put_files({{"index.html", "the /config page"}});
+
+    for (const string path : {"/", "/index.html", "/movie/", "/configuration", "/data/nosuch"}) {
+        EXPECT_EQ(get_from_config(config, path).status(), 404) << path;
+    }
+}
+
+// However the path is spelled (HTTP API §2.3).
+TEST_F(HandlerTest, WhatConfigHoldsBeneathItsApiIsNeverServed) {
+    const auto config = put_files({{"api/index.html", "a page"}, {"api/node", "a file"}});
+
+    for (const string path : {
+             "/config/api",
+             "/config/api/",
+             "/config/api/node",
+             "/config/%61pi/node",
+             "/config/api%2Fnode",
+             "/config%2Fapi/node",
+             "/config/%2561pi/node",
+             "/config//api/node",
+             "/config/./api/node",
+             "/config/docs/../api/node",
+         }) {
+        EXPECT_EQ(get_from_config(config, path).status(), 404) << path;
+    }
+}
+
+// Which is sent to where the link leads, and so to the API.
+TEST_F(HandlerTest, LinkBeneathConfigsApiServesNoneOfIt) {
+    const auto config = put(R"({"contents": {
+        "api/node": {"contents": []},
+        "link": {"contents": "api/node"},
+        "directory": {"contents": "api"}
+    }})");
+
+    EXPECT_EQ(get_from_config(config, "/config/link").header("Location"), "/config/api/node");
+    EXPECT_EQ(get_from_config(config, "/config/directory/node").header("Location"),
+              "/config/api/node");
 }
 
 // MARK: Redirects
