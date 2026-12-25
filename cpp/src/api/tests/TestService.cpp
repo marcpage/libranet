@@ -740,6 +740,20 @@ TEST_F(ServiceTest, ServesAFileOfABundle) {
     EXPECT_EQ(body_of(answer), fixtures::hello);
 }
 
+TEST_F(ServiceTest, ListsItsApplicationsToItsOwnPages) {
+    const auto listed =
+        answer_to(address(), request_with("GET", "/data/applications",
+                                          "Host: 127.0.0.1:8080\r\n"
+                                          "Referer: http://127.0.0.1:8080/movie/\r\n"));
+    const auto refused = answer_to(address(), get("/data/applications"));
+
+    EXPECT_TRUE(has_status(listed, "200 OK")) << listed;
+    EXPECT_TRUE(is_signed_by_node(listed)) << listed;
+    EXPECT_EQ(body_of(listed), R"({"applications":{"movie":")" + hello_id().to_string()
+                                   + R"("},"trusted":["movie"]})");
+    EXPECT_TRUE(has_status(refused, "403 Forbidden")) << refused;
+}
+
 // A request that waits for a bundle the store lacks, as it does for up to 10
 // seconds, does not keep the service from stopping.
 TEST_F(ServiceTest, StopsWithinFiveSecondsWithARequestWaitingForABundle) {

@@ -9,6 +9,7 @@
 #include <thread>
 #include <vector>
 
+#include "ApplicationsHandler.hpp"
 #include "BundleReadHandler.hpp"
 #include "DataHandler.hpp"
 #include "NodesHandler.hpp"
@@ -117,6 +118,7 @@ private:
     std::shared_ptr<storage::SearchAnswers> m_answers;
     SearchHandler m_search_handler;
     SignedHandler m_signed_handler;
+    ApplicationsHandler m_applications_handler;
     app::Store m_application_store;
     StoreHandler m_store_handler;
     SignatureGuard m_guard;
