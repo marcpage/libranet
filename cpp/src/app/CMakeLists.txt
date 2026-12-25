@@ -18,6 +18,7 @@ endforeach()
 configure_file(ShippedFiles.cpp.in ShippedFiles.cpp @ONLY)
 
 add_library(libranet_app STATIC
+    Handler.cpp
     OwnPages.cpp
     Registry.cpp
     Shipped.cpp
@@ -28,25 +29,27 @@ add_library(libranet::app ALIAS libranet_app)
 target_include_directories(libranet_app PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(libranet_app
     PUBLIC
+        libranet::bundle
         libranet::crypto
         libranet::http
         libranet::io
         libranet::storage
         libranet::types
+        libranet::web
         Threads::Threads
     PRIVATE
-        libranet::bundle
-        libranet::web
+        libranet::logger
 )
 
 if(BUILD_TESTING)
     add_executable(app_tests
+        tests/TestHandler.cpp
         tests/TestOwnPages.cpp
         tests/TestRegistry.cpp
         tests/TestShipped.cpp
         tests/TestStore.cpp
     )
-    target_link_libraries(app_tests PRIVATE libranet::app libranet::bundle GTest::gtest_main)
+    target_link_libraries(app_tests PRIVATE libranet::app GTest::gtest_main)
     target_compile_definitions(app_tests PRIVATE "LIBRANET_APPLICATIONS=\"${applications}\"")
     gtest_discover_tests(app_tests)
 endif()

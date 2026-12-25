@@ -1,19 +1,17 @@
 #pragma once
 
-#include <memory>
 #include <optional>
 #include <string>
 
-#include "bundle/Bundle.hpp"
 #include "bundle/FileReader.hpp"
 #include "bundle/Layers.hpp"
 #include "bundle/Reader.hpp"
-#include "http/ByteRange.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "storage/Arrivals.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "web/BundlePaths.hpp"
 #include "web/ConnectionInfo.hpp"
 
 namespace api {
@@ -43,42 +41,26 @@ public:
     BundleReadHandler& operator=(BundleReadHandler&&) = delete;
 
 private:
-    using Clock = storage::Arrivals::Clock;
-
     // What a request asks for.
     struct Target {
         storage::Identifier bundle;
         std::string path; // Empty for the bundle's root
-        bool is_http_head_request = false;
-        Clock::time_point deadline; // When it stops waiting for what is lacked
-        // The fields of these names, as sent
-        std::optional<std::string> range;
-        std::optional<std::string> if_range;
+        // When it stops waiting for what is lacked
+        web::BundlePaths::Clock::time_point deadline;
     };
 
-    storage::IDataSource::Ptr m_store;
-    storage::Arrivals* m_arrivals;
-    bundle::FileReader::Settings m_parts;
-    bundle::Reader m_reader;
+    web::BundlePaths m_paths;
 
     void _answer(const http::Request& request, http::Response& response,
                  web::ConnectionInfo& connection);
     [[nodiscard]] std::optional<Target> _target_of(const http::Request& request,
                                                    http::Response& response) const;
-    [[nodiscard]] bundle::Reader::ContentsPtr _await_contents(const Target& target);
-    [[nodiscard]] bool _await(const bundle::Reader::Missing& missing, Clock::time_point deadline);
     void _answer_contents(const bundle::Reader::Contents& contents, const Target& target,
-                          http::Response& response, web::ConnectionInfo& connection);
+                          const http::Request& request, http::Response& response,
+                          web::ConnectionInfo& connection) const;
     void _answer_entry(const bundle::Layers::Entries& entries, const Target& target,
-                       http::Response& response, web::ConnectionInfo& connection);
-    void _answer_file(const bundle::Bundle::File& file, const Target& target,
-                      http::Response& response, web::ConnectionInfo& connection);
-    [[nodiscard]] static std::optional<http::ByteRange> _range_of(
-        const bundle::Bundle::File& file, const std::optional<std::string>& entity_tag,
-        const Target& target);
-    [[nodiscard]] std::unique_ptr<bundle::FileReader> _open(
-        const bundle::Bundle::File& file, const std::optional<http::ByteRange>& range,
-        const Target& target, http::Response& response) const;
+                       const http::Request& request, http::Response& response,
+                       web::ConnectionInfo& connection) const;
 };
 
 } // namespace api
