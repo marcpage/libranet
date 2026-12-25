@@ -7,9 +7,15 @@
 #include <vector>
 
 #include "DialOutcomes.hpp"
+#include "app/Handler.hpp"
+#include "app/Registry.hpp"
+#include "bundle/FileReader.hpp"
+#include "bundle/Reader.hpp"
 #include "identity/NodeIdentity.hpp"
 #include "net/Address.hpp"
 #include "peer/PeerConnection.hpp"
+#include "storage/Arrivals.hpp"
+#include "storage/IDataSource.hpp"
 #include "web/Server.hpp"
 
 namespace config {
@@ -23,16 +29,28 @@ public:
     // + port_step, + 2 * port_step, and so on, as the Python node does.
     static constexpr net::Address::Port port_step = 100;
 
-    // Port 0 has the system pick one. own_endpoints are those the node list
-    // names the node at, hosts those /config is served as
-    // (network.config_hosts), and limits those peer::Connections dials with.
-    // identity must outlive this. Throws std::invalid_argument when no port is
-    // named and none is left above the main port, for no own_endpoints, or for
-    // a host holding a NUL, and std::system_error when it cannot listen.
-    Service(const identity::NodeIdentity& identity, const std::filesystem::path& data_dir,
+    struct Settings {
+        // network.config_port; 0 has the system pick one.
+        std::optional<net::Address::Port> port;
+        // Those /config is served as (network.config_hosts).
+        std::vector<std::string> hosts;
+        // Those peer::Connections dials with.
+        peer::PeerConnection::Limits dial_limits;
+        // How the /config application's bundle, and its files, are read.
+        bundle::Reader::Limits bundle_limits;
+        bundle::FileReader::Settings parts;
+    };
+
+    // own_endpoints are those the node list names the node at. identity and
+    // registry, whose /config application is served from store, must outlive
+    // this. Throws std::invalid_argument when no port is named and none is
+    // left above the main port, for no own_endpoints, or for a setting it
+    // cannot use, as a host holding a NUL, and std::system_error when it
+    // cannot listen.
+    Service(const identity::NodeIdentity& identity, const app::Registry& registry,
+            const storage::IDataSource::Ptr& store, const std::filesystem::path& data_dir,
             const net::Address& main_address, const std::vector<std::string>& own_endpoints,
-            std::optional<net::Address::Port> port, std::vector<std::string> hosts,
-            const peer::PeerConnection::Limits& limits);
+            Settings settings);
     // Ends every connection, and waits for its threads.
     ~Service();
 
@@ -46,8 +64,10 @@ public:
     Service& operator=(Service&&) = delete;
 
 private:
-    // Made first, and so let go of last, once no handler waits on it.
+    // Made first, and so let go of last, once no handler waits on them.
     DialOutcomes m_dial_outcomes;
+    storage::Arrivals m_arrivals;
+    app::Handler m_application_handler;
     web::Server m_server;
     // Mistaken: cppcheck loses the constructors in files `using` the class.
     // cppcheck-suppress uninitMemberVarNoCtor

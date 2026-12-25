@@ -16,11 +16,13 @@
 #include <utility>
 #include <vector>
 
+#include "app/Registry.hpp"
+#include "app/Shipped.hpp"
+#include "bundle/Builder.hpp"
 #include "config/NotOffered.hpp"
 #include "config/Service.hpp"
 #include "http/BasicCredentials.hpp"
 #include "identity/NodeIdentity.hpp"
-#include "io/FileReader.hpp"
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
 #include "msg/Channel.hpp"
@@ -28,42 +30,51 @@
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
 #include "peer/Connections.hpp"
-#include "peer/PeerConnection.hpp"
+#include "storage/DataNotFound.hpp"
+#include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/tests/Fixtures.hpp"
 #include "types/Constants.hpp"
+#include "types/Converter.hpp"
 #include "types/Json.hpp"
 
+using app::Registry;
+using app::Shipped;
+using bundle::Builder;
 using config::NotOffered;
 using config::Service;
 using http::BasicCredentials;
 using identity::NodeIdentity;
-using io::FileReader;
 using logger::ILogOutput;
 using logger::Logger;
 using msg::Channel;
 using net::Address;
 using net::ISocket;
-using peer::PeerConnection;
 using std::optional;
 using std::string;
 using std::string_view;
 using std::vector;
+using storage::DataNotFound;
+using storage::IDataSource;
 using storage::Identifier;
 using types::config_listen_host;
+using types::Converter;
 using types::Json;
 using types::Kilobyte;
+using types::Megabyte;
 using AddressDialed = peer::Connections::AddressDialed;
 using DialRequested = peer::Connections::DialRequested;
 
-// The tests take DialRequested, which the service posts from another file,
-// so nothing here would make its message's virtual to_string(), which
-// next<>() casts to.
+// The tests take these, which the service posts from other files, so nothing
+// here would make their messages' virtual to_string(), which next<>() casts
+// to.
 template class msg::Message<DialRequested>;
+template class msg::Message<DataNotFound>;
 
 namespace {
 
 using Port = Address::Port;
+using Settings = Service::Settings;
 
 // How long to wait, at most, for the service to listen, and how long between
 // tries. The service binds when it is made, but listens only once its thread
@@ -92,12 +103,6 @@ constexpr optional<Port> any_port = 0;
 
 constexpr string_view admin = "admin:secret";
 
-// The Python node's, as peer::Connections is given them by default: a
-// request waits 75 seconds for what came of its dial.
-PeerConnection::Limits python_limits() {
-    return {};
-}
-
 // What has a browser ask for a username and password (RFC 7617 §2, §2.1).
 constexpr string_view challenge = R"(Basic realm="Libranet /config", charset="UTF-8")";
 
@@ -115,6 +120,34 @@ std::vector<string> own_endpoints() {
 // them.
 vector<string> default_hosts() {
     return {"localhost", "127.0.0.1", "::1"};
+}
+
+// The Python node's, as they are by default, but for port and hosts: a
+// request waits 75 seconds for what came of its dial.
+Settings settings_with(optional<Port> port, vector<string> hosts = default_hosts()) {
+    Settings settings;
+
+    settings.port = port;
+    settings.hosts = std::move(hosts);
+    return settings;
+}
+
+// The file the /config application of the tests has at /config/.
+constexpr string_view page = "<html>the /config page</html>";
+
+// The /config application, put in store, with files at paths that are the
+// API's, and at others that begin as those do.
+Identifier put_application(const IDataSource::Ptr& store) {
+    Builder builder(store, Megabyte);
+
+    builder.add("index.html", Converter::bytes_of(page));
+    builder.add("apix", Converter::bytes_of("beside the API"));
+
+    for (const auto* const path : {"api/index.html", "api/node", "api/extra"}) {
+        builder.add(path, Converter::bytes_of("beneath the API"));
+    }
+
+    return builder.store_bundle();
 }
 
 // The headers of a request from a page of /config, each ending in CRLF. The
@@ -294,9 +327,9 @@ protected:
         Logger::remove_all_outputs();
         Logger::add_output(std::make_unique<LockedOutput>(m_kept));
         Logger::reset_levels(Logger::Level::Info);
-        m_service = std::make_unique<Service>(m_identity, data_dir(), main_at(main_port),
-                                              own_endpoints(), any_port, default_hosts(),
-                                              python_limits());
+        m_service = std::make_unique<Service>(m_identity, m_registry, m_store, data_dir(),
+                                              main_at(main_port), own_endpoints(),
+                                              settings_with(any_port));
     }
 
     void TearDown() override {
@@ -314,6 +347,14 @@ protected:
 
     [[nodiscard]] const NodeIdentity& identity() const noexcept {
         return m_identity;
+    }
+
+    [[nodiscard]] const Registry& registry() const noexcept {
+        return m_registry;
+    }
+
+    [[nodiscard]] IDataSource::Ptr store() const {
+        return m_store;
     }
 
     [[nodiscard]] bool captured() const {
@@ -355,6 +396,7 @@ private:
     fixtures::ScratchDirectory m_directory;
     std::shared_ptr<fixtures::MemorySource> m_store = std::make_shared<fixtures::MemorySource>();
     NodeIdentity m_identity{m_directory.path() / "node-key.pem", *m_store};
+    Registry m_registry{Shipped::BundlesByName{{"config", put_application(m_store)}}};
     std::shared_ptr<KeptLines> m_kept = std::make_shared<KeptLines>();
     std::unique_ptr<Service> m_service;
 };
@@ -375,8 +417,8 @@ TEST_F(ConfigServiceTest, LogsWhereConfigIs) {
 
 TEST_F(ConfigServiceTest, ListensOnThePortNamed) {
     const auto port = free_port();
-    const Service named(identity(), data_dir(), main_at(main_port), own_endpoints(), port,
-                        default_hosts(), python_limits());
+    const Service named(identity(), registry(), store(), data_dir(), main_at(main_port),
+                        own_endpoints(), settings_with(port));
 
     EXPECT_EQ(named.local_address().port(), port);
 }
@@ -385,8 +427,8 @@ TEST_F(ConfigServiceTest, ListensOnThePortNamed) {
 // it.
 TEST_F(ConfigServiceTest, TakesTheFirstPortAboveTheMainPortWhenNoneIsNamed) {
     const auto port = free_port();
-    const Service above(identity(), data_dir(), main_at(below(port)), own_endpoints(),
-                        std::nullopt, default_hosts(), python_limits());
+    const Service above(identity(), registry(), store(), data_dir(), main_at(below(port)),
+                        own_endpoints(), settings_with(std::nullopt));
 
     EXPECT_EQ(above.local_address().port(), port);
 }
@@ -397,8 +439,8 @@ TEST_F(ConfigServiceTest, PassesOverAPortTaken) {
     const auto taken = listening_below_another();
     const auto taken_port = taken->local_address().port();
     const auto main = below(taken_port);
-    const Service above(identity(), data_dir(), main_at(main), own_endpoints(), std::nullopt,
-                        default_hosts(), python_limits());
+    const Service above(identity(), registry(), store(), data_dir(), main_at(main),
+                        own_endpoints(), settings_with(std::nullopt));
     const auto port = above.local_address().port();
 
     EXPECT_GT(port, taken_port);
@@ -413,24 +455,24 @@ TEST_F(ConfigServiceTest, PassesOverAPortTaken) {
 TEST_F(ConfigServiceTest, RefusesAPortNamedThatIsTaken) {
     const auto taken = listening();
 
-    EXPECT_THROW(const Service refused(identity(), data_dir(), main_at(main_port),
-                                       own_endpoints(), taken->local_address().port(),
-                                       default_hosts(), python_limits()),
+    EXPECT_THROW(const Service refused(identity(), registry(), store(), data_dir(),
+                                       main_at(main_port), own_endpoints(),
+                                       settings_with(taken->local_address().port())),
                  std::system_error);
 }
 
 TEST_F(ConfigServiceTest, RefusesAMainPortLeavingNoPortAboveIt) {
     constexpr Port above_the_highest_main = highest_port - Service::port_step + 1;
 
-    EXPECT_THROW(const Service refused(identity(), data_dir(), main_at(above_the_highest_main),
-                                       own_endpoints(), std::nullopt, default_hosts(),
-                                       python_limits()),
+    EXPECT_THROW(const Service refused(identity(), registry(), store(), data_dir(),
+                                       main_at(above_the_highest_main), own_endpoints(),
+                                       settings_with(std::nullopt)),
                  std::invalid_argument);
 }
 
 TEST_F(ConfigServiceTest, RefusesANodeNamedAtNoEndpoint) {
-    EXPECT_THROW(const Service refused(identity(), data_dir(), main_at(main_port), {}, any_port,
-                                       default_hosts(), python_limits()),
+    EXPECT_THROW(const Service refused(identity(), registry(), store(), data_dir(),
+                                       main_at(main_port), {}, settings_with(any_port)),
                  std::invalid_argument);
 }
 
@@ -503,28 +545,113 @@ TEST_F(ConfigServiceTest, ChallengesARequestForTheNodeWithoutTheCredential) {
 }
 
 // A path beneath /config that is outside /config/api, as /config/apix is, is
-// the page.
-TEST_F(ConfigServiceTest, ServesThePage) {
-    const auto page = FileReader(LIBRANET_CONFIG_PAGE).read_all();
+// the application's.
+TEST_F(ConfigServiceTest, ServesTheConfigApplication) {
+    struct Served {
+        string_view target;
+        string_view body;
+    };
 
-    for (const auto* const target :
-         {"/config", "/config/", "/config/index.html", "/config/x?y=1", "/config/apix"}) {
-        const auto answer = answer_to(address(), get(target));
+    for (const auto& served : {
+             Served{"/config/", page},
+             Served{"/config/?x=1", page},
+             Served{"/config/index.html", page},
+             Served{"/config/apix", "beside the API"},
+         }) {
+        const auto answer = answer_to(address(), get(served.target));
 
-        EXPECT_TRUE(has_status(answer, "200 OK")) << target;
-        EXPECT_TRUE(has_header(answer, "Content-Type", "text/html; charset=utf-8")) << target;
-        EXPECT_TRUE(is_signed_by_node(answer)) << target;
-        EXPECT_EQ(body_of(answer), page) << target;
+        EXPECT_TRUE(has_status(answer, "200 OK")) << served.target << answer;
+        EXPECT_TRUE(is_signed_by_node(answer)) << served.target << answer;
+        EXPECT_EQ(body_of(answer), served.body) << served.target;
     }
 }
 
+TEST_F(ConfigServiceTest, SendsTheConfigApplicationsNameToItsPage) {
+    const auto answer = answer_to(address(), get("/config"));
+
+    EXPECT_TRUE(has_status(answer, "302 Found")) << answer;
+    EXPECT_TRUE(has_header(answer, "Location", "/config/")) << answer;
+    EXPECT_TRUE(is_signed_by_node(answer)) << answer;
+}
+
+TEST_F(ConfigServiceTest, ServesNothingTheConfigApplicationDoesNotHold) {
+    for (const auto* const target : {"/config/x", "/config/docs/", "/config/../config/"}) {
+        const auto answer = answer_to(address(), get(target));
+
+        EXPECT_TRUE(is_not_found_saying(answer, "No application has a file at this path."))
+            << target << answer;
+        EXPECT_TRUE(is_signed_by_node(answer)) << target << answer;
+    }
+}
+
+// As the application's bundle records it.
+TEST_F(ConfigServiceTest, HeadOfThePageHasItsTagAndNoBody) {
+    const auto answer = answer_to(address(), request_of("HEAD", "/config/"));
+    const auto tag = "\"sha256-" + Identifier::of(Converter::bytes_of(page)).hash() + "\"";
+
+    EXPECT_TRUE(has_status(answer, "200 OK")) << answer;
+    EXPECT_TRUE(has_header(answer, "ETag", tag)) << answer;
+    EXPECT_TRUE(has_header(answer, "Content-Type", "text/html")) << answer;
+    EXPECT_TRUE(has_header(answer, "Content-Length", std::to_string(page.size()))) << answer;
+    EXPECT_TRUE(is_signed_by_node(answer)) << answer;
+    EXPECT_EQ(body_of(answer), "");
+}
+
 TEST_F(ConfigServiceTest, RefusesAnyOtherMethodOfThePage) {
-    for (const auto* const method : {"POST", "PUT", "DELETE", "HEAD"}) {
+    for (const auto* const method : {"POST", "PUT", "DELETE"}) {
         const auto answer = answer_to(address(), request_of(method, "/config/"));
 
         EXPECT_TRUE(has_status(answer, "405 Method Not Allowed")) << method << answer;
-        EXPECT_TRUE(has_header(answer, "Allow", "GET")) << method << answer;
+        EXPECT_TRUE(has_header(answer, "Allow", "GET, HEAD")) << method << answer;
         EXPECT_TRUE(is_signed_by_node(answer)) << method << answer;
+    }
+}
+
+// However the path is spelled (HTTP API §2.3).
+TEST_F(ConfigServiceTest, NeverServesWhatTheApplicationHoldsBeneathItsApi) {
+    for (const auto* const target : {
+             "/config/api/",
+             "/config/api/extra",
+             "/config/%61pi/extra",
+             "/config/api%2Fextra",
+             "/config//api/extra",
+             "/config/./api/extra",
+         }) {
+        const auto answer = answer_to(address(), get(target));
+
+        EXPECT_TRUE(has_status(answer, "404 Not Found")) << target << answer;
+        EXPECT_EQ(answer.find("beneath the API"), string::npos) << target << answer;
+    }
+}
+
+// Whether there is no such application, its bundle is not here, or it is one
+// the node cannot read.
+TEST_F(ConfigServiceTest, ServesItsApiWhetherOrNotTheApplicationCanBeRead) {
+    struct Unread {
+        Shipped::BundlesByName bundles;
+        string_view status;
+    };
+
+    const auto missing = Identifier::of(Converter::bytes_of("a bundle not stored"));
+    const auto unusable = Identifier::of(Converter::bytes_of("not a bundle"));
+    auto settings = settings_with(any_port);
+
+    store()->put(unusable, Converter::bytes_of("not a bundle"));
+    settings.parts.part_wait_ms = std::chrono::milliseconds(0);
+
+    for (const auto& unread : {
+             Unread{{}, "404 Not Found"},
+             Unread{{{"config", missing}}, "503 Service Unavailable"},
+             Unread{{{"config", unusable}}, "500 Internal Server Error"},
+         }) {
+        const Registry applications(unread.bundles);
+        const Service service(identity(), applications, store(), data_dir(), main_at(main_port),
+                              own_endpoints(), settings);
+        const auto page_answer = answer_to(service.local_address(), get("/config/"));
+        const auto api_answer = answer_to(service.local_address(), get("/config/api"));
+
+        EXPECT_TRUE(has_status(page_answer, unread.status)) << page_answer;
+        EXPECT_TRUE(has_status(api_answer, "200 OK")) << unread.status << api_answer;
     }
 }
 
@@ -583,6 +710,31 @@ TEST_F(ConfigServiceTest, StopsWithinFiveSecondsWithARequestWaitingOnADial) {
     const auto stopping = std::chrono::steady_clock::now();
 
     stop();
+
+    EXPECT_LT(std::chrono::steady_clock::now() - stopping, most);
+    answer.wait();
+}
+
+// A request waits 10 seconds by default for a bundle the store lacks, but is
+// let go at once.
+TEST_F(ConfigServiceTest, StopsWithinFiveSecondsWithARequestWaitingForTheApplication) {
+    constexpr auto most = std::chrono::seconds(5);
+    const auto missing = Identifier::of(Converter::bytes_of("a bundle not stored"));
+    const Registry applications({{"config", missing}});
+    Channel sought(DataNotFound::name);
+    auto service = std::make_unique<Service>(identity(), applications, store(), data_dir(),
+                                             main_at(main_port), own_endpoints(),
+                                             settings_with(any_port));
+    const auto answer =
+        std::async(std::launch::async, [service_address = service->local_address()] {
+        return answer_to(service_address, get("/config/"));
+    });
+
+    ASSERT_TRUE(sought.next<DataNotFound>(wait_timeout).has_value());
+
+    const auto stopping = std::chrono::steady_clock::now();
+
+    service.reset();
 
     EXPECT_LT(std::chrono::steady_clock::now() - stopping, most);
     answer.wait();
@@ -753,8 +905,8 @@ TEST_F(ConfigServiceTest, ServesAPageAPageOfTheSameSiteOpensInAWindow) {
 }
 
 TEST_F(ConfigServiceTest, IsServedAsTheHostsItIsGiven) {
-    const Service named(identity(), data_dir(), main_at(main_port), own_endpoints(), any_port,
-                        {"node.example"}, python_limits());
+    const Service named(identity(), registry(), store(), data_dir(), main_at(main_port),
+                        own_endpoints(), settings_with(any_port, {"node.example"}));
     const auto served = answer_to(named.local_address(),
                                   request_with("GET", "/config/api",
                                                "Host: node.example:8180\r\n"
@@ -774,6 +926,9 @@ TEST_F(ConfigServiceTest, IsServedAsTheHostsItIsGiven) {
 TEST_F(ConfigServiceTest, EveryAnswerCarriesThePolicyAndGrantsNoOtherOrigin) {
     const vector<string> requests{
         get("/config/api"),
+        get("/config/"),
+        get("/config"),
+        get("/config/x"),
         request_of("GET", "/config/api", "admin:other"),
         request_of("POST", "/config/api"),
         get("/data/nodes"),

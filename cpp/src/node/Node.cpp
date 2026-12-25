@@ -662,6 +662,25 @@ vector<string> config_hosts(const SettingsFile& settings) {
     return hosts;
 }
 
+// How /config is served: on port and as hosts, dialing as connections do,
+// and with its application read as service reads the others.
+config::Service::Settings config_settings(optional<Address::Port> port, vector<string> hosts,
+                                          const Connections::Settings& connections,
+                                          const Service::Settings& service) {
+    config::Service::Settings settings;
+
+    settings.port = port;
+    settings.hosts = std::move(hosts);
+    settings.dial_limits = connections.limits;
+    settings.bundle_limits.bundle_bytes = service.content_bytes;
+    settings.bundle_limits.cached_bundles = service.cached_bundles;
+    settings.parts.part_wait_ms = service.app_wait;
+    settings.parts.retry_after_ms = service.retry_after;
+    settings.parts.read_ahead_parts = service.read_ahead_parts;
+    settings.parts.part_bytes = service.content_bytes;
+    return settings;
+}
+
 // The data directory's cas/, where content is stored, and incoming/, made if
 // they are not there, with each directory in incoming/ read too.
 Manager::Ptr lay_out(const path& directory) {
@@ -779,10 +798,11 @@ Node::Node(const SettingsFile& settings, const vector<string>& seeds)
     , m_connections(m_identity, m_service.own_endpoints(), m_store,
                     MessageVerifier(make_shared<KnownKeys>(m_store), m_settings.service.window),
                     m_settings.connections)
-    , m_config(m_identity, m_data_dir,
+    , m_config(m_identity, m_registry, m_store, m_data_dir,
                Address(m_listen_address.host(), m_service.local_address().port()),
-               m_service.own_endpoints(), m_config_port, m_config_hosts,
-               m_settings.connections.limits)
+               m_service.own_endpoints(),
+               config_settings(m_config_port, m_config_hosts, m_settings.connections,
+                               m_settings.service))
     , m_seeker(m_fetch, sessions_of(m_connections), m_settings.seeker)
     , m_pusher(m_store, sessions_of(m_connections),
                m_settings.connections.fulfiller.pipeline_depth)

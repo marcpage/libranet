@@ -51,6 +51,13 @@ std::string place_in(const Registry& applications, std::string_view path) {
     return place ? place->name + " " + place->path : "none";
 }
 
+// The same of a path on /config's port.
+std::string config_place_in(const Registry& applications, std::string_view path) {
+    const auto place = applications.config_place_of(path);
+
+    return place ? place->name + " " + place->path : "none";
+}
+
 } // namespace
 
 TEST(RegistryTest, HoldsWhatTheNodeShips) {
@@ -160,4 +167,43 @@ TEST(RegistryTest, WithoutARootApplicationOnlyNamedPathsHaveOne) {
     EXPECT_EQ(place_in(registry, "/movie/a"), "movie /a");
     EXPECT_EQ(place_in(registry, "/"), "none");
     EXPECT_EQ(place_in(registry, "/other"), "none");
+}
+
+// HTTP API §2.3.
+TEST(RegistryTest, ConfigsPortHasTheConfigApplication) {
+    EXPECT_EQ(config_place_in(three_applications(), "/config"), "config ");
+    EXPECT_EQ(config_place_in(three_applications(), "/config/"), "config /");
+    EXPECT_EQ(config_place_in(three_applications(), "/CONFIG/Index.HTML"), "config /Index.HTML");
+    EXPECT_EQ(config_place_in(three_applications(), "/config/apix"), "config /apix");
+    EXPECT_EQ(config_place_in(three_applications(), "/config/docs/api/a"), "config /docs/api/a");
+
+    const auto place = three_applications().config_place_of("/config/");
+
+    ASSERT_TRUE(place.has_value());
+    // clang-tidy does not follow ASSERT_TRUE.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+    EXPECT_EQ(place->application.bundle.to_string(), bundle_of("config").to_string());
+}
+
+TEST(RegistryTest, ConfigsPortHasNoPathOfItsApi) {
+    const std::set<std::string> paths{
+        "/config/api",
+        "/config/api/",
+        "/config/api/node",
+        "/Config/api/node",
+    };
+
+    for (const auto& path : paths) {
+        EXPECT_EQ(config_place_in(three_applications(), path), "none") << path;
+    }
+}
+
+TEST(RegistryTest, ConfigsPortHasNoOtherApplication) {
+    const std::set<std::string> paths{"", "/", "/movie/", "/data/nosuch", "/configuration"};
+
+    for (const auto& path : paths) {
+        EXPECT_EQ(config_place_in(three_applications(), path), "none") << path;
+    }
+
+    EXPECT_EQ(config_place_in(Registry({{"/", bundle_of("root")}}), "/config/"), "none");
 }
