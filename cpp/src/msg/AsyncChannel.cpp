@@ -60,7 +60,7 @@ AsyncChannel::~AsyncChannel() {
     // the program, as thread's destructor would.
     try {
         stop();
-    } catch (...) {
+    } catch (const exception&) {
         terminate();
     }
 }

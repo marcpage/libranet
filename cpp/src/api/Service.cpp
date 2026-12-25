@@ -59,7 +59,6 @@ using std::make_shared;
 using std::shared_ptr;
 using std::string;
 using std::string_view;
-using std::terminate;
 using std::thread;
 using std::to_string;
 using std::vector;
@@ -301,8 +300,6 @@ Service::~Service() {
         m_server_thread.join();
     } catch (const exception& error) {
         lFatal << "Could not stop the web server:" << error.what();
-    } catch (...) {
-        terminate();
     }
 }
 

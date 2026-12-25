@@ -286,8 +286,6 @@ PeerConnection::~PeerConnection() {
         close();
     } catch (const exception& error) {
         lFatal << "Could not close a connection to a peer:" << error.what();
-    } catch (...) {
-        std::terminate();
     }
 }
 

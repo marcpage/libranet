@@ -1,6 +1,7 @@
 #include "DialOutcomes.hpp"
 
 #include <cstddef>
+#include <exception>
 #include <mutex>
 #include <optional>
 #include <random>
@@ -17,6 +18,7 @@ using config::DialOutcomes;
 using msg::IMessage;
 using msg::value_of;
 using peer::PeerConnection;
+using std::exception;
 using std::nullopt;
 using std::optional;
 using std::random_device;
@@ -93,7 +95,7 @@ optional<AddressDialed> DialOutcomes::await(const Ask& ask) {
     try {
         ask(*dial_id);
         dialed = _wait_for(*dial_id);
-    } catch (...) {
+    } catch (const exception&) {
         _forget(*dial_id);
         throw;
     }

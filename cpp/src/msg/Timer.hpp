@@ -87,7 +87,7 @@ inline Timer::~Timer() {
     // would.
     try {
         stop();
-    } catch (...) {
+    } catch (const std::exception&) {
         std::terminate();
     }
 }
