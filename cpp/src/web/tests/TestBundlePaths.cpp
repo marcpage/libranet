@@ -13,6 +13,7 @@
 #include "bundle/EntryPath.hpp"
 #include "bundle/FileReader.hpp"
 #include "bundle/Layers.hpp"
+#include "bundle/PartPath.hpp"
 #include "bundle/Reader.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -33,6 +34,7 @@ using bundle::Bundle;
 using bundle::EntryPath;
 using bundle::FileReader;
 using bundle::Layers;
+using bundle::PartPath;
 using bundle::Reader;
 using http::Request;
 using http::Response;
@@ -123,7 +125,7 @@ protected:
         return identifier;
     }
 
-    [[nodiscard]] Reader::ContentsPtr contents(const Identifier& bundle) {
+    [[nodiscard]] Reader::ContentsPtr contents(const Reader::Name& bundle) {
         return m_paths->contents(bundle, m_paths->deadline_from_now(), m_response);
     }
 
@@ -196,6 +198,21 @@ TEST_F(BundlePathsTest, ContentsAreReadAndPostedAsRequested) {
     EXPECT_TRUE(std::holds_alternative<Layers::Entries>(*held));
     EXPECT_EQ(requested.next<DataRequested>(0ms).value().identifier.to_string(),
               bundle.to_string());
+}
+
+// Named to the node's other parts without its key.
+TEST_F(BundlePathsTest, EncryptedBundleIsPostedByItsIdentifierAlone) {
+    const auto stored = id_of("ciphertext");
+    const auto bundle =
+        PartPath::parse(stored.to_string() + "/AES256-CBC/" + std::string(64, 'b'));
+    Channel requested(DataRequested::name);
+    Channel not_found(DataNotFound::name);
+
+    EXPECT_EQ(contents(bundle), nullptr);
+    EXPECT_EQ(requested.next<DataRequested>(0ms).value().identifier.to_string(),
+              stored.to_string());
+    EXPECT_EQ(not_found.next<DataNotFound>(0ms).value().identifier.to_string(),
+              stored.to_string());
 }
 
 TEST_F(BundlePathsTest, WhatTheStoreLacksIsLookedForAndUnavailable) {

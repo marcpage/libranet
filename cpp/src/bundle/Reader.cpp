@@ -41,15 +41,6 @@ namespace {
 using Credentials = Protection::Credentials;
 using Data = IDataSource::Data;
 
-// Of what is stored, which for a bundle stored encrypted is its ciphertext.
-const Identifier& identifier_of(const Reader::Name& name) {
-    if (const auto* encrypted = std::get_if<PartPath>(&name)) {
-        return encrypted->identifier();
-    }
-
-    return std::get<Identifier>(name);
-}
-
 // What a bundle read by name, with credentials, is cached as, so that one a key
 // or a password opened is found only with it. The password is hashed, so that
 // none is kept.
@@ -74,7 +65,7 @@ string label_of(const Reader::Name& name, const optional<Credentials>& credentia
 // when what is held is not what name names, or is over limit bytes once
 // decompressed.
 optional<Data> stored_content(const IDataSource& store, const Reader::Name& name, size_t limit) {
-    const auto& identifier = identifier_of(name);
+    const auto& identifier = Reader::identifier_of(name);
     const auto body = store.get(identifier);
 
     if (!body) {
@@ -125,8 +116,8 @@ optional<Bundle> stored_bundle(const IDataSource& store, const Reader::Name& nam
     try {
         return opened_bundle(Converter::text_of(*content), credentials, limit);
     } catch (const invalid_argument& error) {
-        throw invalid_argument("Cannot read the bundle " + identifier_of(name).to_string() + ": "
-                               + error.what());
+        throw invalid_argument("Cannot read the bundle "
+                               + Reader::identifier_of(name).to_string() + ": " + error.what());
     }
 }
 
@@ -159,7 +150,7 @@ Reader::Result read_directory(const IDataSource& store, const Bundle::Directory&
 
     Reader::Missing missing;
     std::transform(lacked.begin(), lacked.end(), std::back_inserter(missing),
-                   [](const string& path) { return identifier_of(extension_name(path)); });
+                   [](const string& path) { return Reader::identifier_of(extension_name(path)); });
     return missing;
 }
 
@@ -168,7 +159,7 @@ Reader::Result read_bundle(const IDataSource& store, const Reader::Name& name,
     const auto bundle = stored_bundle(store, name, credentials, limit);
 
     if (!bundle) {
-        return Reader::Missing{identifier_of(name)};
+        return Reader::Missing{Reader::identifier_of(name)};
     }
 
     const auto& contents = bundle->contents();
@@ -190,12 +181,20 @@ Reader::Result read_bundle(const IDataSource& store, const Reader::Name& name,
     }
 
     throw invalid_argument("Neither a file nor a directory bundle: "
-                           + identifier_of(name).to_string());
+                           + Reader::identifier_of(name).to_string());
 }
 
 } // namespace
 
 namespace bundle {
+
+const Identifier& Reader::identifier_of(const Name& name) {
+    if (const auto* encrypted = std::get_if<PartPath>(&name)) {
+        return encrypted->identifier();
+    }
+
+    return std::get<Identifier>(name);
+}
 
 Reader::Reader(IDataSource::Ptr store, Limits limits)
     : m_store(std::move(store))

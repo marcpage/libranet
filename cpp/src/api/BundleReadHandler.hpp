@@ -10,14 +10,14 @@
 #include "http/Response.hpp"
 #include "storage/Arrivals.hpp"
 #include "storage/IDataSource.hpp"
-#include "storage/Identifier.hpp"
 #include "web/BundlePaths.hpp"
 #include "web/ConnectionInfo.hpp"
 
 namespace api {
 
-// GET and HEAD of /data/{algorithm}/{hash}/{path}, which read into a bundle
-// (HttpApi §12.1). Called from several threads at once.
+// GET and HEAD of /data/{algorithm}/{hash}/{path}, which read into a bundle,
+// and of /data/{algorithm}/{hash}/{cipher}/{key}/{path}, which read into one
+// stored encrypted (HttpApi §12.1). Called from several threads at once.
 class BundleReadHandler {
 public:
     // A request waits up to parts.part_wait_ms in all for what the store lacks
@@ -43,7 +43,7 @@ public:
 private:
     // What a request asks for.
     struct Target {
-        storage::Identifier bundle;
+        bundle::Reader::Name bundle;
         std::string path; // Empty for the bundle's root
         // When it stops waiting for what is lacked
         web::BundlePaths::Clock::time_point deadline;

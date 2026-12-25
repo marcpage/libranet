@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <future>
@@ -14,8 +15,11 @@
 #include "api/BundleReadHandler.hpp"
 #include "bundle/FileReader.hpp"
 #include "bundle/Reader.hpp"
+#include "crypto/IEncryptKey.hpp"
+#include "crypto/IHasher.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
+#include "logger/Logger.hpp"
 #include "msg/Channel.hpp"
 #include "msg/Message.hpp"
 #include "net/Address.hpp"
@@ -34,8 +38,11 @@
 using api::BundleReadHandler;
 using bundle::FileReader;
 using bundle::Reader;
+using crypto::IEncryptKey;
+using crypto::IHasher;
 using http::Request;
 using http::Response;
+using logger::Logger;
 using msg::Channel;
 using net::Address;
 using storage::Arrivals;
@@ -72,10 +79,60 @@ constexpr std::string_view film = "first part, second part";
 constexpr std::string_view immutable = "public, max-age=31536000, immutable";
 constexpr int whole_file = 200;
 constexpr int found = 302;
+constexpr int bad_request = 400;
 constexpr std::string_view unusable_bundle = "https://libranet.org/problems/unusable-bundle";
+constexpr std::string_view invalid_address =
+    "https://libranet.org/problems/invalid-content-address";
+
+// The cipher a bundle stored encrypted is named with, an IV, and how one is
+// named after the cipher.
+constexpr std::string_view cipher = "AES256-CBC";
+constexpr std::string_view iv_hex = "000102030405060708090a0b0c0d0e0f";
+constexpr std::string_view cipher_with_iv = "AES256-CBC-IV:000102030405060708090a0b0c0d0e0f";
+
+// "a photo", as the Python node imports it encrypted: the identifier the
+// import answers, and what is stored of its file bundle and of its one part.
+constexpr std::string_view photo = "a photo";
+constexpr std::string_view photo_bundle =
+    "sha256/5c7e33113f1d030352753cc5f84db1595d0fbfd3245907b270bfcb6cc867d4cd/AES256-CBC/"
+    "178005d82263ead3e906cdeaa0bb3f97f33d18a1d56ad76f740fe0011dad6b9e";
+constexpr std::string_view photo_bundle_ciphertext =
+    "af26539ebb4b95982f771223cc2c79de490af60ddffcc1045e400a43df037454d324bbfbd1fc4a76"
+    "bfa912a649095f5293bd7c93a1ec3c03093a820d9638b2ffc12ec8c63d34da4b71b1f3b36c94d547"
+    "6ad57d8c18a25035f2c498816008315643a9ca82c77beb5dbf1943c81d410a209159bcfa5f00c616"
+    "0363b71779b628aa0aaadac8d83444117ccdcb6a6e3c9156119582ba660955ee31d395eaf14836b4"
+    "72576264af57fa1b3b54b682fbd614ae57c9c3707337c0aaa0a26881c07bfbca";
+constexpr std::string_view photo_part_ciphertext = "5f8cc1d4795fbb25741baf921ff22c9e";
 
 Identifier id_of(std::string_view text) {
     return Identifier::of(Converter::bytes_of(text));
+}
+
+// The bytes that lowercase hex names.
+std::vector<std::byte> bytes(std::string_view hex) {
+    constexpr std::size_t digits_per_byte = 2;
+    std::vector<std::byte> data;
+
+    for (std::size_t start = 0; start < hex.size(); start += digits_per_byte) {
+        data.push_back(
+            static_cast<std::byte>(Converter::parse_hex(hex.substr(start, digits_per_byte))));
+    }
+
+    return data;
+}
+
+// The key text is encrypted under, in hex (BundleSpecification §7.2).
+std::string key_of(std::string_view text) {
+    return Converter::hex_of(IHasher::Sha256()->digest(Converter::bytes_of(text)));
+}
+
+// What text encrypts to under its key, with the IV vector_hex names, or, for
+// none, one of zeros.
+std::string encrypted(std::string_view text, std::string_view vector_hex = "") {
+    const auto key = IEncryptKey::Aes(bytes(key_of(text)), IEncryptKey::AesMode::Cbc,
+                                      IEncryptKey::AesPadding::Pkcs7);
+
+    return Converter::text_of(key->encrypt(text, bytes(vector_hex)));
 }
 
 std::string in_quotes(std::string_view text) {
@@ -99,6 +156,12 @@ std::string file_json(const std::vector<std::string_view>& parts) {
     return R"({"contents": [)" + paths + R"(], "sizes": [)" + sizes
            + R"(], "metadata": {"size": )" + std::to_string(whole.size())
            + R"(, "algorithm": "sha256", "hash": ")" + id_of(whole).hash() + R"("}})";
+}
+
+// How what is stored encrypted as identifier is named with its key.
+std::string with_key(const Identifier& identifier, std::string_view key,
+                     std::string_view named_cipher = cipher) {
+    return identifier.to_string() + "/" + std::string(named_cipher) + "/" + std::string(key);
 }
 
 std::string film_json() {
@@ -163,6 +226,35 @@ public:
 
         return data;
     }
+};
+
+// Keeps what is logged, at every level the handler logs at, until it goes.
+class KeptLog {
+public:
+    KeptLog() {
+        Logger::remove_all_outputs();
+        Logger::add_output(std::make_unique<fixtures::KeepingOutput>(m_lines));
+        Logger::reset_levels(Logger::Level::Debug);
+    }
+
+    ~KeptLog() {
+        Logger::remove_all_outputs();
+    }
+
+    KeptLog(const KeptLog&) = delete;
+    KeptLog& operator=(const KeptLog&) = delete;
+    KeptLog(KeptLog&&) = delete;
+    KeptLog& operator=(KeptLog&&) = delete;
+
+    [[nodiscard]] bool shows(std::string_view text) const {
+        return std::any_of(m_lines->begin(), m_lines->end(), [text](const std::string& line) {
+            return line.find(text) != std::string::npos;
+        });
+    }
+
+private:
+    std::shared_ptr<std::vector<std::string>> m_lines =
+        std::make_shared<std::vector<std::string>>();
 };
 
 // What was answered: its head, and the body it sends, whichever way.
@@ -237,6 +329,14 @@ protected:
         return put(library_json());
     }
 
+    // Stores the library encrypted, and the film's parts as they are, and names
+    // it with its key.
+    [[nodiscard]] std::string put_encrypted_library() const {
+        (void)put(first_part);
+        (void)put(second_part);
+        return with_key(put(encrypted(library_json())), key_of(library_json()));
+    }
+
     // Has requests wait up to wait_ms for what is lacked, asking again after
     // retry_after_ms.
     void wait_for(FileReader::Milliseconds wait_ms,
@@ -279,7 +379,11 @@ protected:
     }
 
     [[nodiscard]] Answer read(const Identifier& bundle, const std::string& path) const {
-        return answer_to("GET", "/data/" + bundle.to_string() + "/" + path);
+        return read(bundle.to_string(), path);
+    }
+
+    [[nodiscard]] Answer read(const std::string& bundle, const std::string& path) const {
+        return answer_to("GET", "/data/" + bundle + "/" + path);
     }
 
     // What answers a file bundle's own file being read with a Range of range,
@@ -339,6 +443,12 @@ void expect_sandboxed(const Answer& answer) {
     EXPECT_EQ(answer.header("Content-Security-Policy"), "sandbox");
     EXPECT_EQ(answer.header("X-Content-Type-Options"), "nosniff");
     EXPECT_EQ(answer.header("Cache-Control") == immutable, answer.status() < 400);
+}
+
+// Whether answer is a 400 with problem, which does not show key.
+bool is_refusal(const Answer& answer, std::string_view problem, std::string_view key) {
+    return bad_request == answer.status() && problem == answer.problem()
+           && answer.body().find(key) == std::string::npos;
 }
 
 // Whether answer is the whole film, as though no range of it was asked for.
@@ -679,6 +789,134 @@ TEST_F(BundleReadHandlerTest, SymlinkThatLeadsNowhereIsNotFound) {
     }
 }
 
+// MARK: Encrypted bundles
+
+TEST_F(BundleReadHandlerTest, EncryptedBundleIsReadWithItsKey) {
+    const auto bundle = put_encrypted_library();
+
+    const auto file = read(bundle, "Film%20(2001)/film.mp4");
+
+    EXPECT_EQ(file.status(), 200);
+    EXPECT_EQ(file.body(), film);
+    EXPECT_EQ(file.header("Content-Type"), "video/mp4");
+    EXPECT_EQ(file.header("ETag"), film_tag());
+    expect_sandboxed(file);
+    EXPECT_EQ(read(bundle, "nothing").status(), 404);
+}
+
+// HttpApi §12.1, unlike one named by its identifier alone.
+TEST_F(BundleReadHandlerTest, EncryptedBundlesRootNeedsNoSlashAfterIt) {
+    const auto bundle = put_encrypted_library();
+    const auto listed = read(put_library(), "").body();
+
+    EXPECT_EQ(answer_to("GET", "/data/" + bundle).body(), listed);
+    EXPECT_EQ(answer_to("GET", "/data/" + bundle + "/").body(), listed);
+}
+
+TEST_F(BundleReadHandlerTest, PhotoThePythonNodeImportedEncryptedIsSent) {
+    store()->put(Identifier::parse(photo_bundle), bytes(photo_bundle_ciphertext));
+    store()->put(Identifier::of(bytes(photo_part_ciphertext)), bytes(photo_part_ciphertext));
+
+    const auto answer = read(std::string(photo_bundle), "");
+
+    EXPECT_EQ(answer.status(), 200);
+    EXPECT_EQ(answer.body(), photo);
+}
+
+TEST_F(BundleReadHandlerTest, EncryptedBundleIsReadOnlyWithItsKey) {
+    const KeptLog log;
+    const auto bundle = put(encrypted(library_json()));
+    const auto wrong_key = key_of("another");
+
+    // Though it was read with its key, and is kept.
+    EXPECT_EQ(read(with_key(bundle, key_of(library_json())), "").status(), 200);
+
+    for (const auto& name : {bundle.to_string(), with_key(bundle, wrong_key)}) {
+        const auto answer = read(name, "");
+
+        EXPECT_TRUE(is_refusal(answer, unusable_bundle, wrong_key)) << name << answer.body();
+        expect_sandboxed(answer);
+    }
+
+    EXPECT_TRUE(log.shows(bundle.to_string()));
+    EXPECT_FALSE(log.shows(wrong_key));
+}
+
+TEST_F(BundleReadHandlerTest, SymlinkInAnEncryptedBundleIsRedirectedWithItsKey) {
+    const auto bundle = put_encrypted_library();
+
+    const auto answer = read(bundle, "latest/film.mp4");
+
+    EXPECT_EQ(answer.status(), found);
+    EXPECT_EQ(answer.header("Location"), "/data/" + bundle + "/Film%20%282001%29/film.mp4");
+}
+
+// Its cipher is read as written, so its ":" must not be percent-encoded in
+// where a symlink is redirected to.
+TEST_F(BundleReadHandlerTest, EncryptedBundleMayNameAnIv) {
+    const auto bundle = with_key(put(encrypted(library_json(), iv_hex)), key_of(library_json()),
+                                 cipher_with_iv);
+
+    const auto location = read(bundle, "links/film").header("Location");
+
+    EXPECT_EQ(location, "/data/" + bundle + "/Film%20%282001%29/film.mp4");
+    EXPECT_EQ(answer_to("HEAD", location).status(), 200);
+}
+
+// HttpApi §12.1: only a cipher the node knows, as written, and a key after it
+// name a bundle stored encrypted.
+TEST_F(BundleReadHandlerTest, PathWithNoCipherAndKeyIsAnEntrys) {
+    const std::string key(64, 'b');
+    const std::string file = R"({"contents": []})";
+    const auto bundle = put(directory_json({
+        {"AES256-CBC/" + key, file},
+        {"AES256-CBCX/" + key, file},
+        {"aes256-cbc/" + key, file},
+        {"docs/AES256-CBC/" + key, file},
+    }));
+
+    for (const auto& path : {
+             std::string("AES256-CBC"),
+             std::string("AES256-CBC/"),
+             "AES256%2DCBC/" + key,
+             "AES256-CBCX/" + key,
+             "aes256-cbc/" + key,
+             "docs/AES256-CBC/" + key,
+         }) {
+        EXPECT_EQ(read(bundle, path).status(), 200) << path;
+    }
+
+    EXPECT_EQ(read(bundle, "AES256-CBC//" + key).status(), 404);
+    // Read as a key, which does not decrypt it.
+    EXPECT_EQ(read(bundle, "AES256-CBC/" + key).status(), 400);
+}
+
+TEST_F(BundleReadHandlerTest, KeyOrIvThatCannotBeReadIsRefusedWithoutShowingTheKey) {
+    const KeptLog log;
+    const std::string key(64, 'b');
+    const auto part_of_key = key.substr(1);
+    const auto bundle = id_of("ciphertext");
+    Channel requested(DataRequested::name);
+
+    for (const auto& name : {
+             with_key(bundle, part_of_key),
+             with_key(bundle, part_of_key + "z"),
+             with_key(bundle, key, "AES256-CBC-IV:00"),
+             with_key(bundle, key, "AES256-CBC-IV:"),
+             "sha256/xyz/AES256-CBC/" + key,
+             "blake3/aa/AES256-CBC/" + key,
+         }) {
+        const auto answer = read(name, "film.mp4");
+
+        EXPECT_TRUE(is_refusal(answer, invalid_address, part_of_key)) << name << answer.body();
+        expect_sandboxed(answer);
+    }
+
+    EXPECT_TRUE(requested.empty());
+    EXPECT_TRUE(log.shows(bundle.to_string()));
+    EXPECT_FALSE(log.shows(part_of_key));
+}
+
 // MARK: Refusals
 
 TEST_F(BundleReadHandlerTest, WhatIsNotABundleIsUnusable) {
@@ -706,7 +944,7 @@ TEST_F(BundleReadHandlerTest, InvalidIdentifierIsRefused) {
         const auto answer = answer_to("GET", uri);
 
         EXPECT_EQ(answer.status(), 400) << uri;
-        EXPECT_EQ(answer.problem(), "https://libranet.org/problems/invalid-content-address") << uri;
+        EXPECT_EQ(answer.problem(), invalid_address) << uri;
         expect_sandboxed(answer);
     }
 }
@@ -756,6 +994,19 @@ TEST_F(BundleReadHandlerTest, BundleNotHeldIsLookedForAndUnavailable) {
     EXPECT_EQ(not_found.next<DataNotFound>(0ms).value().identifier.to_string(),
               bundle.to_string());
     EXPECT_TRUE(not_found.empty());
+    EXPECT_EQ(requested.next<DataRequested>(0ms).value().identifier.to_string(),
+              bundle.to_string());
+}
+
+// Peers hold it as it is stored, and are never told its key.
+TEST_F(BundleReadHandlerTest, EncryptedBundleNotHeldIsLookedForWithoutItsKey) {
+    const auto bundle = id_of(encrypted(library_json()));
+    Channel not_found(DataNotFound::name);
+    Channel requested(DataRequested::name);
+
+    EXPECT_EQ(read(with_key(bundle, key_of(library_json())), "").status(), 503);
+    EXPECT_EQ(not_found.next<DataNotFound>(0ms).value().identifier.to_string(),
+              bundle.to_string());
     EXPECT_EQ(requested.next<DataRequested>(0ms).value().identifier.to_string(),
               bundle.to_string());
 }

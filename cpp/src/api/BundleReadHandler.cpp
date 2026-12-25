@@ -1,5 +1,7 @@
 #include "BundleReadHandler.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -13,6 +15,7 @@
 #include "bundle/EntryPath.hpp"
 #include "bundle/FileReader.hpp"
 #include "bundle/Layers.hpp"
+#include "bundle/PartPath.hpp"
 #include "bundle/Reader.hpp"
 #include "http/MediaTypes.hpp"
 #include "http/Problem.hpp"
@@ -33,6 +36,7 @@ using bundle::Bundle;
 using bundle::EntryPath;
 using bundle::FileReader;
 using bundle::Layers;
+using bundle::PartPath;
 using bundle::Reader;
 using http::MediaTypes;
 using http::Problem;
@@ -43,6 +47,7 @@ using std::invalid_argument;
 using std::logic_error;
 using std::nullopt;
 using std::optional;
+using std::size_t;
 using std::string;
 using std::string_view;
 using storage::Arrivals;
@@ -62,13 +67,31 @@ constexpr char separator = '/';
 
 // MARK: Paths
 
-// A request's path, as sent, in two parts.
+// A request's path, as sent, in its parts.
 struct RequestPath {
-    string_view bundle; // "{algorithm}/{hash}"
-    string_view entry;  // What follows it, and the "/" after it
+    string_view identifier; // "{algorithm}/{hash}"
+    string_view key;        // "{cipher}/{key}", or empty for a bundle stored as it is
+    string_view entry;      // What follows them, and the "/" after them
 };
 
-// What request names, when its path is /data/{algorithm}/{hash}/{path}.
+// How much of text, what follows an identifier, is the "{cipher}/{key}" of a
+// bundle stored encrypted: none, unless it starts with a cipher the node reads,
+// as written, and a key that is not empty (HttpApi §12.1).
+size_t key_size(string_view text) {
+    const auto cipher_end = text.find(separator);
+
+    if (string_view::npos == cipher_end || !PartPath::is_cipher(text.substr(0, cipher_end))) {
+        return 0;
+    }
+
+    const auto key_start = cipher_end + 1;
+    const auto key_end = std::min(text.find(separator, key_start), text.size());
+
+    return key_start == key_end ? 0 : key_end;
+}
+
+// What request names, when its path is /data/{algorithm}/{hash}/{path}, or
+// /data/{algorithm}/{hash}/{cipher}/{key}, whether or not a path follows it.
 optional<RequestPath> request_path(const Request& request) {
     const auto path = request.path();
 
@@ -89,16 +112,29 @@ optional<RequestPath> request_path(const Request& request) {
         return nullopt;
     }
 
-    return RequestPath{rest.substr(0, hash_end), rest.substr(hash_end + 1)};
+    const auto identifier = rest.substr(0, hash_end);
+    const auto after = rest.substr(hash_end + 1);
+    const auto key = after.substr(0, key_size(after));
+
+    if (key.empty()) {
+        return RequestPath{identifier, key, after};
+    }
+
+    return RequestPath{identifier, key, after.substr(std::min(key.size() + 1, after.size()))};
 }
 
-// The bundle text, "{algorithm}/{hash}", names, or none when it names none that
-// is valid, having answered 400 saying why (HttpApi §5.4).
-optional<Identifier> bundle_id(string_view text, Response& response) {
+// The bundle path names, or none when it names none that is valid, having
+// answered 400 saying why (HttpApi §5.4). Its key is not logged, since it is
+// what keeps the bundle unread.
+optional<Reader::Name> bundle_name(const RequestPath& path, Response& response) {
     try {
-        return Identifier::parse(text);
+        if (path.key.empty()) {
+            return Identifier::parse(path.identifier);
+        }
+
+        return PartPath::parse(string(path.identifier) + separator + string(path.key));
     } catch (const invalid_argument& error) {
-        lDebug << "Refused to read into" << text << ":" << error.what();
+        lDebug << "Refused to read into" << path.identifier << ":" << error.what();
         Problem(Problem::Type::InvalidContentAddress, Status::BadRequest, error.what())
             .answer(response);
         return nullopt;
@@ -155,8 +191,8 @@ optional<string_view> path_from(const string& directory, string_view path) {
 
 // Answers 400 for what the node cannot read as a bundle, or as a file of one,
 // saying why.
-void answer_unusable(const Identifier& bundle, const string& why, Response& response) {
-    lDebug << "Cannot read into" << bundle.to_string() + ":" << why;
+void answer_unusable(const Reader::Name& bundle, const string& why, Response& response) {
+    lDebug << "Cannot read into" << Reader::identifier_of(bundle).to_string() + ":" << why;
     Problem(Problem::Type::UnusableBundle, Status::BadRequest, why).answer(response);
 }
 
@@ -164,13 +200,17 @@ void answer_nothing_there(Response& response) {
     Problem(Status::NotFound, "The bundle holds nothing at this path.").answer(response);
 }
 
-// Answers 302, naming path in bundle.
-void answer_moved(const Identifier& bundle, const string& path, Response& response) {
+// Answers 302, naming path in bundle, with the bundle's key if it has one. The
+// bundle's name is not percent-encoded, as the ":" before an IV would be, since
+// its cipher is read as written (HttpApi §12.1).
+void answer_moved(const Reader::Name& bundle, const string& path, Response& response) {
+    const auto name = std::visit([](const auto& named) { return named.to_string(); }, bundle);
     Url location;
 
-    location.set_path(string(data_path_prefix) + bundle.to_string() + separator + path);
+    location.set_path(path);
     response.set_status_code(Status::Found);
-    response.headers().set("Location", location.to_string());
+    response.headers().set("Location", string(data_path_prefix) + name + separator
+                                           + location.to_string());
 }
 
 // How a listing describes entry, called name.
@@ -293,7 +333,7 @@ optional<BundleReadHandler::Target> BundleReadHandler::_target_of(const Request&
         return nullopt;
     }
 
-    auto bundle = bundle_id(named->bundle, response);
+    auto bundle = bundle_name(*named, response);
 
     if (!bundle) {
         return nullopt;
@@ -335,7 +375,7 @@ void BundleReadHandler::_answer_contents(const Reader::Contents& contents, const
     }
 
     throw logic_error("A bundle of no known kind cannot be read into: "
-                      + target.bundle.to_string());
+                      + Reader::identifier_of(target.bundle).to_string());
 }
 
 // Answers with what is at the target's path among a directory's entries. What

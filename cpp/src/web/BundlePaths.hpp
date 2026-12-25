@@ -60,7 +60,7 @@ public:
     // What bundle holds, once the store has all of it, or null when it does
     // not by deadline, having answered 503. Throws Unusable, what the store
     // throws, and std::bad_alloc if zlib runs out of memory.
-    [[nodiscard]] bundle::Reader::ContentsPtr contents(const storage::Identifier& bundle,
+    [[nodiscard]] bundle::Reader::ContentsPtr contents(const bundle::Reader::Name& bundle,
                                                        Clock::time_point deadline,
                                                        http::Response& response);
 

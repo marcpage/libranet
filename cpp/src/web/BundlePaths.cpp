@@ -343,10 +343,10 @@ BundlePaths::Clock::time_point BundlePaths::deadline_from_now() const {
     return Clock::now() + m_parts.part_wait_ms;
 }
 
-Reader::ContentsPtr BundlePaths::contents(const Identifier& bundle, Clock::time_point deadline,
+Reader::ContentsPtr BundlePaths::contents(const Reader::Name& bundle, Clock::time_point deadline,
                                           Response& response) {
     // So that the bundle is not let go of while it is read.
-    Channel::post(DataRequested::name, DataRequested{bundle});
+    Channel::post(DataRequested::name, DataRequested{Reader::identifier_of(bundle)});
 
     try {
         auto result = m_reader.read(bundle);

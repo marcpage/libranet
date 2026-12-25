@@ -44,6 +44,10 @@ public:
         std::size_t cached_bundles = default_cached_bundles;
     };
 
+    // Of what is stored, which for a bundle stored encrypted is its ciphertext.
+    // name must outlive what comes back.
+    [[nodiscard]] static const storage::Identifier& identifier_of(const Name& name);
+
     // Throws std::invalid_argument for no store, or for a limit of zero.
     Reader(storage::IDataSource::Ptr store, Limits limits);
 
