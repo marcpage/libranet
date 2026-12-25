@@ -1,0 +1,214 @@
+#include "Handler.hpp"
+
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+
+#include "Registry.hpp"
+#include "bundle/Bundle.hpp"
+#include "bundle/EntryPath.hpp"
+#include "bundle/FileReader.hpp"
+#include "bundle/Layers.hpp"
+#include "bundle/Reader.hpp"
+#include "http/Problem.hpp"
+#include "http/Request.hpp"
+#include "http/Response.hpp"
+#include "http/ResponseCode.hpp"
+#include "http/Url.hpp"
+#include "logger/Logger.hpp"
+#include "storage/Arrivals.hpp"
+#include "storage/IDataSource.hpp"
+#include "types/Converter.hpp"
+#include "web/BundlePaths.hpp"
+#include "web/ConnectionInfo.hpp"
+
+using app::Handler;
+using app::Registry;
+using bundle::Bundle;
+using bundle::EntryPath;
+using bundle::FileReader;
+using bundle::Layers;
+using bundle::Reader;
+using http::Problem;
+using http::Request;
+using http::Response;
+using http::Url;
+using std::invalid_argument;
+using std::logic_error;
+using std::nullopt;
+using std::optional;
+using std::string;
+using std::string_view;
+using storage::Arrivals;
+using storage::IDataSource;
+using types::Converter;
+using web::BundlePaths;
+using web::ConnectionInfo;
+
+namespace {
+
+using Status = http::ResponseCode::Status;
+
+constexpr char separator = '/';
+
+// HTTP API §13: a bundle has no field yet to name another.
+constexpr string_view default_file = "index.html";
+
+// The path in a bundle of the file at rest, what follows an application's name
+// in a path, or none when no bundle can hold it.
+optional<string> entry_path(string_view rest) {
+    string path(rest.substr(1));
+
+    if (path.empty() || separator == path.back()) {
+        path += default_file;
+    }
+
+    try {
+        return EntryPath::parse(path).to_string();
+    } catch (const invalid_argument&) {
+        // Not a path an entry may have: none.
+        return nullopt;
+    }
+}
+
+void answer_no_file(Response& response) {
+    Problem(Status::NotFound, "No application has a file at this path.").answer(response);
+}
+
+// Answers 302, naming path, which is not percent-encoded. An application may
+// later be given another bundle, so no answer says to keep it.
+void answer_moved(const string& path, Response& response) {
+    Url location;
+
+    location.set_path(path);
+    response.set_status_code(Status::Found);
+    response.headers().set("Location", location.to_string());
+}
+
+// Answers 500 for an application whose bundle, or a file of it, the node
+// cannot read, saying why.
+void answer_unusable(const Request& request, const string& why, Response& response) {
+    lWarn << "Cannot serve" << request.path() << "from its application's bundle:" << why;
+    Problem(Problem::Type::UnusableBundle, Status::InternalServerError, why).answer(response);
+}
+
+} // namespace
+
+namespace app {
+
+Handler::Handler(const Registry& registry, IDataSource::Ptr store, Arrivals& arrivals,
+                 Reader::Limits limits, const FileReader::Settings& parts)
+    : m_registry(&registry)
+    , m_paths(std::move(store), arrivals, limits, parts) {}
+
+void Handler::operator()(const Request& request, Response& response, ConnectionInfo& connection) {
+    const auto target = _target_of(request, response);
+
+    if (!target) {
+        return;
+    }
+
+    try {
+        _answer(*target, request, response, connection);
+    } catch (const BundlePaths::Unusable& error) {
+        answer_unusable(request, error.what(), response);
+    }
+}
+
+// The file request asks for, or none when it names none there can be, or may
+// not be asked, having answered why.
+optional<Handler::Target> Handler::_target_of(const Request& request, Response& response) const {
+    const auto path = Url::decode(request.path(), Url::EncodeContext::UriComponent);
+    // No application is served at a path that is not UTF-8.
+    const auto place = Converter::is_utf8(path) ? m_registry->place_of(path) : nullopt;
+
+    if (!place) {
+        answer_no_file(response);
+        return nullopt;
+    }
+
+    if ("GET" != request.method() && "HEAD" != request.method()) {
+        Problem::answer_method_not_allowed(request, "GET, HEAD", response);
+        return nullopt;
+    }
+
+    // The application's name as request spells it, and nothing for the root's.
+    auto root = path.substr(0, path.size() - place->path.size()) + separator;
+
+    if (place->path.empty()) {
+        answer_moved(root, response);
+        return nullopt;
+    }
+
+    auto entry = entry_path(place->path);
+
+    if (!entry) {
+        answer_no_file(response);
+        return nullopt;
+    }
+
+    return Target{
+        place->application.bundle,
+        std::move(root),
+        *std::move(entry),
+        m_paths.deadline_from_now(),
+    };
+}
+
+void Handler::_answer(const Target& target, const Request& request, Response& response,
+                      ConnectionInfo& connection) {
+    const auto contents = m_paths.contents(target.bundle, target.deadline, response);
+
+    if (!contents) {
+        return;
+    }
+
+    if (const auto* entries = std::get_if<Layers::Entries>(contents.get())) {
+        _answer_entry(*entries, target, request, response, connection);
+        return;
+    }
+
+    if (std::holds_alternative<Bundle::File>(*contents)) {
+        // Its one file has no path.
+        answer_no_file(response);
+        return;
+    }
+
+    if (std::holds_alternative<Bundle::PasswordProtected>(*contents)) {
+        throw BundlePaths::Unusable("The bundle is password-protected");
+    }
+
+    throw logic_error("A bundle of no known kind cannot be served: " + target.bundle.to_string());
+}
+
+// Answers with the file at the target's path among a directory's entries. One
+// reached through a symlink is served at its own path alone, and a directory
+// at its index's.
+void Handler::_answer_entry(const Layers::Entries& entries, const Target& target,
+                            const Request& request, Response& response,
+                            ConnectionInfo& connection) const {
+    const auto place = BundlePaths::place_of(entries, target.path);
+
+    if (!place) {
+        answer_no_file(response);
+        return;
+    }
+
+    if (nullptr == place->file) {
+        answer_moved(place->path.empty() ? target.root : target.root + place->path + separator,
+                     response);
+        return;
+    }
+
+    if (place->path != target.path) {
+        answer_moved(target.root + place->path, response);
+        return;
+    }
+
+    m_paths.answer_file(*place->file, place->path, request, target.deadline, response, connection);
+}
+
+} // namespace app

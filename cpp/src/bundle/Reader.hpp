@@ -4,21 +4,27 @@
 #include <list>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <variant>
 
 #include "Bundle.hpp"
 #include "Layers.hpp"
+#include "PartPath.hpp"
+#include "Protection.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Constants.hpp"
 
 namespace bundle {
 
-// Reads bundles from the store by their ids, and keeps those last read. Safe
+// Reads bundles from the store by their names, and keeps those last read. Safe
 // to use from any thread.
 class Reader {
 public:
+    // A bundle's id, or, for one stored encrypted, its id and key
+    // (BundleSpecification §7).
+    using Name = std::variant<storage::Identifier, PartPath>;
     // A file bundle's one file, or a directory's entries with its extensions
     // overlaid. A password-protected bundle is told apart from one the node
     // cannot read, since a client is answered otherwise (HttpApi §12.1).
@@ -41,10 +47,15 @@ public:
     // Throws std::invalid_argument for no store, or for a limit of zero.
     Reader(storage::IDataSource::Ptr store, Limits limits);
 
-    // Throws std::invalid_argument, saying why, for what is not a file or a
-    // directory bundle, or is one the node cannot read. Throws what the store
-    // throws, and std::bad_alloc if zlib runs out of memory.
-    [[nodiscard]] Result read(const storage::Identifier& identifier);
+    // The bundle, and each extension, is opened with credentials when it is
+    // password-protected. Given none, a password-protected bundle comes back
+    // unopened. Throws std::invalid_argument, saying why, but showing no key
+    // or password, for what is not a file or a directory bundle, is one the
+    // node cannot read, or is one credentials do not open. Throws what the
+    // store throws, and std::bad_alloc if zlib runs out of memory.
+    [[nodiscard]] Result
+    read(const Name& name,
+         const std::optional<Protection::Credentials>& credentials = std::nullopt);
 
     ~Reader() = default;
 
@@ -55,7 +66,7 @@ public:
 
 private:
     struct Cached {
-        std::string bundle_id;
+        std::string label; // What it was read by
         ContentsPtr contents;
     };
 
@@ -65,8 +76,8 @@ private:
     std::list<Cached> m_cached; // The last read first; guarded by m_mutex
 
     // Null when it is not cached.
-    [[nodiscard]] ContentsPtr _find_cached(const std::string& bundle_id);
-    void _cache(const std::string& bundle_id, ContentsPtr contents);
+    [[nodiscard]] ContentsPtr _find_cached(const std::string& label);
+    void _cache(const std::string& label, ContentsPtr contents);
 };
 
 } // namespace bundle

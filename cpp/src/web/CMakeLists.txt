@@ -1,4 +1,5 @@
 add_library(libranet_web STATIC
+    BundlePaths.cpp
     RefererPage.cpp
     Server.cpp
     SiteChecks.cpp
@@ -6,9 +7,11 @@ add_library(libranet_web STATIC
 add_library(libranet::web ALIAS libranet_web)
 target_include_directories(libranet_web PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(libranet_web PUBLIC
+    libranet::bundle
     libranet::http
     libranet::io
     libranet::logger
+    libranet::msg
     libranet::net
     libranet::storage
     libranet::types
@@ -17,6 +20,7 @@ target_link_libraries(libranet_web PUBLIC
 
 if(BUILD_TESTING)
     add_executable(web_tests
+        tests/TestBundlePaths.cpp
         tests/TestConnectionInfo.cpp
         tests/TestRefererPage.cpp
         tests/TestServer.cpp

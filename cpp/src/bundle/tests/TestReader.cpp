@@ -3,8 +3,10 @@
 #include <cstddef>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <variant>
@@ -12,7 +14,11 @@
 
 #include "bundle/Bundle.hpp"
 #include "bundle/Layers.hpp"
+#include "bundle/PartPath.hpp"
+#include "bundle/Protection.hpp"
 #include "bundle/Reader.hpp"
+#include "crypto/IEncryptKey.hpp"
+#include "crypto/IHasher.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/MemorySource.hpp"
@@ -21,7 +27,11 @@
 
 using bundle::Bundle;
 using bundle::Layers;
+using bundle::PartPath;
+using bundle::Protection;
 using bundle::Reader;
+using crypto::IEncryptKey;
+using crypto::IHasher;
 using storage::IDataSource;
 using storage::Identifier;
 using storage::MemorySource;
@@ -30,7 +40,40 @@ using types::Converter;
 
 namespace {
 
+using Credentials = Protection::Credentials;
+
 constexpr auto file_json = R"({"contents": ["sha256/aa", "sha256/bb"]})";
+
+constexpr Credentials user{"alice", "correct horse battery staple"};
+
+// What the Python node made, with its PasswordKey and its PartWriter: a
+// directory protected by user's username and password, which names its
+// extension, a directory it stored encrypted.
+constexpr std::string_view protected_ciphertext =
+    "16511a564b759a9de5ceca6979e61b7782b97b2ad5a70e7653b5b5f11f5021d26d391343d6b754d4"
+    "edff824507c842ffead2ebbbeb6bafef63f15d92fc6f7a61c198c833823b06d57238b2994da7cc3e"
+    "667f56ed90d23fcca27eeacd1482f37b3fed9486fe2bc40fc777a0e1462edb93eb86f6232b7e8be4"
+    "d1c46aa75ffd5a0b5d7d47f3068219feb2cca3bcfa6fdcebd89f5c1b3b6bb149702b8ad51fd82dcc"
+    "850726ae2cb69dd3a1ed38a5a3bfb0ed";
+constexpr std::string_view protected_scheme = "PW-ARGON2ID-AES256-CBC";
+constexpr std::string_view extension_id =
+    "sha256/d168470c8bb011748937eee21bc56a7864f62aa8fb3f7ca25c28a96e8bdff87d";
+constexpr std::string_view extension_ciphertext =
+    "974b64483e1d5ec849bf98c56617caddea98a6c8daecebd1ad0e1c8a1170f8f490fd8dada6980e62"
+    "957d6040e26f82bb";
+
+// The bytes that lowercase hex names, as text.
+std::string bytes(std::string_view hex) {
+    constexpr std::size_t digits_per_byte = 2;
+    std::string data;
+
+    for (std::size_t start = 0; start < hex.size(); start += digits_per_byte) {
+        data.push_back(
+            static_cast<char>(Converter::parse_hex(hex.substr(start, digits_per_byte))));
+    }
+
+    return data;
+}
 
 Identifier identifier_of(const std::string& text) {
     return Identifier::of(Converter::bytes_of(text));
@@ -52,6 +95,44 @@ Identifier put_compressed(const IDataSource& store, const std::string& text) {
     return identifier;
 }
 
+// What plaintext encrypts to under key, as text.
+std::string encrypted(const std::string& plaintext, const std::vector<std::byte>& key) {
+    const auto cipher =
+        IEncryptKey::Aes(key, IEncryptKey::AesMode::Cbc, IEncryptKey::AesPadding::Pkcs7);
+
+    return Converter::text_of(cipher->encrypt(plaintext, {}));
+}
+
+// Stores text encrypted under its own hash (BundleSpecification §7.2), and
+// names it with that key.
+PartPath put_encrypted(const IDataSource& store, const std::string& text) {
+    const auto key = IHasher::Sha256()->digest(Converter::bytes_of(text));
+    const auto identifier = put(store, encrypted(text, key));
+
+    return PartPath::parse(identifier.to_string() + "/AES256-CBC/" + Converter::hex_of(key));
+}
+
+// text protected by password alone (BundleSpecification §6.1).
+std::string protected_by(std::string_view password, const std::string& text) {
+    const auto key = IHasher::Sha256()->digest(Converter::bytes_of(password));
+
+    return encrypted(text, key) + '\0' + "PW-SHA256-AES256-CBC";
+}
+
+// The key path names what is encrypted with.
+std::string key_of(const PartPath& path) {
+    const auto text = path.to_string();
+
+    return text.substr(text.rfind('/') + 1);
+}
+
+// The path that names what path does, with another key.
+PartPath with_another_key(const PartPath& path) {
+    const std::string key(64, 'b');
+
+    return PartPath::parse(path.identifier().to_string() + "/AES256-CBC/" + key);
+}
+
 // A directory of one file, at path, that extends what extensions name.
 std::string directory_json(const std::string& path, const std::vector<std::string>& extensions) {
     std::string names;
@@ -65,13 +146,15 @@ std::string directory_json(const std::string& path, const std::vector<std::strin
 
 // What the bundle holds. Throws std::bad_variant_access when some of it is
 // missing.
-Reader::ContentsPtr contents_of(Reader& reader, const Identifier& identifier) {
-    return std::get<Reader::ContentsPtr>(reader.read(identifier));
+Reader::ContentsPtr contents_of(Reader& reader, const Reader::Name& name,
+                                const std::optional<Credentials>& credentials = std::nullopt) {
+    return std::get<Reader::ContentsPtr>(reader.read(name, credentials));
 }
 
 // The paths of what the directory bundle holds.
-std::vector<std::string> paths_in(Reader& reader, const Identifier& identifier) {
-    const auto contents = contents_of(reader, identifier);
+std::vector<std::string> paths_in(Reader& reader, const Reader::Name& name,
+                                  const std::optional<Credentials>& credentials = std::nullopt) {
+    const auto contents = contents_of(reader, name, credentials);
     std::vector<std::string> paths;
 
     for (const auto& [path, entry] : std::get<Layers::Entries>(*contents)) {
@@ -82,13 +165,14 @@ std::vector<std::string> paths_in(Reader& reader, const Identifier& identifier) 
 }
 
 // Whether the bundle is a directory of one file, at path.
-bool holds_only(Reader& reader, const Identifier& identifier, const std::string& path) {
-    return paths_in(reader, identifier) == std::vector<std::string>{path};
+bool holds_only(Reader& reader, const Reader::Name& name, const std::string& path,
+                const std::optional<Credentials>& credentials = std::nullopt) {
+    return paths_in(reader, name, credentials) == std::vector<std::string>{path};
 }
 
 // What is missing of the bundle, or nothing when it is all held.
-std::vector<std::string> missing_from(Reader& reader, const Identifier& identifier) {
-    const auto result = reader.read(identifier);
+std::vector<std::string> missing_from(Reader& reader, const Reader::Name& name) {
+    const auto result = reader.read(name);
     const auto* const missing = std::get_if<Reader::Missing>(&result);
     std::vector<std::string> names;
 
@@ -101,9 +185,10 @@ std::vector<std::string> missing_from(Reader& reader, const Identifier& identifi
 }
 
 // Why the bundle cannot be read, or nothing if it can.
-std::string refusal(Reader& reader, const Identifier& identifier) {
+std::string refusal(Reader& reader, const Reader::Name& name,
+                    const std::optional<Credentials>& credentials = std::nullopt) {
     try {
-        (void)reader.read(identifier);
+        (void)reader.read(name, credentials);
     } catch (const std::invalid_argument& error) {
         return error.what();
     }
@@ -228,14 +313,175 @@ TEST(ReaderTest, ExtensionThatCannotBeFollowedIsRefused) {
     EXPECT_TRUE(contains(refusal_of(directory_json("top", {"sha256"})), "missing hash"));
 }
 
-TEST(ReaderTest, EncryptedExtensionIsRefusedWithoutItsKey) {
+TEST(ReaderTest, EncryptedExtensionIsReadWithItsKey) {
+    const auto store = std::make_shared<MemorySource>();
+    Reader reader(store, {});
+    const auto extension = put_encrypted(*store, directory_json("extension", {}));
+    const auto top = put(*store, directory_json("top", {extension.to_string()}));
+
+    EXPECT_EQ(paths_in(reader, top), (std::vector<std::string>{"extension", "top"}));
+}
+
+TEST(ReaderTest, MissingEncryptedExtensionIsNamedWithoutItsKey) {
+    const auto store = std::make_shared<MemorySource>();
+    Reader reader(store, {});
+    const auto extension = put_encrypted(*store, directory_json("extension", {}));
+    const auto top = put(*store, directory_json("top", {extension.to_string()}));
+
+    ASSERT_TRUE(store->remove(extension.identifier()));
+
+    EXPECT_EQ(missing_from(reader, top),
+              std::vector<std::string>{extension.identifier().to_string()});
+}
+
+TEST(ReaderTest, EncryptedExtensionIsRefusedUnderAnotherKey) {
+    const auto store = std::make_shared<MemorySource>();
+    Reader reader(store, {});
+    const auto extension = with_another_key(put_encrypted(*store, directory_json("one", {})));
+    const auto top = put(*store, directory_json("top", {extension.to_string()}));
+
+    const auto reason = refusal(reader, top);
+
+    EXPECT_TRUE(contains(reason, extension.identifier().to_string()));
+    EXPECT_FALSE(contains(reason, key_of(extension)));
+}
+
+TEST(ReaderTest, ExtensionUnderACipherTheNodeLacksIsRefusedWithoutItsKey) {
     const std::string key(64, 'b');
-    const auto path = identifier_of("ciphertext").to_string() + "/AES256-CBC/" + key;
+    const auto path = identifier_of("ciphertext").to_string() + "/DES-CBC/" + key;
 
     const auto reason = refusal_of(directory_json("top", {path}));
 
-    EXPECT_TRUE(contains(reason, "encrypted"));
+    EXPECT_TRUE(contains(reason, "cipher must be AES256-CBC"));
     EXPECT_FALSE(contains(reason, key));
+}
+
+TEST(ReaderTest, EncryptedBundleIsReadWithItsKey) {
+    const auto store = std::make_shared<MemorySource>();
+    Reader reader(store, {});
+
+    EXPECT_TRUE(holds_only(reader, put_encrypted(*store, directory_json("top", {})), "top"));
+}
+
+TEST(ReaderTest, MissingEncryptedBundleIsNamedWithoutItsKey) {
+    const auto store = std::make_shared<MemorySource>();
+    Reader reader(store, {});
+    const auto path = put_encrypted(*store, file_json);
+
+    ASSERT_TRUE(store->remove(path.identifier()));
+
+    EXPECT_EQ(missing_from(reader, path),
+              std::vector<std::string>{path.identifier().to_string()});
+}
+
+// Though it was read with its key, and is cached.
+TEST(ReaderTest, EncryptedBundleIsReadOnlyWithItsKey) {
+    const auto store = std::make_shared<MemorySource>();
+    Reader reader(store, {});
+    const auto path = put_encrypted(*store, file_json);
+    const auto wrong = with_another_key(path);
+
+    (void)contents_of(reader, path);
+
+    const auto reason = refusal(reader, wrong);
+
+    EXPECT_TRUE(contains(reason, path.identifier().to_string()));
+    EXPECT_FALSE(contains(reason, key_of(wrong)));
+    EXPECT_TRUE(contains(refusal(reader, path.identifier()), "must be JSON"));
+}
+
+TEST(ReaderTest, EncryptedBundleOverTheLimitIsRefused) {
+    const auto store = std::make_shared<MemorySource>();
+    const auto text = std::string(file_json);
+    const auto path = put_encrypted(*store, text);
+    Reader::Limits exact;
+    Reader::Limits short_by_one;
+
+    exact.bundle_bytes = text.size();
+    short_by_one.bundle_bytes = text.size() - 1;
+
+    Reader roomy(store, exact);
+    Reader cramped(store, short_by_one);
+
+    EXPECT_EQ(refusal(roomy, path), "");
+    EXPECT_TRUE(contains(refusal(cramped, path), "holds over 39 bytes"));
+}
+
+TEST(ReaderTest, OpensWhatThePythonNodeProtected) {
+    const auto store = std::make_shared<MemorySource>();
+    Reader reader(store, {});
+    const auto top = put(*store, bytes(protected_ciphertext) + '\0'
+                                     + std::string(protected_scheme));
+
+    store->put(Identifier::parse(extension_id), Converter::bytes_of(bytes(extension_ciphertext)));
+
+    EXPECT_EQ(paths_in(reader, top, user), (std::vector<std::string>{"beneath", "top"}));
+}
+
+TEST(ReaderTest, PasswordOpensExtensionsToo) {
+    const auto store = std::make_shared<MemorySource>();
+    Reader reader(store, {});
+    const auto extension =
+        put(*store, protected_by(user.password, directory_json("extension", {})));
+    const auto top = put(
+        *store, protected_by(user.password, directory_json("top", {extension.to_string()})));
+
+    EXPECT_EQ(paths_in(reader, top, user), (std::vector<std::string>{"extension", "top"}));
+}
+
+TEST(ReaderTest, BundleWithNoPasswordIsReadWhenGivenOne) {
+    const auto store = std::make_shared<MemorySource>();
+    Reader reader(store, {});
+
+    EXPECT_TRUE(holds_only(reader, put(*store, directory_json("top", {})), "top", user));
+}
+
+// Though it was opened, and is cached.
+TEST(ReaderTest, ProtectedBundleIsOpenedOnlyWithItsPassword) {
+    const auto store = std::make_shared<MemorySource>();
+    Reader reader(store, {});
+    const Credentials right{"ab", "cd"};
+    const Credentials wrong{"ab", "wrong password"};
+    // The same text as the right ones, run together.
+    const Credentials divided_otherwise{"a", "bcd"};
+    const auto identifier = put(*store, protected_by(right.password, directory_json("top", {})));
+
+    EXPECT_TRUE(holds_only(reader, identifier, "top", right));
+
+    const auto reason = refusal(reader, identifier, wrong);
+
+    EXPECT_TRUE(contains(reason, "does not open"));
+    EXPECT_TRUE(contains(reason, identifier.to_string()));
+    EXPECT_FALSE(contains(reason, std::string(wrong.password)));
+    EXPECT_TRUE(contains(refusal(reader, identifier, divided_otherwise), "does not open"));
+    EXPECT_TRUE(std::holds_alternative<Bundle::PasswordProtected>(
+        *contents_of(reader, identifier)));
+}
+
+// Were it called protected, a client would be asked again for the password it
+// gave.
+TEST(ReaderTest, BundleProtectedTwiceIsRefused) {
+    const auto store = std::make_shared<MemorySource>();
+    Reader reader(store, {});
+    const auto once = Converter::text_of(
+        Zlib::compress(Converter::bytes_of(protected_by(user.password, file_json)),
+                       Zlib::max_level));
+    const auto twice = put(*store, protected_by(user.password, once));
+
+    EXPECT_TRUE(contains(refusal(reader, twice, user), "Neither a file nor a directory bundle"));
+}
+
+// So that a costly key is not derived again for each file read from it.
+TEST(ReaderTest, ProtectedBundleOpenedIsKept) {
+    const auto store = std::make_shared<MemorySource>();
+    Reader reader(store, {});
+    const auto identifier = put(*store, protected_by(user.password, file_json));
+    const auto contents = contents_of(reader, identifier, user);
+
+    ASSERT_TRUE(std::holds_alternative<Bundle::File>(*contents));
+    ASSERT_TRUE(store->remove(identifier));
+
+    EXPECT_EQ(contents_of(reader, identifier, user), contents);
 }
 
 TEST(ReaderTest, WhatDoesNotMatchItsAddressIsRefused) {
