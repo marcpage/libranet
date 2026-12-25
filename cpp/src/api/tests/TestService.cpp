@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "api/Service.hpp"
+#include "app/Registry.hpp"
 #include "identity/NodeIdentity.hpp"
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
@@ -33,6 +34,7 @@
 #include "types/Converter.hpp"
 
 using api::Service;
+using app::Registry;
 using identity::NodeIdentity;
 using logger::ILogOutput;
 using logger::Logger;
@@ -650,6 +652,30 @@ TEST_F(ServiceTest, ServesAFileOfABundle) {
     EXPECT_TRUE(has_header(answer, "Content-Security-Policy", "sandbox")) << answer;
     EXPECT_TRUE(is_signed_by_node(answer)) << answer;
     EXPECT_EQ(body_of(answer), fixtures::hello);
+}
+
+TEST_F(ServiceTest, ListsItsApplicationsToItsOwnPages) {
+    const fixtures::ScratchDirectory directory;
+    const auto store = std::make_shared<fixtures::MemorySource>();
+    const NodeIdentity identity(directory.path() / "node-key.pem", *store);
+    Settings settings;
+
+    settings.applications = Registry({{"movie", hello_id()}});
+
+    const Service listing(loopback(), store, identity, settings);
+    const auto host = listing.local_address().to_string();
+    const auto from_a_page =
+        answer_to(listing.local_address(),
+                  request_with("GET", "/data/applications",
+                               "Host: " + host + "\r\nReferer: http://" + host + "/movie/\r\n"));
+    const auto from_none = answer_to(listing.local_address(), get("/data/applications"));
+
+    EXPECT_TRUE(has_status(from_a_page, "200 OK")) << from_a_page;
+    EXPECT_NE(from_a_page.find(";keyid=\"" + identity.id().to_string() + "\""), std::string::npos)
+        << from_a_page;
+    EXPECT_EQ(body_of(from_a_page), R"({"applications":{"movie":")" + hello_id().to_string()
+                                        + R"("},"trusted":["movie"]})");
+    EXPECT_TRUE(has_status(from_none, "403 Forbidden")) << from_none;
 }
 
 // A request that waits for a bundle the store lacks, as it does for up to 10

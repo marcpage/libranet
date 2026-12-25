@@ -8,6 +8,7 @@
 #include <thread>
 #include <vector>
 
+#include "ApplicationsHandler.hpp"
 #include "BundleReadHandler.hpp"
 #include "DataHandler.hpp"
 #include "NodesHandler.hpp"
@@ -15,6 +16,8 @@
 #include "SeekHandler.hpp"
 #include "SignatureGuard.hpp"
 #include "SignedHandler.hpp"
+#include "app/Registry.hpp"
+#include "app/Shipped.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
 #include "identity/NodeIdentity.hpp"
@@ -60,6 +63,8 @@ public:
         std::size_t object_bytes = DataHandler::max_body_bytes;
         // The lists served are each sent in fewer bytes.
         std::size_t served_list_bytes = protocol::NodeList::max_size;
+        // The applications the node serves: none, until it is given them.
+        app::Registry applications{app::Shipped::BundlesByName{}};
     };
 
     // identity must outlive this. Throws std::invalid_argument for a setting
@@ -94,6 +99,8 @@ private:
     std::shared_ptr<storage::SearchAnswers> m_answers;
     SearchHandler m_search_handler;
     SignedHandler m_signed_handler;
+    app::Registry m_applications;
+    ApplicationsHandler m_applications_handler;
     SignatureGuard m_guard;
     // For what is answered beneath /config, which m_guard is not in front of.
     identity::MessageSigner m_signer;

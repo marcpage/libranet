@@ -32,13 +32,14 @@ constexpr std::size_t piece_size = 64 * Kilobyte;
 constexpr std::string_view json_content_type = "application/json";
 constexpr std::string_view octet_stream_content_type = "application/octet-stream";
 
-// HttpApi §5, §6, §10.5, §10.7, §11.5.
+// HttpApi §5, §6, §10.5, §10.7, §11.5, §13.4.
 constexpr std::string_view data_path_prefix = "/data/";
 constexpr std::string_view search_path_prefix = "/data/search/";
 constexpr std::string_view search_relays_header = "X-Search-Relays";
 constexpr std::string_view nodes_path = "/data/nodes";
 constexpr std::string_view seek_path = "/data/seek";
 constexpr std::string_view signed_path_prefix = "/data/signed/";
+constexpr std::string_view applications_path = "/data/applications";
 
 // HTTP API §2.3: /config listens at config_listen_host alone.
 constexpr std::string_view config_path = "/config";
