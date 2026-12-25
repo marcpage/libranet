@@ -740,6 +740,23 @@ TEST_F(ServiceTest, ServesAFileOfABundle) {
     EXPECT_EQ(body_of(answer), fixtures::hello);
 }
 
+// A request that waits for a bundle the store lacks, as it does for up to 10
+// seconds, does not keep the service from stopping.
+TEST_F(ServiceTest, StopsWithinFiveSecondsWithARequestWaitingForABundle) {
+    constexpr auto most = std::chrono::seconds(5);
+    Channel not_found(DataNotFound::name);
+    const auto client = connect_when_listening(address());
+
+    client->send_all(get("/data/" + unheld_id().to_string() + "/"));
+    ASSERT_TRUE(not_found.next<DataNotFound>(wait_timeout).has_value());
+
+    const auto stopping = std::chrono::steady_clock::now();
+
+    stop();
+
+    EXPECT_LT(std::chrono::steady_clock::now() - stopping, most);
+}
+
 // An application is served at its name, whatever its case, and the root
 // application at each path that names no other (HttpApi §13).
 TEST_F(ServiceTest, ServesApplicationsAtTheirPaths) {
@@ -841,23 +858,6 @@ TEST_F(ServiceTest, RefusesToKeepNoBundlesInMemory) {
     EXPECT_THROW(const Service refused(loopback(), store, identity, registry(), directory.path(),
                                        settings),
                  std::invalid_argument);
-}
-
-// A request that waits for a bundle the store lacks, as it does for up to 10
-// seconds, does not keep the service from stopping.
-TEST_F(ServiceTest, StopsWithinFiveSecondsWithARequestWaitingForABundle) {
-    constexpr auto most = std::chrono::seconds(5);
-    Channel not_found(DataNotFound::name);
-    const auto client = connect_when_listening(address());
-
-    client->send_all(get("/data/" + unheld_id().to_string() + "/"));
-    ASSERT_TRUE(not_found.next<DataNotFound>(wait_timeout).has_value());
-
-    const auto stopping = std::chrono::steady_clock::now();
-
-    stop();
-
-    EXPECT_LT(std::chrono::steady_clock::now() - stopping, most);
 }
 
 TEST_F(ServiceTest, RefusesASearchCacheTtlOfZero) {

@@ -664,6 +664,39 @@ TEST_F(NodeTest, ServesItsOwnEndpointAsItsNodeList) {
                   + "\"}}");
 }
 
+// The movie application, which it ships, keeps its values in the data
+// directory, in a file named by the hash of its name (HttpApi §13.3).
+TEST_F(NodeTest, KeepsAShippedApplicationsValues) {
+    const auto node = node_of(settings_of(loopback(data_dir())));
+    const auto kept = answer_to(node->local_address(), store_put("localhost:8080", "1"));
+    const auto refused = answer_to(node->local_address(), store_put("node.example", "2"));
+
+    EXPECT_EQ(kept.rfind("HTTP/1.1 201 Created\r\n", 0), 0U) << kept;
+    EXPECT_EQ(refused.rfind("HTTP/1.1 403 Forbidden\r\n", 0), 0U) << refused;
+    EXPECT_TRUE(std::filesystem::exists(
+        data_dir() / "store"
+        / "8a6ba32c9bed6ce703f999f9af6ec23686d44e144e4da572d94c8daca4a9cbab.json"));
+}
+
+// An application keeps no more than storage.max_application_store_bytes, and
+// changes it at the hosts network.config_hosts names.
+TEST_F(NodeTest, KeepsApplicationsValuesAsItsSettingsSay) {
+    auto values = loopback(data_dir());
+
+    values["storage.max_application_store_bytes"] = "43";
+    values["network.config_hosts"] = "['*.example']";
+
+    const auto node = node_of(settings_of(values));
+    const auto kept = answer_to(node->local_address(), store_put("node.example", "1"));
+    const auto too_large = answer_to(node->local_address(), store_put("node.example", "10"));
+    const auto refused = answer_to(node->local_address(), store_put("localhost:8080", "1"));
+
+    EXPECT_EQ(kept.rfind("HTTP/1.1 201 Created\r\n", 0), 0U) << kept;
+    EXPECT_EQ(too_large.rfind("HTTP/1.1 413 Payload Too Large\r\n", 0), 0U) << too_large;
+    EXPECT_EQ(refused.rfind("HTTP/1.1 403 Forbidden\r\n", 0), 0U) << refused;
+    EXPECT_TRUE(logged("storage.max_application_store_bytes = 43"));
+}
+
 // Each at its name, from its bundle, which is read at /data too (HttpApi §13).
 TEST_F(NodeTest, ServesTheApplicationsItShips) {
     const auto node = node_of(settings_of(loopback(data_dir())));
@@ -804,39 +837,6 @@ TEST_F(NodeTest, KeepsAsManyBundlesInMemoryAsItsSettingSays) {
 
     EXPECT_EQ(kept.rfind("HTTP/1.1 200 OK\r\n", 0), 0U) << kept;
     EXPECT_EQ(let_go.rfind("HTTP/1.1 503 Service Unavailable\r\n", 0), 0U) << let_go;
-}
-
-// The movie application, which it ships, keeps its values in the data
-// directory, in a file named by the hash of its name (HttpApi §13.3).
-TEST_F(NodeTest, KeepsAShippedApplicationsValues) {
-    const auto node = node_of(settings_of(loopback(data_dir())));
-    const auto kept = answer_to(node->local_address(), store_put("localhost:8080", "1"));
-    const auto refused = answer_to(node->local_address(), store_put("node.example", "2"));
-
-    EXPECT_EQ(kept.rfind("HTTP/1.1 201 Created\r\n", 0), 0U) << kept;
-    EXPECT_EQ(refused.rfind("HTTP/1.1 403 Forbidden\r\n", 0), 0U) << refused;
-    EXPECT_TRUE(std::filesystem::exists(
-        data_dir() / "store"
-        / "8a6ba32c9bed6ce703f999f9af6ec23686d44e144e4da572d94c8daca4a9cbab.json"));
-}
-
-// An application keeps no more than storage.max_application_store_bytes, and
-// changes it at the hosts network.config_hosts names.
-TEST_F(NodeTest, KeepsApplicationsValuesAsItsSettingsSay) {
-    auto values = loopback(data_dir());
-
-    values["storage.max_application_store_bytes"] = "43";
-    values["network.config_hosts"] = "['*.example']";
-
-    const auto node = node_of(settings_of(values));
-    const auto kept = answer_to(node->local_address(), store_put("node.example", "1"));
-    const auto too_large = answer_to(node->local_address(), store_put("node.example", "10"));
-    const auto refused = answer_to(node->local_address(), store_put("localhost:8080", "1"));
-
-    EXPECT_EQ(kept.rfind("HTTP/1.1 201 Created\r\n", 0), 0U) << kept;
-    EXPECT_EQ(too_large.rfind("HTTP/1.1 413 Payload Too Large\r\n", 0), 0U) << too_large;
-    EXPECT_EQ(refused.rfind("HTTP/1.1 403 Forbidden\r\n", 0), 0U) << refused;
-    EXPECT_TRUE(logged("storage.max_application_store_bytes = 43"));
 }
 
 // /config is served on a port of its own, which a GET of /config/ on the main

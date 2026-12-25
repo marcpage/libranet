@@ -108,7 +108,7 @@ constexpr string_view data_path = "/data";
 
 // Where the applications' handler is: it takes each path that no other
 // handler does, and finds none beneath a reserved name (HttpApi §2).
-constexpr string_view applications_path = "/";
+constexpr string_view root_path = "/";
 
 // The answers to searches of what store holds, kept as settings says.
 // Throws invalid_argument for a ttl that is not more than zero.
@@ -330,11 +330,6 @@ Service::Service(const Address& address, const IDataSource::Ptr& store,
                             ConnectionInfo& connection) {
         m_signed_handler(request, response, connection);
     });
-    register_guarded(m_server, m_guard, applications_path,
-                     [this](const Request& request, Response& response,
-                            ConnectionInfo& connection) {
-        m_application_handler(request, response, connection);
-    });
     // Not behind m_guard, which asks a signature of every PUT, and a browser
     // sends none.
     m_server.register_handler(store_path_prefix,
@@ -350,6 +345,11 @@ Service::Service(const Address& address, const IDataSource::Ptr& store,
                                      ConnectionInfo& /*connection*/) {
         answer_moved_config(m_config_port.load(), request, response);
         sign_answer(m_signer, request, response);
+    });
+    register_guarded(m_server, m_guard, root_path,
+                     [this](const Request& request, Response& response,
+                            ConnectionInfo& connection) {
+        m_application_handler(request, response, connection);
     });
     m_server_thread = thread([this] {
         serve(m_server);
