@@ -6,6 +6,7 @@ add_library(libranet_bundle STATIC
     Layers.cpp
     PartPath.cpp
     Reader.cpp
+    SignedBundle.cpp
 )
 add_library(libranet::bundle ALIAS libranet_bundle)
 target_include_directories(libranet_bundle PUBLIC ${PROJECT_SOURCE_DIR}/src)
@@ -28,6 +29,7 @@ if(BUILD_TESTING)
         tests/TestLayers.cpp
         tests/TestPartPath.cpp
         tests/TestReader.cpp
+        tests/TestSignedBundle.cpp
     )
     target_link_libraries(bundle_tests PRIVATE libranet::bundle GTest::gtest_main)
     gtest_discover_tests(bundle_tests)
@@ -37,4 +39,5 @@ if(LIBRANET_FUZZERS)
     libranet_add_fuzzer(bundle_fuzzer fuzz/FuzzBundle.cpp libranet::bundle)
     libranet_add_fuzzer(entry_path_fuzzer fuzz/FuzzEntryPath.cpp libranet::bundle)
     libranet_add_fuzzer(part_path_fuzzer fuzz/FuzzPartPath.cpp libranet::bundle)
+    libranet_add_fuzzer(signed_bundle_fuzzer fuzz/FuzzSignedBundle.cpp libranet::bundle)
 endif()
