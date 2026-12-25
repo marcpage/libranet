@@ -20,6 +20,7 @@
 #include "bundle/FileReader.hpp"
 #include "bundle/Layers.hpp"
 #include "bundle/Reader.hpp"
+#include "http/ByteRange.hpp"
 #include "http/MediaTypes.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
@@ -42,6 +43,7 @@ using bundle::EntryPath;
 using bundle::FileReader;
 using bundle::Layers;
 using bundle::Reader;
+using http::ByteRange;
 using http::MediaTypes;
 using http::Problem;
 using http::Request;
@@ -58,6 +60,7 @@ using std::size_t;
 using std::string;
 using std::string_view;
 using std::system_error;
+using std::unique_ptr;
 using std::vector;
 using storage::Arrivals;
 using storage::DataNotFound;
@@ -88,6 +91,13 @@ FileReader::Settings checked(FileReader::Settings parts) {
     }
 
     return parts;
+}
+
+// The value of request's field name, or none when it has none.
+optional<string> field_of(const Request& request, string_view name) {
+    const auto value = request.headers().get(name);
+
+    return value ? optional<string>(*value) : nullopt;
 }
 
 // MARK: Paths
@@ -326,20 +336,53 @@ void answer_moved(const Identifier& bundle, const string& path, Response& respon
     response.headers().set("Location", location.to_string());
 }
 
-// Answers 200 for file, at path, whose bytes are sent as they are read. No
-// range of it is sent, so none is offered.
-void answer_sent(const Bundle::File& file, const string& path, Response& response) {
-    const auto& metadata = file.metadata();
+// The ETag of file (HttpApi §19), or none when its bundle records no hash of
+// all of it. Throws invalid_argument for a hash the node cannot check, which
+// may be any text.
+optional<string> entity_tag_of(const Bundle::File& file) {
+    const auto& whole_hash = file.metadata().whole_hash;
+
+    if (!whole_hash) {
+        return nullopt;
+    }
+
+    const Identifier identifier(whole_hash->algorithm, whole_hash->hash);
+
+    return "\"" + identifier.algorithm() + "-" + identifier.hash() + "\"";
+}
+
+// Says in response how file is sent a range at a time (HttpApi §19). A range
+// of one that does not record its parts' sizes cannot be found.
+void offer_ranges(const Bundle::File& file, const optional<string>& entity_tag,
+                  Response& response) {
     auto& headers = response.headers();
 
-    response.set_status_code(Status::Ok);
-    headers.set("Content-Type", MediaTypes::for_file(path, metadata.content_type));
-    headers.set("Accept-Ranges", "none");
+    headers.set("Accept-Ranges", file.sizes() ? string(ByteRange::unit) : "none");
 
-    // HttpApi §19.
-    if (metadata.whole_hash) {
-        headers.set("ETag", "\"" + metadata.whole_hash->algorithm + "-"
-                                + metadata.whole_hash->hash + "\"");
+    if (entity_tag) {
+        headers.set("ETag", *entity_tag);
+    }
+}
+
+// Answers 416 for a range that holds none of a file's bytes.
+void answer_unsatisfiable(const ByteRange& range, Response& response) {
+    Problem(Status::RangeNotSatisfiable, "The range asked for holds none of the file's "
+                                             + std::to_string(range.file_size()) + " bytes.")
+        .answer(response);
+    response.headers().set("Content-Range", range.content_range());
+}
+
+// Answers for file, at path, whose bytes are sent as they are read: 206 for a
+// range of them, and 200 for them all.
+void answer_sent(const Bundle::File& file, const string& path, const optional<ByteRange>& range,
+                 Response& response) {
+    auto& headers = response.headers();
+
+    response.set_status_code(range ? Status::PartialContent : Status::Ok);
+    headers.set("Content-Type", MediaTypes::for_file(path, file.metadata().content_type));
+
+    if (range) {
+        headers.set("Content-Range", range->content_range());
     }
 }
 
@@ -496,6 +539,8 @@ optional<BundleReadHandler::Target> BundleReadHandler::_target_of(const Request&
         *std::move(path),
         is_http_head_request,
         Clock::now() + m_parts.part_wait_ms,
+        field_of(request, ByteRange::field_name),
+        field_of(request, "If-Range"),
     };
 }
 
@@ -595,29 +640,30 @@ void BundleReadHandler::_answer_entry(const Entries& entries, const Target& targ
     _answer_file(*file, target, response, connection);
 }
 
-// Has the connection send file as it is read, once its first part is here.
+// Has the connection send file, or the range of it asked for, as it is read,
+// once the first part sent is here.
 void BundleReadHandler::_answer_file(const Bundle::File& file, const Target& target,
                                      Response& response, ConnectionInfo& connection) {
-    std::unique_ptr<FileReader> reader;
+    optional<string> entity_tag;
 
     try {
-        reader = make_unique<FileReader>(file, nullopt, m_store, *m_arrivals, m_parts);
-
-        // A HEAD sends no part, so it waits for none.
-        if (!target.is_http_head_request && !reader->begin(target.deadline)) {
-            Problem::answer_unavailable("The file's parts are not all stored here yet; they are "
-                                        "being looked for.",
-                                        m_parts.retry_after_ms, response);
-            return;
-        }
+        entity_tag = entity_tag_of(file);
     } catch (const invalid_argument& error) {
         answer_unusable(target.bundle, error.what(), response);
         return;
-    } catch (const system_error&) {
-        // The store failed, whatever the bundle is.
-        throw;
-    } catch (const runtime_error& error) {
-        answer_unusable(target.bundle, error.what(), response);
+    }
+
+    const auto range = _range_of(file, entity_tag, target);
+
+    if (range && !range->is_satisfiable()) {
+        answer_unsatisfiable(*range, response);
+        offer_ranges(file, entity_tag, response);
+        return;
+    }
+
+    auto reader = _open(file, range, target, response);
+
+    if (!reader) {
         return;
     }
 
@@ -632,8 +678,68 @@ void BundleReadHandler::_answer_file(const Bundle::File& file, const Target& tar
         return;
     }
 
-    answer_sent(file, target.path, response);
+    answer_sent(file, target.path, range, response);
+    offer_ranges(file, entity_tag, response);
     connection.send_body(std::move(reader), static_cast<size_t>(*size));
+}
+
+// The range of file the target's request asks for, or none for all of it: of
+// a file whose parts' sizes are recorded, for a GET alone (RFC 9110 §14.2),
+// and only when any If-Range is the file's entity_tag (HttpApi §19).
+optional<ByteRange> BundleReadHandler::_range_of(const Bundle::File& file,
+                                                 const optional<string>& entity_tag,
+                                                 const Target& target) {
+    const auto size = file.size();
+
+    if (!target.range || target.is_http_head_request || !file.sizes() || !size) {
+        return nullopt;
+    }
+
+    if (target.if_range && target.if_range != entity_tag) {
+        return nullopt;
+    }
+
+    auto range = ByteRange::parse(*target.range, *size);
+
+    if (!range) {
+        lDebug << "Sent all of a file, ignoring the range asked for:" << *target.range;
+    }
+
+    return range;
+}
+
+// What reads file, or range of it, to be sent, once the first part it needs is
+// here, or null when it cannot be read, or not yet, having answered why.
+unique_ptr<FileReader> BundleReadHandler::_open(const Bundle::File& file,
+                                                const optional<ByteRange>& range,
+                                                const Target& target, Response& response) const {
+    optional<FileReader::Span> span;
+
+    if (range) {
+        span = FileReader::Span{range->start(), range->start() + range->size()};
+    }
+
+    try {
+        auto reader = make_unique<FileReader>(file, span, m_store, *m_arrivals, m_parts);
+
+        // A HEAD sends no part, so it waits for none.
+        if (target.is_http_head_request || reader->begin(target.deadline)) {
+            return reader;
+        }
+
+        Problem::answer_unavailable("The file's parts are not all stored here yet; they are "
+                                    "being looked for.",
+                                    m_parts.retry_after_ms, response);
+    } catch (const invalid_argument& error) {
+        answer_unusable(target.bundle, error.what(), response);
+    } catch (const system_error&) {
+        // The store failed, whatever the bundle is.
+        throw;
+    } catch (const runtime_error& error) {
+        answer_unusable(target.bundle, error.what(), response);
+    }
+
+    return nullptr;
 }
 
 } // namespace api

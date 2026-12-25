@@ -70,6 +70,7 @@ constexpr std::string_view second_part = "second part";
 constexpr std::string_view film = "first part, second part";
 
 constexpr std::string_view immutable = "public, max-age=31536000, immutable";
+constexpr int whole_file = 200;
 constexpr int found = 302;
 constexpr std::string_view unusable_bundle = "https://libranet.org/problems/unusable-bundle";
 
@@ -102,6 +103,16 @@ std::string file_json(const std::vector<std::string_view>& parts) {
 
 std::string film_json() {
     return file_json({first_part, second_part});
+}
+
+// The JSON of a file of the film's first part alone, with members, such as its
+// sizes, beside its contents.
+std::string first_part_json(const std::string& members) {
+    return R"({"contents": [)" + in_quotes(id_of(first_part).to_string()) + "], " + members + "}";
+}
+
+std::string film_tag() {
+    return in_quotes("sha256-" + id_of(film).hash());
 }
 
 std::string link_json(std::string_view target) {
@@ -243,11 +254,11 @@ protected:
         return settings;
     }
 
-    [[nodiscard]] Answer answer_to(const std::string& method, const std::string& uri) const {
+    [[nodiscard]] Answer answer_to(const Request& request) const {
         auto client = connection();
         Response response;
 
-        (*m_handler)(request_of(method, uri), response, client);
+        (*m_handler)(request, response, client);
 
         const auto sent = client.take_body();
 
@@ -256,14 +267,41 @@ protected:
         }
 
         // The server reads no body for a HEAD.
-        auto body = "HEAD" == method ? ""
-                                     : Converter::text_of(sent->reader->read_exact(sent->length));
+        auto body = "HEAD" == request.method()
+                        ? ""
+                        : Converter::text_of(sent->reader->read_exact(sent->length));
 
         return {response, std::move(body), sent->length};
     }
 
+    [[nodiscard]] Answer answer_to(const std::string& method, const std::string& uri) const {
+        return answer_to(request_of(method, uri));
+    }
+
     [[nodiscard]] Answer read(const Identifier& bundle, const std::string& path) const {
         return answer_to("GET", "/data/" + bundle.to_string() + "/" + path);
+    }
+
+    // What answers a file bundle's own file being read with a Range of range,
+    // and an If-Range of if_range unless that is empty.
+    [[nodiscard]] Answer read_range(const Identifier& bundle, const std::string& range,
+                                    const std::string& if_range = "") const {
+        auto request = request_of("GET", "/data/" + bundle.to_string() + "/");
+
+        request.headers().set("Range", range);
+
+        if (!if_range.empty()) {
+            request.headers().set("If-Range", if_range);
+        }
+
+        return answer_to(request);
+    }
+
+    // Stores the film as a file bundle, and its parts.
+    [[nodiscard]] Identifier put_film() const {
+        (void)put(first_part);
+        (void)put(second_part);
+        return put(film_json());
     }
 
     // Where a read is redirected to, in bundle, or its status when it is not.
@@ -303,6 +341,12 @@ void expect_sandboxed(const Answer& answer) {
     EXPECT_EQ(answer.header("Cache-Control") == immutable, answer.status() < 400);
 }
 
+// Whether answer is the whole film, as though no range of it was asked for.
+bool is_whole_film(const Answer& answer) {
+    return whole_file == answer.status() && film == answer.body()
+           && answer.header("Content-Range").empty();
+}
+
 } // namespace
 
 // MARK: Files
@@ -314,8 +358,8 @@ TEST_F(BundleReadHandlerTest, FileIsSentFromItsParts) {
     EXPECT_EQ(answer.body(), film);
     EXPECT_EQ(answer.length(), film.size());
     EXPECT_EQ(answer.header("Content-Type"), "video/mp4");
-    EXPECT_EQ(answer.header("ETag"), "\"sha256-" + id_of(film).hash() + "\"");
-    EXPECT_EQ(answer.header("Accept-Ranges"), "none");
+    EXPECT_EQ(answer.header("ETag"), film_tag());
+    EXPECT_EQ(answer.header("Accept-Ranges"), "bytes");
     expect_sandboxed(answer);
 }
 
@@ -394,6 +438,136 @@ TEST_F(BundleReadHandlerTest, StoreThatFailsIsNotTheBundlesFault) {
     Response response;
 
     EXPECT_THROW(handler(request, response, client), std::system_error);
+}
+
+// MARK: Ranges
+
+TEST_F(BundleReadHandlerTest, RangeIsSentFromThePartsItIsIn) {
+    const auto answer = read_range(put_film(), "bytes=6-17");
+
+    EXPECT_EQ(answer.status(), 206);
+    EXPECT_EQ(answer.body(), "part, second");
+    EXPECT_EQ(answer.length(), 12U);
+    EXPECT_EQ(answer.header("Content-Range"), "bytes 6-17/23");
+    EXPECT_EQ(answer.header("Accept-Ranges"), "bytes");
+    EXPECT_EQ(answer.header("ETag"), film_tag());
+    EXPECT_EQ(answer.header("Content-Type"), "application/octet-stream");
+    expect_sandboxed(answer);
+}
+
+TEST_F(BundleReadHandlerTest, RangeOfAllOfAFileIsStillARange) {
+    const auto answer = read_range(put_film(), "bytes=0-");
+
+    EXPECT_EQ(answer.status(), 206);
+    EXPECT_EQ(answer.body(), film);
+    EXPECT_EQ(answer.header("Content-Range"), "bytes 0-22/23");
+}
+
+// The film's first part is not held.
+TEST_F(BundleReadHandlerTest, RangeNeedsOnlyThePartsItIsIn) {
+    (void)put(second_part);
+    const auto bundle = put(film_json());
+    Channel not_found(DataNotFound::name);
+
+    EXPECT_EQ(read_range(bundle, "bytes=-4").body(), "part");
+    EXPECT_TRUE(not_found.empty());
+
+    const auto lacking = read_range(bundle, "bytes=0-3");
+
+    EXPECT_EQ(lacking.status(), 503);
+    EXPECT_EQ(lacking.header("Content-Range"), "");
+}
+
+// None of the film's parts are held, nor waited for.
+TEST_F(BundleReadHandlerTest, RangePastTheEndIsNotSatisfiable) {
+    const auto answer = read_range(put(film_json()), "bytes=23-");
+
+    EXPECT_EQ(answer.status(), 416);
+    EXPECT_EQ(answer.problem(), "about:blank");
+    EXPECT_EQ(answer.header("Content-Range"), "bytes */23");
+    EXPECT_EQ(answer.header("Accept-Ranges"), "bytes");
+    EXPECT_EQ(answer.header("ETag"), film_tag());
+    expect_sandboxed(answer);
+
+    const auto empty = read_range(put(R"({"contents": [], "sizes": []})"), "bytes=0-");
+
+    EXPECT_EQ(empty.status(), 416);
+    EXPECT_EQ(empty.header("Content-Range"), "bytes */0");
+}
+
+TEST_F(BundleReadHandlerTest, RangeItDoesNotSendIsIgnored) {
+    const auto bundle = put_film();
+
+    for (const std::string range : {"bytes=0-1,3-4", "lines=0-1", "bytes=first", ""}) {
+        EXPECT_TRUE(is_whole_film(read_range(bundle, range))) << range;
+    }
+}
+
+TEST_F(BundleReadHandlerTest, IfRangeMustBeTheFilesTagExactly) {
+    const auto bundle = put_film();
+
+    EXPECT_EQ(read_range(bundle, "bytes=0-4", film_tag()).status(), 206);
+
+    for (const auto& tag : {
+             in_quotes("sha256-" + id_of("another").hash()),
+             "W/" + film_tag(),
+             id_of(film).hash(),
+             std::string("Fri, 25 Dec 2026 00:00:00 GMT"),
+         }) {
+        EXPECT_TRUE(is_whole_film(read_range(bundle, "bytes=0-4", tag))) << tag;
+    }
+
+    // Nor is a range past the end refused.
+    EXPECT_TRUE(is_whole_film(read_range(bundle, "bytes=23-", in_quotes("another"))));
+}
+
+TEST_F(BundleReadHandlerTest, IfRangeMatchesNoFileWithoutATag) {
+    (void)put(first_part);
+    const auto bundle = put(first_part_json(R"("sizes": [12])"));
+
+    EXPECT_EQ(read_range(bundle, "bytes=0-4").body(), "first");
+    EXPECT_EQ(read_range(bundle, "bytes=0-4", film_tag()).body(), first_part);
+}
+
+TEST_F(BundleReadHandlerTest, FileThatRecordsNoSizesIsSentWhole) {
+    (void)put(first_part);
+    const auto bundle = put(first_part_json(R"("metadata": {"size": 12})"));
+
+    const auto answer = read_range(bundle, "bytes=0-4");
+
+    EXPECT_EQ(answer.status(), 200);
+    EXPECT_EQ(answer.body(), first_part);
+    EXPECT_EQ(answer.header("Accept-Ranges"), "none");
+    EXPECT_EQ(answer.header("Content-Range"), "");
+}
+
+// RFC 9110 §14.2: only a GET is sent a range.
+TEST_F(BundleReadHandlerTest, HeadIsSentNoRange) {
+    auto request = request_of("HEAD", "/data/" + put_film().to_string() + "/");
+    request.headers().set("Range", "bytes=0-4");
+
+    const auto answer = answer_to(request);
+
+    EXPECT_EQ(answer.status(), 200);
+    EXPECT_EQ(answer.length(), film.size());
+    EXPECT_EQ(answer.header("Accept-Ranges"), "bytes");
+}
+
+// What a bundle gives as its file's hash may be any text, which must not
+// reach a header unchecked, even where the range alone could be sent.
+TEST_F(BundleReadHandlerTest, RangeOfAFileWhoseHashCannotBeReadIsUnusable) {
+    const std::string sizes = R"("sizes": [12], "metadata": )";
+    const auto unknown = sizes + R"({"algorithm": "blake3", "hash": "aa"})";
+    const auto injected = sizes + R"({"algorithm": "sha256", "hash": "aa\r\nSet-Cookie: a=b"})";
+    (void)put(first_part);
+
+    for (const auto& members : {unknown, injected}) {
+        const auto answer = read_range(put(first_part_json(members)), "bytes=0-4");
+
+        EXPECT_EQ(answer.status(), 400) << members;
+        EXPECT_EQ(answer.problem(), unusable_bundle) << members;
+        EXPECT_EQ(answer.header("ETag"), "") << members;
+    }
 }
 
 // MARK: Directories
