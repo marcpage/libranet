@@ -134,6 +134,7 @@ add_subdirectory(src/stats)
 add_subdirectory(src/peer)
 add_subdirectory(src/eviction)
 add_subdirectory(src/config)
+add_subdirectory(src/unicode)
 add_subdirectory(src/app)
 
 add_executable(libranet src/main.cpp)
