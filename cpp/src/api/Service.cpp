@@ -106,6 +106,10 @@ using Status = http::ResponseCode::Status;
 // beneath it that the other handlers do not.
 constexpr string_view data_path = "/data";
 
+// Where the applications' handler is: it takes each path that no other
+// handler does, and finds none beneath a reserved name (HttpApi §2).
+constexpr string_view root_path = "/";
+
 // The answers to searches of what store holds, kept as settings says.
 // Throws invalid_argument for a ttl that is not more than zero.
 shared_ptr<SearchAnswers> answers_of(const IDataSource::Ptr& store,
@@ -120,6 +124,7 @@ Reader::Limits bundle_limits_of(const Service::Settings& settings) {
     Reader::Limits limits;
 
     limits.bundle_bytes = settings.content_bytes;
+    limits.cached_bundles = settings.cached_bundles;
     return limits;
 }
 
@@ -127,7 +132,9 @@ Reader::Limits bundle_limits_of(const Service::Settings& settings) {
 FileReader::Settings parts_of(const Service::Settings& settings) {
     FileReader::Settings parts;
 
+    parts.part_wait_ms = settings.app_wait;
     parts.retry_after_ms = settings.retry_after;
+    parts.read_ahead_parts = settings.read_ahead_parts;
     parts.part_bytes = settings.content_bytes;
     return parts;
 }
@@ -270,7 +277,9 @@ namespace api {
 Service::Service(const Address& address, const IDataSource::Ptr& store,
                  const NodeIdentity& identity, const Registry& registry, const path& data_dir,
                  Settings settings)
-    : m_bundle_read_handler(store, m_arrivals, bundle_limits_of(settings), parts_of(settings))
+    : m_application_handler(registry, store, m_arrivals, bundle_limits_of(settings),
+                            parts_of(settings))
+    , m_bundle_read_handler(store, m_arrivals, bundle_limits_of(settings), parts_of(settings))
     , m_data_handler(store, settings.content_bytes, settings.retry_after,
                      std::move(settings.is_held_off), settings.object_bytes,
                      [this](const Request& request, Response& response,
@@ -336,6 +345,11 @@ Service::Service(const Address& address, const IDataSource::Ptr& store,
                                      ConnectionInfo& /*connection*/) {
         answer_moved_config(m_config_port.load(), request, response);
         sign_answer(m_signer, request, response);
+    });
+    register_guarded(m_server, m_guard, root_path,
+                     [this](const Request& request, Response& response,
+                            ConnectionInfo& connection) {
+        m_application_handler(request, response, connection);
     });
     m_server_thread = thread([this] {
         serve(m_server);
