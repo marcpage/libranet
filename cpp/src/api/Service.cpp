@@ -77,6 +77,7 @@ using storage::IDataSource;
 using storage::SearchAnswered;
 using storage::SearchAnswers;
 using types::applications_path;
+using types::client_path;
 using types::config_api_path;
 using types::config_listen_host;
 using types::config_path;
@@ -292,6 +293,7 @@ Service::Service(const Address& address, const IDataSource::Ptr& store,
     , m_search_handler(m_answers, settings.list_bytes)
     , m_signed_handler(store, settings.content_bytes, settings.retry_after)
     , m_applications_handler(registry)
+    , m_client_handler(OwnPages(registry))
     , m_application_store(data_dir, settings.application_store_bytes)
     , m_store_handler(m_application_store, OwnPages(registry), std::move(settings.hosts))
     , m_guard(MessageVerifier(make_shared<KnownKeys>(store), settings.window),
@@ -336,6 +338,11 @@ Service::Service(const Address& address, const IDataSource::Ptr& store,
                      [this](const Request& request, Response& response,
                             ConnectionInfo& connection) {
         m_applications_handler(request, response, connection);
+    });
+    register_guarded(m_server, m_guard, client_path,
+                     [this](const Request& request, Response& response,
+                            ConnectionInfo& connection) {
+        m_client_handler(request, response, connection);
     });
     // Not behind m_guard, which asks a signature of every PUT, and a browser
     // sends none.

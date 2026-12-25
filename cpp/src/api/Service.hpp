@@ -11,6 +11,7 @@
 
 #include "ApplicationsHandler.hpp"
 #include "BundleReadHandler.hpp"
+#include "ClientHandler.hpp"
 #include "DataHandler.hpp"
 #include "NodesHandler.hpp"
 #include "SearchHandler.hpp"
@@ -119,6 +120,7 @@ private:
     SearchHandler m_search_handler;
     SignedHandler m_signed_handler;
     ApplicationsHandler m_applications_handler;
+    ClientHandler m_client_handler;
     app::Store m_application_store;
     StoreHandler m_store_handler;
     SignatureGuard m_guard;

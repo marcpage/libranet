@@ -664,6 +664,18 @@ TEST_F(NodeTest, ServesItsOwnEndpointAsItsNodeList) {
                   + "\"}}");
 }
 
+// The pages it answers are those of the applications it ships (HttpApi §2.5).
+TEST_F(NodeTest, TellsAShippedApplicationsPageItsClientIsLocal) {
+    const auto node = node_of(settings_of(loopback(data_dir())));
+    const auto answer = answer_to(node->local_address(),
+                                  "GET /data/client HTTP/1.1\r\nConnection: close\r\n"
+                                  "Host: 127.0.0.1:8080\r\n"
+                                  "Referer: http://127.0.0.1:8080/movie/\r\n\r\n");
+
+    EXPECT_EQ(answer.rfind("HTTP/1.1 200 OK\r\n", 0), 0U) << answer;
+    EXPECT_EQ(answer.substr(answer.find("\r\n\r\n")), "\r\n\r\n{\"local\":true}");
+}
+
 // The movie application, which it ships, keeps its values in the data
 // directory, in a file named by the hash of its name (HttpApi §13.3).
 TEST_F(NodeTest, KeepsAShippedApplicationsValues) {

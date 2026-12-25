@@ -434,6 +434,31 @@ TEST_F(ServiceTest, ChecksSignedContentTheStoreHolds) {
     EXPECT_NE(std::string::npos, body_of(answer).find("unusable-bundle")) << answer;
 }
 
+// The tests' connections come from the loopback address (HttpApi §2.4).
+TEST_F(ServiceTest, TellsAPageItsClientIsLocal) {
+    const auto answer = answer_to(
+        address(), request_with("GET", "/data/client",
+                                "Host: localhost:8080\r\n"
+                                "Referer: http://localhost:8080/movie/\r\n"));
+
+    EXPECT_TRUE(has_status(answer, "200 OK")) << answer;
+    EXPECT_TRUE(is_signed_by_node(answer)) << answer;
+    EXPECT_EQ(body_of(answer), R"({"local":true})");
+}
+
+TEST_F(ServiceTest, RefusesAndLogsAClientQuestionFromNoPage) {
+    Logger::reset_levels(Logger::Level::Warning);
+
+    const auto answer = answer_to(address(), get("/data/client"));
+
+    EXPECT_TRUE(has_status(answer, "403 Forbidden")) << answer;
+    EXPECT_TRUE(is_signed_by_node(answer)) << answer;
+    EXPECT_TRUE(logged("Refused GET /data/client from 127.0.0.1:")) << log_text();
+    EXPECT_TRUE(logged(": This is served only to this node's own pages: The request carries no "
+                       "Referer."))
+        << log_text();
+}
+
 // A browser signs nothing, so an application's page need not, and each answer
 // is signed as any other is (HttpApi §13.3).
 TEST_F(ServiceTest, KeepsAnApplicationsValuesForItsPages) {
