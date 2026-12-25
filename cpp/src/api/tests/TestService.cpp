@@ -16,6 +16,7 @@
 
 #include "api/Service.hpp"
 #include "app/Registry.hpp"
+#include "http/Url.hpp"
 #include "identity/NodeIdentity.hpp"
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
@@ -35,6 +36,7 @@
 
 using api::Service;
 using app::Registry;
+using http::Url;
 using identity::NodeIdentity;
 using logger::ILogOutput;
 using logger::Logger;
@@ -215,6 +217,33 @@ std::string served_eventually(const Address& address, std::string_view target,
     return body;
 }
 
+// Puts text in store, under its id.
+Identifier put_text(const fixtures::MemorySource& store, std::string_view text) {
+    auto identifier = Identifier::of(Converter::bytes_of(text));
+
+    store.put(identifier, Converter::bytes_of(text));
+    return identifier;
+}
+
+// Puts a bundle in store of one file, holding text, at path.
+Identifier put_file(const fixtures::MemorySource& store, const std::string& path,
+                    std::string_view text) {
+    return put_text(store, R"({"contents": {")" + path + R"(": {"contents": [")"
+                               + put_text(store, text).to_string() + R"("], "sizes": [)"
+                               + std::to_string(text.size()) + "]}}}");
+}
+
+// The ids of what the node was asked to look for, as not_found heard them.
+std::vector<std::string> asked_for(Channel& not_found) {
+    std::vector<std::string> identifiers;
+
+    while (const auto lacked = not_found.next<DataNotFound>(std::chrono::milliseconds::zero())) {
+        identifiers.push_back(lacked->identifier.to_string());
+    }
+
+    return identifiers;
+}
+
 // The lines the log writes, from any thread.
 struct KeptLines {
     std::mutex lock;
@@ -262,10 +291,7 @@ protected:
 
     // Stores text before anything is asked of the service.
     [[nodiscard]] Identifier put(std::string_view text) const {
-        auto identifier = Identifier::of(Converter::bytes_of(text));
-
-        m_store->put(identifier, Converter::bytes_of(text));
-        return identifier;
+        return put_text(*m_store, text);
     }
 
     [[nodiscard]] const Identifier& own_id() const noexcept {
@@ -561,6 +587,7 @@ TEST_F(ServiceTest, RefusesUnsignedUploadsToEachHandler) {
         request_of("POST", "/data/nodes", own_list().to_string()),
         request_of("POST", "/data/seek", R"({"data":[],"search":[]})"),
         request_of("POST", "/data/search/2cf2", R"({"results":[]})"),
+        request_of("PUT", "/movie/index.html", fixtures::hello),
     };
 
     for (const auto& upload : uploads) {
@@ -686,7 +713,7 @@ TEST_F(ServiceTest, ServesOtherPathsAsBeforeOnceToldConfigsPort) {
     EXPECT_EQ(body_of(nodes), own_list().to_string());
     EXPECT_TRUE(has_status(configuration, "404 Not Found")) << configuration;
     EXPECT_NE(std::string::npos,
-              body_of(configuration).find("No resource exists at this path."))
+              body_of(configuration).find("No application has a file at this path."))
         << configuration;
 }
 
@@ -738,6 +765,20 @@ TEST_F(ServiceTest, ServesAFileOfABundle) {
     EXPECT_EQ(body_of(answer), fixtures::hello);
 }
 
+TEST_F(ServiceTest, ListsItsApplicationsToItsOwnPages) {
+    const auto listed =
+        answer_to(address(), request_with("GET", "/data/applications",
+                                          "Host: 127.0.0.1:8080\r\n"
+                                          "Referer: http://127.0.0.1:8080/movie/\r\n"));
+    const auto refused = answer_to(address(), get("/data/applications"));
+
+    EXPECT_TRUE(has_status(listed, "200 OK")) << listed;
+    EXPECT_TRUE(is_signed_by_node(listed)) << listed;
+    EXPECT_EQ(body_of(listed), R"({"applications":{"movie":")" + hello_id().to_string()
+                                   + R"("},"trusted":["movie"]})");
+    EXPECT_TRUE(has_status(refused, "403 Forbidden")) << refused;
+}
+
 // A request that waits for a bundle the store lacks, as it does for up to 10
 // seconds, does not keep the service from stopping.
 TEST_F(ServiceTest, StopsWithinFiveSecondsWithARequestWaitingForABundle) {
@@ -753,6 +794,109 @@ TEST_F(ServiceTest, StopsWithinFiveSecondsWithARequestWaitingForABundle) {
     stop();
 
     EXPECT_LT(std::chrono::steady_clock::now() - stopping, most);
+}
+
+// An application is served at its name, whatever its case, and the root
+// application at each path that names no other (HttpApi §13).
+TEST_F(ServiceTest, ServesApplicationsAtTheirPaths) {
+    const fixtures::ScratchDirectory directory;
+    const auto store = std::make_shared<fixtures::MemorySource>();
+    const NodeIdentity identity(directory.path() / "node-key.pem", *store);
+    const Registry applications({
+        {"/", put_file(*store, "index.html", "the root")},
+        {"movie", put_file(*store, "index.html", "the movies")},
+    });
+    const Service service(loopback(), store, identity, applications, directory.path(),
+                          Settings{});
+    const auto& service_address = service.local_address();
+    const auto root = answer_to(service_address, get("/"));
+    const auto movie = answer_to(service_address, get("/MOVIE/?play=1"));
+    const auto moved = answer_to(service_address, get("/movie"));
+    const auto missing = answer_to(service_address, get("/nosuch/"));
+
+    EXPECT_TRUE(has_status(root, "200 OK")) << root;
+    EXPECT_TRUE(has_header(root, "Content-Type", "text/html")) << root;
+    EXPECT_NE(std::string::npos, root.find(";keyid=\"" + identity.id().to_string() + "\""))
+        << root;
+    EXPECT_EQ(body_of(root), "the root");
+    EXPECT_TRUE(has_status(movie, "200 OK")) << movie;
+    EXPECT_EQ(body_of(movie), "the movies");
+    EXPECT_TRUE(has_status(moved, "302 Found")) << moved;
+    EXPECT_TRUE(has_header(moved, "Location", "/movie/")) << moved;
+    EXPECT_TRUE(has_status(missing, "404 Not Found")) << missing;
+}
+
+// Whatever the root application holds beneath a reserved name, however the
+// name is spelled (HttpApi §2, §14).
+TEST_F(ServiceTest, ServesNoApplicationBeneathAReservedName) {
+    const fixtures::ScratchDirectory directory;
+    const auto store = std::make_shared<fixtures::MemorySource>();
+    const NodeIdentity identity(directory.path() / "node-key.pem", *store);
+
+    for (const auto* const path : {
+             "data/nosuch",
+             "DATA/nosuch",
+             "%64ata/nosuch",
+             "web/index.html",
+             "chaos/index.html",
+             "config/index.html",
+             "CONFIG/index.html",
+         }) {
+        const auto file = Url::decode(path, Url::EncodeContext::UriComponent);
+        const Registry applications({{"/", put_file(*store, file, "the root's")}});
+        const Service service(loopback(), store, identity, applications, directory.path(),
+                              Settings{});
+        const auto answer = answer_to(service.local_address(), get("/" + std::string(path)));
+
+        EXPECT_TRUE(has_status(answer, "404 Not Found")) << path << answer;
+    }
+}
+
+// Whether it is an application's bundle or one in /data, it waits for what it
+// lacks no longer than its settings say, and asks for no more of a file's
+// parts than they do.
+TEST_F(ServiceTest, ReadsBundlesAsItsSettingsSay) {
+    constexpr auto most = std::chrono::seconds(5);
+    const fixtures::ScratchDirectory directory;
+    const auto store = std::make_shared<fixtures::MemorySource>();
+    const NodeIdentity identity(directory.path() / "node-key.pem", *store);
+    const auto first = "sha256/" + std::string(hash_digits, '1');
+    const auto second = "sha256/" + std::string(hash_digits, '2');
+    const auto third = "sha256/" + std::string(hash_digits, '3');
+    const auto bundle = put_text(*store, R"({"contents": {"index.html": {"contents": [")" + first
+                                             + R"(", ")" + second + R"(", ")" + third
+                                             + R"("], "sizes": [1, 1, 1]}}})");
+    const Registry applications({{"movie", bundle}});
+    Settings settings;
+
+    settings.app_wait = Service::Milliseconds::zero();
+    settings.read_ahead_parts = 1;
+
+    const Service service(loopback(), store, identity, applications, directory.path(), settings);
+
+    for (const auto& target :
+         {std::string("/movie/"), "/data/" + bundle.to_string() + "/index.html"}) {
+        Channel not_found(DataNotFound::name);
+        const auto asked = std::chrono::steady_clock::now();
+        const auto answer = answer_to(service.local_address(), get(target));
+
+        EXPECT_LT(std::chrono::steady_clock::now() - asked, most) << target;
+        EXPECT_TRUE(has_status(answer, "503 Service Unavailable")) << target << answer;
+        EXPECT_EQ(asked_for(not_found), (std::vector<std::string>{first, second})) << target;
+    }
+}
+
+TEST_F(ServiceTest, RefusesToKeepNoBundlesInMemory) {
+    const fixtures::ScratchDirectory directory;
+    const auto store = std::make_shared<fixtures::MemorySource>();
+    const NodeIdentity identity(directory.path() / "node-key.pem", *store);
+    Settings settings;
+
+    settings.cached_bundles = 0;
+
+    EXPECT_THROW(const Service refused(loopback(), store, identity, registry(), directory.path(),
+                                       settings),
+                 std::invalid_argument);
 }
 
 TEST_F(ServiceTest, RefusesASearchCacheTtlOfZero) {

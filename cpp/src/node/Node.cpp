@@ -45,6 +45,7 @@
 #include "protocol/NodeList.hpp"
 #include "protocol/SeekList.hpp"
 #include "stats/Recorder.hpp"
+#include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Manager.hpp"
 #include "types/Constants.hpp"
@@ -93,6 +94,7 @@ using std::uintmax_t;
 using std::vector;
 using std::filesystem::create_directories;
 using std::filesystem::path;
+using storage::IDataSource;
 using storage::Identifier;
 using storage::Manager;
 using types::Converter;
@@ -112,6 +114,8 @@ constexpr auto config_port_setting = "network.config_port";
 constexpr auto config_hosts_setting = "network.config_hosts";
 constexpr auto log_level_setting = "logging.level";
 constexpr auto retry_after_setting = "network.retry_after_seconds";
+constexpr auto app_wait_setting = "network.app_wait_seconds";
+constexpr auto read_ahead_setting = "network.read_ahead_parts";
 constexpr auto min_outgoing_setting = "peers.min_outgoing_connections";
 constexpr auto bucket_bits_setting = "peers.bucket_prefix_bits";
 constexpr auto min_neighborhood_setting = "peers.min_neighborhood_connections";
@@ -140,6 +144,7 @@ constexpr auto list_bytes_setting = "storage.max_decompressed_list_bytes";
 constexpr auto content_bytes_setting = "storage.max_decompressed_bundle_bytes";
 constexpr auto object_bytes_setting = "storage.max_object_bytes";
 constexpr auto store_bytes_setting = "storage.max_application_store_bytes";
+constexpr auto cached_bundles_setting = "storage.max_cached_bundles";
 constexpr auto trust_attempts_setting = "identity.provisional_trust_attempts";
 constexpr auto max_age_setting = "identity.signature_max_age_seconds";
 constexpr auto clock_skew_setting = "identity.signature_clock_skew_seconds";
@@ -156,6 +161,8 @@ constexpr array used_settings{
     config_hosts_setting,
     log_level_setting,
     retry_after_setting,
+    app_wait_setting,
+    read_ahead_setting,
     min_outgoing_setting,
     bucket_bits_setting,
     min_neighborhood_setting,
@@ -184,6 +191,7 @@ constexpr array used_settings{
     content_bytes_setting,
     object_bytes_setting,
     store_bytes_setting,
+    cached_bundles_setting,
     trust_attempts_setting,
     max_age_setting,
     clock_skew_setting,
@@ -668,6 +676,15 @@ Manager::Ptr lay_out(const path& directory) {
     return store;
 }
 
+// What kept holds, and then what the node ships, which nothing is put among.
+Manager::Ptr with_shipped(const IDataSource::Ptr& kept, const Shipped& shipped) {
+    auto store = Manager::create();
+
+    store->add(kept);
+    store->add(shipped.source());
+    return store;
+}
+
 // Each setting the file gives that the node uses, but for those logged
 // whether it gives them or not; and each it does not use, as a mistyped name
 // would be.
@@ -752,10 +769,11 @@ Node::Node(const SettingsFile& settings, const vector<string>& seeds)
     , m_config_port(config_port(settings, m_listen_address.port()))
     , m_config_hosts(config_hosts(settings))
     , m_settings(_settings_of(settings, seeds))
-    , m_store(lay_out(m_data_dir))
+    , m_kept(lay_out(m_data_dir))
+    , m_store(with_shipped(m_kept, m_shipped))
     , m_identity(m_data_dir / key_file_name, *m_store)
     , m_fetch(m_store, sessions_of(m_connections), m_settings.fetch)
-    , m_registry(Shipped().bundles())
+    , m_registry(m_shipped.bundles())
     , m_service(m_listen_address, m_store, m_identity, m_registry, m_data_dir,
                 looking_with(m_settings.service, m_fetch))
     , m_connections(m_identity, m_service.own_endpoints(), m_store,
@@ -769,7 +787,7 @@ Node::Node(const SettingsFile& settings, const vector<string>& seeds)
     , m_pusher(m_store, sessions_of(m_connections),
                m_settings.connections.fulfiller.pipeline_depth)
     , m_hand_off(m_store, sessions_of(m_connections))
-    , m_evictor(m_identity.id(), m_store,
+    , m_evictor(m_identity.id(), m_kept,
                 Evictor::Peers{
                     [this](const Identifier& identifier) {
                         return m_hand_off.hand_off(identifier);
@@ -825,6 +843,10 @@ Node::PartSettings Node::_settings_of(const SettingsFile& settings, const vector
     // The Python node's limit on a bundle once decompressed: this node holds
     // all the content it is sent to it.
     service.content_bytes = whole(settings, content_bytes_setting, service.content_bytes, 1);
+    service.app_wait =
+        seconds(settings, app_wait_setting, service.app_wait, Zero::Allowed);
+    service.read_ahead_parts = whole(settings, read_ahead_setting, service.read_ahead_parts, 0);
+    service.cached_bundles = whole(settings, cached_bundles_setting, service.cached_bundles, 1);
     service.object_bytes = whole(settings, object_bytes_setting, service.object_bytes, 1,
                                  DataHandler::max_body_bytes);
     service.served_list_bytes = whole(settings, max_list_setting, service.served_list_bytes,

@@ -9,6 +9,7 @@
 #include <thread>
 #include <vector>
 
+#include "ApplicationsHandler.hpp"
 #include "BundleReadHandler.hpp"
 #include "ClientHandler.hpp"
 #include "DataHandler.hpp"
@@ -18,8 +19,11 @@
 #include "SignatureGuard.hpp"
 #include "SignedHandler.hpp"
 #include "StoreHandler.hpp"
+#include "app/Handler.hpp"
 #include "app/Registry.hpp"
 #include "app/Store.hpp"
+#include "bundle/FileReader.hpp"
+#include "bundle/Reader.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
 #include "identity/NodeIdentity.hpp"
@@ -61,6 +65,13 @@ public:
         std::size_t list_bytes = types::max_decompressed_list_size;
         // The most content sent compressed may decompress to.
         std::size_t content_bytes = types::max_decompressed_content_size;
+        // storage.max_cached_bundles
+        std::size_t cached_bundles = bundle::Reader::Limits::default_cached_bundles;
+        // network.app_wait_seconds: how long a request to read a bundle, or a
+        // file in one, waits for what the store lacks.
+        Milliseconds app_wait = bundle::FileReader::Settings::default_part_wait_ms;
+        // network.read_ahead_parts
+        std::size_t read_ahead_parts = bundle::FileReader::Settings::default_read_ahead_parts;
         // The largest body a request may have.
         std::size_t object_bytes = DataHandler::max_body_bytes;
         // The lists served are each sent in fewer bytes.
@@ -72,9 +83,10 @@ public:
         std::vector<std::string> hosts;
     };
 
-    // identity and registry must outlive this. Applications' stores are kept
-    // in data_dir. Throws std::invalid_argument for a setting it cannot use,
-    // and std::system_error when it cannot listen at address.
+    // identity and registry, whose applications are served from store, must
+    // outlive this. Applications' stores are kept in data_dir. Throws
+    // std::invalid_argument for a setting it cannot use, and
+    // std::system_error when it cannot listen at address.
     Service(const net::Address& address, const storage::IDataSource::Ptr& store,
             const identity::NodeIdentity& identity, const app::Registry& registry,
             const std::filesystem::path& data_dir, Settings settings);
@@ -100,12 +112,14 @@ public:
 
 private:
     storage::Arrivals m_arrivals;
+    app::Handler m_application_handler;
     BundleReadHandler m_bundle_read_handler;
     DataHandler m_data_handler;
     SeekHandler m_seek_handler;
     std::shared_ptr<storage::SearchAnswers> m_answers;
     SearchHandler m_search_handler;
     SignedHandler m_signed_handler;
+    ApplicationsHandler m_applications_handler;
     ClientHandler m_client_handler;
     app::Store m_application_store;
     StoreHandler m_store_handler;

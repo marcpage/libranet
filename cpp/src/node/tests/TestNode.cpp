@@ -21,15 +21,26 @@
 #include <utility>
 #include <vector>
 
+#include "app/Shipped.hpp"
+#include "eviction/Evictor.hpp"
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
+#include "msg/Channel.hpp"
+#include "msg/Message.hpp"
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
 #include "node/Node.hpp"
 #include "node/SettingsFile.hpp"
+#include "storage/DataNotFound.hpp"
+#include "storage/DataStored.hpp"
+#include "storage/Identifier.hpp"
+#include "types/Converter.hpp"
 
+using app::Shipped;
+using eviction::Evictor;
 using logger::ILogOutput;
 using logger::Logger;
+using msg::Channel;
 using net::Address;
 using net::ISocket;
 using node::Node;
@@ -49,6 +60,15 @@ using std::chrono::seconds;
 using std::chrono::steady_clock;
 using std::filesystem::path;
 using std::filesystem::perms;
+using storage::DataNotFound;
+using storage::DataStored;
+using storage::Identifier;
+using types::Converter;
+
+// The tests only take this, which the node posts from another file, so
+// nothing here would make its message's virtual to_string(), which next<>()
+// casts to.
+template class msg::Message<DataNotFound>;
 
 namespace {
 
@@ -73,6 +93,16 @@ constexpr auto python_hash = "bf019c455f05e75ce74ca02a55a4b88bab561f85a76555d828
 // connection the node closes once it answers.
 string get_hello() {
     return string("GET /data/sha256/") + hello_hash + " HTTP/1.1\r\nConnection: close\r\n\r\n";
+}
+
+// A GET of target, unsigned, on a connection the node closes once it answers.
+string get(const string& target) {
+    return "GET " + target + " HTTP/1.1\r\nConnection: close\r\n\r\n";
+}
+
+// The bundle of the application the node ships that is served at name.
+Identifier shipped_bundle(const string& name) {
+    return Shipped().bundles().at(name);
 }
 
 // How long to wait, at most, for the node to listen, and how long between
@@ -296,6 +326,13 @@ string answer_to(const Address& address, string_view request) {
     return answer;
 }
 
+// The body of answer, after its head.
+string body_of(const string& answer) {
+    const auto end_of_head = answer.find("\r\n\r\n");
+
+    return string::npos == end_of_head ? "" : answer.substr(end_of_head + 4);
+}
+
 // Where /config is, as the main port of node says, sending a GET of /config/
 // there.
 Address config_address_of(const Node& node) {
@@ -371,6 +408,34 @@ protected:
                            [text](const string& line) {
             return string::npos != line.find(text);
         });
+    }
+
+    // Whether a line the log wrote holds text, once one does, or the wait for
+    // it ends.
+    [[nodiscard]] bool logged_eventually(string_view text) const {
+        const auto deadline = steady_clock::now() + listen_timeout;
+
+        while (!logged(text) && steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(retry_interval);
+        }
+
+        return logged(text);
+    }
+
+    // Where cas/ keeps the content of identifier.
+    [[nodiscard]] path cas_file(const Identifier& identifier) const {
+        constexpr std::size_t prefix_digits = 3;
+
+        return data_dir() / "cas" / identifier.algorithm()
+               / identifier.hash().substr(0, prefix_digits) / identifier.hash();
+    }
+
+    // Keeps text in cas/, before a node is made, and says its id.
+    [[nodiscard]] Identifier keep(string_view text) const {
+        auto identifier = Identifier::of(Converter::bytes_of(text));
+
+        write_file(cas_file(identifier), text);
+        return identifier;
     }
 
 private:
@@ -644,6 +709,148 @@ TEST_F(NodeTest, KeepsApplicationsValuesAsItsSettingsSay) {
     EXPECT_TRUE(logged("storage.max_application_store_bytes = 43"));
 }
 
+// Each at its name, from its bundle, which is read at /data too (HttpApi §13).
+TEST_F(NodeTest, ServesTheApplicationsItShips) {
+    const auto node = node_of(settings_of(loopback(data_dir())));
+    const auto& address = node->local_address();
+
+    for (const auto& [name, target] : map<string, string>{{"/", "/"}, {"movie", "/movie/"}}) {
+        const auto page = answer_to(address, get(target));
+        const auto file = answer_to(address, get("/data/" + shipped_bundle(name).to_string()
+                                                 + "/index.html"));
+
+        EXPECT_EQ(page.rfind("HTTP/1.1 200 OK\r\n", 0), 0U) << page;
+        EXPECT_NE(page.find("\r\nContent-Type: text/html\r\n"), string::npos) << page;
+        EXPECT_NE(body_of(page).find("</html>"), string::npos) << page;
+        EXPECT_EQ(body_of(page), body_of(file)) << name;
+    }
+}
+
+// Whose name alone is sent to its page, and any other name is the root
+// application's, which holds nothing there.
+TEST_F(NodeTest, ServesTheApplicationsItShipsAtTheirNamesAlone) {
+    const auto node = node_of(settings_of(loopback(data_dir())));
+    const auto moved = answer_to(node->local_address(), get("/movie"));
+    const auto missing = answer_to(node->local_address(), get("/nosuch/"));
+
+    EXPECT_EQ(moved.rfind("HTTP/1.1 302 Found\r\n", 0), 0U) << moved;
+    EXPECT_NE(moved.find("\r\nLocation: /movie/\r\n"), string::npos) << moved;
+    EXPECT_EQ(missing.rfind("HTTP/1.1 404 Not Found\r\n", 0), 0U) << missing;
+}
+
+// So that a peer finds, and reads, what it ships.
+TEST_F(NodeTest, FindsWhatItShipsAsItFindsAnyContent) {
+    const auto bundle = shipped_bundle("movie");
+    const auto node = node_of(settings_of(loopback(data_dir())));
+    const auto found = answer_to(node->local_address(), get("/data/search/" + bundle.hash()));
+    const auto read = answer_to(node->local_address(), get("/data/" + bundle.to_string()));
+
+    EXPECT_EQ(body_of(found), R"({"results":[")" + bundle.to_string() + R"("]})");
+    EXPECT_EQ(read.rfind("HTTP/1.1 200 OK\r\n", 0), 0U) << read;
+    EXPECT_FALSE(std::filesystem::exists(cas_file(bundle)));
+}
+
+// A copy a peer took is deleted from cas/ alone.
+TEST_F(NodeTest, KeepsWhatItShipsWhenItLetsGoOfACopy) {
+    const Shipped shipped;
+    const auto& bundle = shipped.bundles().at("movie");
+    const auto body = shipped.source()->get(bundle).value_or(Converter::Bytes());
+    auto values = loopback(data_dir());
+
+    ASSERT_FALSE(body.empty());
+    write_file(cas_file(bundle), Converter::text_of(body));
+    values["network.app_wait_seconds"] = "0";
+
+    const auto node = node_of(settings_of(values));
+
+    Channel::post(Evictor::HandedOff::name,
+                  Evictor::HandedOff{{bundle, body.size()}, Identifier("sha256", hello_hash)});
+    ASSERT_TRUE(logged_eventually("Deleted " + bundle.to_string()));
+
+    const auto page = answer_to(node->local_address(), get("/movie/"));
+
+    EXPECT_FALSE(std::filesystem::exists(cas_file(bundle)));
+    EXPECT_EQ(page.rfind("HTTP/1.1 200 OK\r\n", 0), 0U) << page;
+}
+
+// It ships far more than the limit here, and keeps only its public key.
+TEST_F(NodeTest, CountsNothingItShipsTowardItsStorageLimit) {
+    auto values = loopback(data_dir());
+
+    values["logging.level"] = "DEBUG";
+    values["storage.max_storage_bytes"] = "1000";
+    values["storage.min_free_bytes"] = "0";
+
+    const auto node = node_of(settings_of(values));
+
+    // Storage is checked as content is stored.
+    Channel::post(DataStored::name,
+                  DataStored{Identifier("sha256", hello_hash), std::nullopt, 0});
+
+    EXPECT_TRUE(logged_eventually("Nothing more to let go of for now"));
+    EXPECT_FALSE(logged("bytes over its limits"));
+}
+
+// What a file needs, and is not held, is waited for no longer than
+// network.app_wait_seconds, and no more of its parts are asked for ahead of
+// time than network.read_ahead_parts.
+TEST_F(NodeTest, ReadsFilesOfBundlesAsItsSettingsSay) {
+    constexpr auto most = seconds(5);
+    constexpr std::size_t hash_digits = 64;
+    const auto first = "sha256/" + string(hash_digits, '1');
+    const auto second = "sha256/" + string(hash_digits, '2');
+    const auto third = "sha256/" + string(hash_digits, '3');
+    const auto bundle = keep(R"({"contents": {"film": {"contents": [")" + first + R"(", ")"
+                             + second + R"(", ")" + third + R"("], "sizes": [1, 1, 1]}}})");
+    auto values = loopback(data_dir());
+
+    values["network.app_wait_seconds"] = "0";
+    values["network.read_ahead_parts"] = "1";
+
+    const auto node = node_of(settings_of(values));
+    Channel not_found(DataNotFound::name);
+    const auto asked = steady_clock::now();
+    const auto answer =
+        answer_to(node->local_address(), get("/data/" + bundle.to_string() + "/film"));
+    vector<string> lacked;
+
+    EXPECT_LT(steady_clock::now() - asked, most);
+    EXPECT_EQ(answer.rfind("HTTP/1.1 503 Service Unavailable\r\n", 0), 0U) << answer;
+
+    while (const auto part = not_found.next<DataNotFound>(milliseconds::zero())) {
+        lacked.push_back(part->identifier.to_string());
+    }
+
+    EXPECT_EQ(lacked, (vector<string>{first, second}));
+}
+
+// The last bundle read is kept in memory, and the one before it is not.
+TEST_F(NodeTest, KeepsAsManyBundlesInMemoryAsItsSettingSays) {
+    const auto first = keep(R"({"contents": {"first": {"contents": []}}})");
+    const auto second = keep(R"({"contents": {"second": {"contents": []}}})");
+    auto values = loopback(data_dir());
+
+    values["network.app_wait_seconds"] = "0";
+    values["storage.max_cached_bundles"] = "1";
+
+    const auto node = node_of(settings_of(values));
+
+    for (const auto& bundle : {first, second}) {
+        const auto answer =
+            answer_to(node->local_address(), get("/data/" + bundle.to_string() + "/"));
+
+        EXPECT_EQ(answer.rfind("HTTP/1.1 200 OK\r\n", 0), 0U) << answer;
+        std::filesystem::remove(cas_file(bundle));
+    }
+
+    const auto kept = answer_to(node->local_address(), get("/data/" + second.to_string() + "/"));
+    const auto let_go =
+        answer_to(node->local_address(), get("/data/" + first.to_string() + "/"));
+
+    EXPECT_EQ(kept.rfind("HTTP/1.1 200 OK\r\n", 0), 0U) << kept;
+    EXPECT_EQ(let_go.rfind("HTTP/1.1 503 Service Unavailable\r\n", 0), 0U) << let_go;
+}
+
 // /config is served on a port of its own, which a GET of /config/ on the main
 // port is sent to, and behind a credential, which the first request captures
 // in the data directory.
@@ -811,6 +1018,8 @@ TEST_F(NodeTest, RefusesSettingsItCannotUse) {
         {"storage.data_dir", "''"},
         {"network.retry_after_seconds", "1.5"},
         {"network.retry_after_seconds", "-1"},
+        {"network.app_wait_seconds", "-1"},
+        {"network.read_ahead_parts", "-1"},
         {"peers.min_outgoing_connections", "0"},
         {"peers.min_outgoing_connections", "17"},
         {"peers.bucket_prefix_bits", "17"},
@@ -841,6 +1050,7 @@ TEST_F(NodeTest, RefusesSettingsItCannotUse) {
         {"storage.max_object_bytes", "0"},
         {"storage.max_object_bytes", "1048577"},
         {"storage.max_application_store_bytes", "0"},
+        {"storage.max_cached_bundles", "0"},
         {"identity.provisional_trust_attempts", "1"},
         {"identity.signature_max_age_seconds", "0"},
         {"identity.signature_clock_skew_seconds", "-1"},

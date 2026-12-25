@@ -1,4 +1,5 @@
 add_library(libranet_api STATIC
+    ApplicationsHandler.cpp
     BundleReadHandler.cpp
     ClientHandler.cpp
     DataHandler.cpp
@@ -30,6 +31,7 @@ target_link_libraries(libranet_api PUBLIC
 
 if(BUILD_TESTING)
     add_executable(api_tests
+        tests/TestApplicationsHandler.cpp
         tests/TestBundleReadHandler.cpp
         tests/TestClientHandler.cpp
         tests/TestDataHandler.cpp
