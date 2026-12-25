@@ -61,6 +61,9 @@ namespace {
 // Far longer than anything here takes.
 constexpr auto patience = 30s;
 
+// When a client is told to ask again, unless a test says otherwise.
+constexpr FileReader::Milliseconds usual_retry_after_ms = 5s;
+
 // The parts of the tests' film, and the film.
 constexpr std::string_view first_part = "first part, ";
 constexpr std::string_view second_part = "second part";
@@ -225,7 +228,8 @@ protected:
 
     // Has requests wait up to wait_ms for what is lacked, asking again after
     // retry_after_ms.
-    void wait_for(FileReader::Milliseconds wait_ms, FileReader::Milliseconds retry_after_ms = 5s) {
+    void wait_for(FileReader::Milliseconds wait_ms,
+                  FileReader::Milliseconds retry_after_ms = usual_retry_after_ms) {
         m_handler = std::make_unique<BundleReadHandler>(m_store, m_arrivals, Reader::Limits{},
                                                         parts(wait_ms, retry_after_ms));
     }
@@ -288,7 +292,7 @@ private:
     IDataSource::Ptr m_store = DataDir::create(m_directory.path());
     Arrivals m_arrivals;
     std::unique_ptr<BundleReadHandler> m_handler = std::make_unique<BundleReadHandler>(
-        m_store, m_arrivals, Reader::Limits{}, parts(0ms, 5s));
+        m_store, m_arrivals, Reader::Limits{}, parts(0ms, usual_retry_after_ms));
 };
 
 // Whether answer has what every answer has, and is kept only if it is no
@@ -383,7 +387,8 @@ TEST_F(BundleReadHandlerTest, StoreThatFailsIsNotTheBundlesFault) {
     const auto store = std::make_shared<FailingSource>();
     const auto bundle = id_of(film_json());
     store->put(bundle, Converter::bytes_of(film_json()));
-    BundleReadHandler handler(store, arrivals(), Reader::Limits{}, parts(0ms, 5s));
+    BundleReadHandler handler(store, arrivals(), Reader::Limits{},
+                              parts(0ms, usual_retry_after_ms));
     const auto request = request_of("GET", "/data/" + bundle.to_string() + "/");
     auto client = connection();
     Response response;
