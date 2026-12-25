@@ -397,7 +397,7 @@ application's.
 **Issue:** not yet created. **Depends on:** 3.4 ✅. **Python:** Phase 1
 Step 35; `webserver/app_registry.py`.
 
-### 3.6 `app::Handler` ⚡
+### 3.6 `app::Handler` ✅
 
 **Class implementation.** Serves an application's files
 ([HTTP API §13](../../../docs/specs/HttpApi.md#13-web-application-routing),
@@ -416,7 +416,7 @@ node cannot read is `500` `unusable-bundle`. A file is sent as
 Step 14, Phase 3 Step 65; `webserver/app_handler.py`,
 `webserver/bundle_paths.py`.
 
-### 3.7 `node::Node` serves the applications it ships
+### 3.7 `node::Node` serves the applications it ships ✅
 
 **Using classes.** It makes `app::Shipped` as it lays out the store, adding
 its source to `storage::Manager` after `cas/` and `incoming/`, and makes
@@ -425,7 +425,7 @@ outside the reserved names, behind `api::SignatureGuard` as each of its
 handlers is. `node::Node` reads `network.app_wait_seconds`,
 `network.read_ahead_parts`, and `storage.max_cached_bundles`.
 
-**Issue:** not yet created. **Depends on:** 3.6 ⚡. **Python:** Phase 1
+**Issue:** not yet created. **Depends on:** 3.6 ✅. **Python:** Phase 1
 Step 37.
 
 ## Step 4 — What the Pages Ask of the Node
@@ -474,7 +474,7 @@ asked for, or one of an application that is not trusted. A page beneath
 **Issue:** not yet created. **Depends on:** 3.5 ✅, 4.1 ✅. **Python:** Phase 3
 Step 74; `OwnPages` in `webserver/own_pages.py`.
 
-### 4.4 `api::ClientHandler` ⚡
+### 4.4 `api::ClientHandler` ✅
 
 **Class implementation.** `GET /data/client` is `{"local": true}` for a
 client on the node's machine (4.2), and `{"local": false}` for any other,
@@ -485,7 +485,7 @@ serves it.
 **Issue:** not yet created. **Depends on:** 4.2 ✅, 4.3 ✅. **Python:** Phase 3
 Step 68; `client_handler` in `webserver/local_only.py`.
 
-### 4.5 `api::ApplicationsHandler` ⚡
+### 4.5 `api::ApplicationsHandler` ✅
 
 **Class implementation.** `GET /data/applications` is the names the node
 serves applications at, each with its bundle, and those trusted
@@ -529,7 +529,7 @@ it cannot read is an error, and is never saved over.
 **Issue:** not yet created. **Depends on:** nothing. **Python:** Phase 3
 Step 70; `ApplicationStore` in `webserver/app_store.py`.
 
-### 5.2 `api::StoreHandler` ⚡
+### 5.2 `api::StoreHandler` ✅
 
 **Class implementation.** `GET /data/store/{application}` is each value an
 application keeps, and `GET`, `PUT`, and `DELETE` of
@@ -559,7 +559,7 @@ the bundle `/data/applications` names for `config`: `curl -I` shows the
 path beneath `/config/api` that the bundle might hold is never one of its
 files. The node is built with no copy of the page of its own.
 
-### 6.1 `config::Service` serves the `config` application
+### 6.1 `config::Service` serves the `config` application ✅
 
 **Class modification.** It serves `config::Page`, the page built into the
 node. It serves the `config` application instead, through `app::Handler`
@@ -569,7 +569,7 @@ its bundle holds beneath `api/` is served, however the path is spelled.
 `/config/api` answers whether or not the application can be read.
 `config::Page`, and the build step that makes its source, are removed.
 
-**Issue:** not yet created. **Depends on:** 3.7. **Python:** Phase 1
+**Issue:** not yet created. **Depends on:** 3.7 ✅. **Python:** Phase 1
 Step 39.
 
 ## Step 7 — Signed, Password-Protected, and Encrypted Bundles
@@ -651,7 +651,7 @@ comes with a fuzzer.
 **Issue:** not yet created. **Depends on:** 1.2 ✅. **Python:** Phase 4
 Step 80; `bundle/signing.py`.
 
-### 7.6 `bundle::Reader` and `bundle::FileReader` read what is encrypted ⚡
+### 7.6 `bundle::Reader` and `bundle::FileReader` read what is encrypted ✅
 
 **Class modification.** A bundle, an extension, or a part may be named with
 its key (7.3), and is read through it. A password-protected bundle is opened
@@ -660,14 +660,14 @@ given the username and password (7.4).
 **Issue:** not yet created. **Depends on:** 1.4 ✅, 1.7 ✅, 7.3 ✅, 7.4 ✅.
 **Python:** `bundle/loading.py`, `webserver/file_stream.py`.
 
-### 7.7 `api::BundleReadHandler` reads into an encrypted bundle
+### 7.7 `api::BundleReadHandler` reads into an encrypted bundle ✅
 
 **Class modification.** It also answers
 `/data/{algorithm}/{hash}/{cipher}/{key}/{path}`, the bundle named with its
 key (7.6), as it answers the plain form
 ([HTTP API §12.1](../../../docs/specs/HttpApi.md#121-reading-into-a-bundle)).
 
-**Issue:** not yet created. **Depends on:** 2.2 ✅, 7.6 ⚡. **Python:** Phase 3
+**Issue:** not yet created. **Depends on:** 2.2 ✅, 7.6 ✅. **Python:** Phase 3
 Step 71; `webserver/bundle_reads.py`.
 
 ### 7.8 `api::SignedHandler` ✅
