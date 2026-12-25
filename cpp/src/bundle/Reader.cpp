@@ -13,13 +13,19 @@
 
 #include "Bundle.hpp"
 #include "Layers.hpp"
+#include "PartPath.hpp"
+#include "Protection.hpp"
+#include "crypto/IHasher.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Converter.hpp"
 
 using bundle::Bundle;
 using bundle::Layers;
+using bundle::PartPath;
+using bundle::Protection;
 using bundle::Reader;
+using crypto::IHasher;
 using std::invalid_argument;
 using std::nullopt;
 using std::optional;
@@ -32,18 +38,55 @@ using types::Converter;
 
 namespace {
 
-// The bundle store holds under identifier, or none when it holds nothing
-// there. Throws invalid_argument, naming identifier, when what is held is not
-// a bundle, or is over limit bytes once decompressed.
-optional<Bundle> stored_bundle(const IDataSource& store, const Identifier& identifier,
-                               size_t limit) {
+using Credentials = Protection::Credentials;
+using Data = IDataSource::Data;
+
+// Of what is stored, which for a bundle stored encrypted is its ciphertext.
+const Identifier& identifier_of(const Reader::Name& name) {
+    if (const auto* encrypted = std::get_if<PartPath>(&name)) {
+        return encrypted->identifier();
+    }
+
+    return std::get<Identifier>(name);
+}
+
+// What a bundle read by name, with credentials, is cached as, so that one a key
+// or a password opened is found only with it. The password is hashed, so that
+// none is kept.
+string label_of(const Reader::Name& name, const optional<Credentials>& credentials) {
+    auto label = std::visit([](const auto& named) { return named.to_string(); }, name);
+
+    if (credentials) {
+        const auto hasher = IHasher::Sha256();
+
+        // Its size tells where the username ends.
+        hasher->update(std::to_string(credentials->username.size()) + ":");
+        hasher->update(credentials->username);
+        hasher->update(credentials->password);
+        label += " " + hasher->hex_digest();
+    }
+
+    return label;
+}
+
+// What store holds that name names, decrypted if it is encrypted, or none when
+// it holds nothing there. Throws invalid_argument, naming it without its key,
+// when what is held is not what name names, or is over limit bytes once
+// decompressed.
+optional<Data> stored_content(const IDataSource& store, const Reader::Name& name, size_t limit) {
+    const auto& identifier = identifier_of(name);
     const auto body = store.get(identifier);
 
     if (!body) {
         return nullopt;
     }
 
-    const auto content = identifier.content_of(*body, limit);
+    auto content = identifier.content_of(*body, limit);
+    const auto* const encrypted = std::get_if<PartPath>(&name);
+
+    if (content && nullptr != encrypted) {
+        content = encrypted->open(*content, limit);
+    }
 
     // Content stored as it is comes back whatever its size.
     if (!content || content->size() > limit) {
@@ -51,25 +94,50 @@ optional<Bundle> stored_bundle(const IDataSource& store, const Identifier& ident
                                + std::to_string(limit) + " bytes: " + identifier.to_string());
     }
 
+    return content;
+}
+
+// The bundle text is, opened with credentials when it is password-protected and
+// there are any. Throws invalid_argument when it is not a bundle, or is not
+// opened.
+Bundle opened_bundle(const string& text, const optional<Credentials>& credentials, size_t limit) {
+    auto bundle = Bundle::parse(text);
+
+    if (!credentials || !std::holds_alternative<Bundle::PasswordProtected>(bundle.contents())) {
+        return bundle;
+    }
+
+    return Bundle::parse(Protection::parse(text).open(*credentials, limit));
+}
+
+// The bundle store holds that name names, opened as opened_bundle() does, or
+// none when it holds nothing there. Throws invalid_argument, naming it without
+// its key, when what is held is not a bundle, is not opened, or is over limit
+// bytes once decompressed.
+optional<Bundle> stored_bundle(const IDataSource& store, const Reader::Name& name,
+                               const optional<Credentials>& credentials, size_t limit) {
+    const auto content = stored_content(store, name, limit);
+
+    if (!content) {
+        return nullopt;
+    }
+
     try {
-        return Bundle::parse(Converter::text_of(*content));
+        return opened_bundle(Converter::text_of(*content), credentials, limit);
     } catch (const invalid_argument& error) {
-        throw invalid_argument("Cannot read the bundle " + identifier.to_string() + ": "
+        throw invalid_argument("Cannot read the bundle " + identifier_of(name).to_string() + ": "
                                + error.what());
     }
 }
 
-// Throws invalid_argument for a path that is not an algorithm and a hash
-// alone. The path is not shown, since that of an extension stored encrypted
-// has its key (BundleSpecification §7).
-Identifier extension_identifier(const string& path) {
-    if (std::count(path.begin(), path.end(), '/') > 1) {
-        throw invalid_argument("An extension must be named by its algorithm and hash alone, "
-                               "as one stored encrypted is not");
-    }
+// What path, among a directory's extensions, names. Throws invalid_argument
+// for a path that names nothing the node can read. The path is not shown,
+// since that of an extension stored encrypted has its key.
+Reader::Name extension_name(const string& path) {
+    const auto is_encrypted = std::count(path.begin(), path.end(), '/') > 1;
 
     try {
-        return Identifier::parse(path);
+        return is_encrypted ? Reader::Name(PartPath::parse(path)) : Identifier::parse(path);
     } catch (const invalid_argument& error) {
         throw invalid_argument(string("Cannot tell what an extension's path names: ")
                                + error.what());
@@ -79,9 +147,9 @@ Identifier extension_identifier(const string& path) {
 // The entries of top with its extensions, read from store, overlaid, or the
 // extensions store lacks.
 Reader::Result read_directory(const IDataSource& store, const Bundle::Directory& top,
-                              size_t limit) {
-    const auto layers = Layers::resolve(top, [&store, limit](const string& path) {
-        return stored_bundle(store, extension_identifier(path), limit);
+                              const optional<Credentials>& credentials, size_t limit) {
+    const auto layers = Layers::resolve(top, [&store, &credentials, limit](const string& path) {
+        return stored_bundle(store, extension_name(path), credentials, limit);
     });
     const auto& lacked = layers.missing();
 
@@ -91,32 +159,38 @@ Reader::Result read_directory(const IDataSource& store, const Bundle::Directory&
 
     Reader::Missing missing;
     std::transform(lacked.begin(), lacked.end(), std::back_inserter(missing),
-                   extension_identifier);
+                   [](const string& path) { return identifier_of(extension_name(path)); });
     return missing;
 }
 
-Reader::Result read_bundle(const IDataSource& store, const Identifier& identifier, size_t limit) {
-    const auto bundle = stored_bundle(store, identifier, limit);
+Reader::Result read_bundle(const IDataSource& store, const Reader::Name& name,
+                           const optional<Credentials>& credentials, size_t limit) {
+    const auto bundle = stored_bundle(store, name, credentials, limit);
 
     if (!bundle) {
-        return Reader::Missing{identifier};
+        return Reader::Missing{identifier_of(name)};
     }
 
     const auto& contents = bundle->contents();
 
     if (const auto* directory = std::get_if<Bundle::Directory>(&contents)) {
-        return read_directory(store, *directory, limit);
+        return read_directory(store, *directory, credentials, limit);
     }
 
     if (const auto* file = std::get_if<Bundle::File>(&contents)) {
         return std::make_shared<const Reader::Contents>(*file);
     }
 
-    if (const auto* locked = std::get_if<Bundle::PasswordProtected>(&contents)) {
+    const auto* const locked = std::get_if<Bundle::PasswordProtected>(&contents);
+
+    // One still protected once it is opened is not a bundle the format allows
+    // (BundleSpecification §6).
+    if (nullptr != locked && !credentials) {
         return std::make_shared<const Reader::Contents>(*locked);
     }
 
-    throw invalid_argument("Neither a file nor a directory bundle: " + identifier.to_string());
+    throw invalid_argument("Neither a file nor a directory bundle: "
+                           + identifier_of(name).to_string());
 }
 
 } // namespace
@@ -136,29 +210,29 @@ Reader::Reader(IDataSource::Ptr store, Limits limits)
     }
 }
 
-Reader::Result Reader::read(const Identifier& identifier) {
-    const auto bundle_id = identifier.to_string();
-    auto cached = _find_cached(bundle_id);
+Reader::Result Reader::read(const Name& name, const optional<Credentials>& credentials) {
+    const auto label = label_of(name, credentials);
+    auto cached = _find_cached(label);
 
     if (cached) {
         return cached;
     }
 
     // Read without the lock held, so that a slow read does not hold up others.
-    auto result = read_bundle(*m_store, identifier, m_limits.bundle_bytes);
+    auto result = read_bundle(*m_store, name, credentials, m_limits.bundle_bytes);
 
     if (const auto* contents = std::get_if<ContentsPtr>(&result)) {
-        _cache(bundle_id, *contents);
+        _cache(label, *contents);
     }
 
     return result;
 }
 
-Reader::ContentsPtr Reader::_find_cached(const string& bundle_id) {
+Reader::ContentsPtr Reader::_find_cached(const string& label) {
     const scoped_lock lock(m_mutex);
     const auto found =
         std::find_if(m_cached.begin(), m_cached.end(),
-                     [&bundle_id](const auto& cached) { return cached.bundle_id == bundle_id; });
+                     [&label](const auto& cached) { return cached.label == label; });
 
     if (found == m_cached.end()) {
         return nullptr;
@@ -168,12 +242,12 @@ Reader::ContentsPtr Reader::_find_cached(const string& bundle_id) {
     return found->contents;
 }
 
-void Reader::_cache(const string& bundle_id, ContentsPtr contents) {
+void Reader::_cache(const string& label, ContentsPtr contents) {
     const scoped_lock lock(m_mutex);
 
     // Another thread may have read it at the same time.
-    m_cached.remove_if([&bundle_id](const auto& cached) { return cached.bundle_id == bundle_id; });
-    m_cached.push_front({bundle_id, std::move(contents)});
+    m_cached.remove_if([&label](const auto& cached) { return cached.label == label; });
+    m_cached.push_front({label, std::move(contents)});
 
     if (m_cached.size() > m_limits.cached_bundles) {
         m_cached.pop_back();
