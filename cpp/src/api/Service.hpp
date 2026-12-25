@@ -13,6 +13,7 @@
 #include "SearchHandler.hpp"
 #include "SeekHandler.hpp"
 #include "SignatureGuard.hpp"
+#include "SignedHandler.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
 #include "identity/NodeIdentity.hpp"
@@ -88,6 +89,7 @@ private:
     SeekHandler m_seek_handler;
     std::shared_ptr<storage::SearchAnswers> m_answers;
     SearchHandler m_search_handler;
+    SignedHandler m_signed_handler;
     SignatureGuard m_guard;
     // For what is answered beneath /config, which m_guard is not in front of.
     identity::MessageSigner m_signer;

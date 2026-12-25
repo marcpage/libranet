@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <chrono>
 #include <stdexcept>
 #include <string>
 
@@ -186,4 +187,23 @@ TEST(ProblemTest, MethodNotAllowedEscapesTheMethod) {
 
     EXPECT_EQ(Json::parse(response.body()).at("detail").string(),
               R"(GE"T\ is not supported for this resource.)");
+}
+
+TEST(ProblemTest, UnavailableSaysWhenToAskAgainInWholeSeconds) {
+    constexpr std::chrono::milliseconds retry_after(1'500);
+    Response response;
+
+    Problem::answer_unavailable("It is being looked for.", retry_after, response);
+
+    EXPECT_EQ(response.status_code(), 503);
+    EXPECT_EQ(response.headers().get("Retry-After"), "2");
+    EXPECT_EQ(response.headers().get("Cache-Control"), "no-store");
+    EXPECT_EQ(response.headers().get("Content-Type"), "application/problem+json");
+    EXPECT_EQ(Json::parse(response.body()), Json::parse(R"({
+        "type": "https://libranet.org/problems/content-unavailable",
+        "title": "Content temporarily unavailable",
+        "status": 503,
+        "detail": "It is being looked for.",
+        "retry_after": 2
+    })"));
 }

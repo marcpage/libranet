@@ -154,25 +154,6 @@ size_t checked_body_bytes(size_t body_bytes) {
     return body_bytes;
 }
 
-// Answers 503 for content not held yet, which the node looks for, telling
-// the client to ask again after retry_after (HttpApi §5.2), and that the
-// answer is not to be kept, as a retry is meant to find the content
-// (HttpApi §20). The problem's retry_after repeats Retry-After (HttpApi
-// §17.2). Each carries whole seconds, so retry_after is rounded up to the
-// second.
-void answer_unavailable(Milliseconds retry_after, Response& response) {
-    const Problem problem(Problem::Type::ContentUnavailable, Status::ServiceUnavailable,
-                          "The content is not stored here yet; it is being looked for.");
-    auto body = problem.to_json();
-    const auto seconds = std::chrono::ceil<std::chrono::seconds>(retry_after).count();
-
-    body["retry_after"] = seconds;
-    problem.answer(response);
-    response.set_body(body.dump());
-    response.headers().set("Retry-After", to_string(seconds));
-    response.headers().set("Cache-Control", "no-store");
-}
-
 // Answers 413 for a body of size bytes, larger than the limit a PUT may
 // have.
 void answer_too_large(size_t size, size_t limit, Response& response) {
@@ -208,7 +189,8 @@ void answer_get(const IDataSource& store, const IsHeldOff& is_held_off,
 
     if (!body) {
         Channel::post(DataNotFound::name, DataNotFound{identifier});
-        answer_unavailable(retry_after, response);
+        Problem::answer_unavailable("The content is not stored here yet; it is being looked for.",
+                                    retry_after, response);
         return;
     }
 
