@@ -24,6 +24,7 @@
 
 #include "api/DataHandler.hpp"
 #include "api/Service.hpp"
+#include "app/Shipped.hpp"
 #include "config/Service.hpp"
 #include "eviction/Evictor.hpp"
 #include "http/Url.hpp"
@@ -52,6 +53,7 @@
 
 using api::DataHandler;
 using api::Service;
+using app::Shipped;
 using eviction::Evictor;
 using http::Url;
 using identity::KnownKeys;
@@ -137,6 +139,7 @@ constexpr auto search_min_bits_setting = "storage.search_min_bits";
 constexpr auto list_bytes_setting = "storage.max_decompressed_list_bytes";
 constexpr auto content_bytes_setting = "storage.max_decompressed_bundle_bytes";
 constexpr auto object_bytes_setting = "storage.max_object_bytes";
+constexpr auto store_bytes_setting = "storage.max_application_store_bytes";
 constexpr auto trust_attempts_setting = "identity.provisional_trust_attempts";
 constexpr auto max_age_setting = "identity.signature_max_age_seconds";
 constexpr auto clock_skew_setting = "identity.signature_clock_skew_seconds";
@@ -180,6 +183,7 @@ constexpr array used_settings{
     list_bytes_setting,
     content_bytes_setting,
     object_bytes_setting,
+    store_bytes_setting,
     trust_attempts_setting,
     max_age_setting,
     clock_skew_setting,
@@ -751,7 +755,9 @@ Node::Node(const SettingsFile& settings, const vector<string>& seeds)
     , m_store(lay_out(m_data_dir))
     , m_identity(m_data_dir / key_file_name, *m_store)
     , m_fetch(m_store, sessions_of(m_connections), m_settings.fetch)
-    , m_service(m_listen_address, m_store, m_identity, looking_with(m_settings.service, m_fetch))
+    , m_registry(Shipped().bundles())
+    , m_service(m_listen_address, m_store, m_identity, m_registry, m_data_dir,
+                looking_with(m_settings.service, m_fetch))
     , m_connections(m_identity, m_service.own_endpoints(), m_store,
                     MessageVerifier(make_shared<KnownKeys>(m_store), m_settings.service.window),
                     m_settings.connections)
@@ -823,6 +829,10 @@ Node::PartSettings Node::_settings_of(const SettingsFile& settings, const vector
                                  DataHandler::max_body_bytes);
     service.served_list_bytes = whole(settings, max_list_setting, service.served_list_bytes,
                                       least_list_bytes, most_list_bytes);
+    service.application_store_bytes =
+        whole(settings, store_bytes_setting, service.application_store_bytes, 1);
+    // A page changes its application's store as /config is served.
+    service.hosts = config_hosts(settings);
 
     // The searches of the peers, for content and for prefixes.
     fetch.retry_after = service.retry_after;
