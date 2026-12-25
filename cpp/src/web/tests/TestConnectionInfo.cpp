@@ -42,6 +42,12 @@ ConnectionInfo from_remote() {
     return {Address(remote_host, remote_port), Address(local_host, local_port)};
 }
 
+// Whether a connection from source, to reached, has a client on this machine.
+bool is_local(std::string_view source, std::string_view reached = local_host) {
+    return ConnectionInfo(Address(source, remote_port), Address(reached, local_port))
+        .has_local_client();
+}
+
 // The id of the node the connection knows, or "" when it knows none.
 std::string node_of(const ConnectionInfo& connection) {
     const auto& node = connection.node();
@@ -72,6 +78,47 @@ TEST(ConnectionInfoTest, KeepsTheAddressItReached) {
 
     EXPECT_EQ(connection.local_address().host(), local_host);
     EXPECT_EQ(connection.local_address().port(), local_port);
+}
+
+// 127.0.0.0/8 and ::1, an IPv4 one in its IPv4-mapped form too (HTTP API
+// §2.3).
+TEST(ConnectionInfoTest, ALoopbackClientIsLocal) {
+    for (const auto* const source :
+         {"127.0.0.1", "127.1.2.3", "::1", "::ffff:127.0.0.1", "::ffff:7f00:1"}) {
+        EXPECT_TRUE(is_local(source)) << source;
+    }
+}
+
+// A client on this machine that connects to one of its network addresses
+// comes from that address (HTTP API §2.3).
+TEST(ConnectionInfoTest, AClientFromTheAddressItReachedIsLocal) {
+    constexpr auto ipv4 = "198.51.100.1";
+    constexpr auto mapped = "::ffff:198.51.100.1";
+
+    EXPECT_TRUE(is_local(ipv4, ipv4));
+    EXPECT_TRUE(is_local(mapped, mapped));
+    EXPECT_TRUE(is_local(mapped, ipv4));
+    EXPECT_TRUE(is_local(ipv4, mapped));
+    EXPECT_TRUE(is_local("2001:db8::1", "2001:DB8:0::1"));
+}
+
+TEST(ConnectionInfoTest, AClientElsewhereIsNotLocal) {
+    for (const auto* const source :
+         {"192.0.2.1", "198.51.100.2", "::ffff:192.0.2.1", "2001:db8::1"}) {
+        EXPECT_FALSE(is_local(source)) << source;
+    }
+
+    // Reaching a loopback address does not make a client local, nor does
+    // reaching one that cannot be read.
+    EXPECT_FALSE(is_local(remote_host, "127.0.0.1"));
+    EXPECT_FALSE(is_local(remote_host, ""));
+}
+
+// A name does not say which address it is, even when both ends give it.
+TEST(ConnectionInfoTest, AClientFromNoIpAddressIsNotLocal) {
+    for (const auto* const source : {"", "localhost", "127.0.0.1:8080"}) {
+        EXPECT_FALSE(is_local(source, source)) << source;
+    }
 }
 
 TEST(ConnectionInfoTest, CountsEachRequest) {

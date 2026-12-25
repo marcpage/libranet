@@ -17,7 +17,6 @@
 #include "http/ResponseCode.hpp"
 #include "http/Url.hpp"
 #include "logger/Logger.hpp"
-#include "net/IpAddress.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "web/ConnectionInfo.hpp"
@@ -32,7 +31,6 @@ using http::Problem;
 using http::Request;
 using http::Response;
 using http::Url;
-using net::IpAddress;
 using std::array;
 using std::invalid_argument;
 using std::nullopt;
@@ -76,27 +74,6 @@ constexpr array cross_origin_grants{
     "Access-Control-Max-Age",
     "Access-Control-Allow-Private-Network",
 };
-
-// Whether the client that sent a request on connection is on this machine: it
-// came from a loopback address, or from the address of this machine it
-// reached, which a client elsewhere cannot come from, since the replies to it
-// never leave this machine (HTTP API §2.3). An IPv4-mapped address is the
-// IPv4 address it maps, and one that is no IP address is no client's here.
-bool is_local(const ConnectionInfo& connection) {
-    const auto source = IpAddress::parse(connection.remote_address().host());
-
-    if (!source) {
-        return false;
-    }
-
-    if (source->is_loopback()) {
-        return true;
-    }
-
-    const auto reached = IpAddress::parse(connection.local_address().host());
-
-    return reached && reached->to_string() == source->to_string();
-}
 
 // Whether path, percent-decoded, without a query, is /config/api, or beneath
 // it.
@@ -228,7 +205,7 @@ bool authenticates(const Credential& credential, const Request& request) {
 // none of another site's pages, as checks say, and gives credential.
 void serve(const Credential& credential, const SiteChecks& checks, const Handler& handler,
            const Request& request, Response& response, ConnectionInfo& connection) {
-    if (!is_local(connection)) {
+    if (!connection.has_local_client()) {
         lDebug << "Refused" << request.method() << request.uri() << "from"
                << connection.remote_address().to_string() + ":"
                << "not a client on this machine";
