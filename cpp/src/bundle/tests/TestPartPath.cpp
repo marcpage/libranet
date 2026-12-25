@@ -245,3 +245,45 @@ TEST(PartPathTest, WhatTheKeyDoesNotNameIsRefused) {
     EXPECT_TRUE(not_opened(encrypted(zlib_of(part) + "more"), reason));
     EXPECT_TRUE(not_opened(encrypted(zlib_of(part)), "over 12 bytes", part.size() - 1));
 }
+
+TEST(PartPathTest, KeysAreLeftOutOfText) {
+    const std::string shown = "<key>";
+    const auto path = path_with(cipher);
+    const auto hidden = path_with(cipher, shown);
+    const std::string with_iv = "AES256-CBC-IV:000102030405060708090a0b0c0d0e0f";
+
+    EXPECT_EQ(PartPath::without_keys("/data/" + path), "/data/" + hidden);
+    EXPECT_EQ(PartPath::without_keys("/data/" + path + "/a/film.mp4"),
+              "/data/" + hidden + "/a/film.mp4");
+    EXPECT_EQ(PartPath::without_keys(path + "?a=1"), hidden + "?a=1");
+    EXPECT_EQ(PartPath::without_keys(path + " and " + path + "/"), hidden + " and " + hidden + "/");
+    EXPECT_EQ(PartPath::without_keys(path_with(with_iv) + "/film.mp4"),
+              path_with(with_iv, shown) + "/film.mp4");
+}
+
+// A path written wrong may still have a key that reads what it names.
+TEST(PartPathTest, KeysOfPathsNotReadAreLeftOutOfText) {
+    for (const std::string_view named : {"aes256-cbc", "AES256-CBC-IV:", "AES256-CBC-iv:00"}) {
+        EXPECT_EQ(PartPath::without_keys(path_with(named)), path_with(named, "<key>"));
+    }
+
+    EXPECT_EQ(PartPath::without_keys(path_with(cipher, part_key.substr(1))),
+              path_with(cipher, "<key>"));
+    EXPECT_EQ(PartPath::without_keys(path_with("AES256-CBC/AES256-CBC")),
+              path_with("AES256-CBC/<key>", "<key>"));
+}
+
+TEST(PartPathTest, TextWithNoKeyIsUnchanged) {
+    for (const std::string_view text : {
+             "",
+             "/data/seek",
+             "/data/sha256/aa/docs/film.mp4",
+             "/data/sha256/aa/AES256-CBC",
+             "/data/sha256/aa/AES256-CBC/",
+             "/data/sha256/aa/AES256-CBC//film.mp4",
+             "/data/sha256/aa/AES256-CBC-IV:00",
+             "/data/sha256/aa/AES256-CBCX/film.mp4",
+         }) {
+        EXPECT_EQ(PartPath::without_keys(text), text);
+    }
+}

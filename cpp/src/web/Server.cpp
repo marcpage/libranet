@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "ConnectionInfo.hpp"
+#include "bundle/PartPath.hpp"
 #include "http/Headers.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
@@ -35,6 +36,7 @@
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
+using bundle::PartPath;
 using http::Headers;
 using http::Problem;
 using http::Request;
@@ -375,8 +377,9 @@ void log_answer(const Received& received, const Response& response, const ReadBo
     const auto bytes = body_size(response, read_body);
 
     if (received.line_read) {
-        lInfo << "Answered" << received.request.method() << received.request.uri() << "from"
-              << from << status << bytes << "bytes";
+        lInfo << "Answered" << received.request.method()
+              << PartPath::without_keys(received.request.uri()) << "from" << from << status
+              << bytes << "bytes";
     } else {
         lInfo << "Answered a request from" << from << status << bytes << "bytes";
     }
@@ -409,8 +412,8 @@ void respond(const Server::RequestHandler& handler, const Request& request, Resp
     try {
         handler(request, response, connection);
     } catch (const exception& error) {
-        lErr << "Could not answer" << request.method() << request.uri() << "from"
-             << connection.remote_address().to_string() + ":" << error.what();
+        lErr << "Could not answer" << request.method() << PartPath::without_keys(request.uri())
+             << "from" << connection.remote_address().to_string() + ":" << error.what();
         response = Response();
         (void)connection.take_body();
         Problem(ResponseCode::Status::InternalServerError, "The request could not be answered.")
