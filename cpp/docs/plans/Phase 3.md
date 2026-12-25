@@ -162,7 +162,7 @@ While the node fetches what it lacks, the answer is `503` with
 body. Every answer carries `Content-Security-Policy: sandbox` and
 `X-Content-Type-Options: nosniff`.
 
-### 1.1 `bundle::EntryPath` ⚡
+### 1.1 `bundle::EntryPath` ✅
 
 **Class implementation.** A path within a directory bundle
 ([Bundle Specification §3](../../../docs/specs/BundleSpecification.md#3-raw-directory-bundle)):
@@ -173,7 +173,7 @@ fuzzer.
 **Issue:** not yet created. **Depends on:** nothing. **Python:**
 `bundle/shapes.py`.
 
-### 1.2 `bundle::Bundle`
+### 1.2 `bundle::Bundle` ✅
 
 **Class implementation.** A bundle read from its JSON
 ([§2](../../../docs/specs/BundleSpecification.md#2-raw-file-bundle),
@@ -190,10 +190,10 @@ are not JSON and end in a `PW-` descriptor as password-protected
 ([§6.5](../../../docs/specs/BundleSpecification.md#65-decoding-read-path)).
 It comes with a fuzzer.
 
-**Issue:** not yet created. **Depends on:** 1.1 ⚡. **Python:** Phase 1
+**Issue:** not yet created. **Depends on:** 1.1 ✅. **Python:** Phase 1
 Step 13, Phase 3 Step 64; `bundle/parsing.py`, `bundle/shapes.py`.
 
-### 1.3 `bundle::Layers`
+### 1.3 `bundle::Layers` ✅
 
 **Class implementation.** A directory bundle's entries with its extensions
 resolved
@@ -204,10 +204,10 @@ extension already met is passed over, no more than 1024 are read, and each
 must be a directory bundle. Every extension the store lacks is named at
 once, so that all are asked for together.
 
-**Issue:** not yet created. **Depends on:** 1.2. **Python:** Phase 1
+**Issue:** not yet created. **Depends on:** 1.2 ✅. **Python:** Phase 1
 Step 13; `bundle/extensions.py`.
 
-### 1.4 `bundle::Reader`
+### 1.4 `bundle::Reader` ✅
 
 **Class implementation.** A bundle by its id, from `storage::Manager`: its
 content as stored or decompressed, within
@@ -215,10 +215,10 @@ content as stored or decompressed, within
 resolved (1.3). It names what the store lacks, the bundle or an extension.
 The last `storage.max_cached_bundles` resolved are kept in memory.
 
-**Issue:** not yet created. **Depends on:** 1.3. **Python:**
+**Issue:** not yet created. **Depends on:** 1.3 ✅. **Python:**
 `bundle/loading.py`; the cache in `unbundler/module.py`.
 
-### 1.5 `http::Response` carries a body read as it is sent ⚡
+### 1.5 `http::Response` carries a body read as it is sent ✅
 
 **Class modification.** A body is a string, and `web::Server` sends the
 answer whole. A body may instead be read from an `io::IReader` as it is
@@ -231,7 +231,7 @@ alone, with no `Content-Digest`
 **Issue:** not yet created. **Depends on:** nothing. **Python:** Phase 3
 Step 65.
 
-### 1.6 `storage::Arrivals` ⚡
+### 1.6 `storage::Arrivals` ✅
 
 **Class implementation.** Hears each `data.stored` on a channel of its own,
 and wakes each request waiting for that id. A request waits until a
@@ -240,7 +240,7 @@ deadline it gives, and is let go at once as the node stops.
 **Issue:** not yet created. **Depends on:** nothing. **Python:** Phase 3
 Step 65; `ContentWait` in `webserver/file_stream.py`.
 
-### 1.7 `bundle::FileReader`
+### 1.7 `bundle::FileReader` ✅
 
 **Class implementation.** A file's bytes, from one byte to another, read
 from its parts as an `io::IReader`. It finds the part holding the first byte
@@ -254,10 +254,10 @@ lacks (1.6) until the deadline it is given, and then fails. Reading the whole
 file, it holds back the last part until the file's SHA-256 matches its
 `metadata`.
 
-**Issue:** not yet created. **Depends on:** 1.2, 1.6 ⚡. **Python:** Phase 3
+**Issue:** not yet created. **Depends on:** 1.2 ✅, 1.6 ✅. **Python:** Phase 3
 Step 65; `webserver/file_stream.py`.
 
-### 1.8 `http::MediaTypes` ⚡
+### 1.8 `http::MediaTypes` ✅
 
 **Class implementation.** The media type of a file by its name's
 extension, from a table of the node's own
@@ -270,7 +270,7 @@ such as `.tar.gz`, is `application/octet-stream`. A file's own
 **Issue:** not yet created. **Depends on:** nothing. **Python:**
 `content_type_for` in `webserver/bundle_paths.py`.
 
-### 1.9 `api::BundleReadHandler`
+### 1.9 `api::BundleReadHandler` ✅
 
 **Class implementation.** `GET` and `HEAD` of
 `/data/{algorithm}/{hash}/{path}`
@@ -290,7 +290,7 @@ and one below `400`
 `Cache-Control: public, max-age=31536000, immutable`. `api::DataHandler`
 hands it any path that goes on past the id, and `api::Service` serves it.
 
-**Issue:** not yet created. **Depends on:** 1.4, 1.5 ⚡, 1.7, 1.8 ⚡.
+**Issue:** not yet created. **Depends on:** 1.4 ✅, 1.5 ✅, 1.7 ✅, 1.8 ✅.
 **Python:** Phase 3 Step 71; `webserver/bundle_reads.py`.
 
 ## Step 2 — Seeking in a File
@@ -304,7 +304,7 @@ bundle records no `sizes` is sent whole, with `Accept-Ranges: none`. In a
 browser, the file plays from that path, and seeking to its middle plays from
 there.
 
-### 2.1 `http::ByteRange` ⚡
+### 2.1 `http::ByteRange` ✅
 
 **Class implementation.** The one range a `Range` header asks for
 ([HTTP API §19](../../../docs/specs/HttpApi.md#19-range-requests)), in bytes,
@@ -315,7 +315,7 @@ unit, or anything it cannot read is ignored. It comes with a fuzzer.
 **Issue:** not yet created. **Depends on:** nothing. **Python:** Phase 3
 Step 66; `webserver/byte_range.py`.
 
-### 2.2 `api::BundleReadHandler` answers a range
+### 2.2 `api::BundleReadHandler` answers a range ✅
 
 **Class modification.** A `GET` with a range (2.1), of a file that records
 its `sizes`, is `206`, with `Content-Range` and only those bytes, read from
@@ -324,7 +324,7 @@ with `Content-Range: bytes */{size}`. An `If-Range` that is not the file's
 `ETag`, exactly, sends the whole file. A file with no `sizes` is sent whole,
 with `Accept-Ranges: none`.
 
-**Issue:** not yet created. **Depends on:** 1.9, 2.1 ⚡. **Python:** Phase 3
+**Issue:** not yet created. **Depends on:** 1.9 ✅, 2.1 ✅. **Python:** Phase 3
 Step 66.
 
 ## Step 3 — The Applications It Ships, at Their Paths
@@ -338,7 +338,7 @@ A Python node connected to the C++ node reads that bundle from it, and a
 Python node of the same version names the same ids in its
 `/data/applications`.
 
-### 3.1 `types::Json` writes ASCII only ⚡
+### 3.1 `types::Json` writes ASCII only ✅
 
 **Class modification.** It writes a character beyond ASCII as it is. It may
 instead write each as a `\u` escape, in lowercase hex, and one beyond U+FFFF
@@ -348,7 +348,7 @@ is the same bytes.
 **Issue:** not yet created. **Depends on:** nothing. **Python:**
 `bundle/serialization.py`.
 
-### 3.2 `bundle::Builder`
+### 3.2 `bundle::Builder` ✅
 
 **Class implementation.** Builds a directory bundle from files given by
 path and bytes, as the Python node builds those it ships (§2), and puts the
@@ -356,10 +356,10 @@ bundle and its parts in a store. A path a bundle cannot hold, or a hidden
 file's, is left out and named. [Phase 4](Phase%204.md) builds folders with
 it.
 
-**Issue:** not yet created. **Depends on:** 1.1 ⚡, 1.2, 3.1 ⚡. **Python:**
+**Issue:** not yet created. **Depends on:** 1.1 ✅, 1.2 ✅, 3.1 ✅. **Python:**
 Phase 1 Step 37; `bundle/building.py`, `applications/packaged.py`.
 
-### 3.3 `storage::MemorySource` ⚡
+### 3.3 `storage::MemorySource` ✅
 
 **Class implementation.** An `IDataSource` held in memory, that is put to as
 it is made and only read after. `storage::Manager` reads it after `cas/`,
@@ -368,7 +368,7 @@ and searches reach it. Eviction never sees it.
 **Issue:** not yet created. **Depends on:** nothing. **Python:** Phase 1
 Step 34; `cas/layered.py`.
 
-### 3.4 `app::Shipped`
+### 3.4 `app::Shipped` ✅
 
 **Class implementation.** The applications the node ships, built into it:
 the build turns every file under
@@ -379,10 +379,10 @@ served at: `/` for `root`, then `config`, `movie`, `tv`, `music`, `photos`,
 `directory`, `mail`, `nodes`, and `karma`. `chaos` is built, and named by
 no name, since its name is reserved.
 
-**Issue:** not yet created. **Depends on:** 3.2, 3.3 ⚡. **Python:** Phase 1
+**Issue:** not yet created. **Depends on:** 3.2 ✅, 3.3 ✅. **Python:** Phase 1
 Steps 37 and 39; `applications/packaged.py`.
 
-### 3.5 `app::Registry`
+### 3.5 `app::Registry` ✅
 
 **Class implementation.** The names the node serves applications at, each
 with its bundle and whether it is trusted
@@ -394,10 +394,10 @@ is the path's first segment, with the path within it, or the root
 application's, with the whole path. A path beneath a reserved name is no
 application's.
 
-**Issue:** not yet created. **Depends on:** 3.4. **Python:** Phase 1
+**Issue:** not yet created. **Depends on:** 3.4 ✅. **Python:** Phase 1
 Step 35; `webserver/app_registry.py`.
 
-### 3.6 `app::Handler`
+### 3.6 `app::Handler` ⚡
 
 **Class implementation.** Serves an application's files
 ([HTTP API §13](../../../docs/specs/HttpApi.md#13-web-application-routing),
@@ -412,7 +412,7 @@ node cannot read is `500` `unusable-bundle`. A file is sent as
 `api::BundleReadHandler` sends one (1.9, 2.2), with its range, `ETag`, and
 `Accept-Ranges`, and `503` `content-unavailable` when it waits too long.
 
-**Issue:** not yet created. **Depends on:** 2.2, 3.5. **Python:** Phase 1
+**Issue:** not yet created. **Depends on:** 2.2 ✅, 3.5 ✅. **Python:** Phase 1
 Step 14, Phase 3 Step 65; `webserver/app_handler.py`,
 `webserver/bundle_paths.py`.
 
@@ -425,7 +425,7 @@ outside the reserved names, behind `api::SignatureGuard` as each of its
 handlers is. `node::Node` reads `network.app_wait_seconds`,
 `network.read_ahead_parts`, and `storage.max_cached_bundles`.
 
-**Issue:** not yet created. **Depends on:** 3.6. **Python:** Phase 1
+**Issue:** not yet created. **Depends on:** 3.6 ⚡. **Python:** Phase 1
 Step 37.
 
 ## Step 4 — What the Pages Ask of the Node
@@ -438,7 +438,7 @@ node's machine. From another machine, it says the browser is not.
 `{"applications": {…}, "trusted": […]}`. Without `-e`, or with
 `-e http://attacker.example/`, each is `403`.
 
-### 4.1 `web::RefererPage` ⚡
+### 4.1 `web::RefererPage` ✅
 
 **Refactoring.** `config::Guard` reads the page a `Referer` names, at the
 host and port the `Host` header names, whatever its scheme, in helpers of
@@ -449,7 +449,7 @@ the main port's handlers can use it too
 **Issue:** not yet created. **Depends on:** nothing. **Python:**
 `RefererPage` in `webserver/own_pages.py`.
 
-### 4.2 `web::ConnectionInfo` says whether its client is local ⚡
+### 4.2 `web::ConnectionInfo` says whether its client is local ✅
 
 **Class modification.** `config::Guard` tells a client on the node's
 machine, one connecting from a loopback address, IPv4-mapped forms
@@ -460,7 +460,7 @@ included, or from the address it reached, in a helper of its own.
 **Issue:** not yet created. **Depends on:** nothing. **Python:** Phase 3
 Step 68; `protocol/client_origin.py`.
 
-### 4.3 `app::OwnPages`
+### 4.3 `app::OwnPages` ✅
 
 **Class implementation.** Which application's page a request came from,
 as its `Referer` names it (4.1)
@@ -471,10 +471,10 @@ refused: no page of the node's, a page of another application than the one
 asked for, or one of an application that is not trusted. A page beneath
 `/config` is no application's.
 
-**Issue:** not yet created. **Depends on:** 3.5, 4.1 ⚡. **Python:** Phase 3
+**Issue:** not yet created. **Depends on:** 3.5 ✅, 4.1 ✅. **Python:** Phase 3
 Step 74; `OwnPages` in `webserver/own_pages.py`.
 
-### 4.4 `api::ClientHandler`
+### 4.4 `api::ClientHandler` ⚡
 
 **Class implementation.** `GET /data/client` is `{"local": true}` for a
 client on the node's machine (4.2), and `{"local": false}` for any other,
@@ -482,10 +482,10 @@ asked from one of the node's pages (4.3), and `403` otherwise
 ([§2.4](../../../docs/specs/HttpApi.md#24-local-clients)). `api::Service`
 serves it.
 
-**Issue:** not yet created. **Depends on:** 4.2 ⚡, 4.3. **Python:** Phase 3
+**Issue:** not yet created. **Depends on:** 4.2 ✅, 4.3 ✅. **Python:** Phase 3
 Step 68; `client_handler` in `webserver/local_only.py`.
 
-### 4.5 `api::ApplicationsHandler`
+### 4.5 `api::ApplicationsHandler` ⚡
 
 **Class implementation.** `GET /data/applications` is the names the node
 serves applications at, each with its bundle, and those trusted
@@ -493,7 +493,7 @@ serves applications at, each with its bundle, and those trusted
 from one of the node's pages (4.3), and `403` otherwise. `api::Service`
 serves it.
 
-**Issue:** not yet created. **Depends on:** 3.5, 4.3. **Python:** Phase 3
+**Issue:** not yet created. **Depends on:** 3.5 ✅, 4.3 ✅. **Python:** Phase 3
 Step 73; `ApplicationListHandler` in `webserver/config_handlers.py`.
 
 ## Step 5 — An Application's Store, and a Movie From the Network
@@ -513,7 +513,7 @@ or with `-e http://127.0.0.1:8080/tv/`, is `403`. With an `If-Match` the
 value's `ETag` no longer matches, it is `412`, and sent as `text/plain`,
 `415`.
 
-### 5.1 `app::Store` ⚡
+### 5.1 `app::Store` ✅
 
 **Class implementation.** Each application's store: the JSON values it
 keeps on this node, by keys of its choosing
@@ -529,7 +529,7 @@ it cannot read is an error, and is never saved over.
 **Issue:** not yet created. **Depends on:** nothing. **Python:** Phase 3
 Step 70; `ApplicationStore` in `webserver/app_store.py`.
 
-### 5.2 `api::StoreHandler`
+### 5.2 `api::StoreHandler` ⚡
 
 **Class implementation.** `GET /data/store/{application}` is each value an
 application keeps, and `GET`, `PUT`, and `DELETE` of
@@ -547,7 +547,7 @@ each answer, but without asking for a signature, as `api::SignatureGuard`
 asks of every `PUT`, since a browser sends none. `node::Node` reads
 `storage.max_application_store_bytes` for it.
 
-**Issue:** not yet created. **Depends on:** 4.2 ⚡, 4.3, 5.1 ⚡. **Python:**
+**Issue:** not yet created. **Depends on:** 4.2 ✅, 4.3 ✅, 5.1 ✅. **Python:**
 Phase 3 Steps 70 and 74; `webserver/app_store.py`.
 
 ## Step 6 — `/config` From Its Bundle
@@ -585,7 +585,7 @@ its import answered. The tests
 open bundles the Python node signed and protected, kept as known-answer
 bytes.
 
-### 7.1 `unicode::Nfc` ⚡
+### 7.1 `unicode::Nfc` ✅
 
 **Class implementation.** Text in Unicode Normalization Form C, as a
 password and a username are taken
@@ -596,7 +596,7 @@ dependency, on Linux. Text that is not UTF-8 is refused.
 **Issue:** not yet created. **Depends on:** nothing. **Python:**
 `unicodedata.normalize` in `bundle/protection.py`.
 
-### 7.2 `crypto::IPasswordHasher` derives a key ⚡
+### 7.2 `crypto::IPasswordHasher` derives a key ✅
 
 **Class modification.** It only hashes a password to a PHC string and
 checks one. It also derives a key of a given length from a password and a
@@ -607,7 +607,7 @@ passes, 64 MiB, 4 lanes, and 32 bytes.
 **Issue:** not yet created. **Depends on:** nothing. **Python:**
 `PasswordKey` in `bundle/protection.py`.
 
-### 7.3 `bundle::PartPath` ⚡
+### 7.3 `bundle::PartPath` ✅
 
 **Class implementation.** A part named with its key
 ([§7](../../../docs/specs/BundleSpecification.md#7-per-entry-cas-encryption)):
@@ -620,7 +620,7 @@ a fuzzer.
 **Issue:** not yet created. **Depends on:** nothing. **Python:**
 `PartPath` in `bundle/parts.py`.
 
-### 7.4 `bundle::Protection`
+### 7.4 `bundle::Protection` ✅
 
 **Class implementation.** A password-protected bundle opened
 ([§6.5](../../../docs/specs/BundleSpecification.md#65-decoding-read-path)):
@@ -633,10 +633,10 @@ know, or a password that does not open it, is refused. Its tests open
 bundles the Python node protected, one with a username beyond ASCII. It
 comes with a fuzzer.
 
-**Issue:** not yet created. **Depends on:** 7.1 ⚡, 7.2 ⚡. **Python:**
+**Issue:** not yet created. **Depends on:** 7.1 ✅, 7.2 ✅. **Python:**
 `bundle/protection.py`, `bundle/encryption.py`.
 
-### 7.5 `bundle::SignedBundle`
+### 7.5 `bundle::SignedBundle` ✅
 
 **Class implementation.** A signed bundle checked
 ([§5](../../../docs/specs/BundleSpecification.md#5-signed-bundle)): the
@@ -648,16 +648,16 @@ the `contents`. Nothing in its `contents` is used until both check. Its
 tests check bundles the Python node signed, as a person and as a node. It
 comes with a fuzzer.
 
-**Issue:** not yet created. **Depends on:** 1.2. **Python:** Phase 4
+**Issue:** not yet created. **Depends on:** 1.2 ✅. **Python:** Phase 4
 Step 80; `bundle/signing.py`.
 
-### 7.6 `bundle::Reader` and `bundle::FileReader` read what is encrypted
+### 7.6 `bundle::Reader` and `bundle::FileReader` read what is encrypted ⚡
 
 **Class modification.** A bundle, an extension, or a part may be named with
 its key (7.3), and is read through it. A password-protected bundle is opened
 given the username and password (7.4).
 
-**Issue:** not yet created. **Depends on:** 1.4, 1.7, 7.3 ⚡, 7.4.
+**Issue:** not yet created. **Depends on:** 1.4 ✅, 1.7 ✅, 7.3 ✅, 7.4 ✅.
 **Python:** `bundle/loading.py`, `webserver/file_stream.py`.
 
 ### 7.7 `api::BundleReadHandler` reads into an encrypted bundle
@@ -667,10 +667,10 @@ given the username and password (7.4).
 key (7.6), as it answers the plain form
 ([HTTP API §12.1](../../../docs/specs/HttpApi.md#121-reading-into-a-bundle)).
 
-**Issue:** not yet created. **Depends on:** 2.2, 7.6. **Python:** Phase 3
+**Issue:** not yet created. **Depends on:** 2.2 ✅, 7.6 ⚡. **Python:** Phase 3
 Step 71; `webserver/bundle_reads.py`.
 
-### 7.8 `api::SignedHandler`
+### 7.8 `api::SignedHandler` ✅
 
 **Class implementation.** `GET /data/signed/{algorithm}/{hash}`, for any
 client
@@ -685,7 +685,7 @@ check, or whose signer is no key it takes, `400`
 `invalid-bundle-signature`. `POST /data/signed` comes with people in
 [Phase 6](Phase%206.md). `api::Service` serves it.
 
-**Issue:** not yet created. **Depends on:** 7.5. **Python:** Phase 4
+**Issue:** not yet created. **Depends on:** 7.5 ✅. **Python:** Phase 4
 Step 80; `webserver/signed_handlers.py`.
 
 ---
