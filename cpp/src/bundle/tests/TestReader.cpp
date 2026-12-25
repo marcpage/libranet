@@ -356,6 +356,15 @@ TEST(ReaderTest, ExtensionUnderACipherTheNodeLacksIsRefusedWithoutItsKey) {
     EXPECT_FALSE(contains(reason, key));
 }
 
+TEST(ReaderTest, BundleIsStoredAsItsIdentifierWhetherOrNotItIsEncrypted) {
+    const MemorySource store;
+    const auto plain = put(store, file_json);
+    const auto path = put_encrypted(store, file_json);
+
+    EXPECT_EQ(Reader::identifier_of(plain).to_string(), plain.to_string());
+    EXPECT_EQ(Reader::identifier_of(path).to_string(), path.identifier().to_string());
+}
+
 TEST(ReaderTest, EncryptedBundleIsReadWithItsKey) {
     const auto store = std::make_shared<MemorySource>();
     Reader reader(store, {});

@@ -148,6 +148,27 @@ TEST(PartPathTest, HexIsReadInEitherCase) {
     EXPECT_EQ(path.to_string(), vector_path);
 }
 
+// Whether or not the IV it names can be read, so that a path meant to name
+// one is refused, rather than taken for another.
+TEST(PartPathTest, CipherIsToldFromOtherSegments) {
+    EXPECT_TRUE(PartPath::is_cipher(cipher));
+    EXPECT_TRUE(PartPath::is_cipher("AES256-CBC-IV:000102030405060708090a0b0c0d0e0f"));
+    EXPECT_TRUE(PartPath::is_cipher("AES256-CBC-IV:00"));
+
+    for (const std::string_view segment : {
+             "",
+             "AES256",
+             "AES256-CBCX",
+             "AES256-CBC-",
+             "AES256-CBC-iv:00",
+             "aes256-cbc",
+             "DES-CBC",
+             "/AES256-CBC",
+         }) {
+        EXPECT_FALSE(PartPath::is_cipher(segment)) << segment;
+    }
+}
+
 TEST(PartPathTest, OtherNumbersOfSegmentsAreRefused) {
     const std::string reason = "algorithm, hash, cipher, and key";
     const auto path = path_with(cipher);
