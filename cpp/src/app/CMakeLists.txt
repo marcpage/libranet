@@ -18,6 +18,7 @@ endforeach()
 configure_file(ShippedFiles.cpp.in ShippedFiles.cpp @ONLY)
 
 add_library(libranet_app STATIC
+    OwnPages.cpp
     Registry.cpp
     Shipped.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/ShippedFiles.cpp
@@ -28,16 +29,19 @@ target_include_directories(libranet_app PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(libranet_app
     PUBLIC
         libranet::crypto
+        libranet::http
         libranet::io
         libranet::storage
         libranet::types
         Threads::Threads
     PRIVATE
         libranet::bundle
+        libranet::web
 )
 
 if(BUILD_TESTING)
     add_executable(app_tests
+        tests/TestOwnPages.cpp
         tests/TestRegistry.cpp
         tests/TestShipped.cpp
         tests/TestStore.cpp
