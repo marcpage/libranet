@@ -1,6 +1,7 @@
 #include "Service.hpp"
 
 #include <exception>
+#include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -12,6 +13,8 @@
 #include "NodesHandler.hpp"
 #include "SeekHandler.hpp"
 #include "SignatureGuard.hpp"
+#include "app/OwnPages.hpp"
+#include "app/Registry.hpp"
 #include "bundle/FileReader.hpp"
 #include "bundle/Reader.hpp"
 #include "http/Headers.hpp"
@@ -42,6 +45,8 @@
 using api::NodesHandler;
 using api::SeekHandler;
 using api::Service;
+using app::OwnPages;
+using app::Registry;
 using bundle::FileReader;
 using bundle::Reader;
 using http::Headers;
@@ -66,6 +71,7 @@ using std::string_view;
 using std::thread;
 using std::to_string;
 using std::vector;
+using std::filesystem::path;
 using storage::HashPrefix;
 using storage::IDataSource;
 using storage::SearchAnswered;
@@ -79,6 +85,7 @@ using types::nodes_path;
 using types::search_path_prefix;
 using types::seek_path;
 using types::signed_path_prefix;
+using types::store_path_prefix;
 using web::ConnectionInfo;
 using web::Server;
 using web::SiteChecks;
@@ -262,7 +269,8 @@ void serve(Server& server) {
 namespace api {
 
 Service::Service(const Address& address, const IDataSource::Ptr& store,
-                 const NodeIdentity& identity, Settings settings)
+                 const NodeIdentity& identity, const Registry& registry, const path& data_dir,
+                 Settings settings)
     : m_bundle_read_handler(store, m_arrivals, bundle_limits_of(settings), parts_of(settings))
     , m_data_handler(store, settings.content_bytes, settings.retry_after,
                      std::move(settings.is_held_off), settings.object_bytes,
@@ -274,8 +282,9 @@ Service::Service(const Address& address, const IDataSource::Ptr& store,
     , m_answers(answers_of(store, settings))
     , m_search_handler(m_answers, settings.list_bytes)
     , m_signed_handler(store, settings.content_bytes, settings.retry_after)
-    , m_applications(std::move(settings.applications))
-    , m_applications_handler(m_applications)
+    , m_applications_handler(registry)
+    , m_application_store(data_dir, settings.application_store_bytes)
+    , m_store_handler(m_application_store, OwnPages(registry), std::move(settings.hosts))
     , m_guard(MessageVerifier(make_shared<KnownKeys>(store), settings.window),
               MessageSigner(identity), settings.provisional_trust_attempts)
     , m_signer(identity)
@@ -318,6 +327,14 @@ Service::Service(const Address& address, const IDataSource::Ptr& store,
                      [this](const Request& request, Response& response,
                             ConnectionInfo& connection) {
         m_applications_handler(request, response, connection);
+    });
+    // Not behind m_guard, which asks a signature of every PUT, and a browser
+    // sends none.
+    m_server.register_handler(store_path_prefix,
+                              [this](const Request& request, Response& response,
+                                     ConnectionInfo& connection) {
+        m_store_handler(request, response, connection);
+        sign_answer(m_signer, request, response);
     });
     // Not behind m_guard: anything beneath /config is answered so, whatever
     // signature it carries, or none.

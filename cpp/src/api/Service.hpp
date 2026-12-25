@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <thread>
@@ -16,8 +17,9 @@
 #include "SeekHandler.hpp"
 #include "SignatureGuard.hpp"
 #include "SignedHandler.hpp"
+#include "StoreHandler.hpp"
 #include "app/Registry.hpp"
-#include "app/Shipped.hpp"
+#include "app/Store.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
 #include "identity/NodeIdentity.hpp"
@@ -63,14 +65,19 @@ public:
         std::size_t object_bytes = DataHandler::max_body_bytes;
         // The lists served are each sent in fewer bytes.
         std::size_t served_list_bytes = protocol::NodeList::max_size;
-        // The applications the node serves: none, until it is given them.
-        app::Registry applications{app::Shipped::BundlesByName{}};
+        // storage.max_application_store_bytes
+        std::size_t application_store_bytes = 1 * types::Megabyte;
+        // Those a page may change its application's store at, besides this
+        // machine's name and the address reached (network.config_hosts).
+        std::vector<std::string> hosts;
     };
 
-    // identity must outlive this. Throws std::invalid_argument for a setting
-    // it cannot use, and std::system_error when it cannot listen at address.
+    // identity and registry must outlive this. Applications' stores are kept
+    // in data_dir. Throws std::invalid_argument for a setting it cannot use,
+    // and std::system_error when it cannot listen at address.
     Service(const net::Address& address, const storage::IDataSource::Ptr& store,
-            const identity::NodeIdentity& identity, Settings settings);
+            const identity::NodeIdentity& identity, const app::Registry& registry,
+            const std::filesystem::path& data_dir, Settings settings);
     // Ends every connection, and waits for its threads.
     ~Service();
 
@@ -99,10 +106,12 @@ private:
     std::shared_ptr<storage::SearchAnswers> m_answers;
     SearchHandler m_search_handler;
     SignedHandler m_signed_handler;
-    app::Registry m_applications;
     ApplicationsHandler m_applications_handler;
+    app::Store m_application_store;
+    StoreHandler m_store_handler;
     SignatureGuard m_guard;
-    // For what is answered beneath /config, which m_guard is not in front of.
+    // For what m_guard is not in front of: applications' stores, and what is
+    // answered beneath /config.
     identity::MessageSigner m_signer;
     std::atomic<net::Address::Port> m_config_port{0}; // 0 until set_config_port()
     web::Server m_server;
