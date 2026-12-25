@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "api/Service.hpp"
+#include "app/Registry.hpp"
 #include "identity/NodeIdentity.hpp"
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
@@ -33,6 +34,7 @@
 #include "types/Converter.hpp"
 
 using api::Service;
+using app::Registry;
 using identity::NodeIdentity;
 using logger::ILogOutput;
 using logger::Logger;
@@ -99,6 +101,13 @@ Identifier near_hello_id() {
 // Content the store does not hold, far from hello.
 Identifier unheld_id() {
     return {"sha256", std::string(hash_digits, 'f')};
+}
+
+// The applications whose pages the service answers.
+const Registry& registry() {
+    static const Registry applications({{"movie", hello_id()}});
+
+    return applications;
 }
 
 // A request for target, by method, unsigned, with body, on a connection
@@ -228,7 +237,8 @@ protected:
         Logger::remove_all_outputs();
         Logger::add_output(std::make_unique<LockedOutput>(m_kept));
         m_store->put(hello_id(), Converter::bytes_of(fixtures::hello));
-        m_service = std::make_unique<Service>(loopback(), m_store, m_identity, Settings{});
+        m_service = std::make_unique<Service>(loopback(), m_store, m_identity, registry(),
+                                              Settings{});
     }
 
     void TearDown() override {
@@ -388,6 +398,31 @@ TEST_F(ServiceTest, ChecksSignedContentTheStoreHolds) {
     EXPECT_NE(std::string::npos, body_of(answer).find("unusable-bundle")) << answer;
 }
 
+// The tests' connections come from the loopback address (HttpApi §2.4).
+TEST_F(ServiceTest, TellsAPageItsClientIsLocal) {
+    const auto answer = answer_to(
+        address(), request_with("GET", "/data/client",
+                                "Host: localhost:8080\r\n"
+                                "Referer: http://localhost:8080/movie/\r\n"));
+
+    EXPECT_TRUE(has_status(answer, "200 OK")) << answer;
+    EXPECT_TRUE(is_signed_by_node(answer)) << answer;
+    EXPECT_EQ(body_of(answer), R"({"local":true})");
+}
+
+TEST_F(ServiceTest, RefusesAndLogsAClientQuestionFromNoPage) {
+    Logger::reset_levels(Logger::Level::Warning);
+
+    const auto answer = answer_to(address(), get("/data/client"));
+
+    EXPECT_TRUE(has_status(answer, "403 Forbidden")) << answer;
+    EXPECT_TRUE(is_signed_by_node(answer)) << answer;
+    EXPECT_TRUE(logged("Refused GET /data/client from 127.0.0.1:")) << log_text();
+    EXPECT_TRUE(logged(": This is served only to this node's own pages: The request carries no "
+                       "Referer."))
+        << log_text();
+}
+
 // What a peer names for a search, as it answers one or names what it holds
 // that the seek list's search matches, is listed by a later search, best
 // first (HttpApi §6, §10.7.2).
@@ -420,7 +455,7 @@ TEST_F(ServiceTest, TellsClientsToRetryAfterItsSetting) {
 
     settings.retry_after = retry_after;
 
-    const Service looking(loopback(), store, identity, settings);
+    const Service looking(loopback(), store, identity, registry(), settings);
 
     for (const auto* const path : {"/data/", "/data/signed/"}) {
         const auto answer =
@@ -442,7 +477,7 @@ TEST_F(ServiceTest, RefusesBodiesLargerThanItsSetting) {
 
     settings.object_bytes = std::string_view(fixtures::hello).size() - 1;
 
-    const Service cramped(loopback(), store, identity, settings);
+    const Service cramped(loopback(), store, identity, registry(), settings);
     const auto refused = answer_to(cramped.local_address(), hello_put);
 
     EXPECT_TRUE(has_status(refused, "413 Payload Too Large")) << refused;
@@ -460,7 +495,7 @@ TEST_F(ServiceTest, AnswersNotFoundWhileTheSearchIsHeldOff) {
         return identifier.to_string() == unheld_id().to_string();
     };
 
-    const Service held_off(loopback(), store, identity, settings);
+    const Service held_off(loopback(), store, identity, registry(), settings);
     const auto answer = answer_to(held_off.local_address(),
                                   get("/data/" + unheld_id().to_string()));
 
@@ -677,7 +712,7 @@ TEST_F(ServiceTest, RefusesASearchCacheTtlOfZero) {
 
     settings.search_cache_ttl = Service::Milliseconds::zero();
 
-    EXPECT_THROW(const Service refused(loopback(), store, identity, settings),
+    EXPECT_THROW(const Service refused(loopback(), store, identity, registry(), settings),
                  std::invalid_argument);
 }
 
@@ -689,7 +724,7 @@ TEST_F(ServiceTest, RefusesTooFewProvisionalTrustAttempts) {
 
     settings.provisional_trust_attempts = 1;
 
-    EXPECT_THROW(const Service refused(loopback(), store, identity, settings),
+    EXPECT_THROW(const Service refused(loopback(), store, identity, registry(), settings),
                  std::invalid_argument);
 }
 
@@ -702,5 +737,6 @@ TEST_F(ServiceTest, RefusesAnAddressInUse) {
 
     (void)connect_when_listening(address());
 
-    EXPECT_THROW(const Service second(address(), store, identity, Settings{}), std::system_error);
+    EXPECT_THROW(const Service second(address(), store, identity, registry(), Settings{}),
+                 std::system_error);
 }

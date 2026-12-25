@@ -1,5 +1,6 @@
 add_library(libranet_api STATIC
     BundleReadHandler.cpp
+    ClientHandler.cpp
     DataHandler.cpp
     NodesHandler.cpp
     SearchHandler.cpp
@@ -11,6 +12,7 @@ add_library(libranet_api STATIC
 add_library(libranet::api ALIAS libranet_api)
 target_include_directories(libranet_api PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(libranet_api PUBLIC
+    libranet::app
     libranet::bundle
     libranet::http
     libranet::identity
@@ -28,6 +30,7 @@ target_link_libraries(libranet_api PUBLIC
 if(BUILD_TESTING)
     add_executable(api_tests
         tests/TestBundleReadHandler.cpp
+        tests/TestClientHandler.cpp
         tests/TestDataHandler.cpp
         tests/TestNodesHandler.cpp
         tests/TestSearchHandler.cpp

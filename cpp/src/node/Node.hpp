@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "api/Service.hpp"
+#include "app/Registry.hpp"
 #include "config/Service.hpp"
 #include "eviction/Evictor.hpp"
 #include "identity/NodeIdentity.hpp"
@@ -71,6 +72,7 @@ private:
     storage::Manager::Ptr m_store;
     identity::NodeIdentity m_identity;
     peer::Fetch m_fetch;
+    app::Registry m_registry;
 
     // Each made after those it uses.
     api::Service m_service;

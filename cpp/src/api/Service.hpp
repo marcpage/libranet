@@ -9,12 +9,14 @@
 #include <vector>
 
 #include "BundleReadHandler.hpp"
+#include "ClientHandler.hpp"
 #include "DataHandler.hpp"
 #include "NodesHandler.hpp"
 #include "SearchHandler.hpp"
 #include "SeekHandler.hpp"
 #include "SignatureGuard.hpp"
 #include "SignedHandler.hpp"
+#include "app/Registry.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
 #include "identity/NodeIdentity.hpp"
@@ -62,10 +64,12 @@ public:
         std::size_t served_list_bytes = protocol::NodeList::max_size;
     };
 
-    // identity must outlive this. Throws std::invalid_argument for a setting
-    // it cannot use, and std::system_error when it cannot listen at address.
+    // identity and registry must outlive this. Throws std::invalid_argument
+    // for a setting it cannot use, and std::system_error when it cannot listen
+    // at address.
     Service(const net::Address& address, const storage::IDataSource::Ptr& store,
-            const identity::NodeIdentity& identity, Settings settings);
+            const identity::NodeIdentity& identity, const app::Registry& registry,
+            Settings settings);
     // Ends every connection, and waits for its threads.
     ~Service();
 
@@ -94,6 +98,7 @@ private:
     std::shared_ptr<storage::SearchAnswers> m_answers;
     SearchHandler m_search_handler;
     SignedHandler m_signed_handler;
+    ClientHandler m_client_handler;
     SignatureGuard m_guard;
     // For what is answered beneath /config, which m_guard is not in front of.
     identity::MessageSigner m_signer;

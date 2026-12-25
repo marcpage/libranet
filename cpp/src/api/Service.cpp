@@ -12,6 +12,8 @@
 #include "NodesHandler.hpp"
 #include "SeekHandler.hpp"
 #include "SignatureGuard.hpp"
+#include "app/OwnPages.hpp"
+#include "app/Registry.hpp"
 #include "bundle/FileReader.hpp"
 #include "bundle/Reader.hpp"
 #include "http/Headers.hpp"
@@ -42,6 +44,8 @@
 using api::NodesHandler;
 using api::SeekHandler;
 using api::Service;
+using app::OwnPages;
+using app::Registry;
 using bundle::FileReader;
 using bundle::Reader;
 using http::Headers;
@@ -70,6 +74,7 @@ using storage::HashPrefix;
 using storage::IDataSource;
 using storage::SearchAnswered;
 using storage::SearchAnswers;
+using types::client_path;
 using types::config_api_path;
 using types::config_listen_host;
 using types::config_path;
@@ -261,7 +266,7 @@ void serve(Server& server) {
 namespace api {
 
 Service::Service(const Address& address, const IDataSource::Ptr& store,
-                 const NodeIdentity& identity, Settings settings)
+                 const NodeIdentity& identity, const Registry& registry, Settings settings)
     : m_bundle_read_handler(store, m_arrivals, bundle_limits_of(settings), parts_of(settings))
     , m_data_handler(store, settings.content_bytes, settings.retry_after,
                      std::move(settings.is_held_off), settings.object_bytes,
@@ -273,6 +278,7 @@ Service::Service(const Address& address, const IDataSource::Ptr& store,
     , m_answers(answers_of(store, settings))
     , m_search_handler(m_answers, settings.list_bytes)
     , m_signed_handler(store, settings.content_bytes, settings.retry_after)
+    , m_client_handler(OwnPages(registry))
     , m_guard(MessageVerifier(make_shared<KnownKeys>(store), settings.window),
               MessageSigner(identity), settings.provisional_trust_attempts)
     , m_signer(identity)
@@ -310,6 +316,11 @@ Service::Service(const Address& address, const IDataSource::Ptr& store,
                      [this](const Request& request, Response& response,
                             ConnectionInfo& connection) {
         m_signed_handler(request, response, connection);
+    });
+    register_guarded(m_server, m_guard, client_path,
+                     [this](const Request& request, Response& response,
+                            ConnectionInfo& connection) {
+        m_client_handler(request, response, connection);
     });
     // Not behind m_guard: anything beneath /config is answered so, whatever
     // signature it carries, or none.

@@ -24,6 +24,7 @@
 
 #include "api/DataHandler.hpp"
 #include "api/Service.hpp"
+#include "app/Shipped.hpp"
 #include "config/Service.hpp"
 #include "eviction/Evictor.hpp"
 #include "http/Url.hpp"
@@ -52,6 +53,7 @@
 
 using api::DataHandler;
 using api::Service;
+using app::Shipped;
 using eviction::Evictor;
 using http::Url;
 using identity::KnownKeys;
@@ -751,7 +753,9 @@ Node::Node(const SettingsFile& settings, const vector<string>& seeds)
     , m_store(lay_out(m_data_dir))
     , m_identity(m_data_dir / key_file_name, *m_store)
     , m_fetch(m_store, sessions_of(m_connections), m_settings.fetch)
-    , m_service(m_listen_address, m_store, m_identity, looking_with(m_settings.service, m_fetch))
+    , m_registry(Shipped().bundles())
+    , m_service(m_listen_address, m_store, m_identity, m_registry,
+                looking_with(m_settings.service, m_fetch))
     , m_connections(m_identity, m_service.own_endpoints(), m_store,
                     MessageVerifier(make_shared<KnownKeys>(m_store), m_settings.service.window),
                     m_settings.connections)
