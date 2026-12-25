@@ -7,6 +7,7 @@
 
 #include "api/Service.hpp"
 #include "app/Registry.hpp"
+#include "app/Shipped.hpp"
 #include "config/Service.hpp"
 #include "eviction/Evictor.hpp"
 #include "identity/NodeIdentity.hpp"
@@ -66,10 +67,15 @@ private:
     std::vector<std::string> m_config_hosts;
     PartSettings m_settings;
 
+    app::Shipped m_shipped;
+    // What the data directory holds: all that eviction counts, or may let go
+    // of.
+    storage::Manager::Ptr m_kept;
+
     // What the parts share. The fetch asks the connections for the peers,
     // though they are made after it, as only the seeker, made after them and
     // gone before them, uses it.
-    storage::Manager::Ptr m_store;
+    storage::Manager::Ptr m_store; // m_kept, then what the node ships
     identity::NodeIdentity m_identity;
     peer::Fetch m_fetch;
     app::Registry m_registry;
