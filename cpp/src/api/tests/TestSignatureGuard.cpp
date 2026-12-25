@@ -17,6 +17,7 @@
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
 #include "identity/NodeIdentity.hpp"
+#include "logger/Logger.hpp"
 #include "net/Address.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/tests/Fixtures.hpp"
@@ -31,6 +32,7 @@ using identity::KnownKeys;
 using identity::MessageSigner;
 using identity::MessageVerifier;
 using identity::NodeIdentity;
+using logger::Logger;
 using net::Address;
 using types::Converter;
 using types::Json;
@@ -117,6 +119,26 @@ std::string node_of(const ConnectionInfo& connection) {
 // The type of the problem a response describes.
 std::string problem_type(const Response& response) {
     return Json::parse(response.body()).at("type").string();
+}
+
+// What is logged, at Debug and above, as guarded answers request, a line after
+// another.
+std::string logged_answering(const Handler& guarded, const Request& request) {
+    const auto lines = std::make_shared<std::vector<std::string>>();
+    auto connection = new_connection();
+    std::string logged;
+
+    Logger::remove_all_outputs();
+    Logger::add_output(std::make_unique<fixtures::KeepingOutput>(lines));
+    Logger::reset_levels(Logger::Level::Debug);
+    (void)answer(guarded, request, connection);
+    Logger::remove_all_outputs();
+
+    for (const auto& line : *lines) {
+        logged += line;
+    }
+
+    return logged;
 }
 
 // Each test has a node, whose key its store holds, guarding a handler that
@@ -344,6 +366,25 @@ TEST_F(SignatureGuardTest, SignatureThatFailsClosesTheConnection) {
     EXPECT_FALSE(connection.node().has_value());
     EXPECT_TRUE(is_signed_by_node(response));
     EXPECT_EQ(served_count(), 0U);
+}
+
+// The key of a bundle stored encrypted, which its path carries (HttpApi §12.1),
+// is what keeps it unread.
+TEST_F(SignatureGuardTest, KeyInARefusedTargetIsNotLogged) {
+    const auto guard = new_guard();
+    const auto peer = new_peer("peer");
+    const auto bundle = std::string(hello_path) + "/AES256-CBC/";
+    const std::string key(64, 'b');
+    auto request = signed_by(peer, request_of("GET"));
+
+    obtain_key(peer);
+    request.set_uri(bundle + key + "/film.mp4");
+
+    const auto logged = logged_answering(guard->in_front_of(handler()), request);
+
+    EXPECT_NE(logged.find("Refused GET " + bundle + "<key>/film.mp4 from"), std::string::npos)
+        << logged;
+    EXPECT_EQ(logged.find(key), std::string::npos) << logged;
 }
 
 TEST_F(SignatureGuardTest, SignatureThatFailsWithoutKeyClosesTheConnection) {

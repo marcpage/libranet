@@ -30,6 +30,11 @@ public:
     // more than limit bytes.
     [[nodiscard]] Data open(const Data& ciphertext, std::size_t limit) const;
 
+    // text, such as a request's target, with "<key>" in place of the key of
+    // each path in it, for a log to show. A key is left out even where the rest
+    // of its path is not valid, or its cipher is in another case.
+    [[nodiscard]] static std::string without_keys(std::string_view text);
+
 private:
     storage::Identifier m_identifier;
     Data m_vector;

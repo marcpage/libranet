@@ -1154,6 +1154,21 @@ TEST_F(LoggedServerTest, AnswerToAPathWithNoHandlerIsLogged) {
                         ": 404, " + std::to_string(not_found.size()) + " bytes"}));
 }
 
+// The key of a bundle stored encrypted, which its path carries (HttpApi §12.1),
+// is what keeps it unread.
+TEST_F(LoggedServerTest, KeyInATargetIsNotLogged) {
+    const std::string bundle = "/data/sha256/aa/AES256-CBC/";
+    const std::string key(64, 'b');
+    server().register_handler("/data", throw_invalid_identifier);
+    start();
+
+    (void)ask(address(), get(bundle + key + "/film.mp4"));
+
+    EXPECT_TRUE(logged({"[ERR]", "Could not answer GET " + bundle + "<key>/film.mp4 from"}));
+    EXPECT_TRUE(logged({"[NFO]", "Answered GET " + bundle + "<key>/film.mp4 from"}));
+    EXPECT_FALSE(logged({key}));
+}
+
 // The answer to a HEAD is logged with the length sent, which is none.
 TEST_F(LoggedServerTest, AnswerToAHeadIsLoggedWithNoBody) {
     server().register_handler("/hello", answer_with("Hello"));

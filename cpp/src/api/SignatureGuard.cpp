@@ -8,6 +8,7 @@
 #include <string>
 #include <utility>
 
+#include "bundle/PartPath.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -19,6 +20,7 @@
 #include "web/ConnectionInfo.hpp"
 
 using api::SignatureGuard;
+using bundle::PartPath;
 using http::Problem;
 using http::Request;
 using http::Response;
@@ -128,7 +130,7 @@ bool SignatureGuard::_admits(const Request& request, Response& response,
     try {
         signer = m_verifier.verify(request);
     } catch (const invalid_argument& error) {
-        lDebug << "Refused" << request.method() << request.uri() << "from"
+        lDebug << "Refused" << request.method() << PartPath::without_keys(request.uri()) << "from"
                << connection.remote_address().to_string() + ":" << error.what();
         refuse(error.what(), response, connection);
         return false;

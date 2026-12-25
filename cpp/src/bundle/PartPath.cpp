@@ -44,6 +44,30 @@ constexpr size_t key_size = 32;
 // ciphertext (BundleSpecification §7.2).
 constexpr string_view key_algorithm = "sha256";
 
+// Where a key is in text, from start up to stop: the same, when there is none.
+struct KeyPlace {
+    size_t start = 0;
+    size_t stop = 0;
+};
+
+// Where the key is that follows a cipher's name, which ends at name_end in
+// text, in lower case, and any IV after it.
+KeyPlace key_place(const string& text, size_t name_end) {
+    const auto prefix = Converter::lower_case(vector_prefix);
+    const auto names_vector = 0 == text.compare(name_end, prefix.size(), prefix);
+    const auto cipher_end = names_vector ? text.find(separator, name_end) : name_end;
+
+    if (cipher_end >= text.size() || separator != text.at(cipher_end)) {
+        return {};
+    }
+
+    // The path a key ends may be followed by a query, or by more text.
+    constexpr string_view after_key = "/? \t\r\n";
+    const auto start = cipher_end + 1;
+
+    return {start, std::min(text.find_first_of(after_key, start), text.size())};
+}
+
 // Throws invalid_argument for text of any other number of segments.
 Segments split(string_view text) {
     if (std::count(text.begin(), text.end(), separator) != segment_count - 1) {
@@ -163,6 +187,30 @@ PartPath::Data PartPath::open(const Data& ciphertext, size_t limit) const {
     }
 
     return *std::move(content);
+}
+
+string PartPath::without_keys(string_view text) {
+    const auto lower_text = Converter::lower_case(text);
+    const auto name = separator + Converter::lower_case(cipher_name);
+    auto found = lower_text.find(name);
+    string shown;
+    size_t shown_size = 0; // How much of text is shown so far
+
+    while (string::npos != found) {
+        const auto name_end = found + name.size();
+        const auto key = key_place(lower_text, name_end);
+
+        if (key.start != key.stop) {
+            shown += text.substr(shown_size, key.start - shown_size);
+            shown += "<key>";
+            shown_size = key.stop;
+        }
+
+        found = lower_text.find(name, name_end);
+    }
+
+    shown += text.substr(shown_size);
+    return shown;
 }
 
 PartPath::PartPath(Identifier identifier, Data vector, Data key)
