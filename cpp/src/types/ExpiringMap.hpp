@@ -1,0 +1,78 @@
+#pragma once
+
+#include <algorithm>
+#include <chrono>
+#include <map>
+#include <utility>
+#include <vector>
+
+namespace types {
+
+// Keys, each held until a time of its own. The caller reads the clock, and
+// keeps other threads out.
+template<typename Key>
+class ExpiringMap {
+public:
+    using Clock = std::chrono::steady_clock;
+    using Milliseconds = std::chrono::milliseconds;
+
+    // Holds key for duration from now, unless it is held longer already, and
+    // drops the keys whose time is past.
+    void hold(Key key, Clock::time_point now, Milliseconds duration);
+
+    [[nodiscard]] bool is_held(const Key& key, Clock::time_point now) const;
+
+    // In order.
+    [[nodiscard]] std::vector<Key> held(Clock::time_point now) const;
+
+private:
+    std::map<Key, Clock::time_point> m_until;
+
+    void _drop_past(Clock::time_point now);
+};
+
+template<typename Key>
+void ExpiringMap<Key>::hold(Key key, Clock::time_point now, Milliseconds duration) {
+    const auto until = now + duration;
+
+    _drop_past(now);
+
+    const auto [entry, added] = m_until.try_emplace(std::move(key), until);
+
+    if (!added) {
+        entry->second = std::max(entry->second, until);
+    }
+}
+
+template<typename Key>
+bool ExpiringMap<Key>::is_held(const Key& key, Clock::time_point now) const {
+    const auto entry = m_until.find(key);
+
+    return entry != m_until.end() && now < entry->second;
+}
+
+template<typename Key>
+std::vector<Key> ExpiringMap<Key>::held(Clock::time_point now) const {
+    std::vector<Key> keys;
+
+    for (const auto& [key, until] : m_until) {
+        if (now < until) {
+            keys.push_back(key);
+        }
+    }
+
+    return keys;
+}
+
+template<typename Key>
+void ExpiringMap<Key>::_drop_past(Clock::time_point now) {
+    for (auto entry = m_until.begin(); entry != m_until.end();) {
+        if (entry->second <= now) {
+            entry = m_until.erase(entry);
+        } else {
+            ++entry;
+        }
+    }
+}
+
+} // namespace types
