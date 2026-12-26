@@ -4,8 +4,10 @@
 #include <vector>
 
 #include "net/Address.hpp"
+#include "net/IpAddress.hpp"
 
 using net::Address;
+using net::IpAddress;
 
 namespace {
 
@@ -123,6 +125,23 @@ TEST(AddressTest, Resolve) {
     // runtime_error
     const Address third("this-host-definitely-does-not-exist-12345.invalid", http_port);
     EXPECT_THROW((void)third.resolve(), std::runtime_error);
+}
+
+TEST(AddressTest, ResolveGivesTheNumericAddressFirst) {
+    const auto ipv4 = Address("127.0.0.1", http_port).resolve();
+    const auto ipv6 = Address("::1", http_port).resolve();
+
+    ASSERT_FALSE(ipv4.empty());
+    ASSERT_FALSE(ipv6.empty());
+    EXPECT_EQ(ipv4.front(), "127.0.0.1");
+    EXPECT_EQ(ipv6.front(), "::1");
+}
+
+// Each is an address alone, without the interface an IPv6 one is scoped to.
+TEST(AddressTest, LocalAddressesAreNumericWithoutAScope) {
+    for (const auto& address : Address::local_addresses()) {
+        EXPECT_TRUE(IpAddress::parse(address)) << address;
+    }
 }
 
 TEST(AddressTest, LocalAddresses) {
