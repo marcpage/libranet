@@ -727,3 +727,86 @@ Step 80; `webserver/signed_handlers.py`.
   costs each open of a password-protected bundle. Nothing opens one in this
   phase but the tests. [Phase 4](Phase%204.md), which serves them, decides
   whether a key once derived is kept.
+
+## 6. Cleanup Issues
+
+Once every work item had merged, the milestone held 35 more issues, #1090 to
+#1126, opened on 2026-12-24. Each tidies code that is there now. Two fix bugs
+as well: #1094, a new key file that others can read for a moment, and #1095,
+numbers read from text that is not one. The rest change no answer the node
+gives.
+
+What each issue changes was found from the files it names, and by searching
+the code for what it would change, as `main` stood on 2026-12-25. Some reach
+code this phase added: the new handlers set `Content-Type` as #1101 and #1104
+describe, and `api::SignedHandler` and `web::BundlePaths` check their
+settings as #1116 does.
+
+### 6.1 Building Them Side by Side
+
+The issues of a round share no file, so they can be built side by side with
+little chance of a merge conflict. An issue need not wait for the whole round
+before its own, only for the earlier issues it shares a file with, which
+*Waits for* names.
+
+| Round | Issue | Change | Where | Waits for |
+| --- | --- | --- | --- | --- |
+| 1 | #1094 | The key file is only ever its owner's | `identity::NodeIdentity` | — |
+| 1 | #1099 | Identifier text read strictly | `storage::Identifier`, `protocol::NodeList`, `protocol::SeekList`, `node::Node`, `identity::MessageVerifier` | — |
+| 1 | #1102 ✅ | `MessageSigner` signs the answer to `HEAD` | `identity::MessageSigner`, `api::Service`, `api::SignatureGuard`, `config::Service` | — |
+| 1 | #1105 | `Request::read()` | `http::Request`, `http::Response`, their fuzzers, `web::Server` | — |
+| 1 | #1106 ✅ | Media types and token characters in `http` | `bundle::Bundle`, `http::MediaTypes`, `http::StructuredField`, `identity::SignatureBase`, `peer::PeerConnection` | — |
+| 1 | #1107 ✅ | Hex and UTF-8 in `Converter` | `types::Converter`, `types::Json`, `bundle::PartPath`, `http::Url` | — |
+| 1 | #1110 ✅ | A class for background jobs | `peer::Connections`, `peer::Seeker`, `eviction::Evictor` | — |
+| 1 | #1114 | Helpers shared across `peer` | 9 files in `peer` | — |
+| 1 | #1115 ✅ | What `/data/nodes` and `/data/seek` share | `api::NodesHandler`, `api::SeekHandler` | — |
+| 1 | #1117 ✅ | `Statement::run()` and `optional_time()` | `db::Statement`, `stats::ContentUses`, `stats::NodeAddresses`, `stats::Sought` | — |
+| 1 | #1119 | Address lookup and loops in `net` | `net/AddressPosix.cpp`, `net/SocketPosix.cpp` | — |
+| 1 | #1120 ✅ | One DER reader | `crypto::ISignKey`, `crypto::RsaDer`, a fuzzer | — |
+| 1 | #1125 ✅ | Style documents brought up to date | `cpp/docs/Coding Style.md`, `cpp/docs/Coding Style in Libranet.md` | — |
+| 1 | #1126 ✅ | Test helpers shared | Tests in `peer`, `api`, and others | — |
+| 2 | #1101 | Status, type, and body in one call | `http::Response`, `http::Problem`, 8 handlers in `api`, 3 files in `config`, `web::BundlePaths`, `protocol::SearchResults` | #1102 ✅, #1105, #1115 ✅ |
+| 2 | #1103 | Header-option, case, and path tests shared | `types::Converter`, `http::Headers`, `http::BasicCredentials`, `web::Server`, `config::Guard`, `config::NotOffered`, `api::Service`, `peer::PeerConnection` | #1102 ✅, #1105, #1106 ✅, #1107 ✅ |
+| 2 | #1111 | A map whose entries expire | `peer::DialPlan`, `peer::Fetch`, `peer::PeerSearch`, `eviction::Evictor`, `storage::SearchAnswers` | #1110 ✅, #1114 |
+| 2 | #1118 | `ISocket` without `read_line()` and `read_exact()` | `net::ISocket`, tests in `net`, `peer`, `web`, and `io` | #1126's first ✅ |
+| 2 | #1121 | Settings read through one class, `Node.cpp` split | `node::Node`, new files in `node` | #1099 |
+| 3 | #1097 | `Json::find()`, and a parse that gives nothing | `types::Json`, 4 files in `protocol`, `bundle::Bundle`, `node::Node` | #1099, #1101, #1106 ✅, #1107 ✅, #1121 |
+| 3 | #1100 | Requests built by `http::Request` | `http::Request`, 9 files in `peer` | #1103, #1105, #1106 ✅, #1111, #1114 |
+| 3 | #1112 | A web server on its own thread | A new class in `web`, `api::Service`, `config::Service` | #1101, #1102 ✅, #1103 |
+| 4 | #1095's first | Decimals read strictly, in `Converter` | `types::Converter`, `http::Request`, `http::Response`, `http::Url`, `net::Address` | #1100, #1101, #1103, #1105, #1107 ✅ |
+| 4 | #1098 | `protocol::Body` reads and writes compressed JSON | `protocol::Body`, `NodeList`, `SearchResults`, `SeekList` | #1097, #1099, #1101 |
+| 4 | #1108 | `AsyncChannel` logs its own errors | `msg::AsyncChannel`, its 8 listeners | #1100, #1102 ✅, #1103, #1110 ✅, #1111, #1112, #1114 |
+| 4 | #1113 | Received content stored through one function | `storage`, `peer::Fetch`, `peer::FirstContact`, `api::DataHandler` | #1100, #1101, #1111, #1114 |
+| 5 | #1095's rest | Its other callers | `web::Server`, `node::Node`, `peer::Fetch`, `api::SearchHandler`, `protocol::DialRequest`, `http::ByteRange`, `net/SocketPosix.cpp`, `crypto::Argon2idOpenSsl`, `types::Json` | #1095's first, #1097, #1099, #1100, #1103, #1105, #1107 ✅, #1111, #1113, #1114, #1119, #1121 |
+| 5 | #1096 | `Identifier` and `HashPrefix` compared | `storage::Identifier`, `storage::HashPrefix`, 8 files in `peer`, `api::NodesHandler`, `eviction::Evictor`, `stats::Recorder`, `storage::SearchAnswers`, `storage::MemorySource`, `identity::KnownKeys`, `protocol` | #1097, #1098, #1099, #1100, #1101, #1108, #1110 ✅, #1111, #1113, #1114, #1115 ✅ |
+| 6 | #1109 | Messages dispatched by type | `msg`, its 8 listeners, and the files that post, 23 in all | Rounds 1–5 |
+| 7 | #1116 | Settings checked by shared checks | `types`, 19 files in `api`, `eviction`, `peer`, `stats`, and `web` | Rounds 1–6 |
+| 8 | #1104 | HTTP methods and headers named | 32 files in `api`, `app`, `config`, `http`, `peer`, `protocol`, `types`, and `web` | Rounds 1–7 |
+| 9 | #1124 | The style guide in messages, logs, and comparisons | `web::Server`, `http::Response`, `storage::Identifier`, `crypto::OpenSsl`, `api::Service`, `config::Service`, 5 files in `peer` | Rounds 1–8 |
+| 10 | #1123 | Each specification cited by one name | Comments in 46 files, a style document | Rounds 1–9 |
+| 11 | #1122 | Whether library code uses `using std::...` | 92 library `.cpp` files, the cppcheck suppressions, Coding Style | Rounds 1–10 |
+| 12 | #1090 | Functions moved to the class they belong to | Every library | #1122 |
+| 13 | #1091 | Code nearer the style guide | Every library | #1090 |
+
+Beyond the files they share:
+
+- #1098 follows #1097, and #1118 the `peer/tests` helpers of #1126, as they
+  say.
+- #1109 follows #1108, the smaller change to the same eight listeners.
+- #1104 follows #1100 and #1101, which take out most of the method and
+  `Content-Type` literals it would otherwise name.
+- #1124 follows #1095, #1099, and #1105, which rewrite the lines of
+  `Response` and `Identifier` it fixes.
+- #1095 is two changes, as it says: `Converter` with `Response`, `Request`,
+  `Url`, and `Address`, then its other callers.
+- An issue of several changes, #1109, #1114, #1121, or #1126, builds them
+  one after another.
+- #1125 can go first, but #1121 and #1112 change two of the counts it
+  corrects, the lines of `Node::_settings_of()` and of `api::Service`'s
+  constructor.
+- Rounds 6 to 10 each reach much of the tree, so each runs alone, after the
+  issues that remove code it would otherwise change.
+- #1122, #1090, and #1091 reach every library, so they come last, in that
+  order: #1090 moves code that #1091 then tidies, and both follow the rule
+  #1122 settles. Each can be one change for each library, and those can be
+  built side by side, since no two share a file.
