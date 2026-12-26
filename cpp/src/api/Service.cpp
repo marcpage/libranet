@@ -233,22 +233,6 @@ void answer_moved_config(Address::Port config_port, const Request& request, Resp
         .answer(response);
 }
 
-// Signs response with signer as it is sent, as SignatureGuard signs what it
-// stands in front of: an answer to a HEAD goes without its body, so its
-// signature covers none.
-void sign_answer(const MessageSigner& signer, const Request& request, Response& response) {
-    if ("HEAD" != request.method()) {
-        signer.sign(response);
-        return;
-    }
-
-    auto body = string(response.body());
-
-    response.set_body("");
-    signer.sign(response);
-    response.set_body(std::move(body));
-}
-
 // Has the handler that serves the list message carries keep it.
 void keep(NodesHandler& nodes_handler, SeekHandler& seek_handler, SearchAnswers& answers,
           const IMessage::Ptr& message) {
@@ -350,7 +334,7 @@ Service::Service(const Address& address, const IDataSource::Ptr& store,
                               [this](const Request& request, Response& response,
                                      ConnectionInfo& connection) {
         m_store_handler(request, response, connection);
-        sign_answer(m_signer, request, response);
+        m_signer.sign_answer(request, response);
     });
     // Not behind m_guard: anything beneath /config is answered so, whatever
     // signature it carries, or none.
@@ -358,7 +342,7 @@ Service::Service(const Address& address, const IDataSource::Ptr& store,
                               [this](const Request& request, Response& response,
                                      ConnectionInfo& /*connection*/) {
         answer_moved_config(m_config_port.load(), request, response);
-        sign_answer(m_signer, request, response);
+        m_signer.sign_answer(request, response);
     });
     register_guarded(m_server, m_guard, root_path,
                      [this](const Request& request, Response& response,

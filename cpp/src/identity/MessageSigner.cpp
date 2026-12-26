@@ -68,4 +68,17 @@ void MessageSigner::sign(Response& response) const {
     sign_as(*m_identity, m_clock(), response);
 }
 
+void MessageSigner::sign_answer(const Request& request, Response& response) const {
+    if ("HEAD" != request.method()) {
+        sign(response);
+        return;
+    }
+
+    auto body = string(response.body());
+
+    response.set_body("");
+    sign(response);
+    response.set_body(std::move(body));
+}
+
 } // namespace identity
