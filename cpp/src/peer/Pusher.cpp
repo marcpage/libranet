@@ -4,7 +4,6 @@
 #include <exception>
 #include <map>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -22,6 +21,7 @@
 #include "storage/DataStored.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Check.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
@@ -35,7 +35,6 @@ using peer::PeerSession;
 using peer::Pusher;
 using peer::runs_of;
 using std::exception;
-using std::invalid_argument;
 using std::map;
 using std::nullopt;
 using std::optional;
@@ -46,6 +45,7 @@ using std::vector;
 using storage::DataStored;
 using storage::IDataSource;
 using storage::Identifier;
+using types::Check;
 using types::Converter;
 using types::octet_stream_content_type;
 
@@ -64,35 +64,6 @@ struct Bound {
     Session session;
     vector<Identifier> identifiers;
 };
-
-// store, once it is known to be one. Throws invalid_argument when it is none.
-IDataSource::Ptr checked_store(IDataSource::Ptr store) {
-    if (!store) {
-        throw invalid_argument("A pusher needs a store to read what it pushes");
-    }
-
-    return store;
-}
-
-// peers, once it is known to be a function. Throws invalid_argument when
-// it is not.
-Pusher::Peers checked_peers(Pusher::Peers peers) {
-    if (!peers) {
-        throw invalid_argument("A pusher needs the peers to push to");
-    }
-
-    return peers;
-}
-
-// run_length, once it is known to be more than zero. Throws invalid_argument
-// when it is not.
-size_t checked_run_length(size_t run_length) {
-    if (0 == run_length) {
-        throw invalid_argument("peers.pipeline_depth is not more than zero");
-    }
-
-    return run_length;
-}
 
 // What of stored goes to each peer of sessions, by its node id: each to its
 // best outgoing connection, unless that is the node it came from.
@@ -245,9 +216,9 @@ void push_waiting(const Pusher& pusher, Channel& channel, size_t run_length,
 namespace peer {
 
 Pusher::Pusher(IDataSource::Ptr store, Peers peers, size_t run_length)
-    : m_store(checked_store(std::move(store)))
-    , m_peers(checked_peers(std::move(peers)))
-    , m_run_length(checked_run_length(run_length))
+    : m_store(Check::present(std::move(store), "A pusher's store"))
+    , m_peers(Check::present(std::move(peers), "A pusher's peers"))
+    , m_run_length(Check::positive(run_length, "peers.pipeline_depth"))
     , m_channel(DataStored::name,
                 [this](const IMessage::Ptr& message) {
                     push_waiting(*this, m_channel, m_run_length, message);

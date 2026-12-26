@@ -33,6 +33,7 @@
 #include "logger/Logger.hpp"
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
+#include "types/Check.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
@@ -49,7 +50,6 @@ using io::SocketReader;
 using net::Address;
 using net::ISocket;
 using std::exception;
-using std::invalid_argument;
 using std::list;
 using std::mutex;
 using std::nullopt;
@@ -65,6 +65,7 @@ using std::thread;
 using std::unique_lock;
 using std::unordered_map;
 using std::vector;
+using types::Check;
 using types::Converter;
 using types::piece_size;
 using web::ConnectionInfo;
@@ -276,10 +277,7 @@ void end(ISocket& client) noexcept {
 }
 
 Server::Limits checked(const Server::Limits& limits) {
-    if (0 == limits.connections) {
-        throw invalid_argument("A server must take at least one connection.");
-    }
-
+    (void)Check::positive(limits.connections, "The most connections a server takes");
     return limits;
 }
 

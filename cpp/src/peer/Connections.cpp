@@ -31,6 +31,7 @@
 #include "stats/Recorder.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Check.hpp"
 #include "types/Converter.hpp"
 
 using http::Url;
@@ -65,6 +66,7 @@ using std::to_string;
 using std::vector;
 using storage::IDataSource;
 using storage::Identifier;
+using types::Check;
 using types::Converter;
 using CandidatesUpdated = Recorder::CandidatesUpdated;
 using ConnectionFailed = Recorder::ConnectionFailed;
@@ -87,17 +89,6 @@ template class msg::Message<DialRequested>;
 namespace {
 
 using Milliseconds = Connections::Milliseconds;
-
-// interval, once it is known to be more than zero. Throws invalid_argument
-// when it is not.
-Milliseconds checked_interval(Milliseconds interval) {
-    if (interval <= Milliseconds::zero()) {
-        throw invalid_argument("The interval connections are checked at is not more than zero: "
-                               + to_string(interval.count()) + " ms");
-    }
-
-    return interval;
-}
 
 // The address endpoint names. Throws invalid_argument for one that is not
 // an http URL naming a host, as the node dials only http (HttpApi §3.1).
@@ -156,7 +147,8 @@ Connections::AddressDialed::operator string() const {
 Connections::Connections(const NodeIdentity& identity, const vector<string>& own_endpoints,
                          const IDataSource::Ptr& store, MessageVerifier verifier, Settings settings,
                          ClockFunction clock)
-    : m_check_interval(checked_interval(settings.check_interval))
+    : m_check_interval(Check::positive(settings.check_interval,
+                                       "The interval connections are checked at"))
     , m_own_id(identity.id())
     , m_fulfiller(make_shared<SeekFulfiller>(store, settings.fulfiller))
     , m_first_contact(identity, store, std::move(verifier), m_fulfiller, settings.content_bytes)

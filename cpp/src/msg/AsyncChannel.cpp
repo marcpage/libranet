@@ -16,6 +16,7 @@
 #include "Handler.hpp"
 #include "IMessage.hpp"
 #include "logger/Logger.hpp"
+#include "types/Check.hpp"
 
 using msg::AsyncChannel;
 using msg::Handler;
@@ -32,6 +33,7 @@ using std::thread;
 using std::transform;
 using std::type_index;
 using std::vector;
+using types::Check;
 
 namespace {
 
@@ -80,11 +82,7 @@ AsyncChannel::AsyncChannel(const string& name, Callback callback)
 AsyncChannel::AsyncChannel(vector<string> names, Callback callback)
     : Channel(std::move(names))
     , m_running(true)
-    , m_callback(std::move(callback)) {
-    if (nullptr == m_callback) {
-        throw invalid_argument("You must pass a callback");
-    }
-
+    , m_callback(Check::present(std::move(callback), "A channel's callback")) {
     m_thread = thread([this] {
         while (m_running) {
             auto message = next_message();

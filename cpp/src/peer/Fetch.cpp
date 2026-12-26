@@ -26,6 +26,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Received.hpp"
+#include "types/Check.hpp"
 #include "types/Converter.hpp"
 
 using http::Headers;
@@ -47,7 +48,6 @@ using std::set;
 using std::size_t;
 using std::string;
 using std::string_view;
-using std::to_string;
 using std::uint64_t;
 using std::unique_lock;
 using std::vector;
@@ -56,6 +56,7 @@ using storage::IDataSource;
 using storage::Identifier;
 using storage::Received;
 using storage::store_received;
+using types::Check;
 using types::Converter;
 
 namespace {
@@ -94,14 +95,9 @@ private:
 
 // settings, once checked, as the Python node checks them.
 Fetch::Settings checked(const Fetch::Settings& settings) {
-    if (settings.passes < 2) {
-        throw invalid_argument("peers.search_passes is less than 2: "
-                               + to_string(settings.passes));
-    }
-
-    if (settings.retry_after < Milliseconds::zero()) {
-        throw invalid_argument("network.retry_after_seconds is less than zero");
-    }
+    (void)Check::at_least(settings.passes, size_t{2}, "peers.search_passes");
+    (void)Check::at_least(settings.retry_after, Milliseconds::zero(),
+                          "network.retry_after_seconds");
 
     // In floating point, so that many passes cannot overflow it.
     const auto passes_after_first = static_cast<double>(settings.passes - 1);
@@ -277,22 +273,10 @@ namespace peer {
 
 Fetch::Fetch(IDataSource::Ptr store, Peers peers, const Settings& settings,
              ClockFunction clock)
-    : m_store(std::move(store))
-    , m_peers(std::move(peers))
+    : m_store(Check::present(std::move(store), "A fetch's store"))
+    , m_peers(Check::present(std::move(peers), "A fetch's peers"))
     , m_settings(checked(settings))
-    , m_clock(std::move(clock)) {
-    if (!m_store) {
-        throw invalid_argument("A fetch needs a store to keep what it finds");
-    }
-
-    if (!m_peers) {
-        throw invalid_argument("A fetch needs the peers to ask");
-    }
-
-    if (!m_clock) {
-        throw invalid_argument("A fetch needs the time");
-    }
-}
+    , m_clock(Check::present(std::move(clock), "A fetch's clock")) {}
 
 Fetch::Outcome Fetch::fetch(const Identifier& identifier) {
     if (const auto refused = _start(identifier)) {

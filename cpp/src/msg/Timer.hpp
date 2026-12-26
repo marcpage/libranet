@@ -5,12 +5,12 @@
 #include <cstdint>
 #include <exception>
 #include <mutex>
-#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
 
 #include "Channel.hpp"
+#include "types/Check.hpp"
 
 namespace msg {
 
@@ -53,9 +53,7 @@ inline Timer::Tick::operator std::string() const {
 }
 
 inline Timer::Timer(std::string name, Milliseconds interval) {
-    if (interval <= Milliseconds::zero()) {
-        throw std::invalid_argument("A timer's interval must be more than zero");
-    }
+    (void)types::Check::positive(interval, "A timer's interval");
 
     m_thread = std::thread([this, name = std::move(name), interval] {
         using Clock = std::chrono::steady_clock;

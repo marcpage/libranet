@@ -11,10 +11,10 @@
 #include <zconf.h>
 #include <zlib.h>
 
+#include "types/Check.hpp"
 #include "types/Constants.hpp"
 
 using std::bad_alloc;
-using std::invalid_argument;
 using std::min;
 using std::nullopt;
 using std::numeric_limits;
@@ -22,7 +22,7 @@ using std::optional;
 using std::runtime_error;
 using std::size_t;
 using std::string;
-using std::to_string;
+using types::Check;
 using types::Kilobyte;
 
 namespace {
@@ -149,9 +149,7 @@ size_t Inflater::written() const noexcept {
 namespace storage {
 
 Zlib::Data Zlib::compress(const Data& data, int level) {
-    if (level < min_level || max_level < level) {
-        throw invalid_argument("A zlib level must be from 0 to 9: " + to_string(level));
-    }
+    (void)Check::within(level, min_level, max_level, "A zlib level");
 
     auto size = compressBound(data.size());
     Data compressed(size);

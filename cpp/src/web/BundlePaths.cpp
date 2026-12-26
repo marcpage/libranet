@@ -32,6 +32,7 @@
 #include "storage/DataRequested.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Check.hpp"
 
 using bundle::Bundle;
 using bundle::EntryPath;
@@ -60,6 +61,7 @@ using storage::DataNotFound;
 using storage::DataRequested;
 using storage::IDataSource;
 using storage::Identifier;
+using types::Check;
 using web::BundlePaths;
 using web::ConnectionInfo;
 
@@ -78,11 +80,10 @@ constexpr FileReader::Milliseconds shortest_retry_ms(250);
 // parts, asking again no sooner than it may. Throws invalid_argument for a
 // negative time.
 FileReader::Settings checked(FileReader::Settings parts) {
-    if (parts.part_wait_ms.count() < 0 || parts.retry_after_ms.count() < 0) {
-        throw invalid_argument("The time to wait for what a bundle lacks, and to ask again for "
-                               "it, must not be negative");
-    }
-
+    (void)Check::at_least(parts.part_wait_ms, FileReader::Milliseconds::zero(),
+                          "network.app_wait_seconds");
+    (void)Check::at_least(parts.retry_after_ms, FileReader::Milliseconds::zero(),
+                          "network.retry_after_seconds");
     return parts;
 }
 

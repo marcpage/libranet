@@ -688,10 +688,12 @@ TEST_F(PeerSearchTest, SettingsThePythonNodeRefusesAreRefused) {
     negative_interval.pass_interval = Milliseconds(-1);
     no_hold.hold = Milliseconds::zero();
 
-    EXPECT_EQ(refusal(too_few_passes), "peers.search_passes is less than 2");
-    EXPECT_EQ(refusal(negative_interval), "network.retry_after_seconds is less than zero");
-    EXPECT_EQ(refusal(no_hold), "peers.broadcast_hold_seconds is not more than zero");
-    EXPECT_EQ(refusal(PeerSearch::Settings(), nullptr), "A search of the peers needs the time");
+    EXPECT_EQ(refusal(too_few_passes), "peers.search_passes must be at least 2: 1");
+    EXPECT_EQ(refusal(negative_interval),
+              "network.retry_after_seconds must be at least 0 ms: -1 ms");
+    EXPECT_EQ(refusal(no_hold), "peers.broadcast_hold_seconds must be more than zero: 0 ms");
+    EXPECT_EQ(refusal(PeerSearch::Settings(), nullptr),
+              "The clock of a search of the peers must be given");
     EXPECT_EQ(refusal(two_passes()), std::nullopt);
 }
 

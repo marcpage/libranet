@@ -1,11 +1,9 @@
 #include "Seeker.hpp"
 
 #include <algorithm>
-#include <cstddef>
 #include <exception>
 #include <mutex>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -19,6 +17,7 @@
 #include "stats/Recorder.hpp"
 #include "storage/DataNotFound.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Check.hpp"
 
 using msg::IMessage;
 using msg::Timer;
@@ -28,15 +27,12 @@ using peer::PeerSearch;
 using peer::Seeker;
 using std::exception;
 using std::find;
-using std::invalid_argument;
 using std::nullopt;
 using std::optional;
 using std::scoped_lock;
-using std::size_t;
-using std::string;
-using std::to_string;
 using storage::DataNotFound;
 using storage::Identifier;
+using types::Check;
 using SearchRequested = stats::Recorder::SearchRequested;
 
 // The thread takes these events, which api::DataHandler and
@@ -45,49 +41,19 @@ using SearchRequested = stats::Recorder::SearchRequested;
 template class msg::Message<DataNotFound>;
 template class msg::Message<SearchRequested>;
 
-namespace {
-
-using Milliseconds = Seeker::Milliseconds;
-
-size_t checked_workers(size_t workers) {
-    if (0 == workers) {
-        throw invalid_argument("peers.search_workers must be at least 1");
-    }
-
-    return workers;
-}
-
-Milliseconds checked_interval(Milliseconds interval) {
-    if (interval <= Milliseconds::zero()) {
-        throw invalid_argument("The interval passes are looked for at is not more than zero: "
-                               + to_string(interval.count()) + " ms");
-    }
-
-    return interval;
-}
-
-Seeker::Peers checked_peers(Seeker::Peers peers) {
-    if (!peers) {
-        throw invalid_argument("A seeker needs the peers to search");
-    }
-
-    return peers;
-}
-
-} // namespace
-
 namespace peer {
 
 Seeker::Seeker(Fetch& fetch, Peers peers, const Settings& settings,
                const ClockFunction& clock)
     : m_fetch(&fetch)
-    , m_peers(checked_peers(std::move(peers)))
-    , m_workers(checked_workers(settings.workers))
+    , m_peers(Check::present(std::move(peers), "A seeker's peers"))
+    , m_workers(Check::positive(settings.workers, "peers.search_workers"))
     , m_clock(clock)
     , m_search(settings.search, clock)
     , m_channel({DataNotFound::name, SearchRequested::name, pass_due},
                 [this](const IMessage::Ptr& message) { _handle(message); })
-    , m_timer(pass_due, checked_interval(settings.check_interval)) {}
+    , m_timer(pass_due, Check::positive(settings.check_interval,
+                                        "The interval passes are looked for at")) {}
 
 Seeker::~Seeker() {
     {

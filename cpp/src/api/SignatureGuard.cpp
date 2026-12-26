@@ -17,6 +17,7 @@
 #include "identity/MessageVerifier.hpp"
 #include "logger/Logger.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Check.hpp"
 #include "web/ConnectionInfo.hpp"
 
 using api::SignatureGuard;
@@ -34,6 +35,7 @@ using std::size_t;
 using std::string;
 using std::to_string;
 using storage::Identifier;
+using types::Check;
 using web::ConnectionInfo;
 
 namespace {
@@ -60,23 +62,6 @@ void refuse(const string& reason, Response& response, ConnectionInfo& connection
     connection.close_after_answer();
 }
 
-size_t checked_attempts(size_t provisional_trust_attempts) {
-    if (provisional_trust_attempts < SignatureGuard::min_provisional_trust_attempts) {
-        throw invalid_argument("identity.provisional_trust_attempts must be at least "
-                               + to_string(SignatureGuard::min_provisional_trust_attempts));
-    }
-
-    return provisional_trust_attempts;
-}
-
-size_t checked_signers(size_t tracked_signers) {
-    if (0 == tracked_signers) {
-        throw invalid_argument("A SignatureGuard must count the requests of at least one signer");
-    }
-
-    return tracked_signers;
-}
-
 } // namespace
 
 namespace api {
@@ -85,8 +70,10 @@ SignatureGuard::SignatureGuard(MessageVerifier verifier, MessageSigner signer,
                                size_t provisional_trust_attempts, size_t tracked_signers)
     : m_verifier(std::move(verifier))
     , m_signer(std::move(signer))
-    , m_provisional_trust_attempts(checked_attempts(provisional_trust_attempts))
-    , m_tracked_signers(checked_signers(tracked_signers)) {}
+    , m_provisional_trust_attempts(
+          Check::at_least(provisional_trust_attempts, min_provisional_trust_attempts,
+                          "identity.provisional_trust_attempts"))
+    , m_tracked_signers(Check::positive(tracked_signers, "The signers a SignatureGuard tracks")) {}
 
 SignatureGuard::Handler SignatureGuard::in_front_of(Handler handler) {
     return [this, handler = std::move(handler)](const Request& request, Response& response,

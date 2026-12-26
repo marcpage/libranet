@@ -35,6 +35,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Received.hpp"
+#include "types/Check.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
@@ -70,6 +71,7 @@ using storage::IDataSource;
 using storage::Identifier;
 using storage::Received;
 using storage::store_received;
+using types::Check;
 using types::Converter;
 using types::json_content_type;
 using types::nodes_path;
@@ -359,26 +361,16 @@ FirstContact::FirstContact(const NodeIdentity& identity, IDataSource::Ptr store,
                            MessageVerifier verifier, shared_ptr<SeekFulfiller> fulfiller,
                            size_t content_bytes)
     : m_identity(&identity)
-    , m_store(std::move(store))
+    , m_store(Check::present(std::move(store), "First contact's store"))
     , m_signer(identity)
     , m_verifier(std::move(verifier))
-    , m_fulfiller(std::move(fulfiller))
-    , m_content_bytes(content_bytes) {
-    if (!m_store) {
-        throw invalid_argument("First contact needs a store to keep peers' keys in");
-    }
-
-    if (!m_fulfiller) {
-        throw invalid_argument("First contact needs a seek fulfiller for what peers seek");
-    }
-}
+    , m_fulfiller(Check::present(std::move(fulfiller), "First contact's seek fulfiller"))
+    , m_content_bytes(content_bytes) {}
 
 FirstContact::Contact FirstContact::make(unique_ptr<PeerConnection> connection,
                                          const NodeList& own_list,
                                          const SeekList& own_seek) const {
-    if (!connection) {
-        throw invalid_argument("First contact needs a connection to the node");
-    }
+    connection = Check::present(std::move(connection), "First contact's connection");
 
     const auto node_id = identify(*m_identity, *m_store, m_signer, m_verifier, *connection);
     PeerSession session(std::move(connection), node_id, m_signer, m_verifier);

@@ -7,7 +7,6 @@
 #include <functional>
 #include <map>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,6 +19,7 @@
 #include "storage/DataStored.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Check.hpp"
 #include "types/Constants.hpp"
 
 using msg::Channel;
@@ -28,7 +28,6 @@ using msg::value_of;
 using std::exception;
 using std::find;
 using std::function;
-using std::invalid_argument;
 using std::map;
 using std::max;
 using std::min;
@@ -43,6 +42,7 @@ using storage::DataDeleted;
 using storage::DataStored;
 using storage::IDataSource;
 using storage::Identifier;
+using types::Check;
 using types::Megabyte;
 
 // The thread takes these events, which others post from other files, so
@@ -61,42 +61,21 @@ using Milliseconds = eviction::Evictor::Milliseconds;
 using Peers = eviction::Evictor::Peers;
 using Settings = eviction::Evictor::Settings;
 
-// what, once it is known to be something: a store or a function. Throws
-// invalid_argument, saying what it is for, when it is not.
-template<typename Needed>
-Needed present(Needed what, const string& purpose) {
-    if (!what) {
-        throw invalid_argument("An evictor needs " + purpose);
-    }
-
-    return what;
-}
-
 // peers, once each of its functions is known to be one. Throws
 // invalid_argument when one is not.
 Peers checked_peers(Peers peers) {
-    peers.hand_off = present(std::move(peers.hand_off), "a way to hand content off");
-    peers.connected = present(std::move(peers.connected), "the nodes connected");
+    peers.hand_off = Check::present(std::move(peers.hand_off), "An evictor's hand-off");
+    peers.connected = Check::present(std::move(peers.connected), "An evictor's connected nodes");
     return peers;
 }
 
 // settings, once each is known to be one it can use. Throws
 // invalid_argument, naming the setting, when one is not.
 Settings checked_settings(const Settings& settings) {
-    if (settings.max_hand_offs < 1) {
-        throw invalid_argument("storage.max_hand_offs must be at least 1");
-    }
-
-    if (settings.stored_grace < Milliseconds::zero()) {
-        throw invalid_argument("storage.stored_grace_seconds must not be less than zero: "
-                               + to_string(settings.stored_grace.count()) + " ms");
-    }
-
-    if (settings.candidates_timeout <= Milliseconds::zero()) {
-        throw invalid_argument("storage.candidates_timeout_seconds must be more than zero: "
-                               + to_string(settings.candidates_timeout.count()) + " ms");
-    }
-
+    (void)Check::positive(settings.max_hand_offs, "storage.max_hand_offs");
+    (void)Check::at_least(settings.stored_grace, Milliseconds::zero(),
+                          "storage.stored_grace_seconds");
+    (void)Check::positive(settings.candidates_timeout, "storage.candidates_timeout_seconds");
     return settings;
 }
 
@@ -219,11 +198,11 @@ Evictor::FreeSpace Evictor::free_space_in(path directory) {
 Evictor::Evictor(Identifier own_id, IDataSource::Ptr store, Peers peers, FreeSpace free_space,
                  Settings settings, ClockFunction clock)
     : m_own_id(std::move(own_id))
-    , m_store(present(std::move(store), "the store that holds what it lets go of"))
+    , m_store(Check::present(std::move(store), "An evictor's store"))
     , m_peers(checked_peers(std::move(peers)))
-    , m_free_space(present(std::move(free_space), "a way to read the bytes free"))
+    , m_free_space(Check::present(std::move(free_space), "An evictor's reading of the bytes free"))
     , m_settings(checked_settings(settings))
-    , m_clock(present(std::move(clock), "a clock"))
+    , m_clock(Check::present(std::move(clock), "An evictor's clock"))
     , m_held(m_settings.max_storage_bytes ? m_store->size() : 0)
     , m_channel({DataStored::name, Candidates::name, HandedOff::name},
                 [this](const IMessage::Ptr& message) { _handle(message); }) {}

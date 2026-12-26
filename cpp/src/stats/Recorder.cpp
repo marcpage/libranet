@@ -8,7 +8,6 @@
 #include <map>
 #include <optional>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -33,6 +32,7 @@
 #include "storage/DataStored.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Check.hpp"
 
 using db::Database;
 using eviction::Evictor;
@@ -52,7 +52,6 @@ using std::back_inserter;
 using std::copy_if;
 using std::equal;
 using std::inserter;
-using std::invalid_argument;
 using std::map;
 using std::max;
 using std::optional;
@@ -73,6 +72,7 @@ using storage::DataRequested;
 using storage::DataStored;
 using storage::HashPrefix;
 using storage::Identifier;
+using types::Check;
 
 // The thread takes these events, which others post from other files, so
 // nothing here would make their messages' virtual to_string(), which
@@ -200,27 +200,6 @@ string schema() {
 vector<string> checked_endpoints(const Identifier& own_id, vector<string> own_endpoints) {
     (void)NodeList(own_id, own_endpoints);
     return own_endpoints;
-}
-
-// interval, once it is known to be more than zero. Throws invalid_argument,
-// naming the setting, when it is not.
-Milliseconds checked_interval(Milliseconds interval) {
-    if (interval <= Milliseconds::zero()) {
-        throw invalid_argument("stats.derive_interval_seconds must be more than zero: "
-                               + to_string(interval.count()) + " ms");
-    }
-
-    return interval;
-}
-
-// most, once it is known to be at least 1. Throws invalid_argument, naming
-// the setting, when it is not.
-size_t checked_max_candidates(size_t most) {
-    if (most < 1) {
-        throw invalid_argument("storage.max_candidates must be at least 1");
-    }
-
-    return most;
 }
 
 // When uses says its object was last used: asked for or stored, whichever
@@ -369,8 +348,8 @@ Recorder::Recorder(const path& database_path, Identifier own_id, vector<string> 
                    Settings settings, ClockFunction clock)
     : m_own_id(std::move(own_id))
     , m_own_endpoints(checked_endpoints(m_own_id, std::move(own_endpoints)))
-    , m_derive_interval(checked_interval(settings.derive_interval))
-    , m_max_candidates(checked_max_candidates(settings.max_candidates))
+    , m_derive_interval(Check::positive(settings.derive_interval, "stats.derive_interval_seconds"))
+    , m_max_candidates(Check::positive(settings.max_candidates, "storage.max_candidates"))
     , m_clock(clock)
     , m_database(database_path, schema())
     , m_addresses(m_database, settings.limits, clock)

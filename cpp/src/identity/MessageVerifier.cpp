@@ -20,6 +20,7 @@
 #include "http/Response.hpp"
 #include "http/StructuredField.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Check.hpp"
 
 using http::Headers;
 using http::Request;
@@ -39,6 +40,7 @@ using std::string;
 using std::string_view;
 using std::vector;
 using storage::Identifier;
+using types::Check;
 
 namespace {
 
@@ -335,25 +337,12 @@ namespace identity {
 
 MessageVerifier::MessageVerifier(shared_ptr<KnownKeys> keys, Window window,
                                  ClockFunction clock)
-    : m_keys(std::move(keys))
+    : m_keys(Check::present(std::move(keys), "A MessageVerifier's keys"))
     , m_window(window)
-    , m_clock(std::move(clock)) {
-    if (!m_keys) {
-        throw invalid_argument("Signatures are checked with the keys of other nodes, "
-                               "and none were given");
-    }
-
-    if (m_window.max_age <= Milliseconds::zero()) {
-        throw invalid_argument("identity.signature_max_age_seconds must be more than 0");
-    }
-
-    if (m_window.clock_skew < Milliseconds::zero()) {
-        throw invalid_argument("identity.signature_clock_skew_seconds cannot be negative");
-    }
-
-    if (!m_clock) {
-        throw invalid_argument("MessageVerifier needs a clock");
-    }
+    , m_clock(Check::present(std::move(clock), "A MessageVerifier's clock")) {
+    (void)Check::positive(m_window.max_age, "identity.signature_max_age_seconds");
+    (void)Check::at_least(m_window.clock_skew, Milliseconds::zero(),
+                          "identity.signature_clock_skew_seconds");
 }
 
 optional<MessageVerifier::Signer> MessageVerifier::verify(const Request& request) const {
