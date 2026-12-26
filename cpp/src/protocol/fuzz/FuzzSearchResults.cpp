@@ -14,11 +14,9 @@
 #include <string>
 
 #include "protocol/SearchResults.hpp"
-#include "storage/Identifier.hpp"
 #include "types/Constants.hpp"
 
 using protocol::SearchResults;
-using storage::Identifier;
 
 namespace {
 
@@ -41,15 +39,12 @@ bool names_results_of(const SearchResults& reread, const SearchResults& read,
                       bool compressed) {
     const auto& named = reread.results();
     const auto& found = read.results();
-    const auto same = [](const Identifier& left, const Identifier& right) {
-        return left.to_string() == right.to_string();
-    };
 
     if (named.size() > found.size() || (!compressed && named.size() != found.size())) {
         return false;
     }
 
-    return std::equal(named.begin(), named.end(), found.begin(), same);
+    return std::equal(named.begin(), named.end(), found.begin());
 }
 
 } // namespace

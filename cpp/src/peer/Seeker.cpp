@@ -26,8 +26,8 @@ using msg::value_of;
 using peer::Fetch;
 using peer::PeerSearch;
 using peer::Seeker;
-using std::any_of;
 using std::exception;
+using std::find;
 using std::invalid_argument;
 using std::nullopt;
 using std::optional;
@@ -126,13 +126,7 @@ void Seeker::_lacked(const Identifier& identifier) {
     }
 
     if (m_fetching >= m_workers) {
-        const auto key = identifier.to_string();
-        const auto waiting = any_of(m_waiting.begin(), m_waiting.end(),
-                                    [&key](const Identifier& waits) {
-            return waits.to_string() == key;
-        });
-
-        if (!waiting) {
+        if (m_waiting.end() == find(m_waiting.begin(), m_waiting.end(), identifier)) {
             m_waiting.push_back(identifier);
         }
 

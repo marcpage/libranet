@@ -51,11 +51,11 @@ using Status = ResponseCode::Status;
 constexpr string_view allowed_methods = "GET, POST";
 
 // The endpoints list names node_id at.
-set<string> endpoints_of(const NodeList& list, const string& node_id) {
+set<string> endpoints_of(const NodeList& list, const Identifier& node_id) {
     set<string> endpoints;
 
     for (const auto& entry : list.entries()) {
-        if (entry.node_id.to_string() == node_id) {
+        if (entry.node_id == node_id) {
             endpoints.insert(entry.endpoint);
         }
     }
@@ -76,10 +76,9 @@ map<string, Source> sources_of(const NodeList& sent, const NodeList& received,
         return sources;
     }
 
-    const auto sender_id = sender->to_string();
-    const auto as_sent = endpoints_of(sent, sender_id);
+    const auto as_sent = endpoints_of(sent, *sender);
 
-    for (const auto& endpoint : endpoints_of(received, sender_id)) {
+    for (const auto& endpoint : endpoints_of(received, *sender)) {
         sources[endpoint] = 0 == as_sent.count(endpoint) ? Source::Observed : Source::Advertised;
     }
 

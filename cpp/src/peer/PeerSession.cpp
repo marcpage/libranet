@@ -70,7 +70,7 @@ optional<string> fault_of(const Response& answer, const Identifier& node_id,
         return string("It is not signed");
     }
 
-    if (signer->node_id.to_string() != node_id.to_string()) {
+    if (signer->node_id != node_id) {
         return "It was signed by " + signer->node_id.to_string();
     }
 
@@ -187,7 +187,7 @@ vector<shared_ptr<PeerSession>> PeerSession::ranked(vector<shared_ptr<PeerSessio
             return left_bits > right_bits;
         }
 
-        return left->node_id().to_string() < right->node_id().to_string();
+        return left->node_id() < right->node_id();
     });
     return sessions;
 }

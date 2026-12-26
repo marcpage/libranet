@@ -169,7 +169,7 @@ protected:
                 .verify(response);
 
         return signer && signer->verified
-               && signer->node_id.to_string() == m_identity.id().to_string();
+               && signer->node_id == m_identity.id();
     }
 
     [[nodiscard]] std::size_t served_count() const noexcept {

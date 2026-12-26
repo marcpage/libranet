@@ -242,7 +242,7 @@ protected:
         const auto signer = verifier_of(m_store).verify(echoed);
 
         return signer && signer->verified
-               && signer->node_id.to_string() == m_this_node.id().to_string();
+               && signer->node_id == m_this_node.id();
     }
 
 private:

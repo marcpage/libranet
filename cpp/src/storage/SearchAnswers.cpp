@@ -7,7 +7,6 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -26,7 +25,6 @@ using std::scoped_lock;
 using std::size_t;
 using std::sort;
 using std::string;
-using std::tie;
 using std::unique;
 using std::vector;
 using storage::HashPrefix;
@@ -62,12 +60,7 @@ bool is_better(const HashPrefix& prefix, const Identifier& left,
         return left_bits > right_bits;
     }
 
-    return tie(left.algorithm(), left.hash()) < tie(right.algorithm(), right.hash());
-}
-
-// Whether left and right name the same content.
-bool is_same(const Identifier& left, const Identifier& right) {
-    return left.algorithm() == right.algorithm() && left.hash() == right.hash();
+    return left < right;
 }
 
 // identifiers, the best match for prefix first, each once, and no more of
@@ -78,8 +71,7 @@ vector<Identifier> ranked(const HashPrefix& prefix,
          [&prefix](const auto& left, const auto& right) {
         return is_better(prefix, left, right);
     });
-    identifiers.erase(unique(identifiers.begin(), identifiers.end(), is_same),
-                      identifiers.end());
+    identifiers.erase(unique(identifiers.begin(), identifiers.end()), identifiers.end());
 
     if (identifiers.size() > SearchAnswers::max_identifiers) {
         identifiers.resize(SearchAnswers::max_identifiers);
@@ -212,7 +204,7 @@ vector<Identifier> SearchAnswers::_merge(const HashPrefix& prefix,
 
     if (!is_kept
         || !equal(merged.begin(), merged.end(), kept->second.identifiers.begin(),
-                  kept->second.identifiers.end(), is_same)) {
+                  kept->second.identifiers.end())) {
         m_answers.insert_or_assign(key, Answer{merged, now});
     }
 

@@ -292,7 +292,7 @@ bool verified_as(const MessageVerifier& verifier, const Message& message,
                  const Identifier& node_id) {
     const auto signer = verifier.verify(message);
 
-    return signer && signer->verified && signer->node_id.to_string() == node_id.to_string();
+    return signer && signer->verified && signer->node_id == node_id;
 }
 
 } // namespace

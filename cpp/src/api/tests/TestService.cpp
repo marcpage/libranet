@@ -528,7 +528,7 @@ TEST_F(ServiceTest, AnswersNotFoundWhileTheSearchIsHeldOff) {
     Settings settings;
 
     settings.is_held_off = [](const Identifier& identifier) {
-        return identifier.to_string() == unheld_id().to_string();
+        return identifier == unheld_id();
     };
 
     const Service held_off(loopback(), store, identity, registry(), directory.path(), settings);

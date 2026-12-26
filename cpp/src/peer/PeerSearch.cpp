@@ -79,13 +79,12 @@ PeerSearch::Settings checked(const PeerSearch::Settings& settings) {
 // them, but the one with asker.
 Sessions to_ask(const Sessions& sessions, const HashPrefix& prefix,
                 const optional<Identifier>& asker) {
-    const auto asker_id = asker ? asker->to_string() : string();
     const auto ranked = PeerSession::ranked(sessions, prefix);
     Sessions asked;
 
     copy_if(ranked.begin(), ranked.end(), back_inserter(asked),
-            [&asker_id](const shared_ptr<PeerSession>& session) {
-        return session->node_id().to_string() != asker_id;
+            [&asker](const shared_ptr<PeerSession>& session) {
+        return session->node_id() != asker;
     });
     return asked;
 }

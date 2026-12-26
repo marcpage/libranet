@@ -95,14 +95,10 @@ NodeListPublisher::NodeListPublisher(const Identifier& own_id,
 
 optional<NodeList> NodeListPublisher::list_for(const NodeList& added,
                                                const Identifier& node_id) const {
-    const auto peer_id = node_id.to_string();
-    const auto own_id = m_own_id.to_string();
     auto list = m_own_entries;
 
     for (const auto& entry : added.entries()) {
-        const auto named = entry.node_id.to_string();
-
-        if (named != peer_id && named != own_id) {
+        if (entry.node_id != node_id && entry.node_id != m_own_id) {
             list.add(entry.endpoint, entry.node_id);
         }
     }

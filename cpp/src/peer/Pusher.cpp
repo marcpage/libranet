@@ -111,7 +111,7 @@ map<string, Bound> bound_for(const Pusher::Stored& stored, const vector<Session>
         const auto& session = ranked.front();
         const auto node = session->node_id().to_string();
 
-        if (new_content.node && new_content.node->to_string() == node) {
+        if (new_content.node == session->node_id()) {
             lDebug << "Not pushing" << identifier.to_string() << "back to" << node;
             continue;
         }
