@@ -7,6 +7,7 @@
 #include "AsyncChannel.hpp"
 #include "IMessage.hpp"
 #include "Message.hpp"
+#include "logger/Logger.hpp"
 
 namespace msg {
 
@@ -15,7 +16,7 @@ class AsyncChannelOf : public AsyncChannel {
 public:
     using TypeCallback = std::function<void(Type)>;
 
-    AsyncChannelOf(const std::string& name, TypeCallback callback, AsyncChannel::Logger logger);
+    AsyncChannelOf(const std::string& name, TypeCallback callback);
     ~AsyncChannelOf();
 
     // Its callback holds this object, so it is neither copied nor moved.
@@ -31,10 +32,9 @@ private:
 };
 
 template<typename Type>
-AsyncChannelOf<Type>::AsyncChannelOf(const std::string& name, TypeCallback callback,
-                                     AsyncChannel::Logger logger)
+AsyncChannelOf<Type>::AsyncChannelOf(const std::string& name, TypeCallback callback)
     : AsyncChannel(
-          name, [this](const IMessage::Ptr& message) { _handle(message); }, std::move(logger))
+          name, [this](const IMessage::Ptr& message) { _handle(message); })
     , m_type_callback(std::move(callback)) {}
 
 template<typename Type>
@@ -45,7 +45,7 @@ AsyncChannelOf<Type>::~AsyncChannelOf() {
 template<typename Type>
 inline void AsyncChannelOf<Type>::_handle(const IMessage::Ptr& message) {
     if (nullptr == message) {
-        m_logger("We got a null message");
+        lErr << "We got a null message";
         return;
     }
 
@@ -54,7 +54,7 @@ inline void AsyncChannelOf<Type>::_handle(const IMessage::Ptr& message) {
         return;
     }
 
-    m_logger("Message was of unexpected type:" + message->to_string());
+    lErr << "Message was of unexpected type:" << message->to_string();
 }
 
 } // namespace msg

@@ -5,7 +5,7 @@ add_library(libranet_msg STATIC
 )
 add_library(libranet::msg ALIAS libranet_msg)
 target_include_directories(libranet_msg PUBLIC ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(libranet_msg PUBLIC libranet::types Threads::Threads)
+target_link_libraries(libranet_msg PUBLIC libranet::logger libranet::types Threads::Threads)
 
 if(BUILD_TESTING)
     add_executable(msg_tests

@@ -2,7 +2,6 @@
 
 #include <exception>
 #include <mutex>
-#include <string>
 
 #include "DataStored.hpp"
 #include "Identifier.hpp"
@@ -14,7 +13,6 @@ using msg::IMessage;
 using msg::value_of;
 using std::exception;
 using std::scoped_lock;
-using std::string;
 using std::unique_lock;
 using storage::DataStored;
 
@@ -22,20 +20,10 @@ using storage::DataStored;
 // make its message's virtual to_string(), which value_of<>() casts to.
 template class msg::Message<DataStored>;
 
-namespace {
-
-// Reports what the thread could not handle.
-void log_error(const string& text) {
-    lErr << text;
-}
-
-} // namespace
-
 namespace storage {
 
 Arrivals::Arrivals()
-    : m_channel(DataStored::name, [this](const IMessage::Ptr& message) { _take(message); },
-                log_error) {}
+    : m_channel(DataStored::name, [this](const IMessage::Ptr& message) { _take(message); }) {}
 
 Arrivals::~Arrivals() {
     stop();
@@ -104,7 +92,7 @@ void Arrivals::_take(const IMessage::Ptr& message) {
     const auto* const stored = value_of<DataStored>(message);
 
     if (nullptr == stored) {
-        log_error("Not content newly stored: " + message->to_string());
+        lErr << "Not content newly stored:" << message->to_string();
         return;
     }
 

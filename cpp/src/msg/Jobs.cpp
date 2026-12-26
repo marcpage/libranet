@@ -5,22 +5,33 @@
 #include <future>
 #include <list>
 #include <mutex>
-#include <string>
 #include <utility>
 
+#include "logger/Logger.hpp"
+
+using msg::Jobs;
 using std::exception;
 using std::future;
 using std::future_status;
 using std::list;
 using std::scoped_lock;
-using std::string;
 using std::terminate;
 using std::chrono::milliseconds;
 
-namespace msg {
+namespace {
 
-Jobs::Jobs(Logger logger)
-    : m_logger(std::move(logger)) {}
+// Runs job, and logs what it throws.
+void run(const Jobs::Job& job) {
+    try {
+        job();
+    } catch (const exception& error) {
+        lErr << "A job could not finish:" << error.what();
+    }
+}
+
+} // namespace
+
+namespace msg {
 
 Jobs::~Jobs() {
     // A job that cannot be waited for would outlive this object, so then
@@ -43,7 +54,7 @@ void Jobs::start(Job job) {
         return future_status::ready == started.wait_for(milliseconds::zero());
     });
     m_started.push_back(
-        std::async(std::launch::async, [this, job = std::move(job)] { _run(job); }));
+        std::async(std::launch::async, [job = std::move(job)] { run(job); }));
 }
 
 void Jobs::stop() {
@@ -60,16 +71,6 @@ void Jobs::stop() {
 
     for (const auto& job : jobs) {
         job.wait();
-    }
-}
-
-void Jobs::_run(const Job& job) const {
-    try {
-        job();
-    } catch (const exception& error) {
-        if (m_logger) {
-            m_logger(string("A job could not finish: ") + error.what());
-        }
     }
 }
 

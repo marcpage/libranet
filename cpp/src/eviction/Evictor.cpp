@@ -193,11 +193,6 @@ uintmax_t excess_of(const Settings& settings, const FreeSpace& free_space, uintm
     return excess;
 }
 
-// Reports what the thread, or a job, could not handle.
-void log_error(const string& text) {
-    lErr << text;
-}
-
 } // namespace
 
 namespace eviction {
@@ -233,9 +228,8 @@ Evictor::Evictor(Identifier own_id, IDataSource::Ptr store, Peers peers, FreeSpa
     , m_settings(checked_settings(settings))
     , m_clock(present(std::move(clock), "a clock"))
     , m_held(m_settings.max_storage_bytes ? m_store->size() : 0)
-    , m_jobs(log_error)
     , m_channel({DataStored::name, Candidates::name, HandedOff::name},
-                [this](const IMessage::Ptr& message) { _handle(message); }, log_error) {}
+                [this](const IMessage::Ptr& message) { _handle(message); }) {}
 
 Evictor::~Evictor() {
     m_channel.stop();

@@ -154,12 +154,6 @@ vector<string> endpoints_at(const Address& local_address) {
     return {"http://localhost:" + to_string(local_address.port())};
 }
 
-// Reports what the thread keeping the lists and what peers name could not
-// handle.
-void log_error(const string& text) {
-    lErr << text;
-}
-
 // Registers handler at path with server, with guard in front of it.
 void register_guarded(ServerThread& server, api::SignatureGuard& guard, string_view path,
                       const Server::RequestHandler& handler) {
@@ -278,8 +272,7 @@ Service::Service(const Address& address, const IDataSource::Ptr& store,
     , m_lists(vector<string>{NodesUpdated::name, SeekUpdated::name, SearchAnswered::name},
               [this](const IMessage::Ptr& message) {
                   keep(m_nodes_handler, m_seek_handler, *m_answers, message);
-              },
-              log_error) {
+              }) {
     register_guarded(m_server, m_guard, data_path,
                      [this](const Request& request, Response& response,
                             ConnectionInfo& connection) {

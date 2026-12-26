@@ -116,11 +116,6 @@ Address address_of(const string& endpoint) {
 // even one that answered.
 constexpr auto stopping_detail = "connections are stopping";
 
-// Reports what the thread, or a job, could not handle.
-void log_error(const string& text) {
-    lErr << text;
-}
-
 } // namespace
 
 namespace peer {
@@ -172,7 +167,6 @@ Connections::Connections(const NodeIdentity& identity, const vector<string>& own
     , m_clock(clock)
     , m_plan(m_own_id, settings.sizes, settings.rests, std::move(clock))
     , m_own_list(m_own_id, own_endpoints)
-    , m_jobs(log_error)
     , m_channel({
                     CandidatesUpdated::name,
                     NodesUpdated::name,
@@ -180,7 +174,7 @@ Connections::Connections(const NodeIdentity& identity, const vector<string>& own
                     DialRequested::name,
                     check_due,
                 },
-                [this](const IMessage::Ptr& message) { _handle(message); }, log_error)
+                [this](const IMessage::Ptr& message) { _handle(message); })
     , m_timer(check_due, m_check_interval) {
     const scoped_lock lock(m_mutex);
 

@@ -9,6 +9,7 @@
 
 #include "Channel.hpp"
 #include "IMessage.hpp"
+#include "logger/Logger.hpp"
 
 using std::exception;
 using std::invalid_argument;
@@ -17,20 +18,13 @@ using std::terminate;
 using std::thread;
 using std::vector;
 
-namespace {
-
-void noop(const string& /*unused*/) {}
-
-} // namespace
-
 namespace msg {
 
-AsyncChannel::AsyncChannel(const string& name, Callback callback, Logger logger)
-    : AsyncChannel(vector<string>{name}, std::move(callback), std::move(logger)) {}
+AsyncChannel::AsyncChannel(const string& name, Callback callback)
+    : AsyncChannel(vector<string>{name}, std::move(callback)) {}
 
-AsyncChannel::AsyncChannel(vector<string> names, Callback callback, Logger logger)
+AsyncChannel::AsyncChannel(vector<string> names, Callback callback)
     : Channel(std::move(names))
-    , m_logger(nullptr == logger ? noop : std::move(logger))
     , m_running(true)
     , m_callback(std::move(callback)) {
     if (nullptr == m_callback) {
@@ -48,7 +42,7 @@ AsyncChannel::AsyncChannel(vector<string> names, Callback callback, Logger logge
             try {
                 m_callback(message.value());
             } catch (const exception& error) {
-                m_logger(string("AsyncChannel call error: ") + error.what());
+                lErr << "AsyncChannel call error:" << error.what();
             }
         }
     });

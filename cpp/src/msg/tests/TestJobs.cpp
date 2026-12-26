@@ -4,14 +4,14 @@
 #include <functional>
 #include <future>
 #include <memory>
-#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
-#include <vector>
 
 #include "msg/Jobs.hpp"
+#include "msg/tests/Fixtures.hpp"
 
+using fixtures::KeptLog;
 using msg::Jobs;
 using namespace std::chrono_literals;
 
@@ -40,26 +40,6 @@ bool wait_until(Predicate predicate) {
 
     return predicate();
 }
-
-// Keeps the lines jobs log, from whichever thread logs them.
-class Lines {
-public:
-    [[nodiscard]] Jobs::Logger logger() {
-        return [this](const std::string& line) {
-            const std::scoped_lock lock(m_mutex);
-            m_lines.push_back(line);
-        };
-    }
-
-    [[nodiscard]] std::vector<std::string> all() const {
-        const std::scoped_lock lock(m_mutex);
-        return m_lines;
-    }
-
-private:
-    mutable std::mutex m_mutex;
-    std::vector<std::string> m_lines; // Guarded by m_mutex
-};
 
 } // namespace
 
@@ -163,19 +143,7 @@ TEST(JobsTest, StopTwiceThenDestroy) {
 }
 
 TEST(JobsTest, LogsAJobThatThrows) {
-    Lines lines;
-    std::atomic<bool> ran{false};
-    Jobs jobs(lines.logger());
-
-    jobs.start([] { throw std::runtime_error("No luck"); });
-    jobs.start([&ran] { ran = true; });
-    jobs.stop();
-
-    EXPECT_EQ(lines.all(), std::vector<std::string>{"A job could not finish: No luck"});
-    EXPECT_TRUE(ran);
-}
-
-TEST(JobsTest, AJobMayThrowWithNoLogger) {
+    const KeptLog log;
     std::atomic<bool> ran{false};
     Jobs jobs;
 
@@ -183,6 +151,11 @@ TEST(JobsTest, AJobMayThrowWithNoLogger) {
     jobs.start([&ran] { ran = true; });
     jobs.stop();
 
+    const auto lines = log.lines();
+
+    ASSERT_EQ(lines.size(), 1U);
+    EXPECT_NE(lines.at(0).find("A job could not finish: No luck"), std::string::npos)
+        << lines.at(0);
     EXPECT_TRUE(ran);
 }
 
