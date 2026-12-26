@@ -42,6 +42,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Manager.hpp"
+#include "web/Server.hpp"
 
 using api::DataHandler;
 using api::Service;
@@ -82,6 +83,7 @@ using std::filesystem::path;
 using storage::IDataSource;
 using storage::Identifier;
 using storage::Manager;
+using web::Server;
 
 namespace {
 
@@ -142,8 +144,8 @@ constexpr size_t most_list_bytes = std::min(NodeList::max_size, SeekList::max_si
 
 // How long a peer's connection may be idle before the web server, the
 // Python node's, or this node's, closes it: a node's seek list must be read
-// more often than that, to keep it open (web::Server::default_idle).
-constexpr Milliseconds idle_timeout{60'000};
+// more often than that, to keep it open.
+constexpr Milliseconds idle_timeout = Server::default_idle;
 
 // Throws invalid_argument, naming setting, unless there are buckets enough
 // for connections, as prefix_bits has.
