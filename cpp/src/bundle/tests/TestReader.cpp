@@ -310,7 +310,7 @@ TEST(ReaderTest, ExtensionThatIsNotABundleIsNamed) {
 
 TEST(ReaderTest, ExtensionThatCannotBeFollowedIsRefused) {
     EXPECT_TRUE(contains(refusal_of(directory_json("top", {"sha256/aa"})), "not hex digits"));
-    EXPECT_TRUE(contains(refusal_of(directory_json("top", {"sha256"})), "missing hash"));
+    EXPECT_TRUE(contains(refusal_of(directory_json("top", {"sha256"})), "{algorithm}/{hash}"));
 }
 
 TEST(ReaderTest, EncryptedExtensionIsReadWithItsKey) {
