@@ -6,7 +6,9 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 #include "Identifier.hpp"
 #include "types/Constants.hpp"
@@ -28,7 +30,17 @@ public:
     [[nodiscard]] std::size_t matching_bits(const Identifier& identifier) const;
     // No more than the shorter of the two has.
     [[nodiscard]] std::size_t matching_bits(const HashPrefix& other) const;
+    // Whether left matches it better than right does: it shares more leading
+    // bits with it, or as many and comes first in order of algorithm and hash.
+    [[nodiscard]] bool is_better_match(const Identifier& left, const Identifier& right) const;
+    // The prefixes that each hash sharing its first shared_bits bits begins
+    // with one of: as many of its digits as those bits fill, or, when they
+    // fill none, each digit that shares them.
+    [[nodiscard]] std::vector<HashPrefix> covering(std::size_t shared_bits) const;
     [[nodiscard]] const std::string& to_string() const noexcept;
+
+    friend bool operator==(const HashPrefix& left, const HashPrefix& right) noexcept;
+    friend bool operator!=(const HashPrefix& left, const HashPrefix& right) noexcept;
 
 private:
     static constexpr unsigned int top_bit = 0x8U;
@@ -58,8 +70,47 @@ inline std::size_t HashPrefix::matching_bits(const HashPrefix& other) const {
     return _matching_bits(other.m_hex);
 }
 
+inline bool HashPrefix::is_better_match(const Identifier& left, const Identifier& right) const {
+    const auto left_bits = matching_bits(left);
+    const auto right_bits = matching_bits(right);
+
+    if (left_bits != right_bits) {
+        return left_bits > right_bits;
+    }
+
+    return std::tie(left.algorithm(), left.hash()) < std::tie(right.algorithm(), right.hash());
+}
+
+inline std::vector<HashPrefix> HashPrefix::covering(std::size_t shared_bits) const {
+    const auto digits = shared_bits / types::bits_per_hex_digit;
+    std::vector<HashPrefix> prefixes;
+
+    if (digits > 0) {
+        prefixes.push_back(HashPrefix(m_hex.substr(0, digits)));
+        return prefixes;
+    }
+
+    for (const auto digit : types::hex_digits) {
+        HashPrefix first(std::string(1, digit));
+
+        if (first.matching_bits(*this) >= shared_bits) {
+            prefixes.push_back(std::move(first));
+        }
+    }
+
+    return prefixes;
+}
+
 inline const std::string& HashPrefix::to_string() const noexcept {
     return m_hex;
+}
+
+inline bool operator==(const HashPrefix& left, const HashPrefix& right) noexcept {
+    return left.m_hex == right.m_hex;
+}
+
+inline bool operator!=(const HashPrefix& left, const HashPrefix& right) noexcept {
+    return !(left == right);
 }
 
 inline HashPrefix::HashPrefix(std::string hex)

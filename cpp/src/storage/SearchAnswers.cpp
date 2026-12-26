@@ -6,16 +6,12 @@
 #include <mutex>
 #include <optional>
 #include <stdexcept>
-#include <string>
-#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "HashPrefix.hpp"
 #include "Identifier.hpp"
-#include "types/Constants.hpp"
 
-using std::equal;
 using std::invalid_argument;
 using std::make_move_iterator;
 using std::min;
@@ -25,15 +21,11 @@ using std::remove_if;
 using std::scoped_lock;
 using std::size_t;
 using std::sort;
-using std::string;
-using std::tie;
 using std::unique;
 using std::vector;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::SearchAnswers;
-using types::bits_per_hex_digit;
-using types::hex_digits;
 
 namespace {
 
@@ -50,36 +42,15 @@ bool is_fresh(SearchAnswers::Clock::time_point changed,
     return now - changed < ttl;
 }
 
-// Whether left matches prefix better than right does: it shares more
-// leading bits with it, or as many and comes first in order of algorithm
-// and hash.
-bool is_better(const HashPrefix& prefix, const Identifier& left,
-               const Identifier& right) {
-    const auto left_bits = prefix.matching_bits(left);
-    const auto right_bits = prefix.matching_bits(right);
-
-    if (left_bits != right_bits) {
-        return left_bits > right_bits;
-    }
-
-    return tie(left.algorithm(), left.hash()) < tie(right.algorithm(), right.hash());
-}
-
-// Whether left and right name the same content.
-bool is_same(const Identifier& left, const Identifier& right) {
-    return left.algorithm() == right.algorithm() && left.hash() == right.hash();
-}
-
 // identifiers, the best match for prefix first, each once, and no more of
 // them than an answer keeps.
 vector<Identifier> ranked(const HashPrefix& prefix,
                           vector<Identifier> identifiers) {
     sort(identifiers.begin(), identifiers.end(),
          [&prefix](const auto& left, const auto& right) {
-        return is_better(prefix, left, right);
+        return prefix.is_better_match(left, right);
     });
-    identifiers.erase(unique(identifiers.begin(), identifiers.end(), is_same),
-                      identifiers.end());
+    identifiers.erase(unique(identifiers.begin(), identifiers.end()), identifiers.end());
 
     if (identifiers.size() > SearchAnswers::max_identifiers) {
         identifiers.resize(SearchAnswers::max_identifiers);
@@ -102,29 +73,6 @@ vector<Identifier> matching(const HashPrefix& prefix,
     return identifiers;
 }
 
-// The prefixes that each hash sharing least leading bits with prefix begins
-// with one of: as many of prefix's digits as those bits fill, or, when they
-// fill none, each digit that shares them.
-vector<HashPrefix> scanned(const HashPrefix& prefix, size_t least) {
-    const auto digits = least / bits_per_hex_digit;
-    vector<HashPrefix> prefixes;
-
-    if (digits > 0) {
-        prefixes.push_back(HashPrefix::parse(prefix.to_string().substr(0, digits)));
-        return prefixes;
-    }
-
-    for (const auto digit : hex_digits) {
-        auto first = HashPrefix::parse(string(1, digit));
-
-        if (first.matching_bits(prefix) >= least) {
-            prefixes.push_back(std::move(first));
-        }
-    }
-
-    return prefixes;
-}
-
 // What the node holds, as held lists it, that shares least leading bits
 // with prefix.
 vector<Identifier> held_matching(const SearchAnswers::Held& held,
@@ -132,7 +80,7 @@ vector<Identifier> held_matching(const SearchAnswers::Held& held,
                                  size_t least) {
     vector<Identifier> found;
 
-    for (const auto& scanned_prefix : scanned(prefix, least)) {
+    for (const auto& scanned_prefix : prefix.covering(least)) {
         auto listed = held(scanned_prefix);
 
         found.insert(found.end(), make_move_iterator(listed.begin()),
@@ -210,9 +158,7 @@ vector<Identifier> SearchAnswers::_merge(const HashPrefix& prefix,
 
     auto merged = ranked(prefix, std::move(found));
 
-    if (!is_kept
-        || !equal(merged.begin(), merged.end(), kept->second.identifiers.begin(),
-                  kept->second.identifiers.end(), is_same)) {
+    if (!is_kept || merged != kept->second.identifiers) {
         m_answers.insert_or_assign(key, Answer{merged, now});
     }
 

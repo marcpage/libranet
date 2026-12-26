@@ -6,7 +6,6 @@
 #include <filesystem>
 #include <iterator>
 #include <map>
-#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -43,20 +42,16 @@ using msg::Message;
 using msg::Timer;
 using msg::value_of;
 using protocol::NodeList;
-using protocol::SeekList;
 using stats::ContentUses;
 using stats::NodeAddresses;
 using stats::Recorder;
 using stats::Sought;
 using std::back_inserter;
 using std::copy_if;
-using std::equal;
 using std::inserter;
 using std::invalid_argument;
 using std::map;
 using std::max;
-using std::optional;
-using std::pair;
 using std::set;
 using std::size_t;
 using std::stable_sort;
@@ -138,70 +133,6 @@ void record_received(NodeAddresses& addresses, Database& database,
     lInfo << "A node list named" << received.nodes.entries().size() << "addresses";
 }
 
-// Whether left and right name the same nodes at the same endpoints, in the
-// same order.
-bool same_entries(const NodeList& left, const NodeList& right) {
-    return equal(left.entries().begin(), left.entries().end(), right.entries().begin(),
-                 right.entries().end(),
-                 [](const NodeList::Entry& one, const NodeList::Entry& other) {
-        return one.endpoint == other.endpoint
-               && one.node_id.to_string() == other.node_id.to_string();
-    });
-}
-
-// Whether left and right name the same nodes, at the same endpoints, in the
-// same order.
-bool same_candidates(const vector<Candidate>& left, const vector<Candidate>& right) {
-    return equal(left.begin(), left.end(), right.begin(), right.end(),
-                 [](const Candidate& one, const Candidate& other) {
-        return one.node_id.to_string() == other.node_id.to_string()
-               && one.endpoints == other.endpoints;
-    });
-}
-
-// The text of each of entries, in order.
-template<typename Entry>
-vector<string> texts_of(const vector<Entry>& entries) {
-    vector<string> texts;
-
-    transform(entries.begin(), entries.end(), back_inserter(texts),
-              [](const Entry& entry) { return entry.to_string(); });
-    return texts;
-}
-
-// Whether left and right name the same identifiers and prefixes, in the
-// same order.
-bool same_seek(const SeekList& left, const SeekList& right) {
-    return texts_of(left.data()) == texts_of(right.data())
-           && texts_of(left.search()) == texts_of(right.search());
-}
-
-// The endpoint and node id of each entry of list.
-set<pair<string, string>> named_in(const NodeList& list) {
-    set<pair<string, string>> named;
-
-    transform(list.entries().begin(), list.entries().end(), inserter(named, named.end()),
-              [](const NodeList::Entry& entry) {
-        return pair(entry.endpoint, entry.node_id.to_string());
-    });
-    return named;
-}
-
-// The entries of after that before does not name, in the order after
-// names them.
-NodeList newly_named(const NodeList& before, const NodeList& after) {
-    const auto named = named_in(before);
-    NodeList added;
-
-    for (const auto& entry : after.entries()) {
-        if (0 == named.count({entry.endpoint, entry.node_id.to_string()})) {
-            added.add(entry.endpoint, entry.node_id);
-        }
-    }
-
-    return added;
-}
-
 // The tables the database holds, made as it opens if they are missing.
 string schema() {
     return string(NodeAddresses::schema) + ";\n" + string(ContentUses::schema) + ";\n"
@@ -236,16 +167,6 @@ size_t checked_max_candidates(size_t most) {
     return most;
 }
 
-// When uses says its object was last used: asked for or stored, whichever
-// was later.
-optional<Clock::time_point> last_used(const Uses& uses) {
-    if (!uses.last_requested || !uses.last_stored) {
-        return uses.last_requested ? uses.last_requested : uses.last_stored;
-    }
-
-    return max(*uses.last_requested, *uses.last_stored);
-}
-
 // The extremes of held, at now, that each of it is scored against, with
 // node the node id's hash.
 Scorer::Extremes extremes_of(const vector<Held>& held, const HashPrefix& node,
@@ -253,7 +174,7 @@ Scorer::Extremes extremes_of(const vector<Held>& held, const HashPrefix& node,
     Scorer::Extremes extremes;
 
     for (const auto& object : held) {
-        const auto used = last_used(object.uses);
+        const auto used = object.uses.last_used();
 
         if (used) {
             extremes.longest_unused = max(extremes.longest_unused, now - *used);
@@ -299,7 +220,7 @@ vector<Scored> ranked(const vector<Held>& held, const Identifier& own_id, Clock:
     transform(others.begin(), others.end(), back_inserter(scored), [&scoring](const Held& object) {
         const auto& uses = object.uses;
         const auto score = scoring.of(object.identifier, uses.size.value_or(0), uses.requests,
-                                      last_used(uses));
+                                      uses.last_used());
 
         return Scored{score, object};
     });
@@ -456,12 +377,12 @@ void Recorder::_derive() {
     auto nodes = m_addresses.node_list(m_own_id, m_own_endpoints);
     auto candidates = m_addresses.candidates(m_own_id);
 
-    if (!m_derived || !same_entries(m_node_list, nodes)) {
-        Channel::post(NodesUpdated::name, NodesUpdated{nodes, newly_named(m_node_list, nodes)});
+    if (!m_derived || nodes != m_node_list) {
+        Channel::post(NodesUpdated::name, NodesUpdated{nodes, nodes.without(m_node_list)});
         m_node_list = std::move(nodes);
     }
 
-    if (!m_derived || !same_candidates(m_candidates, candidates)) {
+    if (!m_derived || candidates != m_candidates) {
         Channel::post(CandidatesUpdated::name, CandidatesUpdated{candidates});
         m_candidates = std::move(candidates);
     }
@@ -474,7 +395,7 @@ void Recorder::_derive() {
 void Recorder::_post_seek_list() {
     auto seek = m_sought.seek_list();
 
-    if (!m_derived || !same_seek(m_seek_list, seek)) {
+    if (!m_derived || seek != m_seek_list) {
         Channel::post(SeekUpdated::name, SeekUpdated{seek});
         m_seek_list = std::move(seek);
     }

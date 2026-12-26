@@ -22,7 +22,6 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
-#include "http/Url.hpp"
 #include "identity/KnownKeys.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
@@ -53,7 +52,6 @@ using http::Headers;
 using http::Problem;
 using http::Request;
 using http::Response;
-using http::Url;
 using identity::KnownKeys;
 using identity::MessageSigner;
 using identity::MessageVerifier;
@@ -168,14 +166,6 @@ void register_guarded(Server& server, api::SignatureGuard& guard, string_view pa
     server.register_handler(path, guard.in_front_of(handler));
 }
 
-// Whether request names /config/api, or what is beneath it.
-bool names_config_api(const Request& request) {
-    const auto path = Url::decode(request.path(), Url::EncodeContext::UriComponent);
-    const string api(config_api_path);
-
-    return path == api || 0 == path.rfind(api + '/', 0);
-}
-
 // The host request's Host header names, in lower case, without its port or an
 // IPv6 address's brackets. It is empty when the header names none, as when it
 // is not there, or its brackets are not closed.
@@ -222,7 +212,7 @@ void answer_moved_config(Address::Port config_port, const Request& request, Resp
 
     const auto location = config_location(request, config_port);
 
-    if ("GET" == request.method() && !names_config_api(request)) {
+    if ("GET" == request.method() && !request.is_at_or_beneath(config_api_path)) {
         response.set_status_code(Status::Found);
         response.headers().set("Location", location);
         return;
@@ -231,22 +221,6 @@ void answer_moved_config(Address::Port config_port, const Request& request, Resp
     Problem(Status::NotFound,
             "/config is served on port " + to_string(config_port) + ", at " + location)
         .answer(response);
-}
-
-// Signs response with signer as it is sent, as SignatureGuard signs what it
-// stands in front of: an answer to a HEAD goes without its body, so its
-// signature covers none.
-void sign_answer(const MessageSigner& signer, const Request& request, Response& response) {
-    if ("HEAD" != request.method()) {
-        signer.sign(response);
-        return;
-    }
-
-    auto body = string(response.body());
-
-    response.set_body("");
-    signer.sign(response);
-    response.set_body(std::move(body));
 }
 
 // Has the handler that serves the list message carries keep it.
@@ -350,7 +324,7 @@ Service::Service(const Address& address, const IDataSource::Ptr& store,
                               [this](const Request& request, Response& response,
                                      ConnectionInfo& connection) {
         m_store_handler(request, response, connection);
-        sign_answer(m_signer, request, response);
+        m_signer.sign_answer(request, response);
     });
     // Not behind m_guard: anything beneath /config is answered so, whatever
     // signature it carries, or none.
@@ -358,7 +332,7 @@ Service::Service(const Address& address, const IDataSource::Ptr& store,
                               [this](const Request& request, Response& response,
                                      ConnectionInfo& /*connection*/) {
         answer_moved_config(m_config_port.load(), request, response);
-        sign_answer(m_signer, request, response);
+        m_signer.sign_answer(request, response);
     });
     register_guarded(m_server, m_guard, root_path,
                      [this](const Request& request, Response& response,

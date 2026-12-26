@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <numeric>
 #include <optional>
@@ -135,13 +136,8 @@ bool is_password_protected(string_view data) {
 
 // MARK: Fields
 
-// The member of object named key, or null where it has none.
-const Json* member(const Json& object, const string& key) {
-    return object.has(key) ? &object.at(key) : nullptr;
-}
-
 optional<string> optional_text(const Json& object, const string& key) {
-    const auto* value = member(object, key);
+    const auto* value = object.find(key);
 
     if (nullptr == value) {
         return nullopt;
@@ -194,13 +190,13 @@ Bundle::CasPaths cas_paths(const Json& value, const string& name) {
 }
 
 Bundle::CasPaths optional_cas_paths(const Json& object, const string& key) {
-    const auto* value = member(object, key);
+    const auto* value = object.find(key);
 
     return nullptr == value ? Bundle::CasPaths() : cas_paths(*value, "\"" + key + "\"");
 }
 
 optional<Bundle::Sizes> part_sizes(const Json& object) {
-    const auto* value = member(object, "sizes");
+    const auto* value = object.find("sizes");
 
     if (nullptr == value) {
         return nullopt;
@@ -238,7 +234,7 @@ optional<Bundle::WholeHash> whole_hash(const Json& metadata) {
 // Only what is used of a file's metadata is read. The rest, its extended
 // attributes among it, is passed over, whatever it holds.
 Bundle::Metadata file_metadata(const Json& object) {
-    const auto* metadata = member(object, "metadata");
+    const auto* metadata = object.find("metadata");
 
     if (nullptr == metadata) {
         return {};
@@ -250,7 +246,7 @@ Bundle::Metadata file_metadata(const Json& object) {
 
     Bundle::Metadata recorded;
 
-    if (const auto* size = member(*metadata, "size"); nullptr != size) {
+    if (const auto* size = metadata->find("size"); nullptr != size) {
         recorded.size = size_of(*size, "\"size\"");
     }
 
@@ -263,7 +259,7 @@ Bundle::Metadata file_metadata(const Json& object) {
 
 // The file, symlink, or marker object describes.
 Bundle::Entry read_entry(const Json& object) {
-    const auto* contents = member(object, "contents");
+    const auto* contents = object.find("contents");
 
     if (nullptr == contents) {
         return Bundle::DirectoryMarker{};
@@ -339,7 +335,7 @@ Bundle::Contents read_contents(const Json& value) {
 }
 
 // The JSON data is, or none if it is not JSON in UTF-8.
-optional<Json> json_of(string_view data) {
+optional<Json> json_in(string_view data) {
     if (!Converter::is_utf8(data)) {
         return nullopt;
     }
@@ -376,6 +372,17 @@ void check_sizes(const Bundle::Sizes& sizes, std::size_t part_count,
         throw invalid_argument("\"sizes\" add up to " + std::to_string(total)
                                + ", not the file's size, " + std::to_string(*file_size));
     }
+}
+
+// Throws out_of_range for a size JSON cannot hold.
+Json json_of(std::uint64_t size) {
+    constexpr auto most_size = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+
+    if (size > most_size) {
+        throw std::out_of_range("A size is more than JSON can hold: " + std::to_string(size));
+    }
+
+    return static_cast<std::int64_t>(size);
 }
 
 } // namespace
@@ -418,6 +425,37 @@ optional<std::uint64_t> Bundle::File::size() const noexcept {
     return m_metadata.size;
 }
 
+Json Bundle::File::to_json() const {
+    Json::Object recorded;
+    Json::Object object;
+
+    if (m_metadata.size) {
+        recorded.emplace("size", json_of(*m_metadata.size));
+    }
+
+    if (m_metadata.whole_hash) {
+        recorded.emplace("algorithm", m_metadata.whole_hash->algorithm);
+        recorded.emplace("hash", m_metadata.whole_hash->hash);
+    }
+
+    if (m_metadata.content_type) {
+        recorded.emplace("content_type", *m_metadata.content_type);
+    }
+
+    object.emplace("contents", Json::Array(m_parts.begin(), m_parts.end()));
+    object.emplace("metadata", std::move(recorded));
+
+    if (m_sizes) {
+        Json::Array listed;
+
+        std::transform(m_sizes->begin(), m_sizes->end(), std::back_inserter(listed),
+                       [](std::uint64_t size) { return json_of(size); });
+        object.emplace("sizes", std::move(listed));
+    }
+
+    return object;
+}
+
 // MARK: Symlink
 
 Bundle::Symlink::Symlink(string target)
@@ -435,7 +473,7 @@ const string& Bundle::Symlink::target() const noexcept {
 // MARK: Bundle
 
 Bundle Bundle::parse(string_view data) {
-    const auto json = json_of(data);
+    const auto json = json_in(data);
 
     if (json) {
         return Bundle(read_contents(*json));

@@ -236,3 +236,17 @@ TEST(HeadersTest, SplitSpaces) {
     EXPECT_EQ(Headers::split_spaces("", three_fields), Fields{});
     EXPECT_EQ(Headers::split_spaces("GET / HTTP/1.1", 0), Fields{});
 }
+
+TEST(HeadersTest, HasAnOptionNamedInAList) {
+    Headers headers;
+
+    EXPECT_FALSE(headers.has_option("Connection", "close"));
+
+    headers.set("Connection", "keep-alive , Close");
+    EXPECT_TRUE(headers.has_option("connection", "close"));
+    EXPECT_TRUE(headers.has_option("Connection", "Keep-Alive"));
+    EXPECT_FALSE(headers.has_option("Connection", "upgrade"));
+
+    headers.set("Connection", "closed,not close");
+    EXPECT_FALSE(headers.has_option("Connection", "close"));
+}

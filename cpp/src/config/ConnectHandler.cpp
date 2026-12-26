@@ -49,16 +49,6 @@ constexpr string_view allowed_methods = "POST";
 // Why no node was reached, when the dial does not say.
 constexpr string_view no_reason = "no reason was given";
 
-// Whether request says its body is JSON: its Content-Type is
-// application/json, in any case, whatever parameters follow it, such as a
-// charset.
-bool carries_json(const Request& request) {
-    const auto field = request.headers().get("Content-Type", "");
-    const auto media_type = Converter::trimmed(field.substr(0, field.find(';')));
-
-    return Converter::lower_case(media_type) == json_content_type;
-}
-
 // Answers 415 for request, whose body does not say it is JSON.
 void refuse_media_type(const Request& request, Response& response) {
     const auto named = Converter::trimmed(request.headers().get("Content-Type", ""));
@@ -75,7 +65,7 @@ void refuse_media_type(const Request& request, Response& response) {
 // names no address the node dials, saying why.
 optional<DialRequest> asked_for(const Request& request, Response& response,
                                 const ConnectionInfo& connection) {
-    if (!carries_json(request)) {
+    if (!request.carries_json()) {
         lDebug << "Refused" << request.method() << request.uri() << "from"
                << connection.remote_address().to_string() + ":"
                << "its body is not said to be JSON";

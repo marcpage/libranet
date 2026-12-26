@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
@@ -40,6 +41,11 @@ public:
 
     [[nodiscard]] const Headers& headers() const noexcept;
     Headers& headers() noexcept;
+    // How long Retry-After asks to be left, when it gives a number of seconds,
+    // and no longer than longest_seconds. Nothing for none, or for the HTTP
+    // date RFC 9110 §10.2.3 also allows.
+    [[nodiscard]] std::optional<std::chrono::seconds>
+    retry_after(std::chrono::seconds longest_seconds) const;
 
     [[nodiscard]] std::string_view body() const noexcept;
 
@@ -87,6 +93,28 @@ inline const Headers& Response::headers() const noexcept {
 
 inline Headers& Response::headers() noexcept {
     return m_headers;
+}
+
+inline std::optional<std::chrono::seconds>
+Response::retry_after(std::chrono::seconds longest_seconds) const {
+    constexpr std::uint64_t decimal_base = 10;
+    const auto text = Headers::trim_whitespace(m_headers.get("Retry-After", ""));
+
+    if (text.empty() || std::string_view::npos != text.find_first_not_of(types::decimal_digits)) {
+        return std::nullopt;
+    }
+
+    std::uint64_t number = 0;
+
+    for (const char digit : text) {
+        number = (number * decimal_base) + types::decimal_digits.find(digit);
+
+        if (number >= static_cast<std::uint64_t>(longest_seconds.count())) {
+            return longest_seconds;
+        }
+    }
+
+    return std::chrono::seconds(number);
 }
 
 inline std::string_view Response::body() const noexcept {
@@ -226,8 +254,7 @@ inline std::optional<Response> Response::read(io::MeteredReader& reader, const L
 // body, nor without a Content-Length. A length is digits alone (RFC 9110
 // §8.6), and no larger than limits.body_bytes.
 inline std::size_t Response::_body_length(const Limits& limits) const {
-    if (m_status.is_informational() || m_status == ResponseCode::Status::NoContent
-        || m_status == ResponseCode::Status::NotModified) {
+    if (m_status.is_bodiless()) {
         return 0;
     }
 

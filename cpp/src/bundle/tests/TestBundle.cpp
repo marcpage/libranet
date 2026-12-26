@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -7,9 +8,11 @@
 
 #include "bundle/Bundle.hpp"
 #include "bundle/EntryPath.hpp"
+#include "types/Json.hpp"
 
 using bundle::Bundle;
 using bundle::EntryPath;
+using types::Json;
 
 namespace {
 
@@ -104,6 +107,26 @@ TEST(BundleTest, FileHasWhatItRecords) {
     ASSERT_TRUE(file.metadata().whole_hash.has_value());
     EXPECT_EQ(file.metadata().whole_hash->algorithm, "sha256");
     EXPECT_EQ(file.metadata().whole_hash->hash, "cccc");
+}
+
+TEST(BundleTest, FileIsWrittenAsItIsRead) {
+    const auto written = [](const std::string& text) {
+        return read<Bundle::File>(text).to_json();
+    };
+    const auto recorded = file_with(
+        R"(, "sizes": [3072, 1024], "metadata": {"size": 4096, "algorithm": "sha256",)"
+        R"( "hash": "cccc", "content_type": "Audio/FLAC"})");
+
+    EXPECT_EQ(written(recorded), Json::parse(recorded));
+    EXPECT_EQ(written(R"({"contents": []})"), Json::parse(R"({"contents": [], "metadata": {}})"));
+}
+
+// JSON's integers are read as 64 bits with a sign.
+TEST(BundleTest, FileSizeThatJsonCannotHoldIsNotWritten) {
+    constexpr auto most = std::numeric_limits<std::uint64_t>::max();
+    const Bundle::File file({"sha256/aaaa"}, Bundle::Sizes{most}, Bundle::Metadata{});
+
+    EXPECT_THROW((void)file.to_json(), std::out_of_range);
 }
 
 TEST(BundleTest, HashesAreLowerCased) {

@@ -260,6 +260,24 @@ TEST_F(ContentUsesTest, AnIdentifierInUpperCaseIsTheSameContent) {
     EXPECT_EQ(uses_of('a').requests, 2);
 }
 
+TEST(ContentUsesUsesTest, LastUsedIsTheLaterOfStoredAndAskedFor) {
+    Uses uses;
+
+    EXPECT_FALSE(uses.last_used().has_value());
+
+    uses.last_stored = start;
+    EXPECT_EQ(uses.last_used(), start);
+
+    uses.last_requested = start + 1s;
+    EXPECT_EQ(uses.last_used(), start + 1s);
+
+    uses.last_stored = start + 2s;
+    EXPECT_EQ(uses.last_used(), start + 2s);
+
+    uses.last_stored.reset();
+    EXPECT_EQ(uses.last_used(), start + 1s);
+}
+
 TEST_F(ContentUsesTest, AClockIsNeeded) {
     EXPECT_TRUE(refused(database(), ContentUses::ClockFunction()));
     EXPECT_FALSE(refused(database(), &Clock::now));

@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -36,6 +37,10 @@ public:
     [[nodiscard]] const std::string& algorithm() const noexcept;
     [[nodiscard]] const std::string& hash() const noexcept;
     [[nodiscard]] std::string to_string() const;
+    // The value of the hash's first bits bits. Throws std::invalid_argument
+    // for more than 64, or a hash shorter than that, as an identifier made
+    // with no hash has.
+    [[nodiscard]] std::uint64_t leading_bits(std::size_t bits) const;
     // body itself, when it hashes to this identifier, or what it decompresses
     // to, when that does (HighLevelDesign §4.1.1, HttpApi §8). Nothing when it
     // is neither, or decompresses to more than limit bytes. Throws
@@ -45,6 +50,9 @@ public:
     // So that an identifier under an unknown algorithm can be told from one
     // that is not valid.
     [[nodiscard]] static bool is_supported(std::string_view algorithm) noexcept;
+
+    friend bool operator==(const Identifier& left, const Identifier& right) noexcept;
+    friend bool operator!=(const Identifier& left, const Identifier& right) noexcept;
 
     Identifier() = default;
 
@@ -142,6 +150,19 @@ inline std::string Identifier::to_string() const {
     return m_algorithm + "/" + m_hash;
 }
 
+inline std::uint64_t Identifier::leading_bits(std::size_t bits) const {
+    const auto digits = (bits + types::bits_per_hex_digit - 1) / types::bits_per_hex_digit;
+
+    if (m_hash.size() < digits) {
+        throw std::invalid_argument("An identifier's hash has fewer than "
+                                    + std::to_string(bits) + " bits");
+    }
+
+    const auto value = types::Converter::parse_hex(std::string_view(m_hash).substr(0, digits));
+
+    return value >> ((digits * types::bits_per_hex_digit) - bits);
+}
+
 inline std::optional<Identifier::Data> Identifier::content_of(const Data& body,
                                                               std::size_t limit) const {
     if (_is_hash_of(body)) {
@@ -166,12 +187,18 @@ inline bool Identifier::is_supported(std::string_view algorithm) noexcept {
     return sha256 == algorithm;
 }
 
+inline bool operator==(const Identifier& left, const Identifier& right) noexcept {
+    return left.m_algorithm == right.m_algorithm && left.m_hash == right.m_hash;
+}
+
+inline bool operator!=(const Identifier& left, const Identifier& right) noexcept {
+    return !(left == right);
+}
+
 // Whether data hashes to this identifier. SHA-256 is the only algorithm
 // supported, so an identifier made with no algorithm names no data.
 inline bool Identifier::_is_hash_of(const Data& data) const {
-    const auto hashed = of(data);
-
-    return hashed.algorithm() == m_algorithm && hashed.hash() == m_hash;
+    return of(data) == *this;
 }
 
 // How many hex digits a SHA-256 hash has: two for each byte of its digest.

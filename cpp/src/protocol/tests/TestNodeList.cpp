@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <iterator>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -404,6 +405,58 @@ TEST(NodeListTest, EndpointNamedAgainKeepsItsFirstEntry) {
     ASSERT_EQ(list.entries().size(), 2U);
     EXPECT_EQ(list.entries().at(0).node_id.to_string(), node(0).to_string());
     EXPECT_EQ(list.entries().at(1).node_id.to_string(), node(2).to_string());
+}
+
+TEST(NodeListTest, EndpointsOfANode) {
+    using Endpoints = std::set<std::string>;
+    NodeList list;
+
+    list.add("http://b:1", node(1));
+    list.add("http://c:1", node(2));
+    list.add("http://a:1", node(1));
+
+    EXPECT_EQ(list.endpoints_of(node(1)), (Endpoints{"http://a:1", "http://b:1"}));
+    EXPECT_EQ(list.endpoints_of(node(2)), (Endpoints{"http://c:1"}));
+    EXPECT_EQ(list.endpoints_of(node(3)), Endpoints{});
+}
+
+// An entry is left out only where the other list names the same node at the
+// same endpoint.
+TEST(NodeListTest, WithoutLeavesOutWhatTheOtherNames) {
+    NodeList list;
+    NodeList other;
+
+    list.add("http://c:1", node(1));
+    list.add("http://b:1", node(2));
+    list.add("http://a:1", node(3));
+    other.add("http://a:1", node(1));
+    other.add("http://b:1", node(2));
+
+    EXPECT_EQ(endpoints_of(list.without(other)),
+              (std::vector<std::string>{"http://c:1", "http://a:1"}));
+    EXPECT_EQ(list.without(NodeList()), list);
+    EXPECT_EQ(list.without(list), NodeList());
+}
+
+TEST(NodeListTest, EqualOnlyWithTheSameEntriesInOrder) {
+    NodeList list;
+    NodeList same;
+    NodeList reordered;
+    NodeList of_other_node;
+
+    list.add("http://a:1", node(1));
+    list.add("http://b:1", node(2));
+    same.add("http://a:1", node(1));
+    same.add("http://b:1", node(2));
+    reordered.add("http://b:1", node(2));
+    reordered.add("http://a:1", node(1));
+    of_other_node.add("http://a:1", node(1));
+    of_other_node.add("http://b:1", node(3));
+
+    EXPECT_EQ(list, same);
+    EXPECT_NE(list, reordered);
+    EXPECT_NE(list, of_other_node);
+    EXPECT_NE(list, NodeList());
 }
 
 TEST(NodeListTest, OwnEndpointThatIsNotOneIsRefused) {

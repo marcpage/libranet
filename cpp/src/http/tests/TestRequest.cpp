@@ -7,6 +7,20 @@
 
 using http::Request;
 
+namespace {
+
+// Whether a request for uri is at or beneath /config/api.
+bool is_beneath_api(const char* uri) {
+    return Request("GET", uri).is_at_or_beneath("/config/api");
+}
+
+// Whether a request with this Content-Type says its body is JSON.
+bool carries_json(const char* content_type) {
+    return Request("PUT", "/", "{}", content_type).carries_json();
+}
+
+} // namespace
+
 TEST(RequestTest, ConstructorsAndAccessors) {
     // Default constructor state
     Request request;
@@ -32,6 +46,26 @@ TEST(RequestTest, ConstructorsAndAccessors) {
     EXPECT_EQ(request.headers().get("content-type"), "text/plain");
 }
 
+TEST(RequestTest, MadeWithItsParts) {
+    const Request get("GET", "/data/seek");
+    const Request post("POST", "/data/nodes", "{}", "application/json");
+
+    EXPECT_EQ(get.method(), "GET");
+    EXPECT_EQ(get.uri(), "/data/seek");
+    EXPECT_EQ(get.version(), "HTTP/1.1");
+    EXPECT_EQ(get.body(), "");
+    EXPECT_TRUE(get.headers().empty());
+    EXPECT_EQ(post.method(), "POST");
+    EXPECT_EQ(post.uri(), "/data/nodes");
+    EXPECT_EQ(post.body(), "{}");
+    EXPECT_EQ(post.headers().size(), 1U);
+    EXPECT_EQ(post.headers().get("Content-Type"), "application/json");
+}
+
+TEST(RequestTest, MethodAndUriAreAsSent) {
+    EXPECT_EQ(Request("GET", "/data/seek?a=1").method_and_uri(), "GET /data/seek?a=1");
+}
+
 TEST(RequestTest, PathLeavesOutTheQuery) {
     Request request;
 
@@ -45,6 +79,26 @@ TEST(RequestTest, PathLeavesOutTheQuery) {
 
     request.set_uri("/config%2Fapi?");
     EXPECT_EQ(request.path(), "/config%2Fapi");
+}
+
+// The path is percent-decoded first, so that no way of writing it is missed.
+TEST(RequestTest, IsAtOrBeneathAPath) {
+    EXPECT_TRUE(is_beneath_api("/config/api"));
+    EXPECT_TRUE(is_beneath_api("/config/api/"));
+    EXPECT_TRUE(is_beneath_api("/config/api/node?a=1"));
+    EXPECT_TRUE(is_beneath_api("/config%2Fapi/node"));
+    EXPECT_FALSE(is_beneath_api("/config"));
+    EXPECT_FALSE(is_beneath_api("/config/apis"));
+    EXPECT_FALSE(is_beneath_api("/data/config/api"));
+    EXPECT_FALSE(is_beneath_api("/?/config/api"));
+}
+
+TEST(RequestTest, CarriesJsonWhenItsContentTypeSaysSo) {
+    EXPECT_TRUE(carries_json("application/json"));
+    EXPECT_TRUE(carries_json("Application/JSON ; charset=utf-8"));
+    EXPECT_FALSE(carries_json(""));
+    EXPECT_FALSE(carries_json("text/plain"));
+    EXPECT_FALSE(carries_json("application/json-seq"));
 }
 
 TEST(RequestTest, ParseRequestLine) {

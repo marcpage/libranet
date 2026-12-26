@@ -42,11 +42,6 @@ using storage::Identifier;
 
 namespace {
 
-// The request's method and target, as a message names the request.
-string request_line(const Request& request) {
-    return string(request.method()) + " " + string(request.uri());
-}
-
 // Why answer cannot be shown to come from the node node_id, as verifier
 // finds: nothing when it can.
 optional<string> fault_of(const Response& answer, const Identifier& node_id,
@@ -120,7 +115,7 @@ vector<Response> PeerSession::exchange(vector<Request> requests) {
     }
 
     for (auto& request : requests) {
-        asked.push_back(request_line(request));
+        asked.push_back(request.method_and_uri());
         answers.push_back(m_connection->send(std::move(request)));
     }
 
@@ -141,6 +136,10 @@ const Identifier& PeerSession::node_id() const noexcept {
 
 const Address& PeerSession::address() const noexcept {
     return m_connection->address();
+}
+
+string PeerSession::description() const {
+    return m_node_id.to_string() + " at " + address().to_string();
 }
 
 bool PeerSession::is_open() const {

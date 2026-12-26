@@ -395,6 +395,18 @@ TEST(UrlTest, HostSetWithBrackets) {
     EXPECT_EQ(url.to_string(), "http://[[::1]/");
 }
 
+// The port is the one a connection is made to, given or not.
+TEST(UrlTest, HostAndPort) {
+    const auto host_and_port = [](const char* text) {
+        return Url::parse(text).value().host_and_port();
+    };
+
+    EXPECT_EQ(host_and_port("http://user:secret@example.com:8080/page?a=1"), "example.com:8080");
+    EXPECT_EQ(host_and_port("https://example.com/page"), "example.com:443");
+    EXPECT_EQ(host_and_port("http://[::1]:8080/"), "[::1]:8080");
+    EXPECT_EQ(host_and_port("custom://example.com/"), "example.com");
+}
+
 TEST(UrlTest, HostSetWithBracketsNotAroundItAll) {
     Url url;
 

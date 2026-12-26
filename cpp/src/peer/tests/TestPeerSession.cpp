@@ -368,6 +368,8 @@ TEST_F(PeerSessionTest, CloseEndsTheSession) {
 
     EXPECT_EQ(session.node_id().to_string(), peer_id().to_string());
     EXPECT_EQ(session.address().to_string(), peer.address().to_string());
+    EXPECT_EQ(session.description(),
+              peer_id().to_string() + " at " + peer.address().to_string());
 
     session.close();
 

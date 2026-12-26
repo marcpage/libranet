@@ -29,6 +29,9 @@ public:
     [[nodiscard]] std::string_view get(std::string_view key,
                                        std::string_view default_value) const noexcept;
     [[nodiscard]] bool has(std::string_view key) const noexcept;
+    // Whether key's value, a list parted by commas, as Connection's is, names
+    // option, in any case.
+    [[nodiscard]] bool has_option(std::string_view key, std::string_view option) const;
     void remove(const std::string& key);
     void clear() noexcept;
 
@@ -97,6 +100,25 @@ inline std::string_view Headers::get(std::string_view key,
 
 inline bool Headers::has(std::string_view key) const noexcept {
     return m_headers.find(key) != m_headers.end();
+}
+
+inline bool Headers::has_option(std::string_view key, std::string_view option) const {
+    const CaseInsensitiveLess less;
+    auto options = get(key, "");
+
+    while (!options.empty()) {
+        const auto comma = options.find(',');
+        const auto named = trim_whitespace(options.substr(0, comma));
+
+        if (!less(named, option) && !less(option, named)) {
+            return true;
+        }
+
+        options = std::string_view::npos == comma ? std::string_view()
+                                                  : options.substr(comma + 1);
+    }
+
+    return false;
 }
 
 inline void Headers::remove(const std::string& key) {

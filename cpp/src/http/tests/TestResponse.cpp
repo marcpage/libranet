@@ -70,6 +70,17 @@ MeteredReader connection_of(std::string text) {
         std::make_unique<BufferedReader>(std::make_unique<StringReader>(std::move(text))), 0);
 }
 
+// The longest a Retry-After is taken to ask for.
+constexpr std::chrono::seconds longest_wait{60};
+
+// How long an answer with this Retry-After asks to be left.
+std::optional<std::chrono::seconds> retry_after(const char* value) {
+    Response response;
+
+    response.headers().set("Retry-After", value);
+    return response.retry_after(longest_wait);
+}
+
 } // namespace
 
 TEST(ResponseTest, ConstructorsAndAccessors) {
@@ -97,6 +108,20 @@ TEST(ResponseTest, ConstructorsAndAccessors) {
     // Modifying headers through composition
     response.headers().set("Content-Type", "text/plain");
     EXPECT_EQ(response.headers().get("content-type"), "text/plain");
+}
+
+// A number of seconds alone is read, and not an HTTP date.
+TEST(ResponseTest, RetryAfterIsItsSecondsUpToTheLongest) {
+    EXPECT_EQ(Response().retry_after(longest_wait), std::nullopt);
+    EXPECT_EQ(retry_after(" 5 "), std::chrono::seconds(5));
+    EXPECT_EQ(retry_after("0"), std::chrono::seconds(0));
+    EXPECT_EQ(retry_after("59"), std::chrono::seconds(59));
+    EXPECT_EQ(retry_after("61"), longest_wait);
+    EXPECT_EQ(retry_after("99999999999999999999999"), longest_wait);
+    EXPECT_EQ(retry_after(""), std::nullopt);
+    EXPECT_EQ(retry_after("-5"), std::nullopt);
+    EXPECT_EQ(retry_after("1.5"), std::nullopt);
+    EXPECT_EQ(retry_after("Wed, 21 Oct 2015 07:28:00 GMT"), std::nullopt);
 }
 
 TEST(ResponseTest, ParseStatusLine) {

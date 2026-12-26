@@ -152,6 +152,15 @@ TEST(ConnectionInfoTest, KnowsTheNodeSetLast) {
     EXPECT_EQ(node_of(connection), second_node);
 }
 
+TEST(ConnectionInfoTest, SenderIsTheNodeOnceItIsKnown) {
+    auto connection = from_remote();
+
+    EXPECT_EQ(connection.sender(), "192.0.2.1:50000");
+
+    connection.set_node(Identifier::parse(first_node));
+    EXPECT_EQ(connection.sender(), first_node);
+}
+
 TEST(ConnectionInfoTest, StaysOpenUntilClosedAfterTheAnswer) {
     auto connection = from_remote();
 

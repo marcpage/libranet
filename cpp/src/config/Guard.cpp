@@ -15,7 +15,6 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
-#include "http/Url.hpp"
 #include "logger/Logger.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
@@ -30,7 +29,6 @@ using http::Headers;
 using http::Problem;
 using http::Request;
 using http::Response;
-using http::Url;
 using std::array;
 using std::invalid_argument;
 using std::nullopt;
@@ -83,11 +81,6 @@ bool is_beneath_api(const string& path) {
     return path == api || 0 == path.rfind(api + '/', 0);
 }
 
-// Whether request names /config/api, or what is beneath it.
-bool names_config_api(const Request& request) {
-    return is_beneath_api(Url::decode(request.path(), Url::EncodeContext::UriComponent));
-}
-
 // Whether path, percent-decoded, is a page of /config: /config, or a path
 // beneath it outside /config/api (HTTP API §2.5).
 bool is_config_page(const string& path) {
@@ -109,7 +102,7 @@ bool says(const Request& request, string_view name, string_view value) {
 // GET outside /config/api (HTTP API §2.3.3). The page that opens it is of
 // another origin, which can neither read it nor drive it.
 bool is_opened_from_same_site(const Request& request) {
-    return "GET" == request.method() && !names_config_api(request)
+    return "GET" == request.method() && !request.is_at_or_beneath(config_api_path)
            && says(request, SiteChecks::site_header, same_site)
            && says(request, fetch_mode_header, navigate)
            && says(request, fetch_dest_header, document);
@@ -184,7 +177,7 @@ optional<SiteChecks::Refusal> refusal(const SiteChecks& checks, const Request& r
         return refused;
     }
 
-    return names_config_api(request) ? referer_refusal(request) : nullopt;
+    return request.is_at_or_beneath(config_api_path) ? referer_refusal(request) : nullopt;
 }
 
 // Whether request gives credential, capturing it when there is none yet. A

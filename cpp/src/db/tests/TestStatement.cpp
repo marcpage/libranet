@@ -214,6 +214,20 @@ TEST(StatementTest, BindsTimesAsMillisecondsSinceTheEpoch) {
     EXPECT_THROW((void)statement.time(2), std::domain_error);
 }
 
+TEST(StatementTest, OptionalTimeIsNothingForNull) {
+    constexpr std::chrono::milliseconds since_epoch{1'700'000'000'123};
+    const ScratchDirectory directory;
+    Database database(directory.database(), nodes_schema);
+    Statement statement(database, "SELECT ?, ?, ?");
+
+    statement.bind(Statement::Time(since_epoch)).bind(std::nullopt).bind("text");
+
+    ASSERT_TRUE(statement.step());
+    EXPECT_EQ(statement.optional_time(0), Statement::Time(since_epoch));
+    EXPECT_FALSE(statement.optional_time(1).has_value());
+    EXPECT_THROW((void)statement.optional_time(2), std::domain_error);
+}
+
 TEST(StatementTest, ResetRunsAgainWithNewValues) {
     constexpr std::int64_t first = 1;
     constexpr std::int64_t second = 2;

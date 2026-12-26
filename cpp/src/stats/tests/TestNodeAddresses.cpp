@@ -409,6 +409,15 @@ TEST_F(NodeAddressesTest, ANodeIsNoLongerDialedOnceEachAddressFailedTooOften) {
     EXPECT_EQ(addresses().addresses(node('a')).size(), 2U);
 }
 
+TEST(NodeAddressesCandidateTest, EqualOnlyWithTheSameNodeAndEndpointsInOrder) {
+    const Candidate candidate{node('a'), {std::string(first), std::string(second)}};
+
+    EXPECT_EQ(candidate, (Candidate{node('a'), {std::string(first), std::string(second)}}));
+    EXPECT_NE(candidate, (Candidate{node('b'), {std::string(first), std::string(second)}}));
+    EXPECT_NE(candidate, (Candidate{node('a'), {std::string(second), std::string(first)}}));
+    EXPECT_NE(candidate, (Candidate{node('a'), {std::string(first)}}));
+}
+
 TEST_F(NodeAddressesTest, LimitsLessThanOneAreRefused) {
     EXPECT_TRUE(refused(database(), Limits{0, 1}));
     EXPECT_TRUE(refused(database(), Limits{1, 0}));

@@ -88,6 +88,9 @@ public:
     [[nodiscard]] std::size_t size() const;
     [[nodiscard]] bool empty() const;
     [[nodiscard]] bool has(const std::string& key) const;
+    // The member named key, or null where there is none, as in what is not an
+    // object.
+    [[nodiscard]] const Json* find(const std::string& key) const;
 
     Json& operator[](std::size_t index);
     const Json& operator[](std::size_t index) const;
@@ -410,6 +413,10 @@ inline bool Json::has(const std::string& key) const {
     }
 
     return false;
+}
+
+inline const Json* Json::find(const std::string& key) const {
+    return has(key) ? &at(key) : nullptr;
 }
 
 inline Json& Json::operator[](std::size_t index) {

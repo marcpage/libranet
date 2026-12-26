@@ -232,6 +232,20 @@ TEST(SeekListDeathTest, NothingLeftOutIsNotLogged) {
                 testing::ExitedWithCode(0), "");
 }
 
+TEST(SeekListTest, EqualOnlyWhenBothSeekTheSameInOrder) {
+    const auto list = read_text(R"({"data": [)" + quoted(empty_hash) + ", " + quoted(hello_hash)
+                                + R"(], "search": ["2cf2"]})");
+    const auto reordered = read_text(R"({"data": [)" + quoted(hello_hash) + ", "
+                                     + quoted(empty_hash) + R"(], "search": ["2cf2"]})");
+    const auto other_search = read_text(R"({"data": [)" + quoted(empty_hash) + ", "
+                                        + quoted(hello_hash) + R"(], "search": ["2cf3"]})");
+
+    EXPECT_EQ(list, read_text(list.body().text));
+    EXPECT_NE(list, reordered);
+    EXPECT_NE(list, other_search);
+    EXPECT_NE(list, SeekList());
+}
+
 // A list may be sent zlib-compressed (HttpApi §10.7.1).
 TEST(SeekListTest, ZlibCompressedIsRead) {
     const auto json = R"({"data": [)" + quoted(hello_hash) + R"(], "search": ["2cf2"]})";

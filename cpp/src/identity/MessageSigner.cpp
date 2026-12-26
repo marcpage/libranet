@@ -3,7 +3,6 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <utility>
 
 #include "http/Request.hpp"
@@ -22,7 +21,6 @@ using identity::SignatureBase;
 using std::invalid_argument;
 using std::nullopt;
 using std::string;
-using std::string_view;
 
 namespace {
 
@@ -66,6 +64,19 @@ void MessageSigner::sign(Request& request) const {
 
 void MessageSigner::sign(Response& response) const {
     sign_as(*m_identity, m_clock(), response);
+}
+
+void MessageSigner::sign_answer(const Request& request, Response& response) const {
+    if ("HEAD" != request.method()) {
+        sign(response);
+        return;
+    }
+
+    auto body = string(response.body());
+
+    response.set_body("");
+    sign(response);
+    response.set_body(std::move(body));
 }
 
 } // namespace identity

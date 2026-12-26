@@ -170,27 +170,6 @@ string framed(Request request, const Address& address) {
     return request.to_string();
 }
 
-// Whether the headers' Connection names close, as one of a list of options
-// (RFC 9112 §9.6).
-bool says_close(const Headers& headers) {
-    constexpr string_view close = "close";
-    const Headers::CaseInsensitiveLess less;
-    auto options = headers.get("Connection", "");
-
-    while (!options.empty()) {
-        const auto comma = options.find(',');
-        const auto option = Headers::trim_whitespace(options.substr(0, comma));
-
-        if (!less(option, close) && !less(close, option)) {
-            return true;
-        }
-
-        options = string_view::npos == comma ? string_view() : options.substr(comma + 1);
-    }
-
-    return false;
-}
-
 // The next final answer, past the interim (1xx) ones before it (RFC 9110
 // §15.2), or nothing once the connection ends. Throws invalid_argument for
 // a switch to another protocol, which nothing asked for, and what
@@ -418,7 +397,7 @@ bool PeerConnection::_read_answer(MeteredReader& reader) {
     }
 
     auto waiting = _take_oldest();
-    const auto closing = says_close(answer->headers());
+    const auto closing = answer->headers().has_option("Connection", "close");
 
     lInfo << m_address.to_string() << "answered" << waiting.asked + ":"
           << to_string(answer->status_code()) + "," << answer->body().size() << "bytes";

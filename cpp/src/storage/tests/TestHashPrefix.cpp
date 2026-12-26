@@ -29,6 +29,23 @@ std::size_t matching_bits(const std::string& left, const std::string& right) {
     return HashPrefix::parse(left).matching_bits(HashPrefix::parse(right));
 }
 
+// The prefixes that cover those sharing shared_bits bits with prefix, in
+// order, parted by spaces.
+std::string covering(const std::string& prefix, std::size_t shared_bits) {
+    std::string covering;
+
+    for (const auto& covered : HashPrefix::parse(prefix).covering(shared_bits)) {
+        covering += (covering.empty() ? "" : " ") + covered.to_string();
+    }
+
+    return covering;
+}
+
+// The identifier whose hash is start, and then zeros.
+Identifier starting(const std::string& start) {
+    return {"sha256", start + std::string(Identifier::longest_hash_digits() - start.size(), '0')};
+}
+
 } // namespace
 
 TEST(HashPrefixTest, DigitsAndBits) {
@@ -123,4 +140,36 @@ TEST(HashPrefixTest, EmptyIdentifierSharesNoBits) {
     const Identifier empty;
 
     EXPECT_EQ(HashPrefix::parse("2cf2").matching_bits(empty), 0U);
+}
+
+TEST(HashPrefixTest, BetterMatchSharesMoreBits) {
+    const auto prefix = HashPrefix::parse("2cf2");
+
+    EXPECT_TRUE(prefix.is_better_match(starting("2cf2"), starting("2cf3")));
+    EXPECT_FALSE(prefix.is_better_match(starting("2cf3"), starting("2cf2")));
+}
+
+// So that identifiers are always put in the same order.
+TEST(HashPrefixTest, FirstHashIsTheBetterOfEqualMatches) {
+    const auto prefix = HashPrefix::parse("2c");
+
+    EXPECT_TRUE(prefix.is_better_match(starting("2c1"), starting("2c2")));
+    EXPECT_FALSE(prefix.is_better_match(starting("2c2"), starting("2c1")));
+    EXPECT_FALSE(prefix.is_better_match(starting("2c1"), starting("2c1")));
+}
+
+// As many digits as the bits fill, or each first digit that shares them.
+TEST(HashPrefixTest, CoveringPrefixesStartEachHashSharingTheBits) {
+    EXPECT_EQ(covering("2cf2", 16), "2cf2");
+    EXPECT_EQ(covering("2cf2", 11), "2c");
+    EXPECT_EQ(covering("2cf2", 4), "2");
+    EXPECT_EQ(covering("2cf2", 3), "2 3");
+    EXPECT_EQ(covering("2cf2", 2), "0 1 2 3");
+    EXPECT_EQ(covering("2cf2", 0), "0 1 2 3 4 5 6 7 8 9 a b c d e f");
+}
+
+TEST(HashPrefixTest, EqualOnlyWithTheSameDigits) {
+    EXPECT_EQ(HashPrefix::parse("2cf2"), HashPrefix::parse("2CF2"));
+    EXPECT_NE(HashPrefix::parse("2cf2"), HashPrefix::parse("2cf"));
+    EXPECT_NE(HashPrefix::parse("2cf2"), HashPrefix::parse("2cf3"));
 }

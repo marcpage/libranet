@@ -220,6 +220,38 @@ TEST_F(MessageSignerTest, PythonAnswerWithoutBody) {
               "2MXzMtqCIYE7MNfwDQ==:");
 }
 
+TEST_F(MessageSignerTest, AnswerIsSignedWithItsBody) {
+    const auto identity = rfc_identity();
+    Response answer;
+    Response signed_alone;
+
+    answer.set_body("hello");
+    signed_alone.set_body("hello");
+    python_signer(identity).sign_answer(put_hello(), answer);
+    python_signer(identity).sign(signed_alone);
+
+    EXPECT_TRUE(answer.headers().has("Content-Digest"));
+    EXPECT_EQ(answer.headers(), signed_alone.headers());
+    EXPECT_EQ(answer.body(), "hello");
+}
+
+// The answer to a HEAD goes without its body, so it is signed as the Python
+// node's without one is, but the body, which gives its length, is kept.
+TEST_F(MessageSignerTest, AnswerToAHeadIsSignedWithoutItsBody) {
+    const auto identity = rfc_identity();
+    Response answer;
+
+    answer.set_status_code(http::ResponseCode::Status::NotFound);
+    answer.set_body("hello");
+    python_signer(identity).sign_answer(Request("HEAD", "/data/seek"), answer);
+
+    EXPECT_FALSE(answer.headers().has("Content-Digest"));
+    EXPECT_EQ(field(answer.headers(), "Signature"),
+              "libranet=:yB156y/jTYmkK1iUwn2nHvX2DkLZ8lpURdVvLIV0kaBEXbgCTzE1UKywkJeZBs77BI1A"
+              "2MXzMtqCIYE7MNfwDQ==:");
+    EXPECT_EQ(answer.body(), "hello");
+}
+
 // The fields of an earlier signature, and the digest of an earlier body, are
 // replaced, and part of a second is left out of the time.
 TEST_F(MessageSignerTest, SigningAgainReplacesTheSignature) {

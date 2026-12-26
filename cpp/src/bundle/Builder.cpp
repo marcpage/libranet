@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <cstdint>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -113,45 +112,12 @@ Bundle::File store_file(const Data& content, const IDataSource& store, size_t ma
 
 // MARK: JSON
 
-Json json_of(std::uint64_t size) {
-    return static_cast<std::int64_t>(size);
-}
-
-// Only what store_file() records is written.
-Json json_of(const Bundle::File& file) {
-    const auto& recorded = file.metadata();
-    Json::Object metadata;
-    Json::Object object;
-
-    if (recorded.size) {
-        metadata.emplace("size", json_of(*recorded.size));
-    }
-
-    if (recorded.whole_hash) {
-        metadata.emplace("algorithm", recorded.whole_hash->algorithm);
-        metadata.emplace("hash", recorded.whole_hash->hash);
-    }
-
-    object.emplace("contents", Json::Array(file.parts().begin(), file.parts().end()));
-    object.emplace("metadata", std::move(metadata));
-
-    if (file.sizes()) {
-        Json::Array sizes;
-
-        std::transform(file.sizes()->begin(), file.sizes()->end(), std::back_inserter(sizes),
-                       [](std::uint64_t size) { return json_of(size); });
-        object.emplace("sizes", std::move(sizes));
-    }
-
-    return object;
-}
-
 Json json_of(const std::map<EntryPath, Bundle::File>& files) {
     Json::Object contents;
     Json::Object directory;
 
     for (const auto& [path, file] : files) {
-        contents.emplace(path.to_string(), json_of(file));
+        contents.emplace(path.to_string(), file.to_json());
     }
 
     directory.emplace("contents", std::move(contents));

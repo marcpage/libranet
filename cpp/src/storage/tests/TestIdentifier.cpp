@@ -337,6 +337,32 @@ TEST(IdentifierTest, OtherContentIsNothing) {
     EXPECT_TRUE(finds_nothing(identifier, zlib_of(compressed)));
 }
 
+// The hash of "hello" starts 2cf2, 0010 1100 1111 0010.
+TEST(IdentifierTest, LeadingBitsAreTheStartOfItsHash) {
+    const Identifier identifier("sha256", hello_hash);
+
+    EXPECT_EQ(identifier.leading_bits(0), 0U);
+    EXPECT_EQ(identifier.leading_bits(3), 0b001U);
+    EXPECT_EQ(identifier.leading_bits(4), 0b0010U);
+    EXPECT_EQ(identifier.leading_bits(5), 0b0010'1U);
+    EXPECT_EQ(identifier.leading_bits(16), 0x2cf2U);
+    EXPECT_EQ(identifier.leading_bits(64), 0x2cf24dba5fb0a30eU);
+}
+
+TEST(IdentifierTest, MoreLeadingBitsThanThereAreIsRefused) {
+    EXPECT_THROW((void)Identifier().leading_bits(1), std::invalid_argument);
+    EXPECT_THROW((void)Identifier("sha256", hello_hash).leading_bits(65), std::invalid_argument);
+}
+
+TEST(IdentifierTest, EqualOnlyWithTheSameAlgorithmAndHash) {
+    const Identifier identifier("sha256", hello_hash);
+
+    EXPECT_EQ(identifier, Identifier("sha256", upper_case(hello_hash)));
+    EXPECT_NE(identifier, Identifier::of(Converter::bytes_of("other")));
+    EXPECT_NE(identifier, Identifier());
+    EXPECT_EQ(Identifier(), Identifier());
+}
+
 // An identifier made with no algorithm or hash names no content.
 TEST(IdentifierTest, DefaultNamesNoContent) {
     const Identifier identifier;

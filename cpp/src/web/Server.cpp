@@ -287,45 +287,15 @@ optional<Received> read_request(MeteredReader& reader, const Server::Limits& lim
     return received;
 }
 
-bool header_equals(string_view left, string_view right) {
-    const Headers::CaseInsensitiveLess less;
-
-    // NOLINTNEXTLINE(readability-suspicious-call-argument)
-    return !less(left, right) && !less(right, left);
-}
-
-// Whether the headers' ConnectionInfo names option, as one of a list.
-bool has_connection_option(const Headers& headers, string_view option) {
-    auto options = headers.get("Connection", "");
-
-    while (!options.empty()) {
-        const auto comma = options.find(',');
-        const auto named = Headers::trim_whitespace(options.substr(0, comma));
-
-        if (header_equals(named, option)) {
-            return true;
-        }
-
-        options = string_view::npos == comma ? string_view() : options.substr(comma + 1);
-    }
-
-    return false;
-}
-
 // Whether the connection is closed once the request is answered with the
 // response (RFC 9112 §9.3): when either says ConnectionInfo: close, when the
 // request is HTTP/1.0, which closes by default, when it was refused, and when
 // its handler had the connection closed.
 bool closes(const Received& received, const Response& response, const ConnectionInfo& connection) {
     return received.refusal.has_value() || connection.is_closing()
-           || has_connection_option(received.request.headers(), "close")
-           || has_connection_option(response.headers(), "close")
+           || received.request.headers().has_option("Connection", "close")
+           || response.headers().has_option("Connection", "close")
            || "HTTP/1.0" == received.request.version();
-}
-
-// Whether an answer with the code has no body (RFC 9110 §6.4.1).
-bool is_bodiless(const ResponseCode& code) {
-    return code.is_informational() || code == Status::NoContent || code == Status::NotModified;
 }
 
 // The length of the body to send: read_body's, or else the response's own.
@@ -348,7 +318,7 @@ void make_ready(Response& response, ReadBody& read_body, const Received& receive
         headers.set("Connection", "close");
     }
 
-    if (is_bodiless(response.code())) {
+    if (response.code().is_bodiless()) {
         headers.remove("Content-Length");
         response.set_body("");
         read_body.reset();

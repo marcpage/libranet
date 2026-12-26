@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "EntryPath.hpp"
+#include "types/Json.hpp"
 
 namespace bundle {
 
@@ -51,6 +52,9 @@ public:
         [[nodiscard]] const Metadata& metadata() const noexcept;
         // Of the file, where its parts' sizes, or its metadata, record it.
         [[nodiscard]] std::optional<std::uint64_t> size() const noexcept;
+        // As a bundle holds it, which parse() reads back. Throws
+        // std::out_of_range for a size JSON cannot hold.
+        [[nodiscard]] types::Json to_json() const;
 
     private:
         CasPaths m_parts;

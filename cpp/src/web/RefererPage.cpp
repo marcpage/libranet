@@ -20,7 +20,6 @@ using std::nullopt;
 using std::optional;
 using std::string;
 using std::string_view;
-using std::to_string;
 using types::Converter;
 
 namespace {
@@ -58,15 +57,6 @@ bool is_at(const Url& page, string_view host) {
            && page.effective_port() == here->effective_port();
 }
 
-// The host and port of page, as a refusal names them. Never its path, which
-// could be a page's the operator would not have repeated.
-string host_and_port(const Url& page) {
-    const auto host = string(page.host());
-    const auto port = to_string(page.effective_port().value_or(0));
-
-    return (string::npos == host.find(':') ? host : "[" + host + "]") + ":" + port;
-}
-
 } // namespace
 
 namespace web {
@@ -87,8 +77,10 @@ RefererPage RefererPage::of(const Request& request) {
 
     const auto host = headers.get(SiteChecks::host_header).value_or("");
 
+    // Never the page's path, which could be a page's the operator would not
+    // have repeated.
     if (!is_at(*page, host)) {
-        throw invalid_argument("The Referer names a page at " + host_and_port(*page)
+        throw invalid_argument("The Referer names a page at " + page->host_and_port()
                                + ", and the Host header names '" + string(host) + "'");
     }
 

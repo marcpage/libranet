@@ -2,9 +2,7 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cstdint>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -24,8 +22,6 @@ using std::array;
 using std::find_if;
 using std::int64_t;
 using std::invalid_argument;
-using std::nullopt;
-using std::optional;
 using std::string;
 using std::string_view;
 using std::to_string;
@@ -107,15 +103,6 @@ int place_of(Column column) {
     return static_cast<int>(column);
 }
 
-// The time column holds in the row statement is on, if any.
-optional<Clock::time_point> optional_time(const Statement& statement, Column column) {
-    if (statement.is_null(place_of(column))) {
-        return nullopt;
-    }
-
-    return statement.time(place_of(column));
-}
-
 // The name a source is written as in the table.
 string_view name_of(Source source) {
     switch (source) {
@@ -194,8 +181,8 @@ Address address_of(const Statement& statement) {
         statement.text(place_of(Column::Endpoint)),
         source_named(statement.text(place_of(Column::SourceName))),
         statement.time(place_of(Column::LastLearned)),
-        optional_time(statement, Column::FirstSuccess),
-        optional_time(statement, Column::LastSuccess),
+        statement.optional_time(place_of(Column::FirstSuccess)),
+        statement.optional_time(place_of(Column::LastSuccess)),
         statement.integer(place_of(Column::Attempts)),
         statement.integer(place_of(Column::ConsecutiveFailures)),
     };
@@ -309,6 +296,14 @@ vector<Candidate> NodeAddresses::candidates(const Identifier& own_id) const {
     }
 
     return found;
+}
+
+bool operator==(const Candidate& left, const Candidate& right) noexcept {
+    return left.node_id == right.node_id && left.endpoints == right.endpoints;
+}
+
+bool operator!=(const Candidate& left, const Candidate& right) noexcept {
+    return !(left == right);
 }
 
 } // namespace stats

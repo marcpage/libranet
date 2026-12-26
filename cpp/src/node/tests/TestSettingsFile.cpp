@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -13,6 +15,7 @@
 #include "node/SettingsFile.hpp"
 
 using node::SettingsFile;
+using namespace std::chrono_literals;
 
 namespace {
 
@@ -27,6 +30,9 @@ constexpr auto example = "local:\n"
                          "storage:\n"
                          "  data_dir: /var/lib/libranet\n"
                          "  max_storage_bytes: 5000000";
+
+// What a duration is where the settings do not give it.
+constexpr std::chrono::milliseconds fallback{7};
 
 // Whether SettingsFile::parse() turns down text as invalid.
 bool refused(const std::string& text) {
@@ -93,6 +99,19 @@ const std::filesystem::path& ScratchFile::path() const noexcept {
     return m_path;
 }
 
+// What use says when it turns down a setting as invalid, or nothing if it
+// does not.
+template<typename Use>
+std::string refusal(const Use& use) {
+    try {
+        (void)use();
+    } catch (const std::invalid_argument& error) {
+        return error.what();
+    }
+
+    return "";
+}
+
 // What SettingsFile::load() says when it turns the file at path down as
 // invalid, or nothing if it does not.
 std::string load_error(const std::filesystem::path& path) {
@@ -156,6 +175,93 @@ TEST(SettingsFileTest, ValueAndListAreToldApart) {
 
     EXPECT_THROW((void)settings.value("local.hidden"), std::domain_error);
     EXPECT_THROW((void)settings.list("network.listen_port"), std::domain_error);
+}
+
+TEST(SettingsFileTest, GivenAsYamlWritesItOnALine) {
+    const auto settings = SettingsFile::parse(example);
+
+    EXPECT_EQ(settings.as_given("network.listen_port"), "8086");
+    EXPECT_EQ(settings.as_given("local.hidden"), "[.git, node_modules]");
+    EXPECT_EQ(SettingsFile::parse("a:\n  none: []").as_given("a.none"), "[]");
+    EXPECT_THROW((void)settings.as_given("local.missing"), std::out_of_range);
+}
+
+TEST(SettingsFileTest, SettingNotGivenIsItsFallback) {
+    const SettingsFile settings;
+
+    EXPECT_EQ(settings.text("a.text", "fallback"), "fallback");
+    EXPECT_EQ(settings.whole("a.whole", 7, 1), 7);
+    EXPECT_EQ(settings.seconds("a.seconds", fallback), fallback);
+    EXPECT_EQ(refusal([&settings] { return settings.whole_given("a.whole", 1, 9); }),
+              "a.whole: must be a whole number from 1 to 9, not ''");
+}
+
+TEST(SettingsFileTest, ListIsNoSingleValue) {
+    const auto settings = SettingsFile::parse(example);
+    const std::string refused_list = "local.hidden: must be one value, not a list";
+
+    EXPECT_EQ(refusal([&settings] { return settings.text("local.hidden", ""); }), refused_list);
+    EXPECT_EQ(refusal([&settings] { return settings.whole("local.hidden", 1, 0); }), refused_list);
+    EXPECT_EQ(refusal([&settings] { return settings.seconds("local.hidden", fallback); }),
+              refused_list);
+}
+
+TEST(SettingsFileTest, WholeNumbersAreWithinTheirRange) {
+    const auto settings = SettingsFile::parse("a:\n"
+                                              "  one: 1\n"
+                                              "  byte: 256\n"
+                                              "  negative: -1\n"
+                                              "  fraction: 1.5\n"
+                                              "  huge: 99999999999999999999999");
+    const auto read = [&settings](const std::string& name) {
+        return settings.whole<std::uint8_t>(name, 0, 1);
+    };
+
+    EXPECT_EQ(read("a.one"), 1);
+    EXPECT_EQ(settings.whole_given("a.byte", 0, 256), 256U);
+    EXPECT_EQ(refusal([&settings] { return settings.whole_given("a.one", 2, 9); }),
+              "a.one: must be a whole number from 2 to 9, not '1'");
+
+    for (const auto* const name : {"a.byte", "a.negative", "a.fraction", "a.huge"}) {
+        EXPECT_EQ(refusal([&read, name] { return read(name); }),
+                  std::string(name) + ": must be a whole number from 1 to 255, not '"
+                      + settings.value(name) + "'");
+    }
+}
+
+TEST(SettingsFileTest, SecondsMayHaveAFraction) {
+    const auto settings = SettingsFile::parse("a:\n"
+                                              "  whole: 5\n"
+                                              "  fraction: 0.25\n"
+                                              "  longest: 1000000000\n"
+                                              "  zero: 0");
+
+    EXPECT_EQ(settings.seconds("a.whole", fallback), 5s);
+    EXPECT_EQ(settings.seconds("a.fraction", fallback), 250ms);
+    EXPECT_EQ(settings.seconds("a.longest", fallback), 1'000'000'000s);
+    EXPECT_EQ(settings.seconds("a.zero", fallback, SettingsFile::Zero::Allowed), 0s);
+}
+
+TEST(SettingsFileTest, SecondsThatAreNoneAreRefused) {
+    const auto settings = SettingsFile::parse("a:\n"
+                                              "  text: 5s\n"
+                                              "  negative: -1\n"
+                                              "  infinite: inf\n"
+                                              "  too_long: 1000000001\n"
+                                              "  zero: 0\n"
+                                              "  too_short: 0.0001");
+    const auto read = [&settings](const std::string& name) {
+        return settings.seconds(name, fallback);
+    };
+
+    for (const auto* const name : {"a.text", "a.negative", "a.infinite", "a.too_long", "a.zero"}) {
+        EXPECT_EQ(refusal([&read, name] { return read(name); }),
+                  std::string(name) + ": must be a number of seconds, more than 0, not '"
+                      + settings.value(name) + "'");
+    }
+
+    EXPECT_EQ(refusal([&read] { return read("a.too_short"); }),
+              "a.too_short: must be at least 0.001 seconds, not '0.0001'");
 }
 
 TEST(SettingsFileTest, TextThatIsNotYamlIsRefused) {

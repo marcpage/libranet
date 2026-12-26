@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
-#include <cstdint>
 #include <exception>
 #include <functional>
 #include <map>
@@ -12,12 +11,10 @@
 #include <set>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "PeerSession.hpp"
-#include "http/Headers.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
@@ -29,7 +26,6 @@
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
-using http::Headers;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
@@ -47,9 +43,7 @@ using std::scoped_lock;
 using std::set;
 using std::size_t;
 using std::string;
-using std::string_view;
 using std::to_string;
-using std::uint64_t;
 using std::unique_lock;
 using std::vector;
 using std::chrono::hours;
@@ -58,7 +52,6 @@ using storage::IDataSource;
 using storage::Identifier;
 using types::Converter;
 using types::data_path_prefix;
-using types::decimal_digits;
 
 namespace {
 
@@ -68,8 +61,8 @@ using Session = Fetch::Session;
 // Until when each is held off, by identifier or node id.
 using Until = map<string, Clock::time_point>;
 
-// The longest a peer's Retry-After holds it off: a search is over well
-// within it, and a longer one could overflow a time.
+// The longest a peer's Retry-After (HttpApi §5.2) holds it off: a search is
+// over well within it, and a longer one could overflow a time.
 constexpr std::chrono::seconds longest_retry_after = hours(24);
 
 // Calls end as it goes, however the scope it is in ends.
@@ -130,32 +123,6 @@ void let_go(Until& until, Clock::time_point now) {
             ++entry;
         }
     }
-}
-
-// How long answer's Retry-After asks it be left, when it gives a number of
-// seconds (HttpApi §5.2), and no longer than longest_retry_after. Nothing
-// for none, or for the HTTP date RFC 9110 §10.2.3 also allows, as the
-// Python node reads it.
-optional<Milliseconds> retry_after_of(const Response& answer) {
-    constexpr uint64_t decimal_base = 10;
-    const auto header = answer.headers().get("Retry-After");
-    const auto text = header ? Headers::trim_whitespace(*header) : string_view();
-
-    if (text.empty() || string_view::npos != text.find_first_not_of(decimal_digits)) {
-        return nullopt;
-    }
-
-    uint64_t seconds = 0;
-
-    for (const char digit : text) {
-        seconds = (seconds * decimal_base) + decimal_digits.find(digit);
-
-        if (seconds >= static_cast<uint64_t>(longest_retry_after.count())) {
-            return longest_retry_after;
-        }
-    }
-
-    return std::chrono::seconds(seconds);
 }
 
 // A GET of identifier's content (HttpApi §5).
@@ -280,7 +247,8 @@ bool Search::ask(PeerSession& session) {
         return true;
     }
 
-    const auto retry_after = answer ? retry_after_of(*answer) : nullopt;
+    const optional<Milliseconds> retry_after =
+        answer ? answer->retry_after(longest_retry_after) : nullopt;
 
     m_due[session.node_id().to_string()] = m_clock() + retry_after.value_or(m_settings.retry_after);
     return false;

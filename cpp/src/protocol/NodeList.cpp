@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <iterator>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -23,14 +25,18 @@ using http::Url;
 using net::IpAddress;
 using protocol::Body;
 using std::all_of;
+using std::inserter;
 using std::invalid_argument;
 using std::isalnum;
 using std::nullopt;
 using std::optional;
+using std::pair;
+using std::set;
 using std::size_t;
 using std::string;
 using std::string_view;
 using std::to_string;
+using std::transform;
 using std::vector;
 using storage::Identifier;
 using storage::Zlib;
@@ -325,6 +331,15 @@ Body longest_encoded(const Entries& entries, size_t limit) {
     return std::move(*fitting);
 }
 
+// The endpoint and node id of each of entries.
+set<pair<string, string>> named_in(const Entries& entries) {
+    set<pair<string, string>> named;
+
+    transform(entries.begin(), entries.end(), inserter(named, named.end()),
+              [](const auto& entry) { return pair(entry.endpoint, entry.node_id.to_string()); });
+    return named;
+}
+
 } // namespace
 
 namespace protocol {
@@ -383,6 +398,31 @@ NodeList NodeList::resolved(string_view source_address) const {
     return list;
 }
 
+set<string> NodeList::endpoints_of(const Identifier& node_id) const {
+    set<string> endpoints;
+
+    for (const auto& entry : m_entries) {
+        if (entry.node_id == node_id) {
+            endpoints.insert(entry.endpoint);
+        }
+    }
+
+    return endpoints;
+}
+
+NodeList NodeList::without(const NodeList& other) const {
+    const auto named = named_in(other.m_entries);
+    NodeList rest;
+
+    for (const auto& entry : m_entries) {
+        if (0 == named.count({entry.endpoint, entry.node_id.to_string()})) {
+            rest.add(entry.endpoint, entry.node_id);
+        }
+    }
+
+    return rest;
+}
+
 string NodeList::to_string() const {
     return json_of(m_entries, m_entries.size());
 }
@@ -393,6 +433,22 @@ Body NodeList::body(size_t limit) const {
     }
 
     return longest_encoded(m_entries, limit);
+}
+
+bool operator==(const NodeList::Entry& left, const NodeList::Entry& right) noexcept {
+    return left.endpoint == right.endpoint && left.node_id == right.node_id;
+}
+
+bool operator!=(const NodeList::Entry& left, const NodeList::Entry& right) noexcept {
+    return !(left == right);
+}
+
+bool operator==(const NodeList& left, const NodeList& right) noexcept {
+    return left.m_entries == right.m_entries;
+}
+
+bool operator!=(const NodeList& left, const NodeList& right) noexcept {
+    return !(left == right);
 }
 
 } // namespace protocol

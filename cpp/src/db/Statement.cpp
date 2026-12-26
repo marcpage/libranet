@@ -28,8 +28,10 @@ using std::invalid_argument;
 using std::isnan;
 using std::logic_error;
 using std::min;
+using std::nullopt;
 using std::nullopt_t;
 using std::numeric_limits;
+using std::optional;
 using std::out_of_range;
 using std::size_t;
 using std::string;
@@ -255,6 +257,14 @@ Statement::Data Statement::blob(int column) const {
 
 Statement::Time Statement::time(int column) const {
     return Time(milliseconds(integer(column)));
+}
+
+optional<Statement::Time> Statement::optional_time(int column) const {
+    if (is_null(column)) {
+        return nullopt;
+    }
+
+    return time(column);
 }
 
 string Statement::label(int column) const {

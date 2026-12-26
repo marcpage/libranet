@@ -7,12 +7,9 @@
 #include <set>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "storage/Identifier.hpp"
-#include "types/Constants.hpp"
-#include "types/Converter.hpp"
 
 using peer::Buckets;
 using std::invalid_argument;
@@ -22,13 +19,10 @@ using std::optional;
 using std::set;
 using std::size_t;
 using std::string;
-using std::string_view;
 using std::to_string;
 using std::uint64_t;
 using std::vector;
 using storage::Identifier;
-using types::bits_per_hex_digit;
-using types::Converter;
 
 namespace {
 
@@ -70,22 +64,6 @@ Buckets::ExpectedSizes checked(const Buckets::ExpectedSizes& sizes) {
     return sizes;
 }
 
-// The value of the first bits bits of node_id's hash. Throws invalid_argument
-// for a hash shorter than that, as an identifier made with no hash has.
-uint64_t leading_bits(const Identifier& node_id, size_t bits) {
-    const auto& hash = node_id.hash();
-    const auto digits = (bits + bits_per_hex_digit - 1) / bits_per_hex_digit;
-
-    if (hash.size() < digits) {
-        throw invalid_argument("A node id with no hash falls in no bucket");
-    }
-
-    const auto leading = string_view(hash).substr(0, digits);
-    const auto value = Converter::parse_hex(leading);
-
-    return value >> ((digits * bits_per_hex_digit) - bits);
-}
-
 // The buckets, of the ones bits tells apart, that filled leaves empty,
 // lowest first.
 vector<size_t> unfilled(const set<size_t>& filled, size_t bits) {
@@ -115,7 +93,7 @@ Buckets::Buckets(const Identifier& own_id, const ExpectedSizes& sizes)
     , m_own_bucket(primary_bucket(own_id)) {}
 
 size_t Buckets::primary_bucket(const Identifier& node_id) const {
-    return static_cast<size_t>(leading_bits(node_id, m_sizes.primary_prefix_bits));
+    return static_cast<size_t>(node_id.leading_bits(m_sizes.primary_prefix_bits));
 }
 
 optional<size_t> Buckets::secondary_bucket(const Identifier& node_id) const {
@@ -126,7 +104,7 @@ optional<size_t> Buckets::secondary_bucket(const Identifier& node_id) const {
         return nullopt;
     }
 
-    return static_cast<size_t>(leading_bits(node_id, m_sizes.primary_prefix_bits + bits) & mask);
+    return static_cast<size_t>(node_id.leading_bits(m_sizes.primary_prefix_bits + bits) & mask);
 }
 
 Buckets::Gaps Buckets::gaps(const vector<Identifier>& server_ids) const {

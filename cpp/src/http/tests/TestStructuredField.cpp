@@ -117,6 +117,16 @@ TEST(StructuredFieldTest, ReadsInnerListsAndParameters) {
     EXPECT_EQ(field.to_string(), "a=(1 2), b=3, c=4;aa=bb, d=(5 6);valid");
 }
 
+TEST(StructuredFieldTest, InnerListGivesItsOwnParameters) {
+    const Item item{std::int64_t{5}, {{"of-item", true}}};
+    const InnerList list{{item}, {{"created", std::int64_t{1}}, {"keyid", std::string("key")}}};
+
+    EXPECT_EQ(list.parameter("created"), StructuredField::Value(std::int64_t{1}));
+    EXPECT_EQ(list.parameter("keyid"), StructuredField::Value(std::string("key")));
+    EXPECT_FALSE(list.parameter("of-item").has_value());
+    EXPECT_FALSE(list.parameter("Created").has_value());
+}
+
 // RFC 9421 §4.1's example.
 TEST(StructuredFieldTest, ReadsASignatureInput) {
     const std::string text = R"(sig1=("@method" "@authority" "@path" "content-digest")"

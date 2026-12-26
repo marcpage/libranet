@@ -8,35 +8,13 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
-#include <iterator>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 #include "protocol/SeekList.hpp"
 #include "types/Constants.hpp"
 
 using protocol::SeekList;
-
-namespace {
-
-// The text of each entry.
-template<typename Entry>
-std::vector<std::string> texts(const std::vector<Entry>& entries) {
-    std::vector<std::string> result;
-
-    std::transform(entries.begin(), entries.end(), std::back_inserter(result),
-                   [](const Entry& entry) { return entry.to_string(); });
-    return result;
-}
-
-// Whether left and right seek the same, in the same order.
-bool same(const SeekList& left, const SeekList& right) {
-    return texts(left.data()) == texts(right.data())
-           && texts(left.search()) == texts(right.search());
-}
-
-} // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
     // Far more than the fuzzer's inputs, of a few KiB, hold, but little
@@ -55,7 +33,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const auto body = list.body();
     const auto reread = SeekList::from_body(body.text, decompressed_limit);
 
-    if (!same(reread, list) || reread.body().text != body.text) {
+    if (reread != list || reread.body().text != body.text) {
         std::cerr << "SeekList did not read back what it wrote, of " << body.text.size()
                   << " bytes\n";
         std::abort();

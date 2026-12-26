@@ -61,16 +61,6 @@ optional<SeekList> posted_list(const Request& request, size_t list_bytes, Respon
     }
 }
 
-// The node whose signature the connection carries, or, when it carries
-// none, the address it came from.
-string sender_of(const ConnectionInfo& connection) {
-    if (const auto& node = connection.node()) {
-        return node->to_string();
-    }
-
-    return connection.remote_address().to_string();
-}
-
 // The list the node seeks, as it is sent: body, which guard guards.
 void answer_get(mutex& guard, const string& body, Response& response) {
     const scoped_lock lock(guard);
@@ -91,7 +81,7 @@ void answer_post(size_t list_bytes, const Request& request, Response& response,
         return;
     }
 
-    lInfo << sender_of(connection) << "seeks" << list->data().size() << "identifiers and"
+    lInfo << connection.sender() << "seeks" << list->data().size() << "identifiers and"
           << list->search().size() << "prefixes";
     response.set_status_code(Status::Accepted);
 }

@@ -1,5 +1,6 @@
 #include "ContentUses.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -18,6 +19,7 @@ using db::Statement;
 using stats::ContentUses;
 using std::int64_t;
 using std::invalid_argument;
+using std::max;
 using std::nullopt;
 using std::optional;
 using std::size_t;
@@ -70,15 +72,6 @@ int place_of(Column column) {
     return static_cast<int>(column);
 }
 
-// The time column holds in the row statement is on, if any.
-optional<Clock::time_point> optional_time(const Statement& statement, Column column) {
-    if (statement.is_null(place_of(column))) {
-        return nullopt;
-    }
-
-    return statement.time(place_of(column));
-}
-
 // The size the row statement is on holds, if any.
 optional<size_t> optional_size(const Statement& statement) {
     if (statement.is_null(place_of(Column::Size))) {
@@ -92,8 +85,8 @@ optional<size_t> optional_size(const Statement& statement) {
 Uses uses_in(const Statement& statement) {
     return Uses{
         optional_size(statement),
-        optional_time(statement, Column::LastStored),
-        optional_time(statement, Column::LastRequested),
+        statement.optional_time(place_of(Column::LastStored)),
+        statement.optional_time(place_of(Column::LastRequested)),
         statement.integer(place_of(Column::Requests)),
     };
 }
@@ -101,6 +94,14 @@ Uses uses_in(const Statement& statement) {
 } // namespace
 
 namespace stats {
+
+optional<Clock::time_point> ContentUses::Uses::last_used() const {
+    if (!last_requested || !last_stored) {
+        return last_requested ? last_requested : last_stored;
+    }
+
+    return max(*last_requested, *last_stored);
+}
 
 ContentUses::ContentUses(Database& database, ClockFunction clock)
     : m_database(&database)

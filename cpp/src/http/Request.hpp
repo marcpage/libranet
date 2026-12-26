@@ -9,21 +9,35 @@
 #include <utility>
 
 #include "Headers.hpp"
+#include "Url.hpp"
+#include "types/Constants.hpp"
+#include "types/Converter.hpp"
 
 namespace http {
 
 class Request {
 public:
+    // With a Content-Type only when content_type is not empty.
+    Request(std::string method, std::string uri, std::string body = "",
+            std::string_view content_type = "");
+
     [[nodiscard]] std::string_view method() const noexcept;
     [[nodiscard]] std::string_view uri() const noexcept;
     // What uri() names, without its query, as sent: not percent-decoded.
     [[nodiscard]] std::string_view path() const;
+    // Whether path(), percent-decoded, is parent, or beneath it.
+    [[nodiscard]] bool is_at_or_beneath(std::string_view parent) const;
+    // As a message names the request.
+    [[nodiscard]] std::string method_and_uri() const;
     [[nodiscard]] std::string_view version() const noexcept;
 
     [[nodiscard]] const Headers& headers() const noexcept;
     Headers& headers() noexcept;
 
     [[nodiscard]] std::string_view body() const noexcept;
+    // Whether Content-Type says the body is JSON, in any case, whatever
+    // parameters follow it, such as a charset.
+    [[nodiscard]] bool carries_json() const;
 
     void set_method(std::string new_method);
     void set_uri(std::string new_uri);
@@ -45,6 +59,16 @@ private:
     std::string m_body;
 };
 
+inline Request::Request(std::string method, std::string uri, std::string body,
+                        std::string_view content_type)
+    : m_method(std::move(method))
+    , m_uri(std::move(uri))
+    , m_body(std::move(body)) {
+    if (!content_type.empty()) {
+        m_headers.set("Content-Type", std::string(content_type));
+    }
+}
+
 inline std::string_view Request::method() const noexcept {
     return m_method;
 }
@@ -55,6 +79,16 @@ inline std::string_view Request::uri() const noexcept {
 
 inline std::string_view Request::path() const {
     return uri().substr(0, m_uri.find('?'));
+}
+
+inline bool Request::is_at_or_beneath(std::string_view parent) const {
+    const auto decoded = Url::decode(path(), Url::EncodeContext::UriComponent);
+
+    return decoded == parent || 0 == decoded.rfind(std::string(parent) + '/', 0);
+}
+
+inline std::string Request::method_and_uri() const {
+    return m_method + " " + m_uri;
 }
 
 inline std::string_view Request::version() const noexcept {
@@ -71,6 +105,13 @@ inline Headers& Request::headers() noexcept {
 
 inline std::string_view Request::body() const noexcept {
     return m_body;
+}
+
+inline bool Request::carries_json() const {
+    const auto field = m_headers.get("Content-Type", "");
+    const auto media_type = types::Converter::trimmed(field.substr(0, field.find(';')));
+
+    return types::Converter::lower_case(media_type) == types::json_content_type;
 }
 
 inline void Request::set_method(std::string new_method) {

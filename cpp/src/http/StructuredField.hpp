@@ -49,8 +49,15 @@ public:
 
     // With parameters of the list's own (RFC 9651 §3.1.1).
     struct InnerList {
+        // A plain struct, but for its lookup, which makes the check take it
+        // for a class.
+        // NOLINTBEGIN(*-non-private-member-variables-in-classes)
         std::vector<Item> items;
         Parameters parameters;
+        // NOLINTEND(*-non-private-member-variables-in-classes)
+
+        // The value of the list's own parameter named name, if it has it.
+        [[nodiscard]] std::optional<Value> parameter(std::string_view name) const;
 
         friend bool operator==(const InnerList& left, const InnerList& right);
         friend bool operator!=(const InnerList& left, const InnerList& right);
@@ -172,6 +179,18 @@ private:
     static void _write_value(const Value& value, std::string& text);
     static void _write_string(std::string_view value, std::string& text);
 };
+
+inline std::optional<StructuredField::Value>
+StructuredField::InnerList::parameter(std::string_view name) const {
+    const auto found = std::find_if(parameters.begin(), parameters.end(),
+                                    [name](const auto& entry) { return name == entry.first; });
+
+    if (parameters.end() == found) {
+        return std::nullopt;
+    }
+
+    return found->second;
+}
 
 inline bool operator==(const StructuredField::Token& left, const StructuredField::Token& right) {
     return left.text == right.text;

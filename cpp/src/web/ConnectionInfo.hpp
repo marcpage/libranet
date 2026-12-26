@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #include "io/IReader.hpp"
@@ -39,6 +40,8 @@ public:
     // Once verified (HTTP API §11), and nothing before.
     [[nodiscard]] const std::optional<storage::Identifier>& node() const noexcept;
     void set_node(storage::Identifier new_node);
+    // node(), or when there is none, remote_address(), as a message names it.
+    [[nodiscard]] std::string sender() const;
 
     [[nodiscard]] bool is_closing() const noexcept;
     // Once the answer being made is sent, saying so in its Connection header.
@@ -102,6 +105,10 @@ inline const std::optional<storage::Identifier>& ConnectionInfo::node() const no
 
 inline void ConnectionInfo::set_node(storage::Identifier new_node) {
     m_node = std::move(new_node);
+}
+
+inline std::string ConnectionInfo::sender() const {
+    return m_node ? m_node->to_string() : m_remote_address.to_string();
 }
 
 inline bool ConnectionInfo::is_closing() const noexcept {

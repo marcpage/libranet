@@ -23,6 +23,9 @@ public:
     // cannot sign.
     void sign(http::Request& request) const;
     void sign(http::Response& response) const;
+    // As it is sent in answer to request: that to a HEAD goes without its
+    // body, so its signature covers none.
+    void sign_answer(const http::Request& request, http::Response& response) const;
 
 private:
     const NodeIdentity* m_identity = nullptr;

@@ -136,6 +136,16 @@ TEST(ResponseCodeTest, IsError) {
     EXPECT_FALSE(ResponseCode(above_server_error).is_error());
 }
 
+TEST(ResponseCodeTest, IsBodiless) {
+    EXPECT_TRUE(ResponseCode(Status::Continue).is_bodiless());
+    EXPECT_TRUE(ResponseCode(last_informational).is_bodiless());
+    EXPECT_FALSE(ResponseCode(Status::Ok).is_bodiless());
+    EXPECT_TRUE(ResponseCode(Status::NoContent).is_bodiless());
+    EXPECT_FALSE(ResponseCode(Status::ResetContent).is_bodiless());
+    EXPECT_TRUE(ResponseCode(Status::NotModified).is_bodiless());
+    EXPECT_FALSE(ResponseCode(Status::NotFound).is_bodiless());
+}
+
 TEST(ResponseCodeTest, EachStatusHasItsReasonPhrase) {
     for (const auto& entry : phrases) {
         const ResponseCode code(entry.status);

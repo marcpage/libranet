@@ -484,6 +484,18 @@ TEST(JsonTest, AtFindsMembers) {
     EXPECT_THROW((void)const_value.at("b").at("a"), std::domain_error);
 }
 
+TEST(JsonTest, FindGivesTheMemberOrNull) {
+    const Json value = {{"a", 1}, {"b", nullptr}};
+    const auto* const found = value.find("a");
+
+    ASSERT_NE(found, nullptr);
+    EXPECT_EQ(found->integer(), 1);
+    EXPECT_NE(value.find("b"), nullptr);
+    EXPECT_EQ(value.find("c"), nullptr);
+    EXPECT_EQ(Json(1).find("a"), nullptr);
+    EXPECT_EQ(Json().find("a"), nullptr);
+}
+
 TEST(JsonTest, PrettyPrinted) {
     const Json value = {{"a", {1, 2}}, {"b", {{"c", true}}}, {"d", Json::Array()}};
 

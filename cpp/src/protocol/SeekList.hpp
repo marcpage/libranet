@@ -44,6 +44,10 @@ public:
     // std::invalid_argument for a limit too small for an empty list.
     [[nodiscard]] Body body(std::size_t limit = max_size) const;
 
+    // Whether both seek the same, in the same order.
+    friend bool operator==(const SeekList& left, const SeekList& right) noexcept;
+    friend bool operator!=(const SeekList& left, const SeekList& right) noexcept;
+
     SeekList() = default;
 
 private:
@@ -108,6 +112,14 @@ inline Body SeekList::body(std::size_t limit) const {
     }
 
     return _longest_within(all, limit);
+}
+
+inline bool operator==(const SeekList& left, const SeekList& right) noexcept {
+    return left.m_data == right.m_data && left.m_search == right.m_search;
+}
+
+inline bool operator!=(const SeekList& left, const SeekList& right) noexcept {
+    return !(left == right);
 }
 
 // The JSON body holds, as it is or zlib-compressed. Throws

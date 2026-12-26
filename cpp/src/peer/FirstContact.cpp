@@ -77,22 +77,6 @@ using Unauthenticated = PeerSession::Unauthenticated;
 
 namespace {
 
-// A request of method for target, with body, of content_type when it has one.
-Request request_of(string method, string target, string body = "",
-                   string_view content_type = "") {
-    Request request;
-
-    request.set_method(std::move(method));
-    request.set_uri(std::move(target));
-
-    if (!content_type.empty()) {
-        request.headers().set("Content-Type", string(content_type));
-    }
-
-    request.set_body(std::move(body));
-    return request;
-}
-
 // Where the content identifier names is (HttpApi §5).
 string data_path(const Identifier& identifier) {
     return string(data_path_prefix) + identifier.to_string();
@@ -113,11 +97,6 @@ string own_key(const NodeIdentity& identity, const IDataSource& store) {
     }
 
     return identity.public_pem();
-}
-
-// The request's method and target, as a message names the request.
-string request_line(const Request& request) {
-    return string(request.method()) + " " + string(request.uri());
 }
 
 // Why the answer to asked, from address, does not show which node it is
@@ -301,7 +280,7 @@ void ask_for(PeerSession& session, const vector<Identifier>& sought, const IData
         std::transform(first, std::next(first, static_cast<ptrdiff_t>(count)),
                        std::back_inserter(gets),
                        [](const Identifier& identifier) {
-            return request_of("GET", data_path(identifier));
+            return Request("GET", data_path(identifier));
         });
 
         const auto answers = session.exchange(std::move(gets));
@@ -344,8 +323,8 @@ void trade(PeerSession& session, const SeekList& seek, const SeekList& own_seek,
 void hold_key(const IDataSource& store, const MessageSigner& signer,
               const MessageVerifier& verifier, PeerConnection& connection,
               const Identifier& node_id) {
-    auto get = request_of("GET", data_path(node_id));
-    const auto asked = request_line(get);
+    Request get("GET", data_path(node_id));
+    const auto asked = get.method_and_uri();
     const auto& address = connection.address();
     const auto answer = answer_to(connection, signer, std::move(get));
     const auto key = Converter::bytes_of(answer.body());
@@ -388,9 +367,9 @@ void hold_key(const IDataSource& store, const MessageSigner& signer,
 Identifier identify(const NodeIdentity& identity, const IDataSource& store,
                     const MessageSigner& signer, const MessageVerifier& verifier,
                     PeerConnection& connection) {
-    auto put = request_of("PUT", data_path(identity.id()), own_key(identity, store),
-                          octet_stream_content_type);
-    const auto asked = request_line(put);
+    Request put("PUT", data_path(identity.id()), own_key(identity, store),
+                octet_stream_content_type);
+    const auto asked = put.method_and_uri();
     const auto answer = answer_to(connection, signer, std::move(put));
     const auto answered_by = signer_of(answer, asked, connection.address(), verifier);
 
@@ -436,9 +415,9 @@ FirstContact::Contact FirstContact::make(unique_ptr<PeerConnection> connection,
     // Steps 3 to 5. The peer's answer to the list posted tells nothing that
     // first contact needs.
     const auto answers = session.exchange({
-        request_of("POST", string(nodes_path), own_list.body().text, json_content_type),
-        request_of("GET", string(seek_path)),
-        request_of("GET", string(nodes_path)),
+        Request("POST", string(nodes_path), own_list.body().text, json_content_type),
+        Request("GET", string(seek_path)),
+        Request("GET", string(nodes_path)),
     });
 
     const auto list_bytes = m_fulfiller->list_bytes();

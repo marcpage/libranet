@@ -1,7 +1,10 @@
 #include "SettingsFile.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <iterator>
 #include <map>
@@ -22,11 +25,13 @@
 #include <yaml-cpp/node/parse.h>
 
 #include "io/FileReader.hpp"
+#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
 using io::FileReader;
 using node::SettingsFile;
 using std::domain_error;
+using std::exception;
 using std::invalid_argument;
 using std::map;
 using std::out_of_range;
@@ -35,15 +40,19 @@ using std::set;
 using std::size_t;
 using std::string;
 using std::string_view;
+using std::uintmax_t;
 using std::vector;
 using std::filesystem::path;
 using types::Converter;
+using types::decimal_digits;
 
 namespace {
 
 using List = SettingsFile::List;
 using Value = SettingsFile::Value;
 using Settings = map<string, Value>;
+
+constexpr double milliseconds_per_second = 1'000.0;
 
 // The text of a scalar. yaml-cpp keeps bytes that are not UTF-8 as they are
 // read, but writes them as U+FFFD, so such text would not be written back as
@@ -284,6 +293,96 @@ const SettingsFile::List& SettingsFile::list(const string& name) const {
     }
 
     return *list;
+}
+
+string SettingsFile::as_given(const string& name) const {
+    const auto* const values = std::get_if<List>(&setting_at(m_settings, name));
+
+    if (nullptr == values) {
+        return value(name);
+    }
+
+    string listed;
+
+    for (const auto& item : *values) {
+        listed += (listed.empty() ? "" : ", ") + item;
+    }
+
+    return "[" + listed + "]";
+}
+
+string SettingsFile::text(const string& name, const string& fallback) const {
+    if (!has(name)) {
+        return fallback;
+    }
+
+    try {
+        return value(name);
+    } catch (const domain_error&) {
+        throw invalid_argument(name + ": must be one value, not a list");
+    }
+}
+
+SettingsFile::Milliseconds SettingsFile::seconds(const string& name, Milliseconds fallback,
+                                                 Zero zero) const {
+    if (!has(name)) {
+        return fallback;
+    }
+
+    const auto given = text(name, "");
+    const auto* const least = Zero::Allowed == zero ? "0" : "more than 0";
+    const auto refused = [&name, &given, least] {
+        return invalid_argument(name + ": must be a number of seconds, " + least + ", not '"
+                                + given + "'");
+    };
+    double number = 0.0;
+    size_t used = 0;
+
+    try {
+        number = std::stod(given, &used);
+    } catch (const exception&) {
+        throw refused();
+    }
+
+    if (used != given.size() || !std::isfinite(number) || number < 0.0 || number > most_seconds
+        || (Zero::Refused == zero && number <= 0.0)) {
+        throw refused();
+    }
+
+    const Milliseconds duration(
+        static_cast<Milliseconds::rep>(std::llround(number * milliseconds_per_second)));
+
+    if (Zero::Refused == zero && duration <= Milliseconds::zero()) {
+        throw invalid_argument(name + ": must be at least 0.001 seconds, not '" + given + "'");
+    }
+
+    return duration;
+}
+
+uintmax_t SettingsFile::whole_given(const string& name, uintmax_t least, uintmax_t most) const {
+    const auto given = text(name, "");
+    const auto refused = [&name, &given, least, most] {
+        return invalid_argument(name + ": must be a whole number from " + std::to_string(least)
+                                + " to " + std::to_string(most) + ", not '" + given + "'");
+    };
+
+    if (given.empty() || string::npos != given.find_first_not_of(decimal_digits)) {
+        throw refused();
+    }
+
+    uintmax_t number = 0;
+
+    try {
+        number = std::stoull(given);
+    } catch (const out_of_range&) {
+        throw refused();
+    }
+
+    if (number < least || number > most) {
+        throw refused();
+    }
+
+    return number;
 }
 
 // Each section is written once, with all its settings: their names are in

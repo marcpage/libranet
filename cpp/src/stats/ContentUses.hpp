@@ -21,10 +21,17 @@ public:
     using ClockFunction = std::function<Clock::time_point()>;
 
     struct Uses {
+        // A plain struct, but for what it works out from its members, which
+        // makes the check take it for a class.
+        // NOLINTBEGIN(*-non-private-member-variables-in-classes)
         std::optional<std::size_t> size;                 // As stored; none unless held
         std::optional<Clock::time_point> last_stored;    // None until stored
         std::optional<Clock::time_point> last_requested; // None until asked for
         std::int64_t requests = 0;
+        // NOLINTEND(*-non-private-member-variables-in-classes)
+
+        // When it was asked for or stored, whichever was later.
+        [[nodiscard]] std::optional<Clock::time_point> last_used() const;
     };
 
     struct Held {
