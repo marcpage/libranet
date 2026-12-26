@@ -1,10 +1,7 @@
 #include "Pusher.hpp"
 
-#include <algorithm>
 #include <cstddef>
 #include <exception>
-#include <future>
-#include <iterator>
 #include <map>
 #include <optional>
 #include <stdexcept>
@@ -12,7 +9,9 @@
 #include <utility>
 #include <vector>
 
+#include "Parallel.hpp"
 #include "PeerSession.hpp"
+#include "Runs.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "logger/Logger.hpp"
@@ -32,8 +31,8 @@ using msg::IMessage;
 using msg::value_of;
 using peer::PeerSession;
 using peer::Pusher;
+using peer::runs_of;
 using std::exception;
-using std::future;
 using std::invalid_argument;
 using std::map;
 using std::nullopt;
@@ -99,29 +98,6 @@ void log_error(const string& text) {
     lErr << text;
 }
 
-// The best outgoing connection for identifier: the open one of sessions
-// whose node id shares the most leading bits with its hash, and the first
-// given of those that share alike. Nothing when none is open.
-Session best_for(const vector<Session>& sessions, const Identifier& identifier) {
-    Session best;
-    size_t best_bits = 0;
-
-    for (const auto& session : sessions) {
-        if (!session || !session->is_open()) {
-            continue;
-        }
-
-        const auto bits = session->matching_bits(identifier);
-
-        if (!best || bits > best_bits) {
-            best = session;
-            best_bits = bits;
-        }
-    }
-
-    return best;
-}
-
 // What of stored goes to each peer of sessions, by its node id: each to its
 // best outgoing connection, unless that is the node it came from.
 map<string, Bound> bound_for(const Pusher::Stored& stored, const vector<Session>& sessions) {
@@ -129,13 +105,14 @@ map<string, Bound> bound_for(const Pusher::Stored& stored, const vector<Session>
 
     for (const auto& new_content : stored) {
         const auto& identifier = new_content.identifier;
-        const auto session = best_for(sessions, identifier);
+        const auto ranked = PeerSession::ranked(sessions, identifier);
 
-        if (!session) {
+        if (ranked.empty()) {
             lDebug << "No peer to push" << identifier.to_string() << "to";
             continue;
         }
 
+        const auto& session = ranked.front();
         const auto node = session->node_id().to_string();
 
         if (new_content.node && new_content.node->to_string() == node) {
@@ -150,21 +127,6 @@ map<string, Bound> bound_for(const Pusher::Stored& stored, const vector<Session>
     }
 
     return bound;
-}
-
-// identifiers, in the order given, in runs of run_length at most.
-vector<vector<Identifier>> runs_of(const vector<Identifier>& identifiers, size_t run_length) {
-    vector<vector<Identifier>> runs;
-
-    for (const auto& identifier : identifiers) {
-        if (runs.empty() || runs.back().size() >= run_length) {
-            runs.emplace_back();
-        }
-
-        runs.back().push_back(identifier);
-    }
-
-    return runs;
 }
 
 // The put of identifier's content as store holds it (HttpApi §7); nothing
@@ -196,8 +158,8 @@ bool was_taken(const PeerSession& session, const Identifier& identifier,
         return true;
     }
 
-    lInfo << session.node_id().to_string() << "at" << session.address().to_string()
-          << "answered the push of" << identifier.to_string() << "with" << answer.status_code();
+    lInfo << session.description() << "answered the push of" << identifier.to_string() << "with"
+          << answer.status_code();
     return false;
 }
 
@@ -243,8 +205,7 @@ size_t put_all(const Bound& bound, const IDataSource& store, size_t run_length) 
             taken += put_run(session, store, run);
         } catch (const exception& error) {
             lInfo << "Could not push" << to_string(run.size()) << "to"
-                  << session.node_id().to_string() << "at"
-                  << session.address().to_string() + ":" << error.what();
+                  << session.description() + ":" << error.what();
             break;
         }
     }
@@ -303,22 +264,9 @@ Pusher::Pusher(IDataSource::Ptr store, Peers peers, size_t run_length)
                 log_error) {}
 
 size_t Pusher::push(const Stored& stored) const {
-    const auto bound = bound_for(stored, m_peers());
-    vector<future<size_t>> pushes;
-    size_t taken = 0;
-
-    std::transform(bound.begin(), bound.end(), std::back_inserter(pushes),
-                   [this](const auto& entry) {
-        return std::async(std::launch::async, [this, to_peer = entry.second] {
-            return put_all(to_peer, *m_store, m_run_length);
-        });
+    return sum_in_parallel(bound_for(stored, m_peers()), [this](const auto& to_peer) {
+        return put_all(to_peer.second, *m_store, m_run_length);
     });
-
-    for (auto& pushed : pushes) {
-        taken += pushed.get();
-    }
-
-    return taken;
 }
 
 } // namespace peer

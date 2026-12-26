@@ -14,6 +14,7 @@
 
 #include "PeerConnection.hpp"
 #include "PeerSession.hpp"
+#include "Runs.hpp"
 #include "SeekFulfiller.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -46,15 +47,14 @@ using net::Address;
 using peer::FirstContact;
 using peer::PeerConnection;
 using peer::PeerSession;
+using peer::runs_of;
 using peer::SeekFulfiller;
 using protocol::NodeList;
 using protocol::SeekList;
 using stats::Recorder;
 using std::invalid_argument;
-using std::min;
 using std::nullopt;
 using std::optional;
-using std::ptrdiff_t;
 using std::set;
 using std::shared_ptr;
 using std::size_t;
@@ -167,24 +167,6 @@ optional<string_view> list_body(const Response& answer, string_view asked,
     return answer.body();
 }
 
-// The seek list answer carries, from address, decompressed to no more than
-// list_bytes: none when it carries none that can be read.
-SeekList seek_list_in(const Response& answer, const Address& address, size_t list_bytes) {
-    const string asked = "GET " + string(seek_path);
-    const auto body = list_body(answer, asked, address);
-
-    if (!body) {
-        return {};
-    }
-
-    try {
-        return SeekList::from_body(*body, list_bytes);
-    } catch (const invalid_argument& error) {
-        lDebug << "Ignoring the seek list from" << address.to_string() + ":" << error.what();
-        return {};
-    }
-}
-
 // The node list answer carries, from address, decompressed to no more than
 // list_bytes: nothing when it carries none that can be read.
 optional<NodeList> node_list_in(const Response& answer, const Address& address,
@@ -293,13 +275,10 @@ void ask_for(PeerSession& session, const vector<Identifier>& sought, const IData
     std::copy_if(sought.begin(), sought.end(), std::back_inserter(lacked),
                  [&store](const Identifier& identifier) { return !store.has(identifier); });
 
-    for (size_t start = 0; start < lacked.size(); start += depth) {
-        const auto first = std::next(lacked.begin(), static_cast<ptrdiff_t>(start));
-        const auto count = min(depth, lacked.size() - start);
+    for (const auto& run : runs_of(lacked, depth)) {
         vector<Request> gets;
 
-        std::transform(first, std::next(first, static_cast<ptrdiff_t>(count)),
-                       std::back_inserter(gets),
+        std::transform(run.begin(), run.end(), std::back_inserter(gets),
                        [](const Identifier& identifier) {
             return request_of("GET", data_path(identifier));
         });
@@ -307,8 +286,7 @@ void ask_for(PeerSession& session, const vector<Identifier>& sought, const IData
         const auto answers = session.exchange(std::move(gets));
 
         for (size_t index = 0; index < answers.size(); ++index) {
-            keep(lacked.at(start + index), answers.at(index), session.node_id(), store,
-                 content_bytes);
+            keep(run.at(index), answers.at(index), session.node_id(), store, content_bytes);
         }
     }
 }
@@ -329,7 +307,11 @@ void trade(PeerSession& session, const SeekList& seek, const SeekList& own_seek,
         if (session.is_open()) {
             ask_for(session, own_seek.data(), store, fulfiller.pipeline_depth(), content_bytes);
         }
-    } catch (const PeerConnection::Closed&) {
+    } catch (const Unauthenticated&) {
+        // One the node did not sign does not show that it turned this node
+        // away, whatever it says.
+        throw;
+    } catch (const PeerSession::Ended&) {
         if (!session.was_turned_away()) {
             throw;
         }
@@ -452,7 +434,7 @@ FirstContact::Contact FirstContact::make(unique_ptr<PeerConnection> connection,
         }
     }
 
-    auto seek = seek_list_in(answers.at(1), session.address(), list_bytes);
+    auto seek = m_fulfiller->seek_list_in(answers.at(1), session).value_or(SeekList());
 
     trade(session, seek, own_seek, *m_fulfiller, *m_store, m_content_bytes);
     return {std::move(session), std::move(seek)};

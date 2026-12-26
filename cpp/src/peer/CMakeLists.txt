@@ -38,10 +38,12 @@ if(BUILD_TESTING)
         tests/TestFirstContact.cpp
         tests/TestHandOff.cpp
         tests/TestNodeListPublisher.cpp
+        tests/TestParallel.cpp
         tests/TestPeerConnection.cpp
         tests/TestPeerSearch.cpp
         tests/TestPeerSession.cpp
         tests/TestPusher.cpp
+        tests/TestRuns.cpp
         tests/TestSeekFulfiller.cpp
         tests/TestSeeker.cpp
     )

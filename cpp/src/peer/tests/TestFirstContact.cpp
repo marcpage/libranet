@@ -649,6 +649,24 @@ TEST_F(FirstContactTest, PeerTurningThisNodeAwayWhileFulfilledIsTold) {
     EXPECT_FALSE(store()->has(there));
 }
 
+// An answer the peer did not sign cannot turn this node away, as it does not
+// show who sent it.
+TEST_F(FirstContactTest, UnsignedAnswerTurningThisNodeAwayWhileFulfilledIsRefused) {
+    hold_peer_key();
+
+    const Identifier hello("sha256", fixtures::hello_hash);
+    auto answers = peer_answers();
+    auto closing = answer(Status::Created);
+
+    store()->put(hello, Converter::bytes_of(fixtures::hello));
+    closing.headers().set("Connection", "close");
+    answers["PUT " + data_path(hello)] = closing;
+
+    const StandInNode node(std::move(answers));
+
+    EXPECT_THROW((void)contact_at(node.address()), PeerSession::Unauthenticated);
+}
+
 TEST_F(FirstContactTest, ListNamingOnlyThisNodeIsNotPosted) {
     auto answers = peer_answers();
     const NodeList only_this_node(this_node().id(), {own_endpoint});

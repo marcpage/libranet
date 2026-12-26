@@ -1,7 +1,6 @@
 #include "HandOff.hpp"
 
 #include <algorithm>
-#include <exception>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -18,11 +17,9 @@
 
 using http::Request;
 using peer::PeerSession;
-using std::exception;
 using std::invalid_argument;
 using std::nullopt;
 using std::optional;
-using std::runtime_error;
 using std::string;
 using std::string_view;
 using storage::IDataSource;
@@ -44,13 +41,6 @@ Request offer_of(const Identifier& identifier, string body) {
     return request;
 }
 
-// Logs that identifier could not be offered to session's node, and why.
-void report_unoffered(const PeerSession& session, const Identifier& identifier,
-                      const exception& error) {
-    lDebug << "Could not offer" << identifier.to_string() << "to"
-           << session.address().to_string() << ":" << error.what();
-}
-
 // Whether session's node took identifier's content, offered as body. It did
 // not when it could not be asked: its connection closed or failed, or its
 // answer could not be read or shown to come from it, each of which ends the
@@ -66,10 +56,9 @@ bool took(PeerSession& session, const Identifier& identifier, const string& body
 
         lDebug << session.address().to_string() << "did not take" << identifier.to_string()
                << ": it answered" << code.code();
-    } catch (const runtime_error& error) {
-        report_unoffered(session, identifier, error);
-    } catch (const invalid_argument& error) {
-        report_unoffered(session, identifier, error);
+    } catch (const PeerSession::Ended& error) {
+        lDebug << "Could not offer" << identifier.to_string() << "to"
+               << session.address().to_string() << ":" << error.what();
     }
 
     return false;
