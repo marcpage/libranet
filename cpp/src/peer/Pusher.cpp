@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "DataPath.hpp"
 #include "Parallel.hpp"
 #include "PeerSession.hpp"
 #include "Runs.hpp"
@@ -29,6 +30,7 @@ using http::Response;
 using msg::Channel;
 using msg::IMessage;
 using msg::value_of;
+using peer::data_path;
 using peer::PeerSession;
 using peer::Pusher;
 using peer::runs_of;
@@ -45,7 +47,6 @@ using storage::DataStored;
 using storage::IDataSource;
 using storage::Identifier;
 using types::Converter;
-using types::data_path_prefix;
 using types::octet_stream_content_type;
 
 // The thread takes data.stored, which others post from other files, so
@@ -139,13 +140,8 @@ optional<Request> put_of(const IDataSource& store, const Identifier& identifier)
         return nullopt;
     }
 
-    Request request;
-
-    request.set_method("PUT");
-    request.set_uri(string(data_path_prefix) + identifier.to_string());
-    request.headers().set("Content-Type", string(octet_stream_content_type));
-    request.set_body(Converter::text_of(*body));
-    return request;
+    return Request::make("PUT", data_path(identifier), Converter::text_of(*body),
+                         octet_stream_content_type);
 }
 
 // Whether answer, from session's node, took identifier's content: 201

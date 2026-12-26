@@ -7,6 +7,7 @@
 #include <string_view>
 #include <utility>
 
+#include "DataPath.hpp"
 #include "PeerSession.hpp"
 #include "http/Request.hpp"
 #include "logger/Logger.hpp"
@@ -16,6 +17,7 @@
 #include "types/Converter.hpp"
 
 using http::Request;
+using peer::data_path;
 using peer::PeerSession;
 using std::invalid_argument;
 using std::nullopt;
@@ -25,20 +27,14 @@ using std::string_view;
 using storage::IDataSource;
 using storage::Identifier;
 using types::Converter;
-using types::data_path_prefix;
 using types::octet_stream_content_type;
 
 namespace {
 
 // A PUT of body, as identifier's content (HttpApi §7).
 Request offer_of(const Identifier& identifier, string body) {
-    Request request;
-
-    request.set_method("PUT");
-    request.set_uri(string(data_path_prefix) + identifier.to_string());
-    request.headers().set("Content-Type", string(octet_stream_content_type));
-    request.set_body(std::move(body));
-    return request;
+    return Request::make("PUT", data_path(identifier), std::move(body),
+                         octet_stream_content_type);
 }
 
 // Whether session's node took identifier's content, offered as body. It did

@@ -33,6 +33,7 @@ if(BUILD_TESTING)
     add_executable(peer_tests
         tests/TestBuckets.cpp
         tests/TestConnections.cpp
+        tests/TestDataPath.cpp
         tests/TestDialPlan.cpp
         tests/TestFetch.cpp
         tests/TestFirstContact.cpp

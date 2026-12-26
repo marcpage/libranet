@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "DataPath.hpp"
 #include "PeerConnection.hpp"
 #include "PeerSession.hpp"
 #include "Runs.hpp"
@@ -44,6 +45,7 @@ using identity::MessageVerifier;
 using identity::NodeIdentity;
 using msg::Channel;
 using net::Address;
+using peer::data_path;
 using peer::FirstContact;
 using peer::PeerConnection;
 using peer::PeerSession;
@@ -66,7 +68,6 @@ using storage::DataStored;
 using storage::IDataSource;
 using storage::Identifier;
 using types::Converter;
-using types::data_path_prefix;
 using types::json_content_type;
 using types::nodes_path;
 using types::octet_stream_content_type;
@@ -76,27 +77,6 @@ using Status = http::ResponseCode::Status;
 using Unauthenticated = PeerSession::Unauthenticated;
 
 namespace {
-
-// A request of method for target, with body, of content_type when it has one.
-Request request_of(string method, string target, string body = "",
-                   string_view content_type = "") {
-    Request request;
-
-    request.set_method(std::move(method));
-    request.set_uri(std::move(target));
-
-    if (!content_type.empty()) {
-        request.headers().set("Content-Type", string(content_type));
-    }
-
-    request.set_body(std::move(body));
-    return request;
-}
-
-// Where the content identifier names is (HttpApi §5).
-string data_path(const Identifier& identifier) {
-    return string(data_path_prefix) + identifier.to_string();
-}
 
 // This node's key, as peers know it: as store holds it under identity's id,
 // once it is shown to be the content the id names, whatever form
@@ -113,11 +93,6 @@ string own_key(const NodeIdentity& identity, const IDataSource& store) {
     }
 
     return identity.public_pem();
-}
-
-// The request's method and target, as a message names the request.
-string request_line(const Request& request) {
-    return string(request.method()) + " " + string(request.uri());
 }
 
 // Why the answer to asked, from address, does not show which node it is
@@ -280,7 +255,7 @@ void ask_for(PeerSession& session, const vector<Identifier>& sought, const IData
 
         std::transform(run.begin(), run.end(), std::back_inserter(gets),
                        [](const Identifier& identifier) {
-            return request_of("GET", data_path(identifier));
+            return Request::make("GET", data_path(identifier));
         });
 
         const auto answers = session.exchange(std::move(gets));
@@ -326,8 +301,8 @@ void trade(PeerSession& session, const SeekList& seek, const SeekList& own_seek,
 void hold_key(const IDataSource& store, const MessageSigner& signer,
               const MessageVerifier& verifier, PeerConnection& connection,
               const Identifier& node_id) {
-    auto get = request_of("GET", data_path(node_id));
-    const auto asked = request_line(get);
+    auto get = Request::make("GET", data_path(node_id));
+    const auto asked = get.request_line();
     const auto& address = connection.address();
     const auto answer = answer_to(connection, signer, std::move(get));
     const auto key = Converter::bytes_of(answer.body());
@@ -370,9 +345,9 @@ void hold_key(const IDataSource& store, const MessageSigner& signer,
 Identifier identify(const NodeIdentity& identity, const IDataSource& store,
                     const MessageSigner& signer, const MessageVerifier& verifier,
                     PeerConnection& connection) {
-    auto put = request_of("PUT", data_path(identity.id()), own_key(identity, store),
-                          octet_stream_content_type);
-    const auto asked = request_line(put);
+    auto put = Request::make("PUT", data_path(identity.id()), own_key(identity, store),
+                             octet_stream_content_type);
+    const auto asked = put.request_line();
     const auto answer = answer_to(connection, signer, std::move(put));
     const auto answered_by = signer_of(answer, asked, connection.address(), verifier);
 
@@ -418,9 +393,9 @@ FirstContact::Contact FirstContact::make(unique_ptr<PeerConnection> connection,
     // Steps 3 to 5. The peer's answer to the list posted tells nothing that
     // first contact needs.
     const auto answers = session.exchange({
-        request_of("POST", string(nodes_path), own_list.body().text, json_content_type),
-        request_of("GET", string(seek_path)),
-        request_of("GET", string(nodes_path)),
+        Request::make("POST", string(nodes_path), own_list.body().text, json_content_type),
+        Request::make("GET", string(seek_path)),
+        Request::make("GET", string(nodes_path)),
     });
 
     const auto list_bytes = m_fulfiller->list_bytes();

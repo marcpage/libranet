@@ -52,13 +52,7 @@ Identifier checked_id(const Identifier& own_id) {
 // stay within the size a list may be (HttpApi §10.6), as the Python node
 // sends it, under the type of JSON either way.
 Request post_of(const NodeList& list) {
-    Request request;
-
-    request.set_method("POST");
-    request.set_uri(string(nodes_path));
-    request.headers().set("Content-Type", string(json_content_type));
-    request.set_body(list.body().text);
-    return request;
+    return Request::make("POST", string(nodes_path), list.body().text, json_content_type);
 }
 
 // What is bound for one peer: its session, and the list to post to it.

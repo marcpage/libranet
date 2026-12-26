@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "DataPath.hpp"
 #include "PeerSession.hpp"
 #include "http/Headers.hpp"
 #include "http/Request.hpp"
@@ -34,6 +35,7 @@ using http::Request;
 using http::Response;
 using http::ResponseCode;
 using msg::Channel;
+using peer::data_path;
 using peer::Fetch;
 using peer::PeerSession;
 using std::exception;
@@ -56,7 +58,6 @@ using storage::DataStored;
 using storage::IDataSource;
 using storage::Identifier;
 using types::Converter;
-using types::data_path_prefix;
 using types::decimal_digits;
 
 namespace {
@@ -157,22 +158,13 @@ optional<Milliseconds> retry_after_of(const Response& answer) {
     return std::chrono::seconds(seconds);
 }
 
-// A GET of identifier's content (HttpApi §5).
-Request request_for(const Identifier& identifier) {
-    Request request;
-
-    request.set_method("GET");
-    request.set_uri(string(data_path_prefix) + identifier.to_string());
-    return request;
-}
-
 // The answer of session's node to a request for identifier's content.
 // Nothing when it could not be asked: its connection closed or failed, or
 // its answer could not be read or shown to come from it, each of which ends
 // the session.
 optional<Response> answer_of(PeerSession& session, const Identifier& identifier) {
     try {
-        auto answers = session.exchange({request_for(identifier)});
+        auto answers = session.exchange({Request::make("GET", data_path(identifier))});
 
         return std::move(answers.at(0));
     } catch (const PeerSession::Ended& error) {

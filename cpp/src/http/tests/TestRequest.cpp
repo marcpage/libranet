@@ -68,6 +68,30 @@ TEST(RequestTest, ConstructorsAndAccessors) {
     EXPECT_EQ(request.headers().get("content-type"), "text/plain");
 }
 
+TEST(RequestTest, MakeSetsTheMethodTargetBodyAndType) {
+    const auto request = Request::make("POST", "/data/nodes", "{}", "application/json");
+
+    EXPECT_EQ(request.method(), "POST");
+    EXPECT_EQ(request.uri(), "/data/nodes");
+    EXPECT_EQ(request.version(), "HTTP/1.1");
+    EXPECT_EQ(request.headers().get("Content-Type"), "application/json");
+    EXPECT_EQ(request.body(), "{}");
+}
+
+TEST(RequestTest, MakeWithNoBodyOrTypeSetsNoHeaders) {
+    const auto request = Request::make("GET", "/data/seek");
+
+    EXPECT_EQ(request.method(), "GET");
+    EXPECT_EQ(request.uri(), "/data/seek");
+    EXPECT_TRUE(request.headers().empty());
+    EXPECT_TRUE(request.body().empty());
+}
+
+TEST(RequestTest, RequestLineIsTheMethodAndTarget) {
+    EXPECT_EQ(Request::make("GET", "/data/search/2c?x=1").request_line(),
+              "GET /data/search/2c?x=1");
+}
+
 TEST(RequestTest, PathLeavesOutTheQuery) {
     Request request;
 

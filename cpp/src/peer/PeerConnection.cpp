@@ -133,8 +133,7 @@ string framed(Request request, const Address& address) {
     const auto method = request.method();
 
     if (!Tokens::is_token(method) || !is_origin_form(request.uri())) {
-        throw invalid_argument("Not a request line: " + string(method) + " "
-                               + string(request.uri()));
+        throw invalid_argument("Not a request line: " + request.request_line());
     }
 
     if ("HEAD" == method) {
@@ -259,7 +258,7 @@ PeerConnection::~PeerConnection() {
 }
 
 future<Response> PeerConnection::send(Request request) {
-    auto asked = string(request.method()) + " " + string(request.uri());
+    auto asked = request.request_line();
     auto text = framed(std::move(request), m_address);
     promise<Response> answer;
     auto answered = answer.get_future();
