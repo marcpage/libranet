@@ -2,9 +2,7 @@
 
 #include <algorithm>
 #include <array>
-#include <cerrno>
 #include <chrono>
-#include <csignal>
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
@@ -14,8 +12,6 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -34,6 +30,7 @@
 #include "net/Address.hpp"
 #include "node/SettingsFile.hpp"
 #include "node/SettingsReader.hpp"
+#include "node/StopSignals.hpp"
 #include "peer/Buckets.hpp"
 #include "peer/Connections.hpp"
 #include "peer/Fetch.hpp"
@@ -64,6 +61,7 @@ using net::Address;
 using node::Node;
 using node::SettingsFile;
 using node::SettingsReader;
+using node::StopSignals;
 using peer::Buckets;
 using peer::Connections;
 using peer::Fetch;
@@ -75,7 +73,6 @@ using stats::Recorder;
 using std::any_of;
 using std::array;
 using std::find;
-using std::generic_category;
 using std::invalid_argument;
 using std::make_shared;
 using std::nullopt;
@@ -84,8 +81,6 @@ using std::optional;
 using std::runtime_error;
 using std::size_t;
 using std::string;
-using std::string_view;
-using std::system_error;
 using std::to_string;
 using std::vector;
 using std::filesystem::create_directories;
@@ -662,57 +657,6 @@ void log_given(const SettingsReader& settings) {
             lInfo << name << "=" << settings.as_given(name);
         }
     }
-}
-
-// SIGINT and SIGTERM, held back from the thread that makes this, and from
-// each thread it then starts, until this is destroyed, for wait() to take.
-class StopSignals {
-public:
-    StopSignals();
-    ~StopSignals();
-
-    // Waits for one of them, and says which.
-    [[nodiscard]] string_view wait() const;
-
-    StopSignals(const StopSignals&) = delete;
-    StopSignals& operator=(const StopSignals&) = delete;
-    StopSignals(StopSignals&&) = delete;
-    StopSignals& operator=(StopSignals&&) = delete;
-
-private:
-    sigset_t m_signals{};
-    sigset_t m_previous{};
-};
-
-StopSignals::StopSignals() {
-    (void)sigemptyset(&m_signals);
-    (void)sigaddset(&m_signals, SIGINT);
-    (void)sigaddset(&m_signals, SIGTERM);
-
-    if (const auto error = pthread_sigmask(SIG_BLOCK, &m_signals, &m_previous); 0 != error) {
-        throw system_error(error, generic_category(), "pthread_sigmask");
-    }
-}
-
-StopSignals::~StopSignals() {
-    // A stop signal sent again while the node stopped is taken now, as it
-    // would have been without this.
-    (void)pthread_sigmask(SIG_SETMASK, &m_previous, nullptr);
-}
-
-string_view StopSignals::wait() const {
-    int taken = 0;
-    int error = 0;
-
-    do {
-        error = sigwait(&m_signals, &taken);
-    } while (EINTR == error);
-
-    if (0 != error) {
-        throw system_error(error, generic_category(), "sigwait");
-    }
-
-    return SIGINT == taken ? "SIGINT" : "SIGTERM";
 }
 
 } // namespace
