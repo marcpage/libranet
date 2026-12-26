@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "PeerSession.hpp"
+#include "Runs.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "logger/Logger.hpp"
@@ -32,6 +33,7 @@ using msg::IMessage;
 using msg::value_of;
 using peer::PeerSession;
 using peer::Pusher;
+using peer::runs_of;
 using std::exception;
 using std::future;
 using std::invalid_argument;
@@ -128,21 +130,6 @@ map<string, Bound> bound_for(const Pusher::Stored& stored, const vector<Session>
     }
 
     return bound;
-}
-
-// identifiers, in the order given, in runs of run_length at most.
-vector<vector<Identifier>> runs_of(const vector<Identifier>& identifiers, size_t run_length) {
-    vector<vector<Identifier>> runs;
-
-    for (const auto& identifier : identifiers) {
-        if (runs.empty() || runs.back().size() >= run_length) {
-            runs.emplace_back();
-        }
-
-        runs.back().push_back(identifier);
-    }
-
-    return runs;
 }
 
 // The put of identifier's content as store holds it (HttpApi §7); nothing

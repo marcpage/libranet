@@ -14,6 +14,7 @@
 
 #include "PeerConnection.hpp"
 #include "PeerSession.hpp"
+#include "Runs.hpp"
 #include "SeekFulfiller.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -46,15 +47,14 @@ using net::Address;
 using peer::FirstContact;
 using peer::PeerConnection;
 using peer::PeerSession;
+using peer::runs_of;
 using peer::SeekFulfiller;
 using protocol::NodeList;
 using protocol::SeekList;
 using stats::Recorder;
 using std::invalid_argument;
-using std::min;
 using std::nullopt;
 using std::optional;
-using std::ptrdiff_t;
 using std::set;
 using std::shared_ptr;
 using std::size_t;
@@ -293,13 +293,10 @@ void ask_for(PeerSession& session, const vector<Identifier>& sought, const IData
     std::copy_if(sought.begin(), sought.end(), std::back_inserter(lacked),
                  [&store](const Identifier& identifier) { return !store.has(identifier); });
 
-    for (size_t start = 0; start < lacked.size(); start += depth) {
-        const auto first = std::next(lacked.begin(), static_cast<ptrdiff_t>(start));
-        const auto count = min(depth, lacked.size() - start);
+    for (const auto& run : runs_of(lacked, depth)) {
         vector<Request> gets;
 
-        std::transform(first, std::next(first, static_cast<ptrdiff_t>(count)),
-                       std::back_inserter(gets),
+        std::transform(run.begin(), run.end(), std::back_inserter(gets),
                        [](const Identifier& identifier) {
             return request_of("GET", data_path(identifier));
         });
@@ -307,8 +304,7 @@ void ask_for(PeerSession& session, const vector<Identifier>& sought, const IData
         const auto answers = session.exchange(std::move(gets));
 
         for (size_t index = 0; index < answers.size(); ++index) {
-            keep(lacked.at(start + index), answers.at(index), session.node_id(), store,
-                 content_bytes);
+            keep(run.at(index), answers.at(index), session.node_id(), store, content_bytes);
         }
     }
 }

@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "PeerSession.hpp"
+#include "Runs.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
@@ -39,10 +40,8 @@ using std::exception;
 using std::future;
 using std::invalid_argument;
 using std::map;
-using std::min;
 using std::nullopt;
 using std::optional;
-using std::ptrdiff_t;
 using std::scoped_lock;
 using std::set;
 using std::shared_ptr;
@@ -102,21 +101,6 @@ peer::SeekFulfiller::ClockFunction checked(peer::SeekFulfiller::ClockFunction cl
 // What store holds whose hash begins with a prefix, for a search of it.
 SearchAnswers::Held held_in(const IDataSource::Ptr& store) {
     return [store](const HashPrefix& prefix) { return store->starting_with(prefix); };
-}
-
-// items, in runs of no more than depth, in order.
-template<typename Item>
-vector<vector<Item>> runs_of(const vector<Item>& items, size_t depth) {
-    vector<vector<Item>> runs;
-
-    for (size_t start = 0; start < items.size(); start += depth) {
-        const auto first = std::next(items.begin(), static_cast<ptrdiff_t>(start));
-        const auto count = min(depth, items.size() - start);
-
-        runs.emplace_back(first, std::next(first, static_cast<ptrdiff_t>(count)));
-    }
-
-    return runs;
 }
 
 // The request for a node's seek list.

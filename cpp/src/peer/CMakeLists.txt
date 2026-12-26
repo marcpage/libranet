@@ -42,6 +42,7 @@ if(BUILD_TESTING)
         tests/TestPeerSearch.cpp
         tests/TestPeerSession.cpp
         tests/TestPusher.cpp
+        tests/TestRuns.cpp
         tests/TestSeekFulfiller.cpp
         tests/TestSeeker.cpp
     )
