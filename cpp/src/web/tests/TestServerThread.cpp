@@ -1,31 +1,35 @@
 #include <gtest/gtest.h>
-#include <chrono>
 #include <cstddef>
-#include <future>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "http/Request.hpp"
 #include "http/Response.hpp"
-#include "logger/ILogOutput.hpp"
-#include "logger/Logger.hpp"
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
 #include "net/tests/Fixtures.hpp"
 #include "web/ConnectionInfo.hpp"
 #include "web/Server.hpp"
 #include "web/ServerThread.hpp"
+#if __linux__
+#include <chrono>
+#include <future>
+#include <utility>
+
+#include "logger/ILogOutput.hpp"
+#include "logger/Logger.hpp"
+
+using logger::ILogOutput;
+using logger::Logger;
+#endif
 
 using fixtures::answer_to;
 using fixtures::connect_when_listening;
 using http::Request;
 using http::Response;
-using logger::ILogOutput;
-using logger::Logger;
 using net::Address;
 using net::ISocket;
 using web::ConnectionInfo;
