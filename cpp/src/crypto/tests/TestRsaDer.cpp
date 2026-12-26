@@ -42,6 +42,14 @@ RsaDer::Data bytes(std::initializer_list<int> values) {
     return data;
 }
 
+// The key, with the length of its outer SEQUENCE given a leading zero byte:
+// all that is wrong with it.
+RsaDer::Data with_length_byte_to_spare(RsaDer::Data key) {
+    key.at(1) = static_cast<std::byte>(std::to_integer<unsigned int>(key.at(1)) + 1U);
+    key.insert(std::next(key.begin(), 2), std::byte{0x00});
+    return key;
+}
+
 } // namespace
 
 TEST(RsaDerTest, WritesWhatPythonWrites) {
@@ -89,6 +97,7 @@ TEST(RsaDerTest, RefusesWhatIsNoSubjectPublicKeyInfo) {
              cut_short,
              unused_bits,
              indefinite,
+             with_length_byte_to_spare(spki),
              // The key, but not in SubjectPublicKeyInfo.
              der(fixtures::rsa_pkcs1_public_pem),
              // An Ed25519 key, from RFC 8032.
@@ -129,6 +138,7 @@ TEST(RsaDerTest, RefusesWhatIsNoPkcs8) {
              version_1,
              cut_short,
              attributes,
+             with_length_byte_to_spare(pkcs8),
              // The key, but not in PKCS #8.
              der(fixtures::rsa_pkcs1_private_pem),
              // An Ed25519 key, from RFC 8032.

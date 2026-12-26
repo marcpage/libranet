@@ -30,12 +30,14 @@
 #include "peer/Fetch.hpp"
 #include "peer/PeerConnection.hpp"
 #include "peer/PeerSession.hpp"
+#include "peer/tests/Fixtures.hpp"
 #include "storage/DataStored.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Zlib.hpp"
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
+using fixtures::read_request;
 using http::Response;
 using identity::KnownKeys;
 using identity::MessageSigner;
@@ -69,37 +71,11 @@ using Status = http::ResponseCode::Status;
 // rather than waits forever when what it waits for does not come.
 constexpr auto patience = std::chrono::seconds(10);
 
-// The header that gives a body's length, as a line of a message's head.
-constexpr std::string_view length_line = "Content-Length: ";
-
 // What a peer holds, and the node asking for it does not.
 constexpr std::string_view content_text = "Content only a peer holds";
 
 // What a node does as it answers each request, before its answer is sent.
 using Answering = std::function<void()>;
-
-// The next request on socket, as sent: its line and headers, each ended
-// with a CRLF, and its body, as long as its Content-Length gives. Nothing
-// once the connection has closed.
-std::optional<std::string> read_request(ISocket& socket) {
-    std::string text;
-    std::string line;
-    std::size_t length = 0;
-
-    while (socket.read_line(line) && !line.empty()) {
-        text += line + "\r\n";
-
-        if (0 == line.rfind(length_line, 0)) {
-            length = std::stoul(line.substr(length_line.size()));
-        }
-    }
-
-    if (text.empty()) {
-        return std::nullopt;
-    }
-
-    return text + "\r\n" + Converter::text_of(socket.read_exact(length));
-}
 
 // A node on the loopback address that takes one connection, and answers each
 // request on it in turn, on a thread of its own, until the connection

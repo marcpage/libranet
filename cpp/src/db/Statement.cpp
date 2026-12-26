@@ -28,8 +28,10 @@ using std::invalid_argument;
 using std::isnan;
 using std::logic_error;
 using std::min;
+using std::nullopt;
 using std::nullopt_t;
 using std::numeric_limits;
+using std::optional;
 using std::out_of_range;
 using std::size_t;
 using std::string;
@@ -208,6 +210,12 @@ bool Statement::step() {
                       + error_of(sqlite3_db_handle(m_statement.get())));
 }
 
+void Statement::run() {
+    const auto gave_row = step();
+
+    validate<logic_error>(!gave_row, "A statement run for no rows gave one");
+}
+
 void Statement::reset() noexcept {
     // Each gives what the last step gave, which step() has thrown already
     // if it failed.
@@ -255,6 +263,14 @@ Statement::Data Statement::blob(int column) const {
 
 Statement::Time Statement::time(int column) const {
     return Time(milliseconds(integer(column)));
+}
+
+optional<Statement::Time> Statement::optional_time(int column) const {
+    if (is_null(column)) {
+        return nullopt;
+    }
+
+    return time(column);
 }
 
 string Statement::label(int column) const {

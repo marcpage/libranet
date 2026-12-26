@@ -18,7 +18,6 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
-#include "http/tests/Fixtures.hpp"
 #include "identity/KnownKeys.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
@@ -29,6 +28,7 @@
 #include "peer/PeerConnection.hpp"
 #include "peer/PeerSession.hpp"
 #include "peer/SeekFulfiller.hpp"
+#include "peer/tests/Fixtures.hpp"
 #include "protocol/SearchResults.hpp"
 #include "protocol/SeekList.hpp"
 #include "storage/HashPrefix.hpp"
@@ -37,7 +37,8 @@
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
-using fixtures::message_of;
+using fixtures::parsed;
+using fixtures::read_request;
 using http::Request;
 using http::Response;
 using identity::KnownKeys;
@@ -65,9 +66,6 @@ namespace {
 // a test fails rather than waits forever when it does not come.
 constexpr auto patience = std::chrono::seconds(10);
 
-// The header that gives a body's length, as a line of a message's head.
-constexpr std::string_view length_line = "Content-Length: ";
-
 // How large a list or an answer the tests read may be once decompressed.
 constexpr std::size_t decompressed_limit = 4'194'304;
 
@@ -77,29 +75,6 @@ constexpr std::size_t decompressed_limit = 4'194'304;
 constexpr auto searched = "abcdef";
 constexpr auto matching_digits = "abcdef";
 constexpr auto other_digits = "123456";
-
-// The next request on socket, as sent: its line and headers, each ended with
-// a CRLF, and its body, as long as its Content-Length gives. Nothing once
-// the connection has closed.
-std::optional<Request> read_request(ISocket& socket) {
-    std::string text;
-    std::string line;
-    std::size_t length = 0;
-
-    while (socket.read_line(line) && !line.empty()) {
-        text += line + "\r\n";
-
-        if (0 == line.rfind(length_line, 0)) {
-            length = std::stoul(line.substr(length_line.size()));
-        }
-    }
-
-    if (text.empty()) {
-        return std::nullopt;
-    }
-
-    return message_of<Request>(text + "\r\n" + Converter::text_of(socket.read_exact(length)));
-}
 
 // An answer of status with the body, and its length.
 Response answer(Status status, std::string body = "") {
@@ -188,8 +163,8 @@ StandInNode::StandInNode(std::optional<MessageSigner> signer)
 
             connection->set_receive_timeout(patience);
 
-            while (auto request = read_request(*connection)) {
-                connection->send_all(_answer_to(std::move(*request)).to_string());
+            while (const auto text = read_request(*connection)) {
+                connection->send_all(_answer_to(parsed(*text)).to_string());
             }
             // This node may end the connection while answers are on their
             // way, as a session does once one fails its check.
@@ -691,6 +666,31 @@ TEST_F(SeekFulfillerTest, ListTooLargeOnceDecompressedIsNotCounted) {
     EXPECT_EQ(fulfiller()->refresh({session}), 1U);
     EXPECT_EQ(node.asked(), (std::vector<std::string>{"GET /data/seek", "GET /data/seek",
                                                       "PUT /data/" + held.to_string()}));
+}
+
+TEST_F(SeekFulfillerTest, SeekListInAnAnswerIsGiven) {
+    const auto sought = id_of(other_digits, 1);
+    const StandInNode node(first_signer());
+    const auto session = first_at(node.address());
+    const auto list = seeking({sought}, {searched});
+    const auto given = fulfiller()->seek_list_in(answer(Status::Ok, list.body().text), *session);
+
+    ASSERT_TRUE(given.has_value());
+    // ASSERT_TRUE has checked that it holds one, which the check does not
+    // follow.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+    EXPECT_EQ(given->body().text, list.body().text);
+}
+
+TEST_F(SeekFulfillerTest, AnswerWithNoSeekListThatCanBeReadGivesNone) {
+    const StandInNode node(first_signer());
+    const auto session = first_at(node.address());
+    const auto text = seeking({id_of(other_digits, 1)}).body().text;
+    const auto fulfilling = fulfiller();
+
+    EXPECT_FALSE(fulfilling->seek_list_in(answer(Status::NotFound, text), *session).has_value());
+    EXPECT_FALSE(
+        fulfilling->seek_list_in(answer(Status::Ok, "not a list"), *session).has_value());
 }
 
 // The answer is not signed, so the session ends, and the read is logged as

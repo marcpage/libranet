@@ -6,11 +6,13 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
 
 #include "PeerSession.hpp"
+#include "http/Response.hpp"
 #include "protocol/SeekList.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/IDataSource.hpp"
@@ -52,6 +54,11 @@ public:
     // no clock.
     SeekFulfiller(storage::IDataSource::Ptr store, const Settings& settings,
                   ClockFunction clock = &Clock::now);
+
+    // The list answer carries, from the node of session: nothing, which is
+    // logged, when it carries none that can be read.
+    [[nodiscard]] std::optional<protocol::SeekList>
+    seek_list_in(const http::Response& answer, const PeerSession& session) const;
 
     // Step 6 of first contact (Handshake Protocol §3). Throws what
     // PeerSession::exchange() throws.

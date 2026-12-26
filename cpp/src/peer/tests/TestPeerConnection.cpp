@@ -25,8 +25,10 @@
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
 #include "peer/PeerConnection.hpp"
-#include "types/Converter.hpp"
+#include "peer/tests/Fixtures.hpp"
 
+using fixtures::length_line;
+using fixtures::read_request;
 using http::Request;
 using http::Response;
 using logger::ILogOutput;
@@ -34,7 +36,6 @@ using logger::Logger;
 using net::Address;
 using net::ISocket;
 using peer::PeerConnection;
-using types::Converter;
 using std::chrono_literals::operator""ms;
 
 namespace {
@@ -47,27 +48,6 @@ constexpr auto look_interval = 5ms;
 
 // A request timeout short enough for a test to wait out.
 constexpr auto short_timeout = 100ms;
-
-// The header that gives a body's length, as a line of a request's head.
-constexpr std::string_view length_line = "Content-Length: ";
-
-// The next request on socket, as sent: its line and headers, each ended
-// with a CRLF, and its body, as long as its Content-Length gives.
-std::string read_request(ISocket& socket) {
-    std::string text;
-    std::string line;
-    std::size_t length = 0;
-
-    while (socket.read_line(line) && !line.empty()) {
-        text += line + "\r\n";
-
-        if (0 == line.rfind(length_line, 0)) {
-            length = std::stoul(line.substr(length_line.size()));
-        }
-    }
-
-    return text + "\r\n" + Converter::text_of(socket.read_exact(length));
-}
 
 // An answer of 200 OK with the body, and the headers, each ended with a
 // CRLF.
@@ -137,7 +117,7 @@ StandInNode::Part reads_then_echoes(std::size_t count) {
         std::vector<std::string> requests;
 
         std::generate_n(std::back_inserter(requests), count, [&connection] {
-            return read_request(connection);
+            return read_request(connection).value_or("");
         });
 
         for (const auto& request : requests) {

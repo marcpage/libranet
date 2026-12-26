@@ -2,13 +2,14 @@
 
 #include <cstddef>
 #include <exception>
-#include <future>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "Parallel.hpp"
 #include "PeerSession.hpp"
 #include "http/Request.hpp"
 #include "http/ResponseCode.hpp"
@@ -23,10 +24,10 @@ using peer::NodeListPublisher;
 using peer::PeerSession;
 using protocol::NodeList;
 using std::exception;
-using std::future;
 using std::invalid_argument;
 using std::nullopt;
 using std::optional;
+using std::shared_ptr;
 using std::size_t;
 using std::string;
 using std::to_string;
@@ -60,14 +61,20 @@ Request post_of(const NodeList& list) {
     return request;
 }
 
-// Posts list to the node of session, and says whether it accepted it. What
-// fails is logged.
-bool post(PeerSession& session, const NodeList& list) {
-    const auto told = to_string(list.entries().size()) + " entries to "
-                      + session.node_id().to_string() + " at " + session.address().to_string();
+// What is bound for one peer: its session, and the list to post to it.
+struct Post {
+    shared_ptr<PeerSession> session;
+    NodeList list;
+};
+
+// Posts what is bound for its peer, and says whether the peer accepted it.
+// What fails is logged.
+bool post(const Post& bound) {
+    const auto told = to_string(bound.list.entries().size()) + " entries to "
+                      + bound.session->description();
 
     try {
-        const auto answers = session.exchange({post_of(list)});
+        const auto answers = bound.session->exchange({post_of(bound.list)});
         const auto& answer = answers.at(0);
 
         if (ResponseCode::Status::Accepted == answer.code()) {
@@ -115,8 +122,7 @@ optional<NodeList> NodeListPublisher::list_for(const NodeList& added,
 }
 
 size_t NodeListPublisher::publish(const NodeList& added, const Sessions& sessions) const {
-    vector<future<bool>> posts;
-    size_t accepted = 0;
+    vector<Post> posts;
 
     for (const auto& session : sessions) {
         if (!session || !session->is_open()) {
@@ -126,19 +132,11 @@ size_t NodeListPublisher::publish(const NodeList& added, const Sessions& session
         auto list = list_for(added, session->node_id());
 
         if (list) {
-            posts.push_back(std::async(std::launch::async, [session, to_post = std::move(*list)] {
-                return post(*session, to_post);
-            }));
+            posts.push_back({session, std::move(*list)});
         }
     }
 
-    for (auto& posted : posts) {
-        if (posted.get()) {
-            ++accepted;
-        }
-    }
-
-    return accepted;
+    return sum_in_parallel(posts, &post);
 }
 
 } // namespace peer

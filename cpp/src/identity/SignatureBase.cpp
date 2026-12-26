@@ -14,12 +14,14 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/StructuredField.hpp"
+#include "http/Tokens.hpp"
 #include "types/Converter.hpp"
 
 using http::Headers;
 using http::Request;
 using http::Response;
 using http::StructuredField;
+using http::Tokens;
 using identity::SignatureBase;
 using std::all_of;
 using std::find;
@@ -41,10 +43,6 @@ using InnerList = SignatureBase::InnerList;
 // A component RFC 9421's own examples cover (§2.2), besides those a node's
 // signature covers.
 constexpr string_view authority_component = "@authority";
-
-// A field's component name is its name, a token (RFC 9110 §5.6.2), in lower
-// case (RFC 9421 §2.1).
-constexpr string_view field_name_characters = "abcdefghijklmnopqrstuvwxyz0123456789!#$%&'*+-.^_`|~";
 
 // A time as RFC 9421 §2.3 writes one: whole seconds since the UNIX epoch.
 StructuredField::Value timestamp(SignatureBase::Time time) {
@@ -103,7 +101,7 @@ string_view component_name(const StructuredField::Item& item) {
 // around it. Throws std::invalid_argument for a name that is not a field's
 // in lower case, or a field the message does not have.
 string field_value(const Headers& headers, string_view name) {
-    if (name.empty() || string_view::npos != name.find_first_not_of(field_name_characters)) {
+    if (!Tokens::is_token(name) || Converter::lower_case(name) != name) {
         throw invalid_argument("Not a component a signature can cover: " + string(name));
     }
 

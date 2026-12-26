@@ -14,6 +14,7 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "io/FileReader.hpp"
+#include "io/tests/Fixtures.hpp"
 #include "net/Address.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/tests/Fixtures.hpp"

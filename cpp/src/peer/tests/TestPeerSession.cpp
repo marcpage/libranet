@@ -11,12 +11,11 @@
 #include <system_error>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
-#include "http/tests/Fixtures.hpp"
-#include "identity/KnownKeys.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
 #include "identity/NodeIdentity.hpp"
@@ -24,25 +23,26 @@
 #include "net/ISocket.hpp"
 #include "peer/PeerConnection.hpp"
 #include "peer/PeerSession.hpp"
+#include "peer/tests/Fixtures.hpp"
+#include "storage/HashPrefix.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/tests/Fixtures.hpp"
-#include "types/Converter.hpp"
 
-using fixtures::message_of;
+using fixtures::parsed;
+using fixtures::read_request;
+using fixtures::verifier_of;
 using http::Request;
 using http::Response;
-using identity::KnownKeys;
 using identity::MessageSigner;
-using identity::MessageVerifier;
 using identity::NodeIdentity;
 using net::Address;
 using net::ISocket;
 using peer::PeerConnection;
 using peer::PeerSession;
+using storage::HashPrefix;
 using storage::IDataSource;
 using storage::Identifier;
-using types::Converter;
 
 namespace {
 
@@ -50,34 +50,8 @@ namespace {
 // a test fails rather than waits forever when it does not come.
 constexpr auto patience = std::chrono::seconds(10);
 
-// The header that gives a body's length, as a line of a message's head.
-constexpr std::string_view length_line = "Content-Length: ";
-
 // How a node answers a request, given as sent: with the text this gives.
 using Answering = std::function<std::string(const std::string& request)>;
-
-// The next request on socket, as sent: its line and headers, each ended
-// with a CRLF, and its body, as long as its Content-Length gives. Nothing
-// once the connection has closed.
-std::optional<std::string> read_request(ISocket& socket) {
-    std::string text;
-    std::string line;
-    std::size_t length = 0;
-
-    while (socket.read_line(line) && !line.empty()) {
-        text += line + "\r\n";
-
-        if (0 == line.rfind(length_line, 0)) {
-            length = std::stoul(line.substr(length_line.size()));
-        }
-    }
-
-    if (text.empty()) {
-        return std::nullopt;
-    }
-
-    return text + "\r\n" + Converter::text_of(socket.read_exact(length));
-}
 
 // A node on the loopback address that takes one connection, and answers each
 // request on it in turn, on a thread of its own, until the connection
@@ -154,6 +128,11 @@ std::string unsigned_echo(const std::string& request) {
     return ok(request).to_string();
 }
 
+// Answers each request with what cannot be read as an answer.
+std::string unreadable(const std::string& request) {
+    return "not an answer to " + request;
+}
+
 // Answers each request with a body other than the one signer signed.
 Answering changed_after_signing(const MessageSigner& signer) {
     return [signer](const std::string& /*request*/) {
@@ -199,9 +178,12 @@ Request request(const std::string& method, const std::string& target,
     return made;
 }
 
-// A verifier of the keys store holds.
-MessageVerifier verifier_of(const IDataSource::Ptr& store) {
-    return {std::make_shared<KnownKeys>(store), {}};
+// The id of a node whose hash begins with digits, with zeros after them.
+Identifier id_of(std::string digits) {
+    constexpr std::size_t hash_digits = 64;
+
+    digits.resize(hash_digits, '0');
+    return {"sha256", std::move(digits)};
 }
 
 // Each test has this node, the peer it has a session with, and another
@@ -256,7 +238,7 @@ protected:
     // Whether the request echoed as answer's body was signed by this node,
     // with its key.
     [[nodiscard]] bool echoes_this_nodes(const Response& answer) const {
-        const auto echoed = message_of<Request>(std::string(answer.body()));
+        const auto echoed = parsed(std::string(answer.body()));
         const auto signer = verifier_of(m_store).verify(echoed);
 
         return signer && signer->verified
@@ -299,7 +281,7 @@ TEST_F(PeerSessionTest, UnsignedAnswerEndsTheSession) {
                  PeerSession::Unauthenticated);
     EXPECT_FALSE(session.is_open());
     EXPECT_FALSE(session.was_turned_away());
-    EXPECT_THROW((void)session.exchange({request("GET", "/third")}), PeerConnection::Closed);
+    EXPECT_THROW((void)session.exchange({request("GET", "/third")}), PeerSession::Ended);
 }
 
 TEST_F(PeerSessionTest, AnswerSignedByAnotherNodeEndsTheSession) {
@@ -318,6 +300,22 @@ TEST_F(PeerSessionTest, AnswerWhoseSignatureFailsEndsTheSession) {
     EXPECT_THROW((void)session.exchange({request("GET", "/data/seek")}),
                  PeerSession::Unauthenticated);
     EXPECT_FALSE(session.is_open());
+}
+
+TEST_F(PeerSessionTest, AnswerThatCannotBeReadEndsTheSession) {
+    const StandInNode peer(unreadable);
+    auto session = session_with(peer.address());
+
+    EXPECT_THROW((void)session.exchange({request("GET", "/data/seek")}), PeerSession::Ended);
+    EXPECT_FALSE(session.is_open());
+}
+
+// One that catches Ended catches this too.
+TEST_F(PeerSessionTest, UnsignedAnswerIsOneWayASessionEnds) {
+    const StandInNode peer(unsigned_echo);
+    auto session = session_with(peer.address());
+
+    EXPECT_THROW((void)session.exchange({request("GET", "/data/seek")}), PeerSession::Ended);
 }
 
 // The peer's key should have been fetched before the session began
@@ -370,7 +368,15 @@ TEST_F(PeerSessionTest, CloseEndsTheSession) {
 
     EXPECT_FALSE(session.is_open());
     EXPECT_FALSE(session.was_turned_away());
-    EXPECT_THROW((void)session.exchange({request("GET", "/data/seek")}), PeerConnection::Closed);
+    EXPECT_THROW((void)session.exchange({request("GET", "/data/seek")}), PeerSession::Ended);
+}
+
+TEST_F(PeerSessionTest, DescriptionNamesTheNodeAndWhereItIs) {
+    const StandInNode peer(unsigned_echo);
+    const auto session = session_with(peer.address());
+
+    EXPECT_EQ(session.description(),
+              peer_id().to_string() + " at " + peer.address().to_string());
 }
 
 TEST_F(PeerSessionTest, NeedsAConnectionAndANodeId) {
@@ -386,7 +392,7 @@ TEST_F(PeerSessionTest, NeedsAConnectionAndANodeId) {
 }
 
 // The peer's own id matches its node id in every bit, and the other node's
-// in fewer, so the sessions with the peer come first, in the order given.
+// in fewer, so the sessions with the peer come first.
 TEST_F(PeerSessionTest, RankedPutsTheBestMatchesFirstAndLeavesOutThoseNotOpen) {
     const StandInNode first_peer(unsigned_echo);
     const StandInNode second_peer(unsigned_echo);
@@ -406,4 +412,36 @@ TEST_F(PeerSessionTest, RankedPutsTheBestMatchesFirstAndLeavesOutThoseNotOpen) {
     EXPECT_EQ(ranked.at(0), first);
     EXPECT_EQ(ranked.at(1), second);
     EXPECT_EQ(ranked.at(2), other_session);
+}
+
+// 8, 9, and a begin with the same bit, and 1 with the other, so the first
+// three match f alike, in one bit, and rank by their ids, whatever order they
+// are given in.
+TEST_F(PeerSessionTest, RankedPutsThoseThatMatchAlikeInTheOrderOfTheirIds) {
+    const StandInNode eight_node(unsigned_echo);
+    const StandInNode nine_node(unsigned_echo);
+    const StandInNode ten_node(unsigned_echo);
+    const StandInNode one_node(unsigned_echo);
+    const auto eight = shared_session(eight_node.address(), id_of("8"));
+    const auto nine = shared_session(nine_node.address(), id_of("9"));
+    const auto ten = shared_session(ten_node.address(), id_of("a"));
+    const auto one = shared_session(one_node.address(), id_of("1"));
+    const std::vector<std::shared_ptr<PeerSession>> expected{eight, nine, ten, one};
+
+    EXPECT_EQ(PeerSession::ranked({one, ten, eight, nine}, id_of("f")), expected);
+    EXPECT_EQ(PeerSession::ranked({nine, eight, ten, one}, id_of("f")), expected);
+}
+
+// Both match 9 in all four of its bits, so the second, whose id is later,
+// comes after, though it would match more of a longer prefix.
+TEST_F(PeerSessionTest, RankedByAPrefixCountsNoMoreThanItsBits) {
+    const StandInNode first_node(unsigned_echo);
+    const StandInNode second_node(unsigned_echo);
+    const StandInNode other_node(unsigned_echo);
+    const auto first = shared_session(first_node.address(), id_of("90"));
+    const auto second = shared_session(second_node.address(), id_of("99"));
+    const auto other = shared_session(other_node.address(), id_of("8"));
+
+    EXPECT_EQ(PeerSession::ranked({other, second, first}, HashPrefix::parse("9")),
+              (std::vector<std::shared_ptr<PeerSession>>{first, second, other}));
 }

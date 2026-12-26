@@ -4,8 +4,6 @@
 #include <cstddef>
 #include <deque>
 #include <functional>
-#include <future>
-#include <list>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -16,6 +14,7 @@
 #include "PeerSession.hpp"
 #include "msg/AsyncChannel.hpp"
 #include "msg/IMessage.hpp"
+#include "msg/Jobs.hpp"
 #include "msg/Timer.hpp"
 #include "stats/Recorder.hpp"
 #include "storage/Identifier.hpp"
@@ -77,7 +76,7 @@ private:
     bool m_passing = false;                    // Guarded: passes are being made
     bool m_pass_again = false;                 // Guarded: a search began meanwhile
     bool m_stopping = false;                   // Guarded by m_mutex
-    std::list<std::future<void>> m_jobs;       // Guarded: fetches and passes
+    msg::Jobs m_jobs;                          // Fetches and passes
 
     // Made last, and so stopped first.
     msg::AsyncChannel m_channel;
@@ -90,7 +89,6 @@ private:
     void _pass();
     void _fetch_from(storage::Identifier identifier);
     void _make_passes();
-    void _start(std::function<void()> job);
 };
 
 } // namespace peer

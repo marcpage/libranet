@@ -13,6 +13,7 @@
 #include <variant>
 #include <vector>
 
+#include "Tokens.hpp"
 #include "crypto/Base64.hpp"
 #include "types/Constants.hpp"
 
@@ -80,10 +81,11 @@ public:
 
 private:
     // How a key or a token is spelled: the characters it may start with, and
-    // those that may follow.
+    // those that may follow, which are rest and more together.
     struct Spelling {
         std::string_view first;
         std::string_view rest;
+        std::string_view more;
     };
 
     // Reads the dictionary RFC 9651 §4.2.2 gives, from the start of a field's
@@ -104,7 +106,7 @@ private:
         void _expect(char expected);
         void _skip_spaces();
         void _skip_whitespace();
-        std::string_view _take_while(std::string_view characters);
+        std::string_view _take_while(std::string_view characters, std::string_view more = {});
 
         std::string _parse_key();
         Member _parse_member();
@@ -123,13 +125,15 @@ private:
     // or "*".
     static constexpr Spelling key_spelling{
         "abcdefghijklmnopqrstuvwxyz*",
-        "abcdefghijklmnopqrstuvwxyz0123456789_-.*",
+        "abcdefghijklmnopqrstuvwxyz0123456789",
+        "_-.*",
     };
     // RFC 9651 §3.3.4: ALPHA or "*", then tchar (RFC 9110 §5.6.2), ":", or
     // "/".
     static constexpr Spelling token_spelling{
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz*",
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&'*+-.^_`|~:/",
+        Tokens::characters,
+        ":/",
     };
     // RFC 9651 §3.3.5: base64's alphabet, with its padding.
     static constexpr std::string_view base64_characters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -254,7 +258,7 @@ inline bool StructuredField::_is_one_of(std::string_view characters, char charac
 
 inline bool StructuredField::_is_spelled(std::string_view text, const Spelling& spelling) {
     const auto may_follow = [&spelling](char character) {
-        return _is_one_of(spelling.rest, character);
+        return _is_one_of(spelling.rest, character) || _is_one_of(spelling.more, character);
     };
 
     return !text.empty()
@@ -569,10 +573,13 @@ inline void StructuredField::Parser::_skip_whitespace() {
     }
 }
 
-inline std::string_view StructuredField::Parser::_take_while(std::string_view characters) {
+// The characters read next, up to the first that is among neither characters
+// nor more.
+inline std::string_view StructuredField::Parser::_take_while(std::string_view characters,
+                                                             std::string_view more) {
     const auto start = m_cursor;
 
-    while (!_at_end() && _is_one_of(characters, m_input.at(m_cursor))) {
+    while (_is_one_of(characters, _peek()) || _is_one_of(more, _peek())) {
         ++m_cursor;
     }
 
@@ -585,7 +592,7 @@ inline std::string StructuredField::Parser::_parse_key() {
                                     + std::to_string(m_cursor));
     }
 
-    return std::string(_take_while(key_spelling.rest));
+    return std::string(_take_while(key_spelling.rest, key_spelling.more));
 }
 
 // What follows a key: "=" and an item or inner list, or, for an item that is
@@ -733,7 +740,7 @@ inline std::string StructuredField::Parser::_parse_string() {
 // RFC 9651 §4.2.6. What reads a bare item has seen that it starts as a token
 // does.
 inline StructuredField::Token StructuredField::Parser::_parse_token() {
-    return Token{std::string(_take_while(token_spelling.rest))};
+    return Token{std::string(_take_while(token_spelling.rest, token_spelling.more))};
 }
 
 // RFC 9651 §4.2.7: base64 between colons.

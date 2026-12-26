@@ -16,6 +16,7 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
+#include "io/tests/Fixtures.hpp"
 #include "logger/Logger.hpp"
 #include "net/Address.hpp"
 #include "storage/tests/Fixtures.hpp"

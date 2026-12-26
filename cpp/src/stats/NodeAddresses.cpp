@@ -2,9 +2,7 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cstdint>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -24,8 +22,6 @@ using std::array;
 using std::find_if;
 using std::int64_t;
 using std::invalid_argument;
-using std::nullopt;
-using std::optional;
 using std::string;
 using std::string_view;
 using std::to_string;
@@ -37,7 +33,6 @@ namespace {
 
 using Address = NodeAddresses::Address;
 using Candidate = NodeAddresses::Candidate;
-using Clock = NodeAddresses::Clock;
 using Source = NodeAddresses::Source;
 
 // Every source, weakest first, as Source lists them.
@@ -105,15 +100,6 @@ constexpr string_view node_list_sql =
 // columns.
 int place_of(Column column) {
     return static_cast<int>(column);
-}
-
-// The time column holds in the row statement is on, if any.
-optional<Clock::time_point> optional_time(const Statement& statement, Column column) {
-    if (statement.is_null(place_of(column))) {
-        return nullopt;
-    }
-
-    return statement.time(place_of(column));
 }
 
 // The name a source is written as in the table.
@@ -194,8 +180,8 @@ Address address_of(const Statement& statement) {
         statement.text(place_of(Column::Endpoint)),
         source_named(statement.text(place_of(Column::SourceName))),
         statement.time(place_of(Column::LastLearned)),
-        optional_time(statement, Column::FirstSuccess),
-        optional_time(statement, Column::LastSuccess),
+        statement.optional_time(place_of(Column::FirstSuccess)),
+        statement.optional_time(place_of(Column::LastSuccess)),
         statement.integer(place_of(Column::Attempts)),
         statement.integer(place_of(Column::ConsecutiveFailures)),
     };
@@ -237,7 +223,7 @@ void NodeAddresses::record_learned(const NodeList& list, Source source) {
     for (const auto& entry : list.entries()) {
         statement.bind(entry.node_id.to_string()).bind(entry.endpoint).bind(name_of(source));
         statement.bind(now);
-        (void)statement.step();
+        statement.run();
         statement.reset();
     }
 }
@@ -249,7 +235,7 @@ void NodeAddresses::record_success(const Identifier& node_id, string_view endpoi
 
     statement.bind(node_id.to_string()).bind(endpoint).bind(name_of(Source::Dialed));
     statement.bind(m_clock());
-    (void)statement.step();
+    statement.run();
 }
 
 void NodeAddresses::record_failure(const Identifier& node_id, string_view endpoint) {
@@ -258,9 +244,9 @@ void NodeAddresses::record_failure(const Identifier& node_id, string_view endpoi
     Statement drop(*m_database, drop_sql);
 
     failure.bind(identifier).bind(endpoint);
-    (void)failure.step();
+    failure.run();
     drop.bind(identifier).bind(endpoint).bind(m_limits.max_address_failures);
-    (void)drop.step();
+    drop.run();
 }
 
 vector<Address> NodeAddresses::addresses(const Identifier& node_id) const {

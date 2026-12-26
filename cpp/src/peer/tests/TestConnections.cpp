@@ -17,7 +17,6 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
-#include "http/tests/Fixtures.hpp"
 #include "identity/KnownKeys.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
@@ -27,14 +26,16 @@
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
 #include "peer/Connections.hpp"
+#include "peer/tests/Fixtures.hpp"
 #include "protocol/NodeList.hpp"
 #include "stats/NodeAddresses.hpp"
 #include "stats/Recorder.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/tests/Fixtures.hpp"
-#include "types/Converter.hpp"
 
-using fixtures::message_of;
+using fixtures::parsed;
+using fixtures::read_request;
+using fixtures::texts_of;
 using http::Request;
 using http::Response;
 using identity::KnownKeys;
@@ -48,7 +49,6 @@ using peer::Connections;
 using protocol::NodeList;
 using stats::Recorder;
 using storage::Identifier;
-using types::Converter;
 using namespace std::chrono_literals;
 using AddressDialed = Connections::AddressDialed;
 using Candidate = stats::NodeAddresses::Candidate;
@@ -86,35 +86,9 @@ constexpr auto check_interval = 10ms;
 // so that it is read several times while the test waits.
 constexpr auto seek_refresh = 20ms;
 
-// The header that gives a body's length, as a line of a message's head.
-constexpr std::string_view length_line = "Content-Length: ";
-
 // The endpoints this node names itself at, and another node at.
 constexpr auto own_endpoint = "http://198.51.100.1:4300";
 constexpr auto other_endpoint = "http://203.0.113.7:4300";
-
-// The next request on socket, as sent: its line and headers, each ended
-// with a CRLF, and its body, as long as its Content-Length gives. Nothing
-// once the connection has closed.
-std::optional<std::string> read_request(ISocket& socket) {
-    std::string text;
-    std::string line;
-    std::size_t length = 0;
-
-    while (socket.read_line(line) && !line.empty()) {
-        text += line + "\r\n";
-
-        if (0 == line.rfind(length_line, 0)) {
-            length = std::stoul(line.substr(length_line.size()));
-        }
-    }
-
-    if (text.empty()) {
-        return std::nullopt;
-    }
-
-    return text + "\r\n" + Converter::text_of(socket.read_exact(length));
-}
 
 // The request's method and target.
 std::string line_of(const Request& request) {
@@ -145,15 +119,6 @@ std::string endpoint_of(const Address& address) {
 // nothing answers at its endpoint while it is held.
 ISocket::Ptr refusing() {
     return ISocket::bind(Address("127.0.0.1", 0));
-}
-
-// The id of each node of ids, in order.
-std::vector<std::string> texts_of(const std::vector<Identifier>& ids) {
-    std::vector<std::string> texts;
-
-    std::transform(ids.begin(), ids.end(), std::back_inserter(texts),
-                   [](const Identifier& node_id) { return node_id.to_string(); });
-    return texts;
 }
 
 // The endpoint and node id of each entry of list, in order.
@@ -323,7 +288,7 @@ void StandInNode::_serve(ISocket& connection) {
         connection.set_receive_timeout(patience);
 
         while (const auto text = read_request(connection)) {
-            auto request = message_of<Request>(*text);
+            auto request = parsed(*text);
             const auto reply = _answer(request);
 
             {

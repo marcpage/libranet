@@ -24,7 +24,6 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
-#include "http/tests/Fixtures.hpp"
 #include "identity/KnownKeys.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
@@ -35,6 +34,7 @@
 #include "peer/PeerConnection.hpp"
 #include "peer/PeerSession.hpp"
 #include "peer/Pusher.hpp"
+#include "peer/tests/Fixtures.hpp"
 #include "storage/DataStored.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/IDataSource.hpp"
@@ -42,7 +42,8 @@
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
-using fixtures::message_of;
+using fixtures::parsed;
+using fixtures::read_request;
 using http::Request;
 using http::Response;
 using identity::KnownKeys;
@@ -69,9 +70,6 @@ using Status = http::ResponseCode::Status;
 // How long a test waits, at most, for another thread, so that it fails
 // rather than waits forever when what it waits for does not come.
 constexpr auto patience = std::chrono::seconds(10);
-
-// The header that gives a body's length, as a line of a message's head.
-constexpr std::string_view length_line = "Content-Length: ";
 
 // The keys of the three peers, made with `openssl genpkey -algorithm
 // ed25519`. Their node ids, the SHA-256 of their public keys as `openssl
@@ -110,27 +108,6 @@ std::filesystem::path key_file(const std::filesystem::path& file, std::string_vi
 
 // What a node does once a run of requests has come, before it answers them.
 using Answering = std::function<void()>;
-
-// The next request on socket. Nothing once the connection has closed.
-std::optional<Request> read_request(ISocket& socket) {
-    std::string text;
-    std::string line;
-    std::size_t length = 0;
-
-    while (socket.read_line(line) && !line.empty()) {
-        text += line + "\r\n";
-
-        if (0 == line.rfind(length_line, 0)) {
-            length = std::stoul(line.substr(length_line.size()));
-        }
-    }
-
-    if (text.empty()) {
-        return std::nullopt;
-    }
-
-    return message_of<Request>(text + "\r\n" + Converter::text_of(socket.read_exact(length)));
-}
 
 // The text of an answer of status, signed by signer.
 std::string answer_of(const MessageSigner& signer, Status status) {
@@ -235,13 +212,13 @@ void StandInNode::_answer_all() {
 // they all came before the connection closed.
 bool StandInNode::_answer_run(ISocket& connection, std::size_t length) {
     for (std::size_t read = 0; read < length; ++read) {
-        auto request = read_request(connection);
+        const auto text = read_request(connection);
 
-        if (!request) {
+        if (!text) {
             return false;
         }
 
-        _keep(std::move(*request));
+        _keep(parsed(*text));
     }
 
     if (m_answering) {

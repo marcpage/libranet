@@ -42,7 +42,6 @@ using std::invalid_argument;
 using std::map;
 using std::nullopt;
 using std::optional;
-using std::runtime_error;
 using std::scoped_lock;
 using std::set;
 using std::size_t;
@@ -167,13 +166,6 @@ Request request_for(const Identifier& identifier) {
     return request;
 }
 
-// Logs that session's node could not be asked for identifier, and why.
-void report_unasked(const PeerSession& session, const Identifier& identifier,
-                    const exception& error) {
-    lDebug << "Could not ask" << session.address().to_string() << "for"
-           << identifier.to_string() << ":" << error.what();
-}
-
 // The answer of session's node to a request for identifier's content.
 // Nothing when it could not be asked: its connection closed or failed, or
 // its answer could not be read or shown to come from it, each of which ends
@@ -183,10 +175,9 @@ optional<Response> answer_of(PeerSession& session, const Identifier& identifier)
         auto answers = session.exchange({request_for(identifier)});
 
         return std::move(answers.at(0));
-    } catch (const runtime_error& error) {
-        report_unasked(session, identifier, error);
-    } catch (const invalid_argument& error) {
-        report_unasked(session, identifier, error);
+    } catch (const PeerSession::Ended& error) {
+        lDebug << "Could not ask" << session.address().to_string() << "for"
+               << identifier.to_string() << ":" << error.what();
     }
 
     return nullopt;

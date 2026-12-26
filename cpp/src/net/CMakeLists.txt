@@ -13,6 +13,7 @@ if(BUILD_TESTING)
         tests/TestAddress.cpp
         tests/TestIpAddress.cpp
         tests/TestISocket.cpp
+        tests/TestLookupPosix.cpp
         tests/TestSocketPosix.cpp
     )
     target_link_libraries(net_tests PRIVATE libranet::net GTest::gtest_main)

@@ -1,6 +1,7 @@
 add_library(libranet_msg STATIC
     AsyncChannel.cpp
     Channel.cpp
+    Jobs.cpp
 )
 add_library(libranet::msg ALIAS libranet_msg)
 target_include_directories(libranet_msg PUBLIC ${PROJECT_SOURCE_DIR}/src)
@@ -11,6 +12,7 @@ if(BUILD_TESTING)
         tests/TestAsyncChannel.cpp
         tests/TestAsyncChannelOf.cpp
         tests/TestChannel.cpp
+        tests/TestJobs.cpp
         tests/TestMessage.cpp
         tests/TestTimer.cpp
     )

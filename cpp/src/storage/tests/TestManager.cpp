@@ -6,6 +6,7 @@
 #include <string>
 
 #include "Fixtures.hpp"
+#include "io/tests/Fixtures.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Manager.hpp"

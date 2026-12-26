@@ -6,8 +6,6 @@
 #include <deque>
 #include <filesystem>
 #include <functional>
-#include <future>
-#include <list>
 #include <map>
 #include <optional>
 #include <string>
@@ -15,6 +13,7 @@
 
 #include "msg/AsyncChannel.hpp"
 #include "msg/IMessage.hpp"
+#include "msg/Jobs.hpp"
 #include "storage/DataStored.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
@@ -121,8 +120,7 @@ private:
     Settings m_settings;
     ClockFunction m_clock;
 
-    // Used only by the thread, but for m_jobs, which the destructor takes once
-    // the thread has stopped.
+    // Used only by the thread.
     // Mistaken: cppcheck loses the constructor in files `using` the class.
     // cppcheck-suppress uninitMemberVarPrivate
     std::uintmax_t m_held;                             // Counted where limited
@@ -132,7 +130,7 @@ private:
     std::optional<Clock::time_point> m_asked_at;       // While asking
     bool m_may_ask = false;                            // Since the last ask
     bool m_held_off = false;                           // Until the next store
-    std::list<std::future<void>> m_jobs;               // The hand-offs
+    msg::Jobs m_jobs;                                  // The hand-offs
 
     // Made last, and so stopped first.
     msg::AsyncChannel m_channel;

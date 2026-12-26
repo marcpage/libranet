@@ -3,6 +3,7 @@
 #include <system_error>
 
 #include "Fixtures.hpp"
+#include "io/tests/Fixtures.hpp"
 #include "logger/FileOutput.hpp"
 
 using fixtures::read_file;

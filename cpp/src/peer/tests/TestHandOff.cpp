@@ -24,11 +24,14 @@
 #include "peer/HandOff.hpp"
 #include "peer/PeerConnection.hpp"
 #include "peer/PeerSession.hpp"
+#include "peer/tests/Fixtures.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Zlib.hpp"
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
+using fixtures::parsed;
+using fixtures::read_request;
 using http::Response;
 using identity::KnownKeys;
 using identity::MessageSigner;
@@ -52,9 +55,6 @@ using Status = http::ResponseCode::Status;
 // rather than waits forever when what it waits for does not come.
 constexpr auto patience = std::chrono::seconds(10);
 
-// The header that gives a body's length, as a line of a message's head.
-constexpr std::string_view length_line = "Content-Length: ";
-
 // What this node holds, and means to let go of.
 constexpr std::string_view content_text = "Content this node lets go of";
 
@@ -63,30 +63,6 @@ struct Sent {
     std::string line;
     std::string body;
 };
-
-// The next request on socket, as sent. Nothing once the connection has
-// closed.
-std::optional<Sent> read_request(ISocket& socket) {
-    std::string line;
-    std::string request_line;
-    std::size_t length = 0;
-
-    while (socket.read_line(line) && !line.empty()) {
-        if (request_line.empty()) {
-            request_line = line;
-        }
-
-        if (0 == line.rfind(length_line, 0)) {
-            length = std::stoul(line.substr(length_line.size()));
-        }
-    }
-
-    if (request_line.empty()) {
-        return std::nullopt;
-    }
-
-    return Sent{request_line, Converter::text_of(socket.read_exact(length))};
-}
 
 // A node on the loopback address that takes one connection, and answers each
 // request on it in turn, on a thread of its own, until the connection
@@ -149,8 +125,8 @@ void StandInNode::_answer_all() {
 
         connection->set_receive_timeout(patience);
 
-        while (auto request = read_request(*connection)) {
-            _keep(std::move(*request));
+        while (const auto text = read_request(*connection)) {
+            _keep({text->substr(0, text->find("\r\n")), std::string(parsed(*text).body())});
             connection->send_all(m_answer);
         }
         // The node offering may end the connection while answers are on

@@ -1,8 +1,8 @@
 #pragma once
 
-#include <cstddef>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "PeerConnection.hpp"
@@ -11,6 +11,7 @@
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
 #include "net/Address.hpp"
+#include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
 
 namespace peer {
@@ -20,11 +21,18 @@ namespace peer {
 // ends the session (HTTP API §11). Any thread may use it.
 class PeerSession {
 public:
-    // The answer could not be shown to come from the node, so the session
-    // ended.
-    class Unauthenticated : public std::runtime_error {
+    // The session is over: its connection closed or failed, or an answer
+    // could not be read, or could not be shown to come from the node.
+    class Ended : public std::runtime_error {
     public:
         using std::runtime_error::runtime_error;
+    };
+
+    // The answer could not be shown to come from the node, so the session
+    // ended.
+    class Unauthenticated : public Ended {
+    public:
+        using Ended::Ended;
     };
 
     // verifier's keys must hold the node's. Throws std::invalid_argument for
@@ -33,20 +41,26 @@ public:
                 identity::MessageSigner signer, identity::MessageVerifier verifier);
 
     // Sends the requests without waiting for each answer, and gives the
-    // answers in the same order. Throws Unauthenticated for an answer the node
-    // did not sign; what PeerConnection::send() says; and
-    // std::invalid_argument for a request that cannot be signed or sent.
+    // answers in the same order. Throws Ended once the session is over, which
+    // is Unauthenticated for an answer the node did not sign; and
+    // std::invalid_argument for a request that cannot be signed or sent, which
+    // leaves the session open.
     [[nodiscard]] std::vector<http::Response> exchange(std::vector<http::Request> requests);
 
     [[nodiscard]] const storage::Identifier& node_id() const noexcept;
     [[nodiscard]] const net::Address& address() const noexcept;
+    // "{node id} at {address}", as messages name the node.
+    [[nodiscard]] std::string description() const;
     [[nodiscard]] bool is_open() const;
     // Answering with Connection: close.
     [[nodiscard]] bool was_turned_away() const;
-    [[nodiscard]] std::size_t matching_bits(const storage::Identifier& identifier) const;
 
     // The sessions of sessions still open, those whose node ids best match
-    // identifier first, and those that match alike in the order given.
+    // prefix first. Those that match alike are in the order of their node ids,
+    // as in the Python node, so that the same nodes always rank alike.
+    [[nodiscard]] static std::vector<std::shared_ptr<PeerSession>>
+    ranked(std::vector<std::shared_ptr<PeerSession>> sessions, const storage::HashPrefix& prefix);
+    // By identifier's hash. Throws std::invalid_argument when it has none.
     [[nodiscard]] static std::vector<std::shared_ptr<PeerSession>>
     ranked(std::vector<std::shared_ptr<PeerSession>> sessions,
            const storage::Identifier& identifier);

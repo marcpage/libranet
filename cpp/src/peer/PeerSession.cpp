@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <exception>
 #include <future>
 #include <memory>
 #include <optional>
@@ -27,6 +28,7 @@ using identity::MessageVerifier;
 using net::Address;
 using peer::PeerConnection;
 using peer::PeerSession;
+using std::exception;
 using std::future;
 using std::invalid_argument;
 using std::nullopt;
@@ -45,6 +47,16 @@ namespace {
 // The request's method and target, as a message names the request.
 string request_line(const Request& request) {
     return string(request.method()) + " " + string(request.uri());
+}
+
+// The answer promised, once it comes. Throws Ended, saying why, when the
+// connection closes first.
+Response received(future<Response>& promised) {
+    try {
+        return promised.get();
+    } catch (const exception& error) {
+        throw PeerSession::Ended(error.what());
+    }
 }
 
 // Why answer cannot be shown to come from the node node_id, as verifier
@@ -119,14 +131,18 @@ vector<Response> PeerSession::exchange(vector<Request> requests) {
         m_signer.sign(request);
     }
 
-    for (auto& request : requests) {
-        asked.push_back(request_line(request));
-        answers.push_back(m_connection->send(std::move(request)));
+    try {
+        for (auto& request : requests) {
+            asked.push_back(request_line(request));
+            answers.push_back(m_connection->send(std::move(request)));
+        }
+    } catch (const PeerConnection::Closed& error) {
+        throw Ended(error.what());
     }
 
     // Each is checked as it comes, while its signature is fresh.
     for (size_t index = 0; index < answers.size(); ++index) {
-        auto answer = answers.at(index).get();
+        auto answer = received(answers.at(index));
 
         check_answer(m_verifier, *this, answer, asked.at(index));
         checked.push_back(std::move(answer));
@@ -143,6 +159,10 @@ const Address& PeerSession::address() const noexcept {
     return m_connection->address();
 }
 
+string PeerSession::description() const {
+    return node_id().to_string() + " at " + address().to_string();
+}
+
 bool PeerSession::is_open() const {
     return m_connection->is_open();
 }
@@ -155,23 +175,31 @@ void PeerSession::close() {
     m_connection->close();
 }
 
-size_t PeerSession::matching_bits(const Identifier& identifier) const {
-    return HashPrefix::parse(node_id().hash()).matching_bits(identifier);
-}
-
 vector<shared_ptr<PeerSession>> PeerSession::ranked(vector<shared_ptr<PeerSession>> sessions,
-                                                    const Identifier& identifier) {
+                                                    const HashPrefix& prefix) {
     const auto is_closed = [](const shared_ptr<PeerSession>& session) {
         return !session || !session->is_open();
     };
 
     sessions.erase(std::remove_if(sessions.begin(), sessions.end(), is_closed), sessions.end());
     std::stable_sort(sessions.begin(), sessions.end(),
-                     [&identifier](const shared_ptr<PeerSession>& left,
-                                   const shared_ptr<PeerSession>& right) {
-        return left->matching_bits(identifier) > right->matching_bits(identifier);
+                     [&prefix](const shared_ptr<PeerSession>& left,
+                               const shared_ptr<PeerSession>& right) {
+        const auto left_bits = prefix.matching_bits(left->node_id());
+        const auto right_bits = prefix.matching_bits(right->node_id());
+
+        if (left_bits != right_bits) {
+            return left_bits > right_bits;
+        }
+
+        return left->node_id().to_string() < right->node_id().to_string();
     });
     return sessions;
+}
+
+vector<shared_ptr<PeerSession>> PeerSession::ranked(vector<shared_ptr<PeerSession>> sessions,
+                                                    const Identifier& identifier) {
+    return ranked(std::move(sessions), HashPrefix::parse(identifier.hash()));
 }
 
 } // namespace peer

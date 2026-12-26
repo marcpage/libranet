@@ -55,15 +55,16 @@ the check a pull request must pass.
 
 Each lint run sees only what its platform builds: the code under
 `#if __APPLE__`, which is the Apple classes in `crypto/` (`*Macos.hpp`,
-`CFObject.hpp`, and `CFBytes.hpp`) and the macOS branches of
-`net/SocketPosix.cpp` and `io/Directories.cpp`, only on macOS, and the
-Linux branches only on Ubuntu. `cppcheck` is given `-D__linux__` on Ubuntu
-and `-D__APPLE__` on macOS. It reads less of the code both platforms build
-on macOS, without the fuzzers and with Apple's implementations chosen in
-place of OpenSSL's, so there the suppressions in `types/Integer.hpp`,
-`types/Json.hpp`, and `crypto/RsaOpenSsl.hpp` match nothing. The macOS run
-passes `--suppress=unmatchedSuppression`, and only the Ubuntu run fails on
-a suppression that matches nothing.
+`CFObject.hpp`, and `CFBytes.hpp`), `unicode/NfcMacos.cpp`, and the macOS
+branches of `net/SocketPosix.cpp` and `io/Directories.cpp`, only on macOS,
+and `unicode/NfcUtf8proc.cpp` and the Linux branches only on Ubuntu.
+`cppcheck` is given `-D__linux__` on Ubuntu and `-D__APPLE__` on macOS. It
+reads less of the code both platforms build on macOS, without the fuzzers
+and with Apple's implementations chosen in place of OpenSSL's, so there the
+suppressions in `types/Integer.hpp`, `types/Json.hpp`, and
+`crypto/RsaOpenSsl.hpp` match nothing. The macOS run passes
+`--suppress=unmatchedSuppression`, and only the Ubuntu run fails on a
+suppression that matches nothing.
 
 [`.clang-tidy`](../.clang-tidy) turns off, as unable to apply, the checks
 for FPGA kernels (`altera-*`) and LLVM's C library (`llvmlibc-*`); two that
@@ -83,17 +84,29 @@ line it is for (§2.1).
 
 ## 3. What the Rules Lean On
 
-- **Libraries (§3.1).** `types`, `net`, `crypto`, `logger`, `db`, `msg`,
-  `io`, `http`, `storage`, `identity`, `protocol`, `web`, `api`, `eviction`,
-  `stats`, `peer`, `config`, and `node`, each in the namespace of its name,
-  with the target `libranet_<name>` and the alias `libranet::<name>`, a test
-  program `<name>_tests`, and fuzzers named `<parser>_fuzzer`, made by
-  `libranet_add_fuzzer()` in the top `CMakeLists.txt`. `types` and `http`
-  are `INTERFACE` libraries. The program, `libranet`, is `main.cpp`, linked
-  to `libranet::node`. One source file is made by the build:
-  `config/CMakeLists.txt` writes `applications/config/index.html` into
-  `PageHtml.cpp`, in the build directory, from `config/PageHtml.cpp.in`, a
-  line to a string, so that no string is longer than a compiler takes.
+- **Libraries (§3.1).** `types`, `net`, `crypto`, `unicode`, `logger`, `db`,
+  `msg`, `io`, `http`, `storage`, `bundle`, `identity`, `protocol`, `web`,
+  `app`, `api`, `eviction`, `stats`, `peer`, `config`, and `node`, each in
+  the namespace of its name, with the target `libranet_<name>` and the alias
+  `libranet::<name>`, a test program `<name>_tests`, and fuzzers named
+  `<parser>_fuzzer`, made by `libranet_add_fuzzer()` in the top
+  `CMakeLists.txt`. `types` is an `INTERFACE` library, and the rest are
+  `STATIC`. The program, `libranet`, is `main.cpp`, linked to
+  `libranet::node`. One source file is made by the build:
+  `app/CMakeLists.txt` writes the files of each application in
+  `applications/` into `ShippedFiles.cpp`, in the build directory, from
+  `app/ShippedFiles.cpp.in`, 4 KiB to a string, so that no string is longer
+  than a compiler takes.
+- **Headers alone (§3.1).** `types::BlockingQueue` and `msg::Message` are
+  templates; `storage::IDataSource` is an interface with no factory;
+  `protocol::Body` is a plain `struct`; `storage::DataStored` is a message;
+  `storage::MemorySource` and `io::SocketReader` are small classes; and the
+  `*OpenSsl` and `*Macos` classes in `crypto/` are made by its interfaces'
+  factories, or help those that are. `db::Statement` has a `.cpp` file, and
+  only its template member is defined in its header. Many classes are in a
+  header alone that by the rule would not be (§4). A new class beside them
+  follows the rule, as `MediaTypes` does in `http/` and `NodeList` in
+  `protocol/`.
 - **Implementations (§6.2).** In `crypto/`, `*Macos` is built on Apple's
   CommonCrypto and Security frameworks, and `*OpenSsl` on OpenSSL. The
   factories `IHasher::Sha256()`, `IEncryptKey::Aes()`, and
@@ -171,27 +184,32 @@ line it is for (§2.1).
 - **Comments (§8).** What a class's comment leaves out is in the
   [Overview](Overview.md), for what each part does and how the parts fit
   together, and in [Messages](Messages.md), for what each posts and takes.
+  The top `CMakeLists.txt` has comments on its options and flags, and
+  `crypto/CMakeLists.txt` one on how its tests are named; no other library's
+  has any. [`CLAUDE.md`](../../CLAUDE.md) is stricter with Claude Code, which
+  adds none.
 - **Tests (§11).** `crypto/tests/Fixtures.hpp` holds hex helpers, and an RSA
   key with what Python's `cryptography` package signed and encrypted with
   it, as the Python node does, so that the C++ node is checked against the
   Python node. The `crypto/` tests of an interface are instantiated as
   `Factory`, and on macOS as `OpenSsl` too. `crypto_tests` is discovered
   with `NO_PRETTY_VALUES`, so that the addresses of the functions the tests
-  take are not in the tests' names. `config_tests` is built with
-  `LIBRANET_CONFIG_PAGE`, the path of `applications/config/index.html`, so
-  that its tests check the page built in against the file.
+  take are not in the tests' names. `app_tests` is built with
+  `LIBRANET_APPLICATIONS`, the path of `applications/`, so that its tests
+  check the files built in against those there.
 
 ## 4. Where the Code Departs
 
-These are in the code as of 2026-11-27. Paths are relative to `src/`. The
+These are in the code as of 2026-12-26. Paths are relative to `src/`. The
 checks `.clang-tidy` lists as not yet met are not repeated here.
 
 | Where | Departure |
 | --- | --- |
+| `types/Converter.hpp`, `Integer.hpp`, and `Json.hpp`; `http/BasicCredentials.hpp`, `ByteRange.hpp`, `Headers.hpp`, `Problem.hpp`, `Query.hpp`, `Request.hpp`, `Response.hpp`, `ResponseCode.hpp`, `StructuredField.hpp`, and `Url.hpp`; `crypto/Base64.hpp`, `Pem.hpp`, and `RsaDer.hpp`; `identity/ContentDigest.hpp`; `io/BufferedReader.hpp`; `msg/Timer.hpp`; `protocol/SearchResults.hpp` and `SeekList.hpp`; `storage/DataDir.hpp`, `HashPrefix.hpp`, and `Identifier.hpp` | A class in a header alone, though it has helpers or long members (§3.1) |
+| `net/Address.hpp` and `IpAddress.hpp`, whose `*Posix.cpp` files define only the members that call the system | Members defined in the header of a class that has a `.cpp` file (§3.1) |
 | `types/Integer.hpp` `word_t`, `double_word_t` | A type alias in snake_case (§4) |
-| The tests `ConfigNotOffered`, in `config/tests/TestNotOffered.cpp`, and `ConnectionsAddressDialed`, in `peer/tests/TestConnections.cpp` | A test suite not named for its class and `Test` (§4) |
 | The `std::chrono` durations throughout, as `retry_after` in `peer/Fetch.hpp`, `timeout` in `net/ISocket.hpp`, and `patience` in the tests | A duration whose name leaves out its unit (§4) |
 | `http/Headers.hpp` `parse_header_line()`, `read_body()`; `http/Url.hpp` `_extract_fragment()`, `_extract_query()`, `_extract_scheme()`, `_parse_authority()`; `crypto/Argon2idOpenSsl.hpp` `PhcString::_read_number()`; `net/ISocket.hpp` `read_line(line, delimiter)`; `web/Server.cpp` `read_line()`, `body_length()` | A result written to a parameter (§6.5) |
-| `node/Node.cpp` `Node::_settings_of()`, with 92 lines of code; `http/ResponseCode.hpp` `default_reason_phrase(Status)`, with 56; the test `NodeTest.RefusesSettingsItCannotUse`, with 64 | A function over 50 lines of code (§6.8) |
-| `http/Url.hpp` `append()` (36) and `to_string()` (32); `stats/Recorder.cpp` `Recorder::_handle()` (35); `crypto/RsaPemMacos.hpp` `_create_sec_key_from_data()` (35); `web/Server.cpp` `read_request()` (34); `types/Json.hpp` `Parser::_parse_number()` (34); `http/Response.hpp` `read()` (32); `node/Node.cpp` `seeds_in()` (32); `peer/Connections.cpp` `Connections::_admit()` (31); `crypto/AesOpenSsl.hpp` `_process()` (31); tests: `IntegerTest.BitwiseNegativeOperands` (45), `UrlTest.PortValidationAndEffectivePorts` (40), `BlockingQueueTest.MultipleProducersConsumers` (39), `AsyncChannelTest.CallbackExceptionDoesNotStopProcessing` (33), `ConfigServiceTest.SaysWhatTheNodeDoesNotOfferYet` (33), `ConfigNotOffered.HasEachFeatureThePageUsesThatALaterPhaseBrings` (33), `JsonTest.ConstructorsAndTypes` (32), `GuardTest.RefusesTheApiToWhatIsNoPageOfConfig` (32), and `BlockingQueueTest.ProducerConsumer` (31) | A function over 30 lines of code, the most it should generally have (§6.8) |
+| `node/Node.cpp` `Node::_settings_of()`, with 102 lines of code; `http/ResponseCode.hpp` `default_reason_phrase(Status)`, with 56; `api/Service.cpp` `Service`'s constructor, with 55; the test `NodeTest.RefusesSettingsItCannotUse`, with 69 | A function over 50 lines of code (§6.8) |
+| `http/Url.hpp` `append()` (36) and `to_string()` (32); `stats/Recorder.cpp` `Recorder::_handle()` (35); `crypto/RsaPemMacos.hpp` `_create_sec_key_from_data()` (35); `web/Server.cpp` `read_request()` (34); `types/Json.hpp` `Parser::_parse_number()` (34); `config/Service.cpp` `Service`'s constructor (34); `node/Node.cpp` `seeds_in()` (32); `peer/Connections.cpp` `Connections::_admit()` (31); `crypto/AesOpenSsl.hpp` `_process()` (31); tests: `IntegerTest.BitwiseNegativeOperands` (45), `UrlTest.PortValidationAndEffectivePorts` (40), `BlockingQueueTest.MultipleProducersConsumers` (39), `AsyncChannelTest.CallbackExceptionDoesNotStopProcessing` (33), `ConfigServiceTest.SaysWhatTheNodeDoesNotOfferYet` (33), `NotOfferedTest.HasEachFeatureThePageUsesThatALaterPhaseBrings` (33), `JsonTest.ConstructorsAndTypes` (32), `GuardTest.RefusesTheApiToWhatIsNoPageOfConfig` (32), and `BlockingQueueTest.ProducerConsumer` (31) | A function over 30 lines of code, the most it should generally have (§6.8) |
 | `bundle/Bundle.cpp` `file_metadata()`; `io/Directories.cpp` `xdg_home()`; `main.cpp` `command_line()`; `msg/Timer.hpp` `Timer()`; `node/Node.cpp` `StopSignals()`; `node/SettingsFile.cpp` `write_value()`; and the classes that set an environment variable in `io/tests/TestDirectories.cpp` and `node/tests/TestNode.cpp` | A statement before an `if`'s condition (§6.9) |

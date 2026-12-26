@@ -19,8 +19,6 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
-#include "http/tests/Fixtures.hpp"
-#include "identity/KnownKeys.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
 #include "identity/NodeIdentity.hpp"
@@ -32,6 +30,7 @@
 #include "peer/PeerConnection.hpp"
 #include "peer/PeerSession.hpp"
 #include "peer/SeekFulfiller.hpp"
+#include "peer/tests/Fixtures.hpp"
 #include "protocol/NodeList.hpp"
 #include "protocol/SeekList.hpp"
 #include "stats/NodeAddresses.hpp"
@@ -44,10 +43,11 @@
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
-using fixtures::message_of;
+using fixtures::parsed;
+using fixtures::read_request;
+using fixtures::verifier_of;
 using http::Request;
 using http::Response;
-using identity::KnownKeys;
 using identity::MessageSigner;
 using identity::MessageVerifier;
 using identity::NodeIdentity;
@@ -84,9 +84,6 @@ namespace {
 // a test fails rather than waits forever when it does not come.
 constexpr auto patience = std::chrono::seconds(10);
 
-// The header that gives a body's length, as a line of a message's head.
-constexpr std::string_view length_line = "Content-Length: ";
-
 // The endpoints this node names itself at, and the peer at, in their lists.
 constexpr auto own_endpoint = "http://198.51.100.1:4300";
 constexpr auto peer_localhost = "http://localhost:4300";
@@ -98,29 +95,6 @@ constexpr auto peer_resolved = "http://127.0.0.1:4300";
 // How a node answers each request, by its method and target: with the
 // answer given, as it is. One for a request named nowhere here is 404.
 using Answers = std::map<std::string, Response>;
-
-// The next request on socket, as sent: its line and headers, each ended
-// with a CRLF, and its body, as long as its Content-Length gives. Nothing
-// once the connection has closed.
-std::optional<std::string> read_request(ISocket& socket) {
-    std::string text;
-    std::string line;
-    std::size_t length = 0;
-
-    while (socket.read_line(line) && !line.empty()) {
-        text += line + "\r\n";
-
-        if (0 == line.rfind(length_line, 0)) {
-            length = std::stoul(line.substr(length_line.size()));
-        }
-    }
-
-    if (text.empty()) {
-        return std::nullopt;
-    }
-
-    return text + "\r\n" + Converter::text_of(socket.read_exact(length));
-}
 
 // The request's method and target, as Answers names a request.
 std::string line_of(const Request& request) {
@@ -146,11 +120,6 @@ Response signed_by(const MessageSigner& signer, Response unsigned_answer) {
 // Where the content identifier names is.
 std::string data_path(const Identifier& identifier) {
     return "/data/" + identifier.to_string();
-}
-
-// A verifier of the keys store holds.
-MessageVerifier verifier_of(const IDataSource::Ptr& store) {
-    return {std::make_shared<KnownKeys>(store), {}};
 }
 
 // A node on the loopback address that takes one connection, and answers each
@@ -189,7 +158,7 @@ StandInNode::StandInNode(Answers answers)
             connection->set_receive_timeout(patience);
 
             while (const auto text = read_request(*connection)) {
-                auto request = message_of<Request>(*text);
+                auto request = parsed(*text);
                 const auto found = answers.find(line_of(request));
 
                 {
@@ -678,6 +647,24 @@ TEST_F(FirstContactTest, PeerTurningThisNodeAwayWhileFulfilledIsTold) {
     EXPECT_FALSE(contact.session.is_open());
     EXPECT_EQ(std::count(asked.begin(), asked.end(), "GET " + data_path(there)), 0);
     EXPECT_FALSE(store()->has(there));
+}
+
+// An answer the peer did not sign cannot turn this node away, as it does not
+// show who sent it.
+TEST_F(FirstContactTest, UnsignedAnswerTurningThisNodeAwayWhileFulfilledIsRefused) {
+    hold_peer_key();
+
+    const Identifier hello("sha256", fixtures::hello_hash);
+    auto answers = peer_answers();
+    auto closing = answer(Status::Created);
+
+    store()->put(hello, Converter::bytes_of(fixtures::hello));
+    closing.headers().set("Connection", "close");
+    answers["PUT " + data_path(hello)] = closing;
+
+    const StandInNode node(std::move(answers));
+
+    EXPECT_THROW((void)contact_at(node.address()), PeerSession::Unauthenticated);
 }
 
 TEST_F(FirstContactTest, ListNamingOnlyThisNodeIsNotPosted) {

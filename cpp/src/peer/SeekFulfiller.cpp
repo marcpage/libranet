@@ -4,7 +4,6 @@
 #include <chrono>
 #include <cstddef>
 #include <exception>
-#include <future>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -16,7 +15,9 @@
 #include <utility>
 #include <vector>
 
+#include "Parallel.hpp"
 #include "PeerSession.hpp"
+#include "Runs.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
@@ -36,13 +37,10 @@ using peer::PeerSession;
 using protocol::SearchResults;
 using protocol::SeekList;
 using std::exception;
-using std::future;
 using std::invalid_argument;
 using std::map;
-using std::min;
 using std::nullopt;
 using std::optional;
-using std::ptrdiff_t;
 using std::scoped_lock;
 using std::set;
 using std::shared_ptr;
@@ -104,26 +102,6 @@ SearchAnswers::Held held_in(const IDataSource::Ptr& store) {
     return [store](const HashPrefix& prefix) { return store->starting_with(prefix); };
 }
 
-// items, in runs of no more than depth, in order.
-template<typename Item>
-vector<vector<Item>> runs_of(const vector<Item>& items, size_t depth) {
-    vector<vector<Item>> runs;
-
-    for (size_t start = 0; start < items.size(); start += depth) {
-        const auto first = std::next(items.begin(), static_cast<ptrdiff_t>(start));
-        const auto count = min(depth, items.size() - start);
-
-        runs.emplace_back(first, std::next(first, static_cast<ptrdiff_t>(count)));
-    }
-
-    return runs;
-}
-
-// The node of session, and where it is, as a message names it.
-string described(const PeerSession& session) {
-    return session.node_id().to_string() + " at " + session.address().to_string();
-}
-
 // The request for a node's seek list.
 Request seek_get() {
     Request request;
@@ -164,23 +142,6 @@ Request post_of(const string& prefix, const vector<Identifier>& identifiers) {
     return request;
 }
 
-// The seek list answer carries, from the node from describes, decompressed
-// to no more than list_bytes: nothing when it carries none that can be read,
-// as when it is not 200 OK.
-optional<SeekList> seek_list_in(const Response& answer, const string& from, size_t list_bytes) {
-    if (answer.code() != Status::Ok) {
-        lDebug << from << "sent no seek list but answered" << answer.status_code();
-        return nullopt;
-    }
-
-    try {
-        return SeekList::from_body(answer.body(), list_bytes);
-    } catch (const invalid_argument& error) {
-        lDebug << "Ignoring the seek list from" << from + ":" << error.what();
-        return nullopt;
-    }
-}
-
 // Whether answer says a put was taken: the content was stored, or was held.
 bool is_taken(const Response& answer) {
     return answer.code().is_success();
@@ -219,6 +180,22 @@ SeekFulfiller::SeekFulfiller(IDataSource::Ptr store, const Settings& settings, C
     , m_clock(checked(std::move(clock)))
     , m_found(held_in(m_store), m_settings.search_min_bits, m_settings.refresh, m_clock) {}
 
+optional<SeekList> SeekFulfiller::seek_list_in(const Response& answer,
+                                               const PeerSession& session) const {
+    if (answer.code() != Status::Ok) {
+        lDebug << session.description() << "sent no seek list but answered"
+               << answer.status_code();
+        return nullopt;
+    }
+
+    try {
+        return SeekList::from_body(answer.body(), m_settings.list_bytes);
+    } catch (const invalid_argument& error) {
+        lDebug << "Ignoring the seek list from" << session.description() + ":" << error.what();
+        return nullopt;
+    }
+}
+
 void SeekFulfiller::fulfill(PeerSession& session, const SeekList& seek) {
     const auto now = m_clock();
 
@@ -232,23 +209,9 @@ void SeekFulfiller::fulfill(PeerSession& session, const SeekList& seek) {
 }
 
 size_t SeekFulfiller::refresh(const Sessions& sessions) {
-    const auto due = _due(sessions);
-    vector<future<bool>> reads;
-    size_t read = 0;
-
-    reads.reserve(due.size());
-    std::transform(due.begin(), due.end(), std::back_inserter(reads),
-                   [this](const shared_ptr<PeerSession>& session) {
-        return std::async(std::launch::async, [this, session] { return _refresh(*session); });
+    return sum_in_parallel(_due(sessions), [this](const shared_ptr<PeerSession>& session) {
+        return _refresh(*session);
     });
-
-    for (auto& reading : reads) {
-        if (reading.get()) {
-            ++read;
-        }
-    }
-
-    return read;
 }
 
 size_t SeekFulfiller::pipeline_depth() const noexcept {
@@ -305,11 +268,9 @@ void SeekFulfiller::_let_go(const ByNode& open, Clock::time_point now) {
 // Reads the seek list of the node of session again and fulfills it, and says
 // whether it was read. What fails is logged.
 bool SeekFulfiller::_refresh(PeerSession& session) {
-    const auto from = described(session);
-
     try {
         const auto answers = session.exchange({seek_get()});
-        const auto seek = seek_list_in(answers.at(0), from, m_settings.list_bytes);
+        const auto seek = seek_list_in(answers.at(0), session);
 
         if (seek) {
             _fulfill(session, *seek);
@@ -317,7 +278,8 @@ bool SeekFulfiller::_refresh(PeerSession& session) {
 
         return seek.has_value();
     } catch (const exception& error) {
-        lInfo << "Could not fulfill the seek list of" << from + ":" << error.what();
+        lInfo << "Could not fulfill the seek list of" << session.description() + ":"
+              << error.what();
         return false;
     }
 }
@@ -373,7 +335,7 @@ void SeekFulfiller::_push_run(PeerSession& session, const vector<Identifier>& ru
 
     for (size_t index = 0; index < answers.size(); ++index) {
         if (!is_taken(answers.at(index))) {
-            lDebug << described(session) << "did not take" << sent.at(index).to_string()
+            lDebug << session.description() << "did not take" << sent.at(index).to_string()
                    << "but answered" << answers.at(index).status_code();
         }
     }
@@ -407,7 +369,7 @@ void SeekFulfiller::_name(PeerSession& session, const vector<HashPrefix>& search
 
         for (size_t index = 0; index < answers.size(); ++index) {
             if (answers.at(index).code() != Status::Accepted) {
-                lDebug << described(session) << "took no identifiers for" << run.at(index)
+                lDebug << session.description() << "took no identifiers for" << run.at(index)
                        << "but answered" << answers.at(index).status_code();
             }
         }

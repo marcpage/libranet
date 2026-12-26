@@ -76,7 +76,7 @@ bool seek_entry(Database& database, string_view kind, string_view value, Clock::
     Statement statement(database, seek_sql);
 
     statement.bind(kind).bind(value).bind(now);
-    (void)statement.step();
+    statement.run();
     return !was_listed;
 }
 
@@ -130,7 +130,7 @@ bool Sought::found(const Identifier& identifier) {
     Statement statement(*m_database, found_sql);
 
     statement.bind(data_kind).bind(value);
-    (void)statement.step();
+    statement.run();
     return was_listed;
 }
 
@@ -138,7 +138,7 @@ void Sought::forget_expired() {
     Statement statement(*m_database, expire_sql);
 
     statement.bind(cutoff_of(m_clock(), m_entry_ttl));
-    (void)statement.step();
+    statement.run();
 }
 
 SeekList Sought::seek_list() const {

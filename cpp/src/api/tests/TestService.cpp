@@ -3,7 +3,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -24,6 +23,7 @@
 #include "msg/Message.hpp"
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
+#include "net/tests/Fixtures.hpp"
 #include "protocol/NodeList.hpp"
 #include "protocol/SeekList.hpp"
 #include "stats/Recorder.hpp"
@@ -36,13 +36,14 @@
 
 using api::Service;
 using app::Registry;
+using fixtures::answer_to;
+using fixtures::connect_when_listening;
 using http::Url;
 using identity::NodeIdentity;
 using logger::ILogOutput;
 using logger::Logger;
 using msg::Channel;
 using net::Address;
-using net::ISocket;
 using protocol::NodeList;
 using protocol::SeekList;
 using storage::DataNotFound;
@@ -62,15 +63,10 @@ using NodesUpdated = stats::Recorder::NodesUpdated;
 using SeekUpdated = stats::Recorder::SeekUpdated;
 using Settings = Service::Settings;
 
-// How long to wait, at most, for the service to listen, or to serve a list
-// posted, and how long between tries. The service binds when it is made,
-// but listens only once its thread has started, and takes each list on
-// another.
+// How long to wait, at most, for the service to serve a list posted, and how
+// long between tries. The service takes each list on a thread of its own.
 constexpr auto wait_timeout = std::chrono::seconds(30);
 constexpr auto retry_interval = std::chrono::milliseconds(5);
-
-// How many bytes to read from a connection at a time.
-constexpr std::size_t read_size = 4'096;
 
 // A node whose endpoint the node list may name: an address set aside for
 // documentation (RFC 5737), and the SHA-256 of nothing as its id.
@@ -151,43 +147,6 @@ constexpr std::uint16_t config_port = 8'180;
 bool has_header(const std::string& answer, std::string_view name, std::string_view value) {
     return std::string::npos
            != answer.find("\r\n" + std::string(name) + ": " + std::string(value) + "\r\n");
-}
-
-// A connection to address, once the service there is listening.
-ISocket::Ptr connect_when_listening(const Address& address) {
-    const auto deadline = std::chrono::steady_clock::now() + wait_timeout;
-
-    while (true) {
-        try {
-            return ISocket::connect(address);
-        } catch (const std::system_error&) {
-            if (std::chrono::steady_clock::now() >= deadline) {
-                throw;
-            }
-        }
-
-        std::this_thread::sleep_for(retry_interval);
-    }
-}
-
-// What the service at address answers to request, sent on a connection of
-// its own, until it closes the connection.
-std::string answer_to(const Address& address, std::string_view request) {
-    const auto connection = connect_when_listening(address);
-    std::string answer;
-    std::vector<std::byte> buffer(read_size);
-
-    connection->send_all(request);
-
-    while (connection->receive(buffer)) {
-        std::transform(buffer.begin(), buffer.end(), std::back_inserter(answer),
-                       [](std::byte byte) {
-            return static_cast<char>(std::to_integer<unsigned char>(byte));
-        });
-        buffer.resize(read_size);
-    }
-
-    return answer;
 }
 
 // The body of answer, after its head.

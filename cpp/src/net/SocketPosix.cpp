@@ -3,7 +3,6 @@
 #include "SocketPosix.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
@@ -31,10 +30,12 @@
 
 #include "Address.hpp"
 #include "ISocket.hpp"
+#include "LookupPosix.hpp"
 
 using net::Address;
+using net::AddrInfoPtr;
 using net::ISocket;
-using std::array;
+using net::NameInfo;
 using std::byte;
 using std::invalid_argument;
 using std::logic_error;
@@ -59,13 +60,17 @@ constexpr int send_flags = 0;
 constexpr int send_flags = MSG_NOSIGNAL;
 #endif
 
-// The most bytes one send() or recv() is asked for: what it returns, a
-// ssize_t, can count no more.
-constexpr auto max_count = numeric_limits<ssize_t>::max();
+// How many of size bytes one send() or recv() is asked for: what it returns,
+// a ssize_t, can count no more than its maximum.
+size_t countable(size_t size) {
+    return std::min(size, static_cast<size_t>(numeric_limits<ssize_t>::max()));
+}
 
-void assert_socket(bool condition, const char* operation, int error = errno) {
+// Reads errno here, not in a default argument, which may be read before the
+// call that condition makes.
+void assert_socket(bool condition, const char* operation) {
     if (!condition) {
-        throw system_error(error, std::generic_category(), operation);
+        throw system_error(errno, std::generic_category(), operation);
     }
 }
 
@@ -75,16 +80,6 @@ void assert_condition(bool condition, const string& message) {
         throw Error(message);
     }
 }
-
-struct AddrInfoDeleter {
-    void operator()(addrinfo* value) const noexcept {
-        if (value != nullptr) {
-            ::freeaddrinfo(value);
-        }
-    }
-};
-
-using AddrInfoPtr = unique_ptr<addrinfo, AddrInfoDeleter>;
 
 AddrInfoPtr resolve_address(const Address& address, int flags, int socket_type) {
     addrinfo hints{};
@@ -136,24 +131,18 @@ int create_socket(const addrinfo& info) {
 }
 
 Address address_from_sockaddr(const sockaddr* address, socklen_t length) {
-    array<char, NI_MAXHOST> host{};
-    array<char, NI_MAXSERV> service{};
-
-    const auto error = ::getnameinfo(address, length,
-                                     host.data(), static_cast<socklen_t>(host.size()),
-                                     service.data(), static_cast<socklen_t>(service.size()),
-                                     NI_NUMERICHOST | NI_NUMERICSERV);
+    const auto info = NameInfo::of(address, length);
 
     assert_condition<runtime_error>(
-        0 == error, string("getnameinfo: ") + ::gai_strerror(error));
+        0 == info.error, string("getnameinfo: ") + ::gai_strerror(info.error));
 
-    const auto port = std::stoul(service.data());
+    const auto port = std::stoul(info.service);
 
     assert_condition<runtime_error>(
         port <= numeric_limits<Address::Port>::max(),
         "Socket returned an invalid port");
 
-    return {host.data(), static_cast<Address::Port>(port)};
+    return {info.host, static_cast<Address::Port>(port)};
 }
 
 using Clock = steady_clock;
@@ -238,13 +227,47 @@ int connect_within(int socket_fd, const addrinfo& info, ISocket::Milliseconds ti
     return error;
 }
 
+// Makes a socket for each of addresses in turn, until attempt returns 0 for
+// one, and gives that one's descriptor. attempt returns the error it failed
+// with otherwise. Throws the last error, or error where there are no
+// addresses, naming operation.
+template<typename Attempt>
+int first_socket(const AddrInfoPtr& addresses, const char* operation, int error,
+                 const Attempt& attempt) {
+    for (const auto* current = addresses.get();
+         current != nullptr;
+         current = current->ai_next) {
+        const auto socket_fd = create_socket(*current);
+
+        if (socket_fd < 0) {
+            error = errno;
+            continue;
+        }
+
+        error = attempt(socket_fd, *current);
+
+        if (0 == error) {
+            return socket_fd;
+        }
+
+        (void)::close(socket_fd);
+    }
+
+    throw system_error(error, std::generic_category(), operation);
+}
+
 enum class Direction : uint8_t {
     Send,
     Receive,
 };
 
-int set_timeout(int socket_fd, Direction direction, ISocket::Milliseconds timeout) {
-    const auto direction_flag = Direction::Send == direction ? SO_SNDTIMEO : SO_RCVTIMEO;
+void set_timeout(int socket_fd, Direction direction, ISocket::Milliseconds timeout) {
+    assert_condition<logic_error>(socket_fd >= 0,
+                                  "Cannot set timeout on a closed socket");
+    assert_condition<invalid_argument>(timeout.count() >= 0,
+                                       "timeout cannot be negative");
+
+    const auto is_send = Direction::Send == direction;
     timeval timeout_value{};
 
     if (timeout.count() > 0) {
@@ -256,8 +279,11 @@ int set_timeout(int socket_fd, Direction direction, ISocket::Milliseconds timeou
             (timeout.count() % milliseconds_per_second) * microseconds_per_millisecond);
     }
 
-    return ::setsockopt(socket_fd, SOL_SOCKET, direction_flag, &timeout_value,
-                        sizeof(timeout_value));
+    const auto result = ::setsockopt(socket_fd, SOL_SOCKET, is_send ? SO_SNDTIMEO : SO_RCVTIMEO,
+                                     &timeout_value, sizeof(timeout_value));
+
+    assert_socket(0 == result,
+                  is_send ? "setsockopt(SO_SNDTIMEO)" : "setsockopt(SO_RCVTIMEO)");
 }
 
 template<typename Function>
@@ -284,56 +310,23 @@ namespace net {
 // cppcheck-suppress duplInheritedMember
 ISocket::Ptr SocketPosix::bind(const Address& address) {
     const auto addresses = resolve_address(address, AI_PASSIVE, SOCK_STREAM);
-    int last_error = EADDRNOTAVAIL;
+    const auto socket_fd = first_socket(
+        addresses, "bind", EADDRNOTAVAIL, [](int candidate_fd, const addrinfo& info) {
+        return 0 == ::bind(candidate_fd, info.ai_addr, info.ai_addrlen) ? 0 : errno;
+    });
 
-    for (const auto* current = addresses.get();
-         current != nullptr;
-         current = current->ai_next) {
-        const auto socket_fd = create_socket(*current);
-
-        if (socket_fd < 0) {
-            last_error = errno;
-            continue;
-        }
-
-        if (0 == ::bind(socket_fd, current->ai_addr, current->ai_addrlen)) {
-            return unique_ptr<SocketPosix>(new SocketPosix(socket_fd));
-        }
-
-        last_error = errno;
-        (void)::close(socket_fd);
-    }
-
-    assert_socket(false, "bind", last_error);
-    return nullptr;
+    return unique_ptr<SocketPosix>(new SocketPosix(socket_fd));
 }
 
 // cppcheck-suppress duplInheritedMember
 ISocket::Ptr SocketPosix::connect(const Address& address, ISocket::Milliseconds timeout) {
     const auto addresses = resolve_address(address, 0, SOCK_STREAM);
-    int last_error = ECONNREFUSED;
+    const auto socket_fd = first_socket(
+        addresses, "connect", ECONNREFUSED, [timeout](int candidate_fd, const addrinfo& info) {
+        return connect_within(candidate_fd, info, timeout);
+    });
 
-    for (const addrinfo* current = addresses.get();
-         current != nullptr;
-         current = current->ai_next) {
-        const auto socket_fd = create_socket(*current);
-
-        if (socket_fd < 0) {
-            last_error = errno;
-            continue;
-        }
-
-        last_error = connect_within(socket_fd, *current, timeout);
-
-        if (0 == last_error) {
-            return unique_ptr<SocketPosix>(new SocketPosix(socket_fd));
-        }
-
-        (void)::close(socket_fd);
-    }
-
-    assert_socket(false, "connect", last_error);
-    return nullptr;
+    return unique_ptr<SocketPosix>(new SocketPosix(socket_fd));
 }
 
 SocketPosix::SocketPosix(int socket_fd) noexcept
@@ -389,9 +382,7 @@ size_t SocketPosix::send(string_view data) {
         return 0;
     }
 
-    const size_t count = data.size() > static_cast<size_t>(max_count)
-                             ? static_cast<size_t>(max_count)
-                             : data.size();
+    const auto count = countable(data.size());
     ssize_t byte_count = -1;
 
     do {
@@ -409,10 +400,7 @@ bool SocketPosix::receive(vector<byte>& buffer) {
         return false;
     }
 
-    const auto count = buffer.size() > static_cast<size_t>(max_count)
-                           ? static_cast<size_t>(max_count)
-                           : buffer.size();
-
+    const auto count = countable(buffer.size());
     ssize_t byte_count = -1;
 
     do {
@@ -445,21 +433,11 @@ bool SocketPosix::is_open() const noexcept {
 }
 
 void SocketPosix::set_receive_timeout(ISocket::Milliseconds timeout) {
-    assert_condition<logic_error>(is_open(),
-                                  "Cannot set timeout on a closed socket");
-    assert_condition<invalid_argument>(timeout.count() >= 0,
-                                       "timeout cannot be negative");
-    assert_socket(0 == ::set_timeout(m_socket_fd, Direction::Receive, timeout),
-                  "setsockopt(SO_RCVTIMEO)");
+    ::set_timeout(m_socket_fd, Direction::Receive, timeout);
 }
 
 void SocketPosix::set_send_timeout(ISocket::Milliseconds timeout) {
-    assert_condition<logic_error>(is_open(),
-                                  "Cannot set timeout on a closed socket");
-    assert_condition<invalid_argument>(timeout.count() >= 0,
-                                       "timeout cannot be negative");
-    assert_socket(0 == ::set_timeout(m_socket_fd, Direction::Send, timeout),
-                  "setsockopt(SO_SNDTIMEO)");
+    ::set_timeout(m_socket_fd, Direction::Send, timeout);
 }
 
 void SocketPosix::shutdown() {

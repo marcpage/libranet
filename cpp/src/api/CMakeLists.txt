@@ -4,8 +4,10 @@ add_library(libranet_api STATIC
     ClientHandler.cpp
     DataHandler.cpp
     NodesHandler.cpp
+    PostedList.cpp
     SearchHandler.cpp
     SeekHandler.cpp
+    ServedBody.cpp
     Service.cpp
     SignatureGuard.cpp
     SignedHandler.cpp
@@ -36,8 +38,10 @@ if(BUILD_TESTING)
         tests/TestClientHandler.cpp
         tests/TestDataHandler.cpp
         tests/TestNodesHandler.cpp
+        tests/TestPostedList.cpp
         tests/TestSearchHandler.cpp
         tests/TestSeekHandler.cpp
+        tests/TestServedBody.cpp
         tests/TestService.cpp
         tests/TestSignatureGuard.cpp
         tests/TestSignedHandler.cpp
