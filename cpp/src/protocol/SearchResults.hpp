@@ -63,7 +63,6 @@ private:
     [[nodiscard]] Attempt _compressed(std::size_t count) const;
     [[nodiscard]] std::string _json_text(std::size_t count) const;
     [[nodiscard]] static types::Json _json(std::string_view body, std::size_t decompressed_limit);
-    [[nodiscard]] static std::optional<types::Json> _parsed(std::string_view text);
     [[nodiscard]] static Identifiers _identifiers(const types::Json& value);
 };
 
@@ -167,7 +166,7 @@ inline std::string SearchResults::_json_text(std::size_t count) const {
 // std::invalid_argument for a body that is neither JSON nor one zlib stream
 // of JSON of no more than decompressed_limit bytes.
 inline types::Json SearchResults::_json(std::string_view body, std::size_t decompressed_limit) {
-    auto value = _parsed(body);
+    auto value = types::Json::try_parse(body);
 
     if (value) {
         return std::move(*value);
@@ -185,28 +184,18 @@ inline types::Json SearchResults::_json(std::string_view body, std::size_t decom
     return types::Json::parse(types::Converter::text_of(*decompressed));
 }
 
-// The JSON text holds, or nothing when it is not JSON.
-inline std::optional<types::Json> SearchResults::_parsed(std::string_view text) {
-    try {
-        return types::Json::parse(text);
-    } catch (const std::invalid_argument&) {
-        // Not JSON as it is: nothing, so that it is read as compressed.
-        return std::nullopt;
-    }
-}
-
 // The identifiers an answer names, in its order, less its entries that name
 // none. Throws std::invalid_argument for a value that is not an object
 // holding a "results" array.
 inline SearchResults::Identifiers SearchResults::_identifiers(const types::Json& value) {
-    const std::string member(results_member);
+    const auto* const results = value.find(results_member);
 
-    if (!value.is_object() || !value.has(member) || !value.at(member).is_array()) {
+    if (nullptr == results || !results->is_array()) {
         throw std::invalid_argument("A search answer must be an object holding a \"results\" "
                                     "array");
     }
 
-    const auto& entries = value.at(member).array();
+    const auto& entries = results->array();
     Identifiers identifiers;
 
     for (const auto& entry : entries) {

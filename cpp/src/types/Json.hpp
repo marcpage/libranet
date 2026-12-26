@@ -11,6 +11,7 @@
 #include <iostream>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -42,7 +43,10 @@ public:
     using Array = std::vector<Json>;
     using Object = std::map<std::string, Json>;
 
+    // Throws std::invalid_argument for input that is not JSON.
     [[nodiscard]] static Json parse(std::string_view input);
+    // As parse(), but nothing for input that is not JSON.
+    [[nodiscard]] static std::optional<Json> try_parse(std::string_view input);
 
     Json() noexcept;
     // Implicit, so that initializer lists such as {{"age", 30}, {"tags", {"a",
@@ -88,6 +92,9 @@ public:
     [[nodiscard]] std::size_t size() const;
     [[nodiscard]] bool empty() const;
     [[nodiscard]] bool has(const std::string& key) const;
+    // The member named key, or null when there is none or this is not an
+    // object.
+    [[nodiscard]] const Json* find(std::string_view key) const;
 
     Json& operator[](std::size_t index);
     const Json& operator[](std::size_t index) const;
@@ -322,7 +329,7 @@ inline std::int64_t Json::integer() const {
         return *value;
     }
 
-    throw std::domain_error("Json: value is not a integer");
+    throw std::domain_error("Json: value is not an integer");
 }
 
 inline double Json::real() const {
@@ -407,6 +414,18 @@ inline bool Json::has(const std::string& key) const {
     }
 
     return false;
+}
+
+inline const Json* Json::find(std::string_view key) const {
+    const auto* const members = std::get_if<Object>(&m_data);
+
+    if (nullptr == members) {
+        return nullptr;
+    }
+
+    const auto member = members->find(std::string(key));
+
+    return member == members->end() ? nullptr : &member->second;
 }
 
 inline Json& Json::operator[](std::size_t index) {
@@ -709,6 +728,15 @@ inline Json Json::parse(std::string_view input) {
     Parser parser(input);
 
     return parser.parse();
+}
+
+inline std::optional<Json> Json::try_parse(std::string_view input) {
+    try {
+        return parse(input);
+    } catch (const std::invalid_argument&) {
+        // Refused: nothing says input is not JSON.
+        return std::nullopt;
+    }
 }
 
 inline Json::Parser::Parser(std::string_view input) noexcept

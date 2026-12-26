@@ -210,14 +210,16 @@ void read_entry(protocol::NodeList& list, const string& endpoint, const Json& no
 // The node list json holds. Throws invalid_argument when it is not an
 // object holding a "nodes" object.
 protocol::NodeList from_json(const Json& json) {
-    if (!json.is_object() || !json.has("nodes") || !json.at("nodes").is_object()) {
+    const auto* const nodes = json.find("nodes");
+
+    if (nullptr == nodes || !nodes->is_object()) {
         throw invalid_argument("A node list must be an object holding a \"nodes\" object");
     }
 
     protocol::NodeList list;
     LeftOut left_out;
 
-    for (const auto& [endpoint, node_id] : json.at("nodes").object()) {
+    for (const auto& [endpoint, node_id] : nodes->object()) {
         read_entry(list, endpoint, node_id, left_out);
     }
 
@@ -225,20 +227,10 @@ protocol::NodeList from_json(const Json& json) {
     return list;
 }
 
-// The JSON text holds, or nothing when it holds none.
-optional<Json> json_in(string_view text) {
-    try {
-        return Json::parse(text);
-    } catch (const invalid_argument&) {
-        // Refused: nothing says text is not JSON.
-        return nullopt;
-    }
-}
-
 // The JSON body holds, as it is or once decompressed. Throws
 // invalid_argument when it holds none either way.
 Json json_in_body(string_view body, size_t decompressed_limit) {
-    if (auto json = json_in(body)) {
+    if (auto json = Json::try_parse(body)) {
         return std::move(*json);
     }
 

@@ -95,14 +95,16 @@ vector<Seed> seeds_in(const path& file) {
                                + " is not JSON: " + error.what());
     }
 
-    if (!document.is_object() || !document.has("nodes") || !document.at("nodes").is_object()) {
+    const auto* const nodes = document.find("nodes");
+
+    if (nullptr == nodes || !nodes->is_object()) {
         throw invalid_argument(string(source) + ": " + file.string()
                                + " does not name its nodes as a node list does");
     }
 
     vector<Seed> seeds;
 
-    for (const auto& [endpoint, node_id] : document.at("nodes").object()) {
+    for (const auto& [endpoint, node_id] : nodes->object()) {
         Seed seed{endpoint};
 
         check_endpoint(endpoint, source);

@@ -57,7 +57,6 @@ private:
     std::vector<storage::HashPrefix> m_search;
 
     [[nodiscard]] static types::Json _decode(std::string_view body, std::size_t decompressed_limit);
-    [[nodiscard]] static std::optional<types::Json> _parsed(std::string_view text);
     template<typename Entry, typename Parse>
     [[nodiscard]] static std::vector<Entry> _entries(const types::Json& list,
                                                      std::string_view key, Parse parse);
@@ -113,7 +112,7 @@ inline Body SeekList::body(std::size_t limit) const {
 // std::invalid_argument for a body that is neither JSON nor one zlib stream
 // of JSON within decompressed_limit.
 inline types::Json SeekList::_decode(std::string_view body, std::size_t decompressed_limit) {
-    if (auto json = _parsed(body)) {
+    if (auto json = types::Json::try_parse(body)) {
         return std::move(*json);
     }
 
@@ -129,44 +128,33 @@ inline types::Json SeekList::_decode(std::string_view body, std::size_t decompre
     return types::Json::parse(types::Converter::text_of(*decompressed));
 }
 
-// The JSON text is, or nothing when it is not JSON, as a compressed list is
-// not.
-inline std::optional<types::Json> SeekList::_parsed(std::string_view text) {
-    try {
-        return types::Json::parse(text);
-    } catch (const std::invalid_argument&) {
-        return std::nullopt;
-    }
-}
-
 // The entries of list's member key, each read with parse, or none when list
 // has no such member. Those parse cannot read are left out, and logged
 // together. Throws std::invalid_argument for a member that is not an array.
 template<typename Entry, typename Parse>
 inline std::vector<Entry> SeekList::_entries(const types::Json& list, std::string_view key,
                                              Parse parse) {
-    const std::string name(key);
+    const auto* const values = list.find(key);
     std::vector<Entry> entries;
 
-    if (!list.has(name)) {
+    if (nullptr == values) {
         return entries;
     }
 
-    const auto& values = list.at(name);
-
-    if (!values.is_array()) {
-        throw std::invalid_argument("A seek list's \"" + name + "\" must be an array");
+    if (!values->is_array()) {
+        throw std::invalid_argument("A seek list's \"" + std::string(key)
+                                    + "\" must be an array");
     }
 
-    for (const auto& value : values.array()) {
+    for (const auto& value : values->array()) {
         if (auto entry = _entry<Entry>(value, parse)) {
             entries.push_back(std::move(*entry));
         }
     }
 
-    if (entries.size() < values.size()) {
-        lDebug << "Left out" << values.size() - entries.size() << "of the" << values.size()
-               << "entries of a seek list's" << name << "that cannot be read";
+    if (entries.size() < values->size()) {
+        lDebug << "Left out" << values->size() - entries.size() << "of the" << values->size()
+               << "entries of a seek list's" << key << "that cannot be read";
     }
 
     return entries;

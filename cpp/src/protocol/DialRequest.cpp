@@ -191,14 +191,14 @@ namespace protocol {
 
 DialRequest DialRequest::parse(string_view text) {
     const auto json = Json::parse(text);
-    const string key(address_key);
+    const auto* const address = json.find(address_key);
 
-    if (!json.is_object() || !json.has(key) || !json.at(key).is_string()) {
-        throw invalid_argument("A request must be a JSON object whose \"" + key
+    if (nullptr == address || !address->is_string()) {
+        throw invalid_argument("A request must be a JSON object whose \"" + string(address_key)
                                + "\" is a string");
     }
 
-    return DialRequest(json.at(key).string());
+    return DialRequest(address->string());
 }
 
 DialRequest::DialRequest(string_view address)
