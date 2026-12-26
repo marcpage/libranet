@@ -6,7 +6,6 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
-#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -20,14 +19,13 @@
 #include "app/Shipped.hpp"
 #include "config/Service.hpp"
 #include "eviction/Evictor.hpp"
-#include "http/Url.hpp"
 #include "identity/KnownKeys.hpp"
 #include "identity/MessageVerifier.hpp"
 #include "identity/NodeIdentity.hpp"
 #include "io/Directories.hpp"
-#include "io/FileReader.hpp"
 #include "logger/Logger.hpp"
 #include "net/Address.hpp"
+#include "node/SeedReader.hpp"
 #include "node/SettingsFile.hpp"
 #include "node/SettingsReader.hpp"
 #include "node/StopSignals.hpp"
@@ -44,21 +42,18 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Manager.hpp"
-#include "types/Converter.hpp"
-#include "types/Json.hpp"
 
 using api::DataHandler;
 using api::Service;
 using app::Shipped;
 using eviction::Evictor;
-using http::Url;
 using identity::KnownKeys;
 using identity::MessageVerifier;
 using io::Directories;
-using io::FileReader;
 using logger::Logger;
 using net::Address;
 using node::Node;
+using node::SeedReader;
 using node::SettingsFile;
 using node::SettingsReader;
 using node::StopSignals;
@@ -78,7 +73,6 @@ using std::make_shared;
 using std::nullopt;
 using std::numeric_limits;
 using std::optional;
-using std::runtime_error;
 using std::size_t;
 using std::string;
 using std::to_string;
@@ -88,13 +82,10 @@ using std::filesystem::path;
 using storage::IDataSource;
 using storage::Identifier;
 using storage::Manager;
-using types::Converter;
-using types::Json;
 
 namespace {
 
 using Milliseconds = std::chrono::milliseconds;
-using Seed = Connections::Seed;
 using Zero = SettingsReader::Zero;
 
 // The settings named more than once, as the Python node names them. Each other
@@ -112,7 +103,6 @@ constexpr auto seek_refresh_setting = "peers.seek_refresh_seconds";
 constexpr auto search_passes_setting = "peers.search_passes";
 constexpr auto failed_hold_setting = "peers.failed_search_hold_seconds";
 constexpr auto broadcast_hold_setting = "peers.broadcast_hold_seconds";
-constexpr auto seed_file_setting = "peers.seed_file";
 
 // The settings logged whether the file gives them or not.
 constexpr array always_logged{
@@ -155,9 +145,6 @@ constexpr size_t most_list_bytes = std::min(NodeList::max_size, SeekList::max_si
 // more often than that, to keep it open (web::Server::default_idle).
 constexpr Milliseconds idle_timeout{60'000};
 
-// The option of the command line that names seeds.
-constexpr auto seed_option = "--seed";
-
 // Throws invalid_argument, naming setting, unless there are buckets enough
 // for connections, as prefix_bits has.
 void check_buckets(const char* setting, size_t connections, size_t prefix_bits) {
@@ -184,113 +171,6 @@ void check_outlasts_searches(const char* setting, Milliseconds hold, size_t pass
                                + search_passes_setting + " less one, times "
                                + retry_after_setting);
     }
-}
-
-// Throws invalid_argument, naming source, unless endpoint is an http URL
-// naming a host, as the node dials only http (HttpApi §3.1).
-void check_endpoint(const string& endpoint, const string& source) {
-    const auto url = Url::parse(endpoint);
-
-    if (!url || !url->effective_port() || "http" != Converter::lower_case(url->scheme())
-        || url->host().empty()) {
-        throw invalid_argument(source + ": '" + endpoint + "' is not an http endpoint");
-    }
-}
-
-// The node id named, as "{algorithm}/{hash}". Throws invalid_argument,
-// naming source, for what names none.
-Identifier node_id_of(const string& named, const string& source) {
-    auto node_id = Identifier::from_text(named);
-
-    if (!node_id) {
-        throw invalid_argument(source + ": '" + named + "' is not a node id");
-    }
-
-    return *node_id;
-}
-
-// The seed the command line names as URL[=ID].
-Seed seed_of(const string& given) {
-    const auto equals = given.rfind('=');
-    Seed seed{given.substr(0, equals)};
-
-    check_endpoint(seed.endpoint, seed_option);
-
-    if (string::npos != equals) {
-        seed.node_id = node_id_of(given.substr(equals + 1), seed_option);
-    }
-
-    return seed;
-}
-
-// The seeds the seed list at file names, laid out as the node list is, with
-// null for a node id that is not known.
-vector<Seed> seeds_in(const path& file) {
-    const auto* const source = seed_file_setting;
-    string contents;
-
-    try {
-        contents = FileReader(file).read_all();
-    } catch (const runtime_error&) {
-        throw invalid_argument(string(source) + ": cannot read " + file.string());
-    }
-
-    Json document;
-
-    try {
-        document = Json::parse(contents);
-    } catch (const invalid_argument& error) {
-        throw invalid_argument(string(source) + ": " + file.string()
-                               + " is not JSON: " + error.what());
-    }
-
-    if (!document.is_object() || !document.has("nodes") || !document.at("nodes").is_object()) {
-        throw invalid_argument(string(source) + ": " + file.string()
-                               + " does not name its nodes as a node list does");
-    }
-
-    vector<Seed> seeds;
-
-    for (const auto& [endpoint, node_id] : document.at("nodes").object()) {
-        Seed seed{endpoint};
-
-        check_endpoint(endpoint, source);
-
-        if (!node_id.is_null()) {
-            if (!node_id.is_string()) {
-                throw invalid_argument(string(source) + ": the node id of '" + endpoint
-                                       + "' is neither text nor null");
-            }
-
-            seed.node_id = node_id_of(node_id.string(), source);
-        }
-
-        seeds.push_back(std::move(seed));
-    }
-
-    return seeds;
-}
-
-// The seeds the command line names, then those of the seed file, if the
-// settings name one.
-vector<Seed> seeds_of(SettingsReader& settings, const vector<string>& given) {
-    vector<Seed> seeds;
-
-    std::transform(given.begin(), given.end(), std::back_inserter(seeds), &seed_of);
-
-    if (settings.has(seed_file_setting)) {
-        const auto file = settings.text(seed_file_setting, "");
-
-        if (file.empty()) {
-            throw invalid_argument(string(seed_file_setting) + ": must not be empty");
-        }
-
-        const auto listed = seeds_in(file);
-
-        seeds.insert(seeds.end(), listed.begin(), listed.end());
-    }
-
-    return seeds;
 }
 
 // The settings with the web server asking fetch whether it looks for content
@@ -569,7 +449,7 @@ Connections::Settings connections_settings(SettingsReader& settings,
         settings.seconds("peers.retry_delay_seconds", connections.rests.retry_delay);
     connections.rests.turned_away_rest =
         settings.seconds("peers.turned_away_rest_seconds", connections.rests.turned_away_rest);
-    connections.seeds = seeds_of(settings, seeds);
+    connections.seeds = SeedReader::read(settings, seeds);
     connections.fulfiller = fulfiller_settings(settings, service);
     return connections;
 }
