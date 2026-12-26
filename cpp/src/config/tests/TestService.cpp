@@ -88,7 +88,7 @@ constexpr Port main_port = 8'080;
 constexpr string_view main_host = "::";
 
 // The endpoint the node names itself at when it does not know the address it
-// is reached at (HTTP API §10.1).
+// is reached at (HttpApi §10.1).
 constexpr string_view own_endpoint = "http://localhost:8080";
 
 // The highest port there is.
@@ -151,7 +151,7 @@ Identifier put_application(const IDataSource::Ptr& store) {
 constexpr string_view from_config_page =
     "Host: 127.0.0.1:8180\r\nReferer: http://127.0.0.1:8180/config/\r\n";
 
-// The reference node's Content-Security-Policy (HTTP API §2.3.3).
+// The reference node's Content-Security-Policy (HttpApi §2.3.3).
 constexpr string_view policy =
     "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
     "base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -566,7 +566,7 @@ TEST_F(ConfigServiceTest, RefusesAnyOtherMethodOfThePage) {
     }
 }
 
-// However the path is spelled (HTTP API §2.3).
+// However the path is spelled (HttpApi §2.3).
 TEST_F(ConfigServiceTest, NeverServesWhatTheApplicationHoldsBeneathItsApi) {
     for (const auto* const target : {
              "/config/api/",
@@ -807,7 +807,7 @@ TEST_F(ConfigServiceTest, ChallengesACredentialThatDoesNotMatch) {
     EXPECT_TRUE(has_header(answer, "WWW-Authenticate", challenge)) << answer;
 }
 
-// With the credential removed, the next one given is taken (HTTP API §2.3.2).
+// With the credential removed, the next one given is taken (HttpApi §2.3.2).
 TEST_F(ConfigServiceTest, CapturesANewCredentialOnceTheFileIsRemoved) {
     (void)answer_to(address(), get("/config/api"));
     std::filesystem::remove(data_dir() / "config-credential");
@@ -831,7 +831,7 @@ TEST_F(ConfigServiceTest, StopsWithinFiveSecondsWithAClientConnected) {
 }
 
 // Before the credential is looked at, so that none is captured, and signed
-// as every answer is (HTTP API §2.3.3).
+// as every answer is (HttpApi §2.3.3).
 TEST_F(ConfigServiceTest, RefusesAnotherSitesPage) {
     const vector<string> refused{
         "Host: attacker.example:8180\r\nReferer: http://attacker.example:8180/config/\r\n",
@@ -881,7 +881,7 @@ TEST_F(ConfigServiceTest, IsServedAsTheHostsItIsGiven) {
     EXPECT_TRUE(has_status(refused, "403 Forbidden")) << refused;
 }
 
-// HTTP API §2.3.3.
+// HttpApi §2.3.3.
 TEST_F(ConfigServiceTest, EveryAnswerCarriesThePolicyAndGrantsNoOtherOrigin) {
     const vector<string> requests{
         get("/config/api"),

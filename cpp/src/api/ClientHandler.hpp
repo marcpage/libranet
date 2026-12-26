@@ -8,7 +8,7 @@
 namespace api {
 
 // GET of /data/client, which tells one of the node's own pages whether its
-// client is on this machine (HTTP API §2.4). Called from several threads at
+// client is on this machine (HttpApi §2.4). Called from several threads at
 // once.
 class ClientHandler {
 public:

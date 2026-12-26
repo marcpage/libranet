@@ -22,7 +22,7 @@
 
 namespace peer {
 
-// Fulfills the seek lists of the nodes connected (High-Level Design §4.8,
+// Fulfills the seek lists of the nodes connected (HighLevelDesign §4.8,
 // HttpApi §10.7.1). Any thread may use it.
 //
 // Mistaken: cppcheck loses the constructors in files `using` the class.
@@ -60,7 +60,7 @@ public:
     [[nodiscard]] std::optional<protocol::SeekList>
     seek_list_in(const http::Response& answer, const PeerSession& session) const;
 
-    // Step 6 of first contact (Handshake Protocol §3). Throws what
+    // Step 6 of first contact (HandshakeProtocol §3). Throws what
     // PeerSession::exchange() throws.
     void fulfill(PeerSession& session, const protocol::SeekList& seek);
 

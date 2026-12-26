@@ -177,7 +177,7 @@ bool kept(const IDataSource& store, const Identifier& identifier, const PeerSess
     return true;
 }
 
-// A search for one object, and how far it has gone (High-Level Design §4.7).
+// A search for one object, and how far it has gone (HighLevelDesign §4.7).
 // Each pass asks each peer in turn, best match first, but one that did not
 // send the object until the Retry-After it gave has passed, and the next
 // pass begins once each may be asked again, but waits no longer than this

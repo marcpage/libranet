@@ -22,7 +22,7 @@
 namespace crypto {
 
 // An Ed25519 key, built on OpenSSL, in PEM as SubjectPublicKeyInfo and PKCS
-// #8. A key of small order is refused (HTTP API §11.2).
+// #8. A key of small order is refused (HttpApi §11.2).
 class Ed25519OpenSsl : public ISignKey {
 public:
     using Key = OpenSslKey;

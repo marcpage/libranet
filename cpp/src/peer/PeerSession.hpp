@@ -16,9 +16,9 @@
 
 namespace peer {
 
-// A connection to one node, once it is known which node it is (Handshake
-// Protocol §3): each request is signed, and an answer the node did not sign
-// ends the session (HTTP API §11). Any thread may use it.
+// A connection to one node, once it is known which node it is
+// (HandshakeProtocol §3): each request is signed, and an answer the node did
+// not sign ends the session (HttpApi §11). Any thread may use it.
 class PeerSession {
 public:
     // The session is over: its connection closed or failed, or an answer

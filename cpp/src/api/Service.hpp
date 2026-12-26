@@ -99,7 +99,7 @@ public:
     [[nodiscard]] const std::vector<std::string>& own_endpoints() const noexcept;
 
     // From now on, a GET of /config's page is redirected to new_config_port
-    // (HTTP API §2.3); until then, nothing is served beneath /config. Any
+    // (HttpApi §2.3); until then, nothing is served beneath /config. Any
     // thread may call it. Throws std::invalid_argument for port 0.
     void set_config_port(net::Address::Port new_config_port);
 

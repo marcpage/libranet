@@ -906,7 +906,7 @@ TEST_F(NodeTest, SaysWhatItIsOnConfig) {
 }
 
 // network.config_hosts names the hosts /config is served as, and by default
-// those a browser on this machine reaches it by (HTTP API §2.3.3).
+// those a browser on this machine reaches it by (HttpApi §2.3.3).
 TEST_F(NodeTest, ServesConfigAsTheHostsTheSettingsName) {
     auto values = loopback(data_dir() / "named");
 

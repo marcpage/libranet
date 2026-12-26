@@ -15,7 +15,7 @@
 namespace identity {
 
 // The public keys of other nodes, by their ids, read from the store and kept
-// (HTTP API §11.2). Safe to use from any thread.
+// (HttpApi §11.2). Safe to use from any thread.
 class KnownKeys {
 public:
     using Key = std::shared_ptr<const crypto::ISignKey>;

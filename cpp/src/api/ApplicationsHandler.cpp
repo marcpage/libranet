@@ -31,7 +31,7 @@ using Status = http::ResponseCode::Status;
 // The methods /data/applications takes, as Allow names them.
 constexpr string_view allowed_methods = "GET";
 
-// HTTP API §13.4.
+// HttpApi §13.4.
 Json list_of(const Registry& registry) {
     Json::Object bundles;
     Json::Array trusted;

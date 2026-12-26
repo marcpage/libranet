@@ -43,7 +43,7 @@ constexpr std::string_view reached_ipv6 = "2001:db8::7";
 // As long as a host name may be on macOS (MAXHOSTNAMELEN).
 constexpr std::size_t machine_name_size = 256;
 
-// The hosts /config is served as by default (HTTP API §2.3.3), but for the
+// The hosts /config is served as by default (HttpApi §2.3.3), but for the
 // name this machine gives itself, which SiteChecks adds.
 SiteChecks default_checks() {
     return {{"localhost", "127.0.0.1", "::1"}, "/config"};

@@ -102,7 +102,7 @@ Problem unreadable() {
     return {Status::BadRequest, "The request could not be read."};
 }
 
-// Why a request whose body is larger than most_bytes is refused (HTTP API
+// Why a request whose body is larger than most_bytes is refused (HttpApi
 // §17.2).
 Problem too_large(size_t most_bytes) {
     // Mistaken: the problem keeps its own copy of the detail, not a view of
@@ -157,7 +157,7 @@ optional<Received> read_request(MeteredReader& reader, const Server::Limits& lim
 }
 
 // Whether the connection is closed once the request is answered with the
-// response (RFC 9112 §9.3): when either says ConnectionInfo: close, when the
+// response (RFC 9112 §9.3): when either says Connection: close, when the
 // request is HTTP/1.0, which closes by default, when it was refused, and when
 // its handler had the connection closed.
 bool closes(const Received& received, const Response& response, const ConnectionInfo& connection) {
@@ -379,7 +379,7 @@ bool answer_next(const Server::Limits& limits, const Handlers& handlers,
     client.send_all(response.to_string());
 
     // A body cut short leaves the client waiting for the rest, so the
-    // connection closes (HTTP API §13.2).
+    // connection closes (HttpApi §13.2).
     if (read_body.has_value() && !send_body(client, *read_body)) {
         return false;
     }

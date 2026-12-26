@@ -58,7 +58,7 @@ namespace {
 constexpr std::string_view hello_hash =
     "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 
-// The id of a node, the identifier of its public key (HTTP API §11.2): here
+// The id of a node, the identifier of its public key (HttpApi §11.2): here
 // the SHA-256 of "abc" (FIPS 180-2 B.1).
 constexpr std::string_view node_hash =
     "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";

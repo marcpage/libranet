@@ -19,7 +19,7 @@
 
 namespace config {
 
-// /config's port (HTTP API §2.3): a web server at a loopback address, apart
+// /config's port (HttpApi §2.3): a web server at a loopback address, apart
 // from the main port, serving only /config, signing every answer as the node.
 // cppcheck-suppress noConstructor
 class Service {

@@ -21,7 +21,7 @@
 namespace web {
 
 // What is at a path in a bundle, for each handler that serves what bundles
-// hold (HTTP API §12.1, §13.2). Safe to use from any thread.
+// hold (HttpApi §12.1, §13.2). Safe to use from any thread.
 // cppcheck-suppress noConstructor
 class BundlePaths {
 public:
@@ -65,7 +65,7 @@ public:
                                                        http::Response& response);
 
     // Has connection send file, which path names, or the range of it request
-    // asks for (HTTP API §19), as it is read, once the first part sent is
+    // asks for (HttpApi §19), as it is read, once the first part sent is
     // here. Answers 503 when that is not by deadline, and 416 for a range that
     // holds none of the file. Throws as contents() does, having answered
     // nothing.

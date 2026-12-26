@@ -21,7 +21,7 @@
 
 namespace eviction {
 
-// Keeps the node within its storage limits (High-Level Design §4.5), handing
+// Keeps the node within its storage limits (HighLevelDesign §4.5), handing
 // content off to peers before deleting it.
 class Evictor {
 public:

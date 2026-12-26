@@ -764,7 +764,9 @@ usual, and a few are the most.
   caller needs, not how the function does it: that is said, where it needs
   saying, at the definition.
 - **A comment names the specification it follows**, and the section:
-  "RFC 3986 §2.3".
+  "RFC 3986 §2.3". One of the project's own is named as its file is, without
+  the extension, so that a search finds every citation: "HttpApi §5", not
+  "HTTP API §5".
 - **A comment at the end of a line is short**: a label, a unit, a range
   (`// 4xx`), or a tool's pragma (`// IWYU pragma: keep`). Anything longer
   goes above the line.

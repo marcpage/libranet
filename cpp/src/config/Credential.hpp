@@ -5,7 +5,7 @@
 
 namespace config {
 
-// The /config credential (HTTP API §2.3.1, §2.3.2), kept as an Argon2id
+// The /config credential (HttpApi §2.3.1, §2.3.2), kept as an Argon2id
 // hash of user:password, in the PHC string format.
 class Credential {
 public:

@@ -319,7 +319,7 @@ TEST_F(PeerSessionTest, UnsignedAnswerIsOneWayASessionEnds) {
 }
 
 // The peer's key should have been fetched before the session began
-// (Handshake Protocol §3), so an answer that cannot be checked with it fails.
+// (HandshakeProtocol §3), so an answer that cannot be checked with it fails.
 TEST_F(PeerSessionTest, AnswerFromAPeerWhoseKeyIsNotHeldEndsTheSession) {
     const StandInNode peer(signed_echo(peer_signer()));
     auto session = session_checking(peer.address(), std::make_shared<fixtures::MemorySource>());

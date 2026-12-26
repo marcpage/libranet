@@ -19,7 +19,7 @@
 namespace peer {
 
 // Searches the peers for hash prefixes, so that a later search of this node
-// lists what they answer (HTTP API §6, High-Level Design §4.7). Any thread may
+// lists what they answer (HttpApi §6, HighLevelDesign §4.7). Any thread may
 // use it.
 class PeerSearch {
 public:

@@ -84,7 +84,7 @@ constexpr std::string_view python_not_found_signature =
     "yB156y/jTYmkK1iUwn2nHvX2DkLZ8lpURdVvLIV0kaBEXbgCTzE1UKywkJeZBs77BI1A2MXzMtqCIYE7MNfwDQ==";
 
 // The components a node's signature on a request covers, and on an answer,
-// without a body and with one (HTTP API §11).
+// without a body and with one (HttpApi §11).
 constexpr std::string_view request_components = R"("@method" "@path")";
 constexpr std::string_view request_components_with_body =
     R"("@method" "@path" "content-digest")";
@@ -417,7 +417,7 @@ TEST(MessageVerifierTest, OneSignatureHeaderWithoutTheOtherIsRefused) {
     EXPECT_TRUE(refused(verifier, without_signature));
 }
 
-// HTTP API §11.2: a message carries exactly one signature, labelled
+// HttpApi §11.2: a message carries exactly one signature, labelled
 // libranet.
 TEST(MessageVerifierTest, OtherThanOneLibranetSignatureIsRefused) {
     const auto verifier = verifier_of(std::make_shared<MemorySource>());
@@ -447,7 +447,7 @@ TEST(MessageVerifierTest, SignatureHeadersNotAsRfc9421GivesThemAreRefused) {
     EXPECT_TRUE(refused(verifier, with_header(python_get(), "Signature", "libranet=(:AAAA:)")));
 }
 
-// HTTP API §11: a request's signature covers @method and @path, and
+// HttpApi §11: a request's signature covers @method and @path, and
 // content-digest when there is a body.
 TEST(MessageVerifierTest, RequestSignatureCoveringTooLittleIsRefused) {
     const auto store = std::make_shared<MemorySource>();
@@ -465,7 +465,7 @@ TEST(MessageVerifierTest, RequestSignatureCoveringTooLittleIsRefused) {
                             node.id()));
 }
 
-// HTTP API §11: an answer's signature covers @status, and content-digest
+// HttpApi §11: an answer's signature covers @status, and content-digest
 // when there is a body.
 TEST(MessageVerifierTest, AnswerSignatureCoveringTooLittleIsRefused) {
     const auto store = std::make_shared<MemorySource>();
@@ -506,7 +506,7 @@ TEST(MessageVerifierTest, SignatureCoveringMoreIsVerified) {
                             node.id()));
 }
 
-// HTTP API §11.2: the digest a signature covers is the body's, by an
+// HttpApi §11.2: the digest a signature covers is the body's, by an
 // algorithm the node knows.
 TEST(MessageVerifierTest, DigestThatIsNotTheBodysIsRefused) {
     const auto store = std::make_shared<MemorySource>();
@@ -533,7 +533,7 @@ TEST(MessageVerifierTest, DigestTheMessageDoesNotHaveIsRefused) {
     EXPECT_TRUE(refused(verifier, request));
 }
 
-// HTTP API §11.2: keyid is the signer's node id, given as a string.
+// HttpApi §11.2: keyid is the signer's node id, given as a string.
 TEST(MessageVerifierTest, KeyidThatIsNotAStringIsRefused) {
     const auto store = std::make_shared<MemorySource>();
     const TestNode node(*store);
@@ -546,7 +546,7 @@ TEST(MessageVerifierTest, KeyidThatIsNotAStringIsRefused) {
     EXPECT_TRUE(refused(verifier, node.sign(request, signature_params + ";keyid=1")));
 }
 
-// HTTP API §11.2: keyid is the signer's node id, and nothing more.
+// HttpApi §11.2: keyid is the signer's node id, and nothing more.
 TEST(MessageVerifierTest, KeyidThatIsNotANodeIdIsRefused) {
     const auto store = std::make_shared<MemorySource>();
     const TestNode node(*store);
@@ -565,7 +565,7 @@ TEST(MessageVerifierTest, KeyidThatIsNotANodeIdIsRefused) {
     EXPECT_TRUE(verified_as(verifier, signed_as(node_id), node.id()));
 }
 
-// HTTP API §5.4: the hash of an id may be in any case.
+// HttpApi §5.4: the hash of an id may be in any case.
 TEST(MessageVerifierTest, KeyidInUpperCaseIsVerified) {
     const auto store = std::make_shared<MemorySource>();
     const TestNode node(*store);

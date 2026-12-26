@@ -12,7 +12,7 @@
 
 namespace identity {
 
-// The node's own Ed25519 key, and the id other nodes know it by (HTTP API
+// The node's own Ed25519 key, and the id other nodes know it by (HttpApi
 // §11.2). Any thread may use it.
 class NodeIdentity {
 public:
@@ -24,7 +24,7 @@ public:
     // it cannot be read or written, or store cannot keep the public key.
     NodeIdentity(const std::filesystem::path& key_file, const storage::IDataSource& store);
 
-    // The identifier of public_pem(), a signature's keyid (HTTP API §11.2).
+    // The identifier of public_pem(), a signature's keyid (HttpApi §11.2).
     [[nodiscard]] const storage::Identifier& id() const noexcept;
     // As PEM-encoded SubjectPublicKeyInfo.
     [[nodiscard]] const std::string& public_pem() const noexcept;

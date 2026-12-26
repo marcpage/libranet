@@ -29,7 +29,7 @@ constexpr Address::Port remote_port = 50'000;
 constexpr std::string_view local_host = "198.51.100.1";
 constexpr Address::Port local_port = 8'080;
 
-// The ids of two nodes, each the identifier of its public key (HTTP API
+// The ids of two nodes, each the identifier of its public key (HttpApi
 // §11.2): here the SHA-256 of nothing, and of "abc" (FIPS 180-2 B.1).
 constexpr std::string_view first_node =
     "sha256/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
@@ -80,7 +80,7 @@ TEST(ConnectionInfoTest, KeepsTheAddressItReached) {
     EXPECT_EQ(connection.local_address().port(), local_port);
 }
 
-// 127.0.0.0/8 and ::1, an IPv4 one in its IPv4-mapped form too (HTTP API
+// 127.0.0.0/8 and ::1, an IPv4 one in its IPv4-mapped form too (HttpApi
 // §2.3).
 TEST(ConnectionInfoTest, ALoopbackClientIsLocal) {
     for (const auto* const source :
@@ -90,7 +90,7 @@ TEST(ConnectionInfoTest, ALoopbackClientIsLocal) {
 }
 
 // A client on this machine that connects to one of its network addresses
-// comes from that address (HTTP API §2.3).
+// comes from that address (HttpApi §2.3).
 TEST(ConnectionInfoTest, AClientFromTheAddressItReachedIsLocal) {
     constexpr auto ipv4 = "198.51.100.1";
     constexpr auto mapped = "::ffff:198.51.100.1";

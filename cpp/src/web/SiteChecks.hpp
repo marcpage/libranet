@@ -11,7 +11,7 @@
 namespace web {
 
 // The checks that keep other sites' pages out of what only this machine is
-// served (HTTP API §2.3.3, §2.4). A request from no browser passes.
+// served (HttpApi §2.3.3, §2.4). A request from no browser passes.
 class SiteChecks {
 public:
     // The header a request is refused for, one of those below, and why.

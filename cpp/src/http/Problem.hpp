@@ -15,12 +15,12 @@
 
 namespace http {
 
-// Problem details (RFC 9457), the body of every error answer (HTTP API §17).
+// Problem details (RFC 9457), the body of every error answer (HttpApi §17).
 // One with no type is about:blank (RFC 9457 §4.2.1).
 // cppcheck-suppress noConstructor
 class Problem {
 public:
-    // The problem types HTTP API §17.2 defines.
+    // The problem types HttpApi §17.2 defines.
     enum class Type : std::uint8_t {
         InvalidContentAddress,
         InvalidSearchPrefix,
@@ -57,17 +57,17 @@ public:
     // With 404, for a path no resource is at.
     static void answer_not_found(Response& response);
     // With 405, naming in Allow the methods the path does take, as "GET, PUT"
-    // (HTTP API §4, RFC 9110 §15.5.6).
+    // (HttpApi §4, RFC 9110 §15.5.6).
     static void answer_method_not_allowed(const Request& request, std::string_view allowed,
                                           Response& response);
     // With 503, for content the node lacks and looks for, telling the client
-    // to ask again after retry_after_ms, rounded up to the second (HTTP API
+    // to ask again after retry_after_ms, rounded up to the second (HttpApi
     // §5.2).
     static void answer_unavailable(std::string detail, std::chrono::milliseconds retry_after_ms,
                                    Response& response);
 
 private:
-    // What HTTP API §17.2 says of a problem type.
+    // What HttpApi §17.2 says of a problem type.
     struct Definition {
         std::string_view name; // The last segment of its URI
         std::string_view title;
@@ -155,9 +155,9 @@ inline void Problem::answer_method_not_allowed(const Request& request, std::stri
     response.headers().set("Allow", std::string(allowed));
 }
 
-// The answer is not to be kept, as a retry is meant to find the content (HTTP
-// API §20). The problem's retry_after repeats Retry-After (§17.2), and each
-// carries whole seconds.
+// The answer is not to be kept, as a retry is meant to find the content
+// (HttpApi §20). The problem's retry_after repeats Retry-After (§17.2), and
+// each carries whole seconds.
 inline void Problem::answer_unavailable(std::string detail,
                                         std::chrono::milliseconds retry_after_ms,
                                         Response& response) {

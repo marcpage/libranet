@@ -14,7 +14,7 @@
 
 namespace identity {
 
-// A Content-Digest field (RFC 9530 §2, HTTP API §11.2).
+// A Content-Digest field (RFC 9530 §2, HttpApi §11.2).
 class ContentDigest {
 public:
     static constexpr std::string_view field_name = "Content-Digest";
@@ -41,7 +41,7 @@ private:
         MakeHasher make_hasher = nullptr;
     };
 
-    // The one a node sends first (HTTP API §11.2).
+    // The one a node sends first (HttpApi §11.2).
     static constexpr std::array<Algorithm, 1> known_algorithms{
         Algorithm{"sha-256", &crypto::IHasher::Sha256},
     };

@@ -33,7 +33,7 @@
 
 namespace peer {
 
-// Owns the outgoing connections, and keeps up the peer mix (High-Level Design
+// Owns the outgoing connections, and keeps up the peer mix (HighLevelDesign
 // §4.6). An address asked for is dialed at once, outside the peer mix.
 class Connections {
 public:

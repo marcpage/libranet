@@ -21,7 +21,7 @@
 
 namespace peer {
 
-// Seeks from the peers what the node lacks (High-Level Design §4.7).
+// Seeks from the peers what the node lacks (HighLevelDesign §4.7).
 class Seeker {
 public:
     using Clock = PeerSearch::Clock;

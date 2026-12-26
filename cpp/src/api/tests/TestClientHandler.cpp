@@ -122,7 +122,7 @@ TEST(ClientHandlerTest, TellsAClientElsewhereItIsNot) {
 }
 
 // Whatever its client, a request must come from a page of an application
-// (HTTP API §2.5), as one of /config is not.
+// (HttpApi §2.5), as one of /config is not.
 TEST(ClientHandlerTest, RefusesARequestFromNoPageOfTheNodes) {
     for (const auto* const referer :
          {"", "http://attacker.example/movie/", "http://node.example:8080/config/"}) {

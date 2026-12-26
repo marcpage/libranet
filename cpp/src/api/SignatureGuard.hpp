@@ -18,14 +18,14 @@
 namespace api {
 
 // Stands in front of the node's handlers: checks the signature on each
-// request, and signs each answer as the node (HTTP API §11, HandshakeProtocol
+// request, and signs each answer as the node (HttpApi §11, HandshakeProtocol
 // §2.1, §3.2, §5.3).
 // cppcheck-suppress noConstructor
 class SignatureGuard {
 public:
     using Handler = web::Server::RequestHandler;
 
-    // And the least it may be, as the Python node's (HTTP API §11.1).
+    // And the least it may be, as the Python node's (HttpApi §11.1).
     static constexpr std::size_t default_provisional_trust_attempts = 3;
     static constexpr std::size_t min_provisional_trust_attempts = 2;
     // Signers whose keys are not held yet whose requests are counted, as the

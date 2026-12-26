@@ -51,7 +51,7 @@ constexpr auto hello_path =
 constexpr std::string_view served = "served";
 constexpr std::string_view served_digest = "sha-256=:j+iL8BW1Oze1+oTccmzZOqzKl/YBGFvhH1+3T6PXeAI=:";
 
-// The problem types the guard answers with (HTTP API §17.2).
+// The problem types the guard answers with (HttpApi §17.2).
 constexpr std::string_view signature_required =
     "https://libranet.org/problems/signature-required";
 constexpr std::string_view invalid_signature = "https://libranet.org/problems/invalid-signature";

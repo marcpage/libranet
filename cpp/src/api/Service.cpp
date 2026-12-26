@@ -203,7 +203,7 @@ string config_location(const Request& request, Address::Port config_port) {
 // an address typed or bookmarked before it moved still reaches it, and
 // anything else is told where it is. With config_port 0, nothing is served
 // there. No credential is asked for or looked at: a browser that sent one to
-// this port would send it with every request to it (HTTP API §2.3).
+// this port would send it with every request to it (HttpApi §2.3).
 void answer_moved_config(Address::Port config_port, const Request& request, Response& response) {
     if (0 == config_port) {
         Problem::answer_not_found(response);
