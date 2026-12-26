@@ -54,7 +54,7 @@ bool is_at(const Url& page, string_view host) {
     }
 
     here->set_scheme(string(page.scheme()));
-    return Converter::lower_case(page.host()) == Converter::lower_case(here->host())
+    return Converter::equal_ignoring_case(page.host(), here->host())
            && page.effective_port() == here->effective_port();
 }
 

@@ -210,6 +210,32 @@ TEST(HeadersTest, MissingHeaderIsNothing) {
     EXPECT_EQ(headers.get("Host"), std::nullopt);
 }
 
+TEST(HeadersTest, HasAnOptionItsListNames) {
+    Headers headers;
+
+    for (const auto* const list :
+         {"close", "Close", "close, Upgrade", "Upgrade,close", "Upgrade , \tCLOSE ,TE", ",close"}) {
+        headers.set("Connection", list);
+        EXPECT_TRUE(headers.has_option("connection", "close")) << list;
+    }
+}
+
+TEST(HeadersTest, HasNoOptionItsListDoesNotName) {
+    Headers headers;
+
+    EXPECT_FALSE(headers.has_option("Connection", "close"));
+
+    for (const auto* const list :
+         {"", ",", "keep-alive", "closed", "clos", "close Upgrade", "Upgrade, not-close"}) {
+        headers.set("Connection", list);
+        EXPECT_FALSE(headers.has_option("Connection", "close")) << list;
+    }
+
+    // Another header's list is not looked in.
+    headers.set("Upgrade", "close");
+    EXPECT_FALSE(headers.has_option("Connection", "close"));
+}
+
 TEST(HeadersTest, MovedHeadersKeepTheirValues) {
     Headers headers;
     headers.set("Host", "localhost");

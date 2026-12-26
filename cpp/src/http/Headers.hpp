@@ -59,6 +59,9 @@ public:
     [[nodiscard]] std::string_view get(std::string_view key,
                                        std::string_view default_value) const noexcept;
     [[nodiscard]] bool has(std::string_view key) const noexcept;
+    // Whether the header key, a list set apart by commas, as Connection is,
+    // names option, whatever its case.
+    [[nodiscard]] bool has_option(std::string_view key, std::string_view option) const;
     void remove(const std::string& key);
     void clear() noexcept;
 
@@ -131,6 +134,23 @@ inline bool Headers::has(std::string_view key) const noexcept {
     return m_headers.find(key) != m_headers.end();
 }
 
+inline bool Headers::has_option(std::string_view key, std::string_view option) const {
+    auto options = get(key, "");
+
+    while (!options.empty()) {
+        const auto comma = options.find(',');
+        const auto named = trim_whitespace(options.substr(0, comma));
+
+        if (types::Converter::equal_ignoring_case(named, option)) {
+            return true;
+        }
+
+        options = std::string_view::npos == comma ? std::string_view() : options.substr(comma + 1);
+    }
+
+    return false;
+}
+
 inline void Headers::remove(const std::string& key) {
     m_headers.erase(key);
 }
@@ -169,9 +189,6 @@ inline bool operator==(const Headers& left, const Headers& right) noexcept {
         return false;
     }
 
-    // Use our case-insensitive comparator to check keys and values
-    const Headers::CaseInsensitiveLess less;
-
     // Since std::map is sorted by CaseInsensitiveLess, if two maps have the
     // same size and equal elements according to the comparator, we can iterate
     // and verify keys/values match case-insensitively.
@@ -179,10 +196,8 @@ inline bool operator==(const Headers& left, const Headers& right) noexcept {
     auto right_entry = right.m_headers.begin();
 
     while (left_entry != left.m_headers.end() && right_entry != right.m_headers.end()) {
-        // Keys must be equivalent case-insensitively (neither is less than the
-        // other)
-        if (less(left_entry->first, right_entry->first)
-            || less(right_entry->first, left_entry->first)) {
+        // Keys must be equivalent case-insensitively
+        if (!types::Converter::equal_ignoring_case(left_entry->first, right_entry->first)) {
             return false;
         }
 
