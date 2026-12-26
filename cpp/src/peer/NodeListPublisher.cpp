@@ -63,8 +63,8 @@ Request post_of(const NodeList& list) {
 // Posts list to the node of session, and says whether it accepted it. What
 // fails is logged.
 bool post(PeerSession& session, const NodeList& list) {
-    const auto told = to_string(list.entries().size()) + " entries to "
-                      + session.node_id().to_string() + " at " + session.address().to_string();
+    const auto told =
+        to_string(list.entries().size()) + " entries to " + session.description();
 
     try {
         const auto answers = session.exchange({post_of(list)});

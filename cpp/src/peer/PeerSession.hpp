@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "PeerConnection.hpp"
@@ -40,6 +41,8 @@ public:
 
     [[nodiscard]] const storage::Identifier& node_id() const noexcept;
     [[nodiscard]] const net::Address& address() const noexcept;
+    // "{node id} at {address}", as messages name the node.
+    [[nodiscard]] std::string description() const;
     [[nodiscard]] bool is_open() const;
     // Answering with Connection: close.
     [[nodiscard]] bool was_turned_away() const;

@@ -196,8 +196,8 @@ bool was_taken(const PeerSession& session, const Identifier& identifier,
         return true;
     }
 
-    lInfo << session.node_id().to_string() << "at" << session.address().to_string()
-          << "answered the push of" << identifier.to_string() << "with" << answer.status_code();
+    lInfo << session.description() << "answered the push of" << identifier.to_string() << "with"
+          << answer.status_code();
     return false;
 }
 
@@ -243,8 +243,7 @@ size_t put_all(const Bound& bound, const IDataSource& store, size_t run_length) 
             taken += put_run(session, store, run);
         } catch (const exception& error) {
             lInfo << "Could not push" << to_string(run.size()) << "to"
-                  << session.node_id().to_string() << "at"
-                  << session.address().to_string() + ":" << error.what();
+                  << session.description() + ":" << error.what();
             break;
         }
     }

@@ -143,6 +143,10 @@ const Address& PeerSession::address() const noexcept {
     return m_connection->address();
 }
 
+string PeerSession::description() const {
+    return node_id().to_string() + " at " + address().to_string();
+}
+
 bool PeerSession::is_open() const {
     return m_connection->is_open();
 }

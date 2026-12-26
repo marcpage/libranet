@@ -376,6 +376,14 @@ TEST_F(PeerSessionTest, CloseEndsTheSession) {
     EXPECT_THROW((void)session.exchange({request("GET", "/data/seek")}), PeerConnection::Closed);
 }
 
+TEST_F(PeerSessionTest, DescriptionNamesTheNodeAndWhereItIs) {
+    const StandInNode peer(unsigned_echo);
+    const auto session = session_with(peer.address());
+
+    EXPECT_EQ(session.description(),
+              peer_id().to_string() + " at " + peer.address().to_string());
+}
+
 TEST_F(PeerSessionTest, NeedsAConnectionAndANodeId) {
     const StandInNode peer(unsigned_echo);
     const auto keys = std::make_shared<fixtures::MemorySource>();

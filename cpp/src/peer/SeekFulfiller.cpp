@@ -119,11 +119,6 @@ vector<vector<Item>> runs_of(const vector<Item>& items, size_t depth) {
     return runs;
 }
 
-// The node of session, and where it is, as a message names it.
-string described(const PeerSession& session) {
-    return session.node_id().to_string() + " at " + session.address().to_string();
-}
-
 // The request for a node's seek list.
 Request seek_get() {
     Request request;
@@ -305,7 +300,7 @@ void SeekFulfiller::_let_go(const ByNode& open, Clock::time_point now) {
 // Reads the seek list of the node of session again and fulfills it, and says
 // whether it was read. What fails is logged.
 bool SeekFulfiller::_refresh(PeerSession& session) {
-    const auto from = described(session);
+    const auto from = session.description();
 
     try {
         const auto answers = session.exchange({seek_get()});
@@ -373,7 +368,7 @@ void SeekFulfiller::_push_run(PeerSession& session, const vector<Identifier>& ru
 
     for (size_t index = 0; index < answers.size(); ++index) {
         if (!is_taken(answers.at(index))) {
-            lDebug << described(session) << "did not take" << sent.at(index).to_string()
+            lDebug << session.description() << "did not take" << sent.at(index).to_string()
                    << "but answered" << answers.at(index).status_code();
         }
     }
@@ -407,7 +402,7 @@ void SeekFulfiller::_name(PeerSession& session, const vector<HashPrefix>& search
 
         for (size_t index = 0; index < answers.size(); ++index) {
             if (answers.at(index).code() != Status::Accepted) {
-                lDebug << described(session) << "took no identifiers for" << run.at(index)
+                lDebug << session.description() << "took no identifiers for" << run.at(index)
                        << "but answered" << answers.at(index).status_code();
             }
         }
