@@ -24,6 +24,11 @@ public:
     void sign(http::Request& request) const;
     void sign(http::Response& response) const;
 
+    // Signs response, the answer to request, as it is sent: the answer to a
+    // HEAD goes without its body, so its signature covers none. The body
+    // stays in response. Throws as sign() does.
+    void sign_answer(const http::Request& request, http::Response& response) const;
+
 private:
     const NodeIdentity* m_identity = nullptr;
     ClockFunction m_clock;

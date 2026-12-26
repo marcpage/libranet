@@ -184,21 +184,6 @@ void answer_index(const string& index, const Request& request, Response& respons
     response.set_body(index);
 }
 
-// Signs response with signer as it is sent: an answer to a HEAD goes
-// without its body, so its signature covers none.
-void sign_answer(const MessageSigner& signer, const Request& request, Response& response) {
-    if ("HEAD" != request.method()) {
-        signer.sign(response);
-        return;
-    }
-
-    auto body = string(response.body());
-
-    response.set_body("");
-    signer.sign(response);
-    response.set_body(std::move(body));
-}
-
 // handler, behind guard, with every answer signed by signer, the guard's
 // own among them.
 Server::RequestHandler guarded(const Guard& guard, const MessageSigner& signer,
@@ -206,7 +191,7 @@ Server::RequestHandler guarded(const Guard& guard, const MessageSigner& signer,
     return [signer, handler = guard.in_front_of(std::move(handler))](
                const Request& request, Response& response, ConnectionInfo& connection) {
         handler(request, response, connection);
-        sign_answer(signer, request, response);
+        signer.sign_answer(request, response);
     };
 }
 
