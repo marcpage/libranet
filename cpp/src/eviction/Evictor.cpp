@@ -370,7 +370,7 @@ void Evictor::_ask(uintmax_t bytes, const Identifiers& kept) {
 
     m_may_ask = false;
     m_asked_at = now;
-    Channel::post(CandidatesRequested::name, std::move(request));
+    Channel::post(std::move(request));
     lDebug << "Asked for content to free" << bytes << "bytes";
 }
 
@@ -379,8 +379,7 @@ void Evictor::_ask(uintmax_t bytes, const Identifiers& kept) {
 void Evictor::_hand_off(const Held& held) {
     // Captured as copies of their own, so that moving the job moves them.
     m_jobs.start([hand_off = m_peers.hand_off, to_offer = held] {
-        Channel::post(HandedOff::name,
-                      HandedOff{to_offer, taker_of(hand_off, to_offer.identifier)});
+        Channel::post(HandedOff{to_offer, taker_of(hand_off, to_offer.identifier)});
     });
     m_handing_off.emplace(held.identifier.to_string(), held);
     lDebug << "Handing off" << held.identifier.to_string();
@@ -404,7 +403,7 @@ void Evictor::_delete(const Held& held, const Identifier& holder) {
 void Evictor::_forget(const Held& held) {
     m_held -= min(m_held, static_cast<uintmax_t>(held.size));
     m_may_ask = true;
-    Channel::post(DataDeleted::name, DataDeleted{held.identifier, held.size});
+    Channel::post(DataDeleted{held.identifier, held.size});
 }
 
 } // namespace eviction

@@ -110,7 +110,7 @@ optional<Identifier> identifier_of(string_view text, const Request& request, Res
 // Has the node's other parts look for what identifier names, and answers 503
 // meanwhile (HttpApi §5.2).
 void ask_for(const Identifier& identifier, Milliseconds retry_after_ms, Response& response) {
-    Channel::post(DataNotFound::name, DataNotFound{identifier});
+    Channel::post(DataNotFound{identifier});
     Problem::answer_unavailable(
         identifier.to_string() + " is not stored here yet; it is being looked for.",
         retry_after_ms, response);
@@ -212,7 +212,7 @@ void SignedHandler::operator()(const Request& request, Response& response,
 
     const auto body = m_store->get(*identifier);
 
-    Channel::post(DataRequested::name, DataRequested{*identifier});
+    Channel::post(DataRequested{*identifier});
 
     if (!body) {
         ask_for(*identifier, m_retry_after_ms, response);

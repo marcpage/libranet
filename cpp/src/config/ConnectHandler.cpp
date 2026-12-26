@@ -164,7 +164,7 @@ void ConnectHandler::operator()(const Request& request, Response& response,
 
     const auto& endpoint = asked->endpoint();
     const auto dialed = m_outcomes->await([&endpoint](const string& dial_id) {
-        Channel::post(DialRequested::name, DialRequested{dial_id, endpoint});
+        Channel::post(DialRequested{dial_id, endpoint});
     });
 
     answer(endpoint, dialed, response);

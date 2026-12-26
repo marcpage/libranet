@@ -182,7 +182,7 @@ void answer_get(const IDataSource& store, const IsHeldOff& is_held_off,
                 Milliseconds retry_after, const Identifier& identifier, Response& response) {
     const auto body = store.get(identifier);
 
-    Channel::post(DataRequested::name, DataRequested{identifier});
+    Channel::post(DataRequested{identifier});
 
     if (!body && is_held_off && is_held_off(identifier)) {
         Problem(Status::NotFound, "The content is not stored here, and was not found lately.")
@@ -191,7 +191,7 @@ void answer_get(const IDataSource& store, const IsHeldOff& is_held_off,
     }
 
     if (!body) {
-        Channel::post(DataNotFound::name, DataNotFound{identifier});
+        Channel::post(DataNotFound{identifier});
         Problem::answer_unavailable("The content is not stored here yet; it is being looked for.",
                                     retry_after, response);
         return;

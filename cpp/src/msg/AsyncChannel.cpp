@@ -1,22 +1,76 @@
 #include "AsyncChannel.hpp"
 
+#include <algorithm>
 #include <exception>
+#include <iterator>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <typeindex>
+#include <typeinfo> // IWYU pragma: keep (typeid)
 #include <utility>
 #include <vector>
 
 #include "Channel.hpp"
+#include "Handler.hpp"
 #include "IMessage.hpp"
 #include "logger/Logger.hpp"
 
+using msg::AsyncChannel;
+using msg::Handler;
+using msg::IMessage;
+using std::back_inserter;
 using std::exception;
+using std::inserter;
 using std::invalid_argument;
+using std::map;
+using std::pair;
 using std::string;
 using std::terminate;
 using std::thread;
+using std::transform;
+using std::type_index;
 using std::vector;
+
+namespace {
+
+// The name each of handlers listens on.
+vector<string> names_of(const vector<Handler>& handlers) {
+    vector<string> names;
+
+    names.reserve(handlers.size());
+    transform(handlers.begin(), handlers.end(), back_inserter(names),
+              [](const Handler& handler) { return handler.name(); });
+    return names;
+}
+
+// Hands each message to the one of handlers for its type. Throws
+// invalid_argument when two are for one type.
+AsyncChannel::Callback dispatch_to(const vector<Handler>& handlers) {
+    map<type_index, Handler> by_type;
+
+    transform(handlers.begin(), handlers.end(), inserter(by_type, by_type.end()),
+              [](const Handler& handler) { return pair(handler.type(), handler); });
+
+    if (by_type.size() != handlers.size()) {
+        throw invalid_argument("A channel takes one handler for each type of message");
+    }
+
+    return [by_type = std::move(by_type)](const IMessage::Ptr& message) {
+        const IMessage& posted = *message;
+        const auto handler = by_type.find(typeid(posted));
+
+        if (by_type.end() == handler) {
+            lWarn << "No handler takes a message of this type:" << posted.to_string();
+            return;
+        }
+
+        handler->second.handle(message);
+    };
+}
+
+} // namespace
 
 namespace msg {
 
@@ -47,6 +101,9 @@ AsyncChannel::AsyncChannel(vector<string> names, Callback callback)
         }
     });
 }
+
+AsyncChannel::AsyncChannel(const vector<Handler>& handlers)
+    : AsyncChannel(names_of(handlers), dispatch_to(handlers)) {}
 
 AsyncChannel::~AsyncChannel() {
     // Ensure thread is stopped before destruction. A worker that cannot be

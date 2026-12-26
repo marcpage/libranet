@@ -26,7 +26,7 @@ Received store_received(const IDataSource& store, const Identifier& identifier,
     }
 
     store.put(identifier, body);
-    Channel::post(DataStored::name, DataStored{identifier, node, body.size()});
+    Channel::post(DataStored{identifier, node, body.size()});
     return Received::Stored;
 }
 

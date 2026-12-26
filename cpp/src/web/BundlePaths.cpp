@@ -344,7 +344,7 @@ BundlePaths::Clock::time_point BundlePaths::deadline_from_now() const {
 Reader::ContentsPtr BundlePaths::contents(const Reader::Name& bundle, Clock::time_point deadline,
                                           Response& response) {
     // So that the bundle is not let go of while it is read.
-    Channel::post(DataRequested::name, DataRequested{Reader::identifier_of(bundle)});
+    Channel::post(DataRequested{Reader::identifier_of(bundle)});
 
     try {
         auto result = m_reader.read(bundle);
@@ -410,7 +410,7 @@ bool BundlePaths::_await(const Reader::Missing& missing, Clock::time_point deadl
     const auto until = std::min(deadline, ask_again);
 
     for (const auto& identifier : missing) {
-        Channel::post(DataNotFound::name, DataNotFound{identifier});
+        Channel::post(DataNotFound{identifier});
     }
 
     const auto all_came =

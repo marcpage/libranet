@@ -99,8 +99,7 @@ void answer_post(size_t list_bytes, const Request& request, Response& response,
     auto received = sent->resolved(connection.remote_address().host());
     auto sources = sources_of(*sent, received, connection.node());
 
-    Channel::post(Recorder::NodesReceived::name,
-                  Recorder::NodesReceived{std::move(received), std::move(sources)});
+    Channel::post(Recorder::NodesReceived{std::move(received), std::move(sources)});
     response.set_status_code(Status::Accepted);
 }
 

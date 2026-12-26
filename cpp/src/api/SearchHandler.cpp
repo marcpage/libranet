@@ -136,8 +136,7 @@ void answer_get(SearchAnswers& answers, const HashPrefix& prefix, const Request&
     const auto& node = connection.node();
 
     SearchResults(answers.answer(prefix)).answer(response);
-    Channel::post(SearchRequested::name,
-                  SearchRequested{prefix, node, node ? relays_of(request) : 0});
+    Channel::post(SearchRequested{prefix, node, node ? relays_of(request) : 0});
 }
 
 // Tells the node's other parts what the node whose signature the
@@ -161,7 +160,7 @@ void answer_post(size_t decompressed_bytes, const HashPrefix& prefix, const Requ
     }
 
     if (!named->results().empty()) {
-        Channel::post(SearchAnswered::name, SearchAnswered{prefix, *node, named->results()});
+        Channel::post(SearchAnswered{prefix, *node, named->results()});
     }
 
     response.set_status_code(Status::Accepted);
