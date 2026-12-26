@@ -125,12 +125,25 @@ says so, starting "Mistaken:".
   header of helpers for one outside library holds several, and is named for
   the library.
 - **Every header starts `#pragma once`**, in place of an include guard.
-- **Most code is in headers.** A class is declared, and its members are
-  defined below it in the same header, each marked `inline`. A `.cpp` file
-  holds what a header must not: the definition of a static data member, code
-  that includes a platform's system headers, such as sockets, and a factory
-  that picks an implementation for the platform (§6.2). A library with no
-  `.cpp` file is a CMake `INTERFACE` library.
+- **A class has a header and a `.cpp` file.** The header declares it, and the
+  `.cpp` file defines its members, with their helpers in an anonymous
+  namespace (§3.2, §6.8). So a header shows the class and little more, and
+  includes only what its declarations name. A template's definition stays in
+  the header, below the class, even where the class's other members are in
+  its `.cpp` file.
+- **A class is in a header alone where a `.cpp` file would hide nothing.** Its
+  members are defined below it, each marked `inline`. These are:
+  - a class template;
+  - an interface with no factory (§6.2), a plain `struct`, and a set of
+    constants;
+  - a small class whose members take a few lines each and need no helper, as
+    a message does, or a class that passes its calls on to another. One that
+    comes to need a helper is given a `.cpp` file;
+  - an implementation that an interface's factory makes (§6.2), and the
+    helpers for the library it is built on, since the code that uses the
+    interface does not include them.
+- **A library with no `.cpp` file is a CMake `INTERFACE` library**, and any
+  other is `STATIC`.
 - **Code built on one platform or library is in a file named for it**, as
   `ClockPosix.cpp`, `HashMacos.hpp`, or `HashOpenSsl.hpp`. A file that only
   one platform builds is wrapped whole in `#if` (§10.5).
@@ -143,7 +156,8 @@ A header reads top to bottom in this order:
 2. Includes (§3.3).
 3. The library's namespace, opened.
 4. The class, with a comment above it only where §8 asks for one.
-5. The definitions of the class's members.
+5. The definitions of its templates or, for a class in a header alone, of all
+   its members (§3.1).
 6. The namespace, closed, with a comment naming it:
    `} // namespace example`. `clang-tidy` checks the comment.
 
@@ -220,7 +234,7 @@ them as they are. Inside a function, these are kept by hand:
   line, then what is done with them.
 
 ```cpp
-inline std::vector<Record> Record::load_all(std::istream& in_stream) {
+std::vector<Record> Record::load_all(std::istream& in_stream) {
     std::vector<Record> records;
     std::string line;
 
@@ -517,8 +531,12 @@ private:
     std::string m_host;
     Port m_port;
 };
+```
 
-inline Endpoint::Endpoint(std::string host, Port port)
+In its `.cpp` file:
+
+```cpp
+Endpoint::Endpoint(std::string host, Port port)
     : m_host(std::move(host))
     , m_port(port) {
     if (m_host.empty()) {
@@ -632,8 +650,8 @@ and the detail of each step is in a function of its own.
 ```cpp
 // Reads one request from the connection and answers it. Whether the
 // connection is kept open for another comes back.
-inline bool Connection::serve_one() {
-    const auto request = _read_request();
+bool Connection::serve_one() {
+    const auto request = read_request(m_socket);
 
     if (!request) {
         return false;
@@ -641,8 +659,8 @@ inline bool Connection::serve_one() {
 
     const auto response = m_handler.answer(*request);
 
-    _send(response);
-    return _keeps_alive(*request, response);
+    send(m_socket, response);
+    return keeps_alive(*request, response);
 }
 ```
 
@@ -751,6 +769,11 @@ usual, and a few are the most.
   (`// 4xx`), or a tool's pragma (`// IWYU pragma: keep`). Anything longer
   goes above the line.
 - **A comment that turns a check off** gives its reason (§2.1).
+- **A `CMakeLists.txt` has a comment only for what is unusual in the build**:
+  what an option is for, or why a flag or a setting is needed. None says what
+  a library holds or uses, which its lists already show: such a comment goes
+  stale as the library grows, and conflicts when two branches change it. So
+  the `CMakeLists.txt` of most libraries has none.
 
 **Commented-out code is never committed.** Code that is no longer wanted is
 removed; version control keeps what it was.
