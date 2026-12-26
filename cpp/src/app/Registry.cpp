@@ -8,10 +8,12 @@
 #include <string_view>
 
 #include "Shipped.hpp"
+#include "http/Url.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
 using app::Registry;
+using http::Url;
 using std::array;
 using std::invalid_argument;
 using std::nullopt;
@@ -72,8 +74,7 @@ SplitPath split(string_view path) {
 bool is_api(string_view rest) {
     constexpr auto api = config_api_path.substr(config_path.size());
 
-    return rest.substr(0, api.size()) == api
-           && (rest.size() == api.size() || separator == rest.at(api.size()));
+    return Url::is_at_or_beneath(rest, api);
 }
 
 } // namespace

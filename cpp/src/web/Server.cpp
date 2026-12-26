@@ -25,6 +25,7 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
+#include "http/Url.hpp"
 #include "io/BufferedReader.hpp"
 #include "io/IReader.hpp"
 #include "io/MeteredReader.hpp"
@@ -36,11 +37,11 @@
 #include "types/Converter.hpp"
 
 using bundle::PartPath;
-using http::Headers;
 using http::Problem;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
+using http::Url;
 using io::BufferedReader;
 using io::IReader;
 using io::MeteredReader;
@@ -85,25 +86,6 @@ constexpr auto request_path_header = "X-Request-Path";
 void file_not_found(const Request& /*request*/, Response& response,
                     ConnectionInfo& /*connection*/) {
     Problem::answer_not_found(response);
-}
-
-// Whether the URI is under the path a handler was registered for: it starts
-// with the path, and where the path stops, so does a segment of the URI. A
-// handler for /data has /data, /data/, /data/x, and /data?x, but not
-// /database. One for a path that ends in a slash, such as /, has every URI
-// that starts with it.
-bool is_under(string_view uri, string_view path) {
-    if (uri.substr(0, path.size()) != path) {
-        return false;
-    }
-
-    if (uri.size() == path.size() || (!path.empty() && path.back() == '/')) {
-        return true;
-    }
-
-    const char next = uri.at(path.size());
-
-    return next == '/' || next == '?';
 }
 
 // A request read from a connection, and why it is refused, if it is. A
@@ -174,39 +156,14 @@ optional<Received> read_request(MeteredReader& reader, const Server::Limits& lim
     }
 }
 
-bool header_equals(string_view left, string_view right) {
-    const Headers::CaseInsensitiveLess less;
-
-    // NOLINTNEXTLINE(readability-suspicious-call-argument)
-    return !less(left, right) && !less(right, left);
-}
-
-// Whether the headers' ConnectionInfo names option, as one of a list.
-bool has_connection_option(const Headers& headers, string_view option) {
-    auto options = headers.get("Connection", "");
-
-    while (!options.empty()) {
-        const auto comma = options.find(',');
-        const auto named = Headers::trim_whitespace(options.substr(0, comma));
-
-        if (header_equals(named, option)) {
-            return true;
-        }
-
-        options = string_view::npos == comma ? string_view() : options.substr(comma + 1);
-    }
-
-    return false;
-}
-
 // Whether the connection is closed once the request is answered with the
 // response (RFC 9112 §9.3): when either says ConnectionInfo: close, when the
 // request is HTTP/1.0, which closes by default, when it was refused, and when
 // its handler had the connection closed.
 bool closes(const Received& received, const Response& response, const ConnectionInfo& connection) {
     return received.refusal.has_value() || connection.is_closing()
-           || has_connection_option(received.request.headers(), "close")
-           || has_connection_option(response.headers(), "close")
+           || received.request.headers().has_option("Connection", "close")
+           || response.headers().has_option("Connection", "close")
            || "HTTP/1.0" == received.request.version();
 }
 
@@ -337,11 +294,12 @@ Server::RequestHandler handler_for(const Handlers& handlers, string_view uri) {
         return found_handler->second;
     }
 
+    const auto path = uri.substr(0, uri.find('?'));
     string best_prefix;
     Server::RequestHandler best_handler = file_not_found;
 
     for (const auto& [prefix, handler] : handlers) {
-        if (is_under(uri_text, prefix) && prefix.size() > best_prefix.size()) {
+        if (Url::is_at_or_beneath(path, prefix) && prefix.size() > best_prefix.size()) {
             best_prefix = prefix;
             best_handler = handler;
         }

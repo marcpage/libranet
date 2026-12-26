@@ -1,7 +1,6 @@
 #pragma once
 
 #include <algorithm>
-#include <cctype>
 #include <cstddef>
 #include <optional>
 #include <stdexcept>
@@ -51,7 +50,6 @@ private:
     std::string m_username;
     std::string m_password;
 
-    [[nodiscard]] static bool _is_basic(std::string_view scheme);
     [[nodiscard]] static std::optional<std::string> _decode(std::string_view encoded);
     [[nodiscard]] static std::string_view _checked(std::string_view user_pass);
 };
@@ -61,7 +59,7 @@ private:
 inline std::optional<BasicCredentials> BasicCredentials::parse(std::string_view text) {
     const auto space = std::min(text.find(' '), text.size());
 
-    if (!_is_basic(text.substr(0, space))) {
+    if (!types::Converter::equal_ignoring_case(text.substr(0, space), basic_scheme)) {
         return std::nullopt;
     }
 
@@ -109,13 +107,6 @@ inline std::string BasicCredentials::user_pass() const {
 
 inline std::string BasicCredentials::to_string() const {
     return std::string(basic_scheme) + " " + crypto::Base64::encode(user_pass());
-}
-
-inline bool BasicCredentials::_is_basic(std::string_view scheme) {
-    return std::equal(scheme.begin(), scheme.end(), basic_scheme.begin(), basic_scheme.end(),
-                      [](unsigned char left, unsigned char right) {
-        return std::tolower(left) == std::tolower(right);
-    });
 }
 
 // The text encoded gives in base64, or none when it is not base64.

@@ -54,6 +54,22 @@ TEST(ConverterTest, LowerCase) {
     EXPECT_EQ(Converter::lower_case("MiXeD 123"), "mixed 123");
 }
 
+TEST(ConverterTest, EqualIgnoringCase) {
+    EXPECT_TRUE(Converter::equal_ignoring_case("MiXeD 123", "mIxEd 123"));
+    EXPECT_TRUE(Converter::equal_ignoring_case("same", "same"));
+    EXPECT_TRUE(Converter::equal_ignoring_case("", ""));
+}
+
+TEST(ConverterTest, EqualIgnoringCaseRefusesOtherText) {
+    EXPECT_FALSE(Converter::equal_ignoring_case("close", "clothe"));
+    // One starts with the other.
+    EXPECT_FALSE(Converter::equal_ignoring_case("close", "closed"));
+    EXPECT_FALSE(Converter::equal_ignoring_case("closed", "close"));
+    EXPECT_FALSE(Converter::equal_ignoring_case("", "close"));
+    // As far apart as a letter's cases, but not letters.
+    EXPECT_FALSE(Converter::equal_ignoring_case("[", "{"));
+}
+
 TEST(ConverterTest, BytesOfTextReadBack) {
     const std::string text("a\0b", 3);
 

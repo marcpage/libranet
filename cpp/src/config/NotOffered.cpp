@@ -7,12 +7,14 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
+#include "http/Url.hpp"
 #include "web/ConnectionInfo.hpp"
 
 using config::NotOffered;
 using http::Problem;
 using http::Request;
 using http::Response;
+using http::Url;
 using std::string;
 using std::string_view;
 using web::ConnectionInfo;
@@ -21,15 +23,9 @@ namespace {
 
 using Status = http::ResponseCode::Status;
 
-// Whether path is beneath parent.
-bool is_beneath(string_view path, string_view parent) {
-    return path.size() > parent.size() && path.substr(0, parent.size()) == parent
-           && '/' == path.at(parent.size());
-}
-
 // Whether path is feature's.
 bool has(const NotOffered::Feature& feature, string_view path) {
-    return path == feature.path || (feature.beneath && is_beneath(path, feature.path));
+    return feature.beneath ? Url::is_at_or_beneath(path, feature.path) : path == feature.path;
 }
 
 } // namespace

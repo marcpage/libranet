@@ -176,6 +176,33 @@ TEST(UrlTest, DecodeOnlyAcceptsTwoHexDigits) {
     EXPECT_EQ(Url::decode("%%41", false), "%A");
 }
 
+TEST(UrlTest, PathIsAtOrBeneathItsParents) {
+    EXPECT_TRUE(Url::is_at_or_beneath("/data", "/data"));
+    EXPECT_TRUE(Url::is_at_or_beneath("/data/", "/data"));
+    EXPECT_TRUE(Url::is_at_or_beneath("/data/abc", "/data"));
+    EXPECT_TRUE(Url::is_at_or_beneath("/data/abc/def", "/data/abc"));
+}
+
+TEST(UrlTest, PathIsNotBeneathWhatItOnlyStartsWith) {
+    EXPECT_FALSE(Url::is_at_or_beneath("/database", "/data"));
+    EXPECT_FALSE(Url::is_at_or_beneath("/data-set/abc", "/data"));
+    EXPECT_FALSE(Url::is_at_or_beneath("/dat", "/data"));
+    EXPECT_FALSE(Url::is_at_or_beneath("/", "/data"));
+    EXPECT_FALSE(Url::is_at_or_beneath("", "/data"));
+    EXPECT_FALSE(Url::is_at_or_beneath("/x/data", "/data"));
+    // Neither case nor a query is passed over.
+    EXPECT_FALSE(Url::is_at_or_beneath("/Data", "/data"));
+    EXPECT_FALSE(Url::is_at_or_beneath("/data?key=value", "/data"));
+}
+
+TEST(UrlTest, ParentEndingInSlashHasEveryPathStartingWithIt) {
+    EXPECT_TRUE(Url::is_at_or_beneath("/", "/"));
+    EXPECT_TRUE(Url::is_at_or_beneath("/database", "/"));
+    EXPECT_TRUE(Url::is_at_or_beneath("/data/", "/data/"));
+    EXPECT_TRUE(Url::is_at_or_beneath("/data/abc", "/data/"));
+    EXPECT_FALSE(Url::is_at_or_beneath("/data", "/data/"));
+}
+
 TEST(UrlTest, EncodeNonAsciiBytes) {
     // "é" in UTF-8 is the bytes C3 A9, each encoded as two hex digits
     const std::string e_acute = "\xC3\xA9";

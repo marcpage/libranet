@@ -41,6 +41,11 @@ public:
                                             EncodeContext context = EncodeContext::FormUrl);
     [[nodiscard]] static std::string decode(std::string_view value, bool plus_to_space);
 
+    // Whether path, without a query, is parent, or beneath it: /data/x is
+    // beneath /data, but /database is not. A parent that ends in a slash, such
+    // as /, has every path that starts with it.
+    [[nodiscard]] static bool is_at_or_beneath(std::string_view path, std::string_view parent);
+
     [[nodiscard]] std::string_view scheme() const noexcept;
     [[nodiscard]] std::string username() const;
     [[nodiscard]] std::string password() const;
@@ -179,6 +184,15 @@ inline std::string Url::decode(std::string_view value, bool plus_to_space) {
 inline std::string Url::decode(std::string_view value, EncodeContext context) {
     const bool decode_plus = (EncodeContext::FormUrl == context);
     return decode(value, decode_plus);
+}
+
+inline bool Url::is_at_or_beneath(std::string_view path, std::string_view parent) {
+    if (path.substr(0, parent.size()) != parent) {
+        return false;
+    }
+
+    return path.size() == parent.size() || (!parent.empty() && '/' == parent.back())
+           || '/' == path.at(parent.size());
 }
 
 inline std::string_view Url::scheme() const noexcept {
@@ -560,10 +574,10 @@ inline void Url::append(std::string_view relative_url) {
 inline bool operator==(const Url& left, const Url& right) {
     using types::Converter;
 
-    return Converter::lower_case(left.m_scheme) == Converter::lower_case(right.m_scheme)
+    return Converter::equal_ignoring_case(left.m_scheme, right.m_scheme)
            && left.m_username == right.m_username
            && left.m_password == right.m_password
-           && Converter::lower_case(left.m_host) == Converter::lower_case(right.m_host)
+           && Converter::equal_ignoring_case(left.m_host, right.m_host)
            && left.m_port == right.m_port
            && left.m_path == right.m_path
            && left.m_query.to_string() == right.m_query.to_string()
