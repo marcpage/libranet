@@ -140,7 +140,6 @@ private:
         char _get();
         bool _consume(char expected) noexcept;
         bool _skip_digits() noexcept;
-        std::uint32_t _parse_hex4();
         std::uint32_t _parse_code_point();
 
         Json _parse_value();
@@ -932,35 +931,12 @@ inline std::string Json::Parser::_parse_raw_string() {
     throw std::invalid_argument("Json::parse: unterminated string");
 }
 
-// The four hex digits of a \u escape.
-inline std::uint32_t Json::Parser::_parse_hex4() {
-    constexpr int escape_digits = 4;
-    constexpr std::uint32_t hex_base = 16;
-    constexpr int letter_values_from = 10;
-    std::uint32_t value = 0;
-
-    for (int digit = 0; digit < escape_digits; ++digit) {
-        const auto character = static_cast<unsigned char>(_get());
-
-        if (0 == std::isxdigit(character)) {
-            throw std::invalid_argument("Json::parse: a \\u escape needs four hex digits");
-        }
-
-        const int lower = std::tolower(character);
-        const int digit_value = std::isdigit(lower) != 0 ? lower - '0'
-                                                         : lower - 'a' + letter_values_from;
-        value = (value * hex_base) + static_cast<std::uint32_t>(digit_value);
-    }
-
-    return value;
-}
-
 // The character a \u escape names: four hex digits, or, for one beyond
 // U+FFFF, the two escapes of a UTF-16 surrogate pair (RFC 8259, section 7).
 inline std::uint32_t Json::Parser::_parse_code_point() {
     constexpr std::uint32_t low_end = 0xE000;
 
-    const std::uint32_t first = _parse_hex4();
+    const std::uint32_t first = Converter::next_hex4(m_input, m_cursor);
 
     if (first < high_surrogate_first || first >= low_end) {
         return first;
@@ -970,7 +946,7 @@ inline std::uint32_t Json::Parser::_parse_code_point() {
         throw std::invalid_argument("Json::parse: a \\u escape names half a surrogate pair");
     }
 
-    const std::uint32_t second = _parse_hex4();
+    const std::uint32_t second = Converter::next_hex4(m_input, m_cursor);
 
     if (second < low_surrogate_first || second >= low_end) {
         throw std::invalid_argument("Json::parse: a \\u escape names half a surrogate pair");
