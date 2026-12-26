@@ -2,8 +2,10 @@ find_package(yaml-cpp REQUIRED)
 
 add_library(libranet_node STATIC
     Node.cpp
+    SeedReader.cpp
     SettingsFile.cpp
     SettingsReader.cpp
+    StopSignals.cpp
 )
 add_library(libranet::node ALIAS libranet_node)
 target_include_directories(libranet_node PUBLIC ${PROJECT_SOURCE_DIR}/src)
@@ -30,8 +32,10 @@ target_link_libraries(libranet_node
 if(BUILD_TESTING)
     add_executable(node_tests
         tests/TestNode.cpp
+        tests/TestSeedReader.cpp
         tests/TestSettingsFile.cpp
         tests/TestSettingsReader.cpp
+        tests/TestStopSignals.cpp
     )
     target_link_libraries(node_tests PRIVATE libranet::node GTest::gtest_main)
     gtest_discover_tests(node_tests)
