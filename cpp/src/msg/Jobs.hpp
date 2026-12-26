@@ -4,7 +4,6 @@
 #include <future>
 #include <list>
 #include <mutex>
-#include <string>
 
 namespace msg {
 
@@ -12,9 +11,8 @@ namespace msg {
 class Jobs {
 public:
     using Job = std::function<void()>;
-    using Logger = std::function<void(std::string)>;
 
-    explicit Jobs(Logger logger = nullptr);
+    Jobs() = default;
     ~Jobs();
 
     // Any thread may call it, a job's too. Does nothing once stopping. A job
@@ -29,12 +27,9 @@ public:
     Jobs& operator=(Jobs&&) = delete;
 
 private:
-    Logger m_logger;
     std::mutex m_mutex;
     bool m_stopping = false;                // Guarded by m_mutex
     std::list<std::future<void>> m_started; // Guarded: some may have ended
-
-    void _run(const Job& job) const;
 };
 
 } // namespace msg

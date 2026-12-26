@@ -74,11 +74,6 @@ Seeker::Peers checked_peers(Seeker::Peers peers) {
     return peers;
 }
 
-// Reports what the thread, or a job, could not handle.
-void log_error(const string& text) {
-    lErr << text;
-}
-
 } // namespace
 
 namespace peer {
@@ -90,9 +85,8 @@ Seeker::Seeker(Fetch& fetch, Peers peers, const Settings& settings,
     , m_workers(checked_workers(settings.workers))
     , m_clock(clock)
     , m_search(settings.search, clock)
-    , m_jobs(log_error)
     , m_channel({DataNotFound::name, SearchRequested::name, pass_due},
-                [this](const IMessage::Ptr& message) { _handle(message); }, log_error)
+                [this](const IMessage::Ptr& message) { _handle(message); })
     , m_timer(pass_due, checked_interval(settings.check_interval)) {}
 
 Seeker::~Seeker() {

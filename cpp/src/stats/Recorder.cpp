@@ -339,11 +339,6 @@ Evictor::Candidates candidates_for(const ContentUses& content_uses, const Identi
     return candidates;
 }
 
-// Reports what the thread could not handle.
-void log_error(const string& text) {
-    lErr << text;
-}
-
 } // namespace
 
 namespace stats {
@@ -408,7 +403,7 @@ Recorder::Recorder(const path& database_path, Identifier own_id, vector<string> 
                     SearchRequested::name,
                     derive_due,
                 },
-                [this](const IMessage::Ptr& message) { _handle(message); }, log_error)
+                [this](const IMessage::Ptr& message) { _handle(message); })
     , m_timer(derive_due, m_derive_interval) {
     Channel::post(derive_due, Timer::Tick{derive_due, 0});
 }

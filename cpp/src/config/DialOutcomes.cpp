@@ -57,19 +57,13 @@ string new_dial_id() {
     return dial_id;
 }
 
-// Reports what the thread could not handle.
-void log_error(const string& text) {
-    lErr << text;
-}
-
 } // namespace
 
 namespace config {
 
 DialOutcomes::DialOutcomes(const PeerConnection::Limits& limits, Milliseconds report_time)
     : m_wait_time(limits.connect_timeout + (2 * limits.request_timeout) + report_time)
-    , m_channel(AddressDialed::name, [this](const IMessage::Ptr& message) { _take(message); },
-                log_error) {}
+    , m_channel(AddressDialed::name, [this](const IMessage::Ptr& message) { _take(message); }) {}
 
 DialOutcomes::~DialOutcomes() {
     stop();
@@ -152,7 +146,7 @@ void DialOutcomes::_take(const IMessage::Ptr& message) {
     const auto* const dialed = value_of<AddressDialed>(message);
 
     if (nullptr == dialed) {
-        log_error("Not what came of a dial: " + message->to_string());
+        lErr << "Not what came of a dial:" << message->to_string();
         return;
     }
 

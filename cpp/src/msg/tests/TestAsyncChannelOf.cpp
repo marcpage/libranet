@@ -5,12 +5,13 @@
 #include <mutex>
 #include <string>
 #include <thread>
-#include <utility>
 #include <vector>
 
 #include "msg/AsyncChannelOf.hpp"
 #include "msg/Channel.hpp"
+#include "msg/tests/Fixtures.hpp"
 
+using fixtures::KeptLog;
 using msg::AsyncChannelOf;
 using msg::Channel;
 using namespace std::chrono_literals;
@@ -54,7 +55,7 @@ TEST(AsyncChannelOfTest, ConstructionAndCallback) {
             }
 
             condition.notify_one();
-        }, nullptr);
+        });
 
         EXPECT_TRUE(channel.empty());
 
@@ -84,7 +85,7 @@ TEST(AsyncChannelOfTest, MultipleMessagesFifoOrder) {
             }
 
             condition.notify_one();
-        }, nullptr);
+        });
 
         constexpr auto first_value = 10;
         constexpr auto second_value = 20;
@@ -119,7 +120,7 @@ TEST(AsyncChannelOfTest, BroadcastToMultipleAsyncChannels) {
             }
 
             condition.notify_one();
-        }, nullptr);
+        });
 
         const AsyncChannelOf<int> channel_b("test.asyncof.broadcast", [&](int value) {
             {
@@ -128,7 +129,7 @@ TEST(AsyncChannelOfTest, BroadcastToMultipleAsyncChannels) {
             }
 
             condition.notify_one();
-        }, nullptr);
+        });
 
         constexpr auto posted_value = 7;
         Channel::post("test.asyncof.broadcast", posted_value);
@@ -144,32 +145,18 @@ TEST(AsyncChannelOfTest, BroadcastToMultipleAsyncChannels) {
 }
 
 TEST(AsyncChannelOfTest, UnexpectedMessageTypeLogging) {
-    std::mutex mutex;
-    std::condition_variable condition;
+    const KeptLog log;
+    const AsyncChannelOf<int> channel("test.asyncof.unexpected", [](int) {});
 
-    {
-        std::vector<std::string> logged;
+    // Post a message of unexpected type (std::string instead of int)
+    Channel::post("test.asyncof.unexpected", std::string("mismatch"));
 
-        const auto log = [&](std::string message) {
-            {
-                const std::scoped_lock lock(mutex);
-                logged.push_back(std::move(message));
-            }
-
-            condition.notify_one();
-        };
-        const AsyncChannelOf<int> channel("test.asyncof.unexpected", [](int) {}, log);
-
-        // Post a message of unexpected type (std::string instead of int)
-        Channel::post("test.asyncof.unexpected", std::string("mismatch"));
-
-        std::unique_lock<std::mutex> lock(mutex);
-        const bool logged_ok = condition.wait_for(lock, handling_timeout, [&] {
-            return !logged.empty();
-        });
-        ASSERT_TRUE(logged_ok);
-        EXPECT_NE(logged.at(0).find("Message was of unexpected type"), std::string::npos);
-    }
+    ASSERT_TRUE(wait_until([&] {
+        return !log.lines().empty();
+    }));
+    EXPECT_NE(log.lines().at(0).find("Message was of unexpected type: mismatch"),
+              std::string::npos)
+        << log.lines().at(0);
 }
 
 TEST(AsyncChannelOfTest, StopAndIdempotence) {
@@ -177,7 +164,7 @@ TEST(AsyncChannelOfTest, StopAndIdempotence) {
 
     AsyncChannelOf<int> channel("test.asyncof.stop", [&](int) {
         ++callback_count;
-    }, nullptr);
+    });
 
     Channel::post("test.asyncof.stop", 1);
     const bool delivered = wait_until([&] {
@@ -200,7 +187,7 @@ TEST(AsyncChannelOfTest, DestructorStopsWorker) {
     {
         const AsyncChannelOf<int> channel("test.asyncof.destructor", [&](int) {
             callback_called = true;
-        }, nullptr);
+        });
         Channel::post("test.asyncof.destructor", 1);
         EXPECT_TRUE(wait_until([&] {
             return callback_called.load();

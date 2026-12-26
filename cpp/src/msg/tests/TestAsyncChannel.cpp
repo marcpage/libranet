@@ -8,13 +8,14 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
-#include <utility>
 #include <vector>
 
 #include "msg/AsyncChannel.hpp"
 #include "msg/Channel.hpp"
 #include "msg/IMessage.hpp"
+#include "msg/tests/Fixtures.hpp"
 
+using fixtures::KeptLog;
 using msg::AsyncChannel;
 using msg::Channel;
 using msg::IMessage;
@@ -43,7 +44,7 @@ bool wait_until(Predicate predicate, std::chrono::milliseconds timeout = handlin
     return predicate();
 }
 
-// A callback and logger that counts the times it is copied. Its padding makes
+// A callback that counts the times it is copied. Its padding makes
 // it too large for std::function to hold in place, so moving the
 // std::function that holds it does not copy it.
 class CopyCounter {
@@ -58,7 +59,6 @@ public:
     ~CopyCounter() = default;
 
     void operator()(const IMessage::Ptr& /*unused*/) const {}
-    void operator()(const std::string& /*unused*/) const {}
 
 private:
     static constexpr std::size_t padding_size = 64;
@@ -172,48 +172,33 @@ TEST(AsyncChannelTest, BroadcastToMultipleAsyncChannels) {
     }
 }
 
-TEST(AsyncChannelTest, CallbackExceptionDoesNotStopProcessing) {
-    std::mutex mutex;
-    std::condition_variable condition;
+TEST(AsyncChannelTest, CallbackExceptionLoggedAndDoesNotStopProcessing) {
+    const KeptLog log;
+    std::atomic<int> received{0};
 
-    {
-        std::vector<std::string> received;
-        std::vector<std::string> logged;
+    const AsyncChannel channel("test.async.exceptions", [&](const IMessage::Ptr& message) {
+        const auto value = std::stoi(message->to_string());
 
-        const AsyncChannel channel("test.async.exceptions", [&](const IMessage::Ptr& message) {
-            const std::string value = message->to_string();
+        if (1 == value) {
+            throw std::runtime_error("expected test exception");
+        }
 
-            if ("1" == value) {
-                throw std::runtime_error("expected test exception");
-            }
+        received = value;
+    });
 
-            {
-                const std::scoped_lock lock(mutex);
-                received.push_back(value);
-            }
+    Channel::post("test.async.exceptions", 1);
+    Channel::post("test.async.exceptions", 2);
 
-            condition.notify_one();
-        }, [&](std::string message) {
-            {
-                const std::scoped_lock lock(mutex);
-                logged.push_back(std::move(message));
-            }
+    ASSERT_TRUE(wait_until([&] {
+        return 2 == received.load();
+    }));
 
-            condition.notify_one();
-        });
+    const auto lines = log.lines();
 
-        Channel::post("test.async.exceptions", 1);
-        Channel::post("test.async.exceptions", 2);
-
-        std::unique_lock<std::mutex> lock(mutex);
-        const bool processed = condition.wait_for(lock, handling_timeout, [&] {
-            return !received.empty() && !logged.empty();
-        });
-        ASSERT_TRUE(processed);
-        EXPECT_EQ(received.size(), 1U);
-        EXPECT_EQ(received.at(0), "2");
-        EXPECT_EQ(logged.size(), 1U);
-    }
+    ASSERT_EQ(lines.size(), 1U);
+    EXPECT_NE(lines.at(0).find("AsyncChannel call error: expected test exception"),
+              std::string::npos)
+        << lines.at(0);
 }
 
 TEST(AsyncChannelTest, StopAndIdempotence) {
@@ -257,11 +242,11 @@ TEST(AsyncChannelTest, NullCallbackRejected) {
     EXPECT_THROW(AsyncChannel("test.async.null", nullptr), std::invalid_argument);
 }
 
-TEST(AsyncChannelTest, CallbacksMovedNotCopied) {
+TEST(AsyncChannelTest, CallbackMovedNotCopied) {
     int copies = 0;
 
     {
-        const AsyncChannel channel("test.async.moved", CopyCounter(copies), CopyCounter(copies));
+        const AsyncChannel channel("test.async.moved", CopyCounter(copies));
     }
 
     EXPECT_EQ(copies, 0);

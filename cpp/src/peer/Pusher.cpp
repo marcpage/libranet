@@ -94,11 +94,6 @@ size_t checked_run_length(size_t run_length) {
     return run_length;
 }
 
-// Reports what the thread could not handle.
-void log_error(const string& text) {
-    lErr << text;
-}
-
 // What of stored goes to each peer of sessions, by its node id: each to its
 // best outgoing connection, unless that is the node it came from.
 map<string, Bound> bound_for(const Pusher::Stored& stored, const vector<Session>& sessions) {
@@ -256,8 +251,7 @@ Pusher::Pusher(IDataSource::Ptr store, Peers peers, size_t run_length)
     , m_channel(DataStored::name,
                 [this](const IMessage::Ptr& message) {
                     push_waiting(*this, m_channel, m_run_length, message);
-                },
-                log_error) {}
+                }) {}
 
 size_t Pusher::push(const Stored& stored) const {
     return sum_in_parallel(bound_for(stored, m_peers()), [this](const auto& to_peer) {

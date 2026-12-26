@@ -11,13 +11,14 @@
 
 namespace msg {
 
+// Hands each message to its callback, on a thread of its own. A callback that
+// throws is logged.
 class AsyncChannel : public Channel {
 public:
     using Callback = std::function<void(IMessage::Ptr)>;
-    using Logger = std::function<void(std::string)>;
 
-    AsyncChannel(const std::string& name, Callback callback, Logger logger = nullptr);
-    AsyncChannel(std::vector<std::string> names, Callback callback, Logger logger = nullptr);
+    AsyncChannel(const std::string& name, Callback callback);
+    AsyncChannel(std::vector<std::string> names, Callback callback);
     ~AsyncChannel();
 
     void stop();
@@ -26,11 +27,6 @@ public:
     AsyncChannel& operator=(const AsyncChannel&) = delete;
     AsyncChannel(AsyncChannel&&) = delete;
     AsyncChannel& operator=(AsyncChannel&&) = delete;
-
-protected:
-    // For errors when running asynchronously, in AsyncChannelOf's too.
-    // NOLINTNEXTLINE(*-non-private-member-variables-in-classes)
-    Logger m_logger;
 
 private:
     std::thread m_thread;
