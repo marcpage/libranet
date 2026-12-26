@@ -25,6 +25,7 @@ target_link_libraries(libranet_node
         libranet::stats
         libranet::storage
         libranet::types
+        libranet::web
     PRIVATE
         yaml-cpp::yaml-cpp
 )
