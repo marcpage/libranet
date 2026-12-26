@@ -4,7 +4,6 @@
 #include <chrono>
 #include <cstddef>
 #include <exception>
-#include <future>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -16,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "Parallel.hpp"
 #include "PeerSession.hpp"
 #include "Runs.hpp"
 #include "http/Request.hpp"
@@ -37,7 +37,6 @@ using peer::PeerSession;
 using protocol::SearchResults;
 using protocol::SeekList;
 using std::exception;
-using std::future;
 using std::invalid_argument;
 using std::map;
 using std::nullopt;
@@ -210,23 +209,9 @@ void SeekFulfiller::fulfill(PeerSession& session, const SeekList& seek) {
 }
 
 size_t SeekFulfiller::refresh(const Sessions& sessions) {
-    const auto due = _due(sessions);
-    vector<future<bool>> reads;
-    size_t read = 0;
-
-    reads.reserve(due.size());
-    std::transform(due.begin(), due.end(), std::back_inserter(reads),
-                   [this](const shared_ptr<PeerSession>& session) {
-        return std::async(std::launch::async, [this, session] { return _refresh(*session); });
+    return sum_in_parallel(_due(sessions), [this](const shared_ptr<PeerSession>& session) {
+        return _refresh(*session);
     });
-
-    for (auto& reading : reads) {
-        if (reading.get()) {
-            ++read;
-        }
-    }
-
-    return read;
 }
 
 size_t SeekFulfiller::pipeline_depth() const noexcept {

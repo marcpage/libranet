@@ -1,10 +1,7 @@
 #include "Pusher.hpp"
 
-#include <algorithm>
 #include <cstddef>
 #include <exception>
-#include <future>
-#include <iterator>
 #include <map>
 #include <optional>
 #include <stdexcept>
@@ -12,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "Parallel.hpp"
 #include "PeerSession.hpp"
 #include "Runs.hpp"
 #include "http/Request.hpp"
@@ -35,7 +33,6 @@ using peer::PeerSession;
 using peer::Pusher;
 using peer::runs_of;
 using std::exception;
-using std::future;
 using std::invalid_argument;
 using std::map;
 using std::nullopt;
@@ -267,22 +264,9 @@ Pusher::Pusher(IDataSource::Ptr store, Peers peers, size_t run_length)
                 log_error) {}
 
 size_t Pusher::push(const Stored& stored) const {
-    const auto bound = bound_for(stored, m_peers());
-    vector<future<size_t>> pushes;
-    size_t taken = 0;
-
-    std::transform(bound.begin(), bound.end(), std::back_inserter(pushes),
-                   [this](const auto& entry) {
-        return std::async(std::launch::async, [this, to_peer = entry.second] {
-            return put_all(to_peer, *m_store, m_run_length);
-        });
+    return sum_in_parallel(bound_for(stored, m_peers()), [this](const auto& to_peer) {
+        return put_all(to_peer.second, *m_store, m_run_length);
     });
-
-    for (auto& pushed : pushes) {
-        taken += pushed.get();
-    }
-
-    return taken;
 }
 
 } // namespace peer
