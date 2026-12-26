@@ -2,6 +2,7 @@ add_library(libranet_web STATIC
     BundlePaths.cpp
     RefererPage.cpp
     Server.cpp
+    ServerThread.cpp
     SiteChecks.cpp
 )
 add_library(libranet::web ALIAS libranet_web)
@@ -24,6 +25,7 @@ if(BUILD_TESTING)
         tests/TestConnectionInfo.cpp
         tests/TestRefererPage.cpp
         tests/TestServer.cpp
+        tests/TestServerThread.cpp
         tests/TestSiteChecks.cpp
     )
     target_link_libraries(web_tests PRIVATE libranet::web GTest::gtest_main)
