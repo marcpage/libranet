@@ -21,6 +21,7 @@ if(BUILD_TESTING)
     add_executable(crypto_tests
         tests/TestBase64.cpp
         tests/TestCFObject.cpp
+        tests/TestDerReader.cpp
         tests/TestIEncryptKey.cpp
         tests/TestIHasher.cpp
         tests/TestIMultiKey.cpp
@@ -37,5 +38,6 @@ if(BUILD_TESTING)
 endif()
 
 if(LIBRANET_FUZZERS)
+    libranet_add_fuzzer(der_reader_fuzzer fuzz/FuzzDerReader.cpp libranet::crypto)
     libranet_add_fuzzer(rsa_der_fuzzer fuzz/FuzzRsaDer.cpp libranet::crypto)
 endif()
