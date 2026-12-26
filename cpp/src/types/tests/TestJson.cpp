@@ -484,6 +484,49 @@ TEST(JsonTest, AtFindsMembers) {
     EXPECT_THROW((void)const_value.at("b").at("a"), std::domain_error);
 }
 
+TEST(JsonTest, FindGivesTheMemberOrNull) {
+    const Json value = {{"a", 1}, {"b", nullptr}};
+    const auto* const found = value.find("a");
+    const auto* const null_member = value.find("b");
+
+    ASSERT_NE(found, nullptr);
+    EXPECT_EQ(found, &value.at("a"));
+    // A member that is null is still there.
+    ASSERT_NE(null_member, nullptr);
+    EXPECT_TRUE(null_member->is_null());
+    EXPECT_EQ(value.find("c"), nullptr);
+}
+
+TEST(JsonTest, FindGivesNullForWhatIsNotAnObject) {
+    for (const char* text : {"null", "true", "1", "1.5", R"("a")", R"(["a"])"}) {
+        const auto value = Json::parse(text);
+
+        EXPECT_EQ(value.find("a"), nullptr) << text;
+    }
+}
+
+TEST(JsonTest, TryParseGivesTheValueOrNothing) {
+    EXPECT_EQ(Json::try_parse(R"({"a":[1]})"), Json::parse(R"({"a":[1]})"));
+    // The text of null is a value, not nothing.
+    EXPECT_EQ(Json::try_parse("null"), Json(nullptr));
+
+    for (const char* text : {"", "nul", "[1,", "1 2", "1e999"}) {
+        EXPECT_FALSE(Json::try_parse(text).has_value()) << text;
+    }
+}
+
+TEST(JsonTest, IntegerNamesWhatItNeeds) {
+    std::string message;
+
+    try {
+        (void)Json("seven").integer();
+    } catch (const std::domain_error& error) {
+        message = error.what();
+    }
+
+    EXPECT_EQ(message, "Json: value is not an integer");
+}
+
 TEST(JsonTest, PrettyPrinted) {
     const Json value = {{"a", {1, 2}}, {"b", {{"c", true}}}, {"d", Json::Array()}};
 
