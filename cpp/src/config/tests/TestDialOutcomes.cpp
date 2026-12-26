@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "config/DialOutcomes.hpp"
+#include "config/tests/Fixtures.hpp"
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
 #include "msg/Channel.hpp"
@@ -21,6 +22,7 @@
 #include "storage/Identifier.hpp"
 
 using config::DialOutcomes;
+using fixtures::python_limits;
 using logger::ILogOutput;
 using logger::Logger;
 using msg::Channel;
@@ -59,11 +61,6 @@ constexpr Milliseconds brief_report = 5ms;
 // Timeouts a dial is over well within here.
 PeerConnection::Limits brief() {
     return {1ms, 2ms, {}};
-}
-
-// The Python node's, as peer::Connections is given them by default.
-PeerConnection::Limits python_limits() {
-    return {};
 }
 
 // A node reached, as a dial's outcome names it.

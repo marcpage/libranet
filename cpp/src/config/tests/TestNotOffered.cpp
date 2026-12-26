@@ -7,8 +7,8 @@
 #include <vector>
 
 #include "config/NotOffered.hpp"
+#include "config/tests/Fixtures.hpp"
 #include "http/Problem.hpp"
-#include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
 #include "net/Address.hpp"
@@ -16,8 +16,8 @@
 #include "web/ConnectionInfo.hpp"
 
 using config::NotOffered;
+using fixtures::request_of;
 using http::Problem;
-using http::Request;
 using http::Response;
 using net::Address;
 using std::string;
@@ -47,14 +47,6 @@ constexpr Feature backups{"/config/api/backups", "backups", true};
 
 ConnectionInfo connection() {
     return {Address(loopback, client_port), Address(loopback, config_port)};
-}
-
-Request request_of(string method, string uri) {
-    Request request;
-
-    request.set_method(std::move(method));
-    request.set_uri(std::move(uri));
-    return request;
 }
 
 // What the handler for feature answers to a request of method for uri.

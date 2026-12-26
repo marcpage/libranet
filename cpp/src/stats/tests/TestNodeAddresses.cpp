@@ -12,13 +12,15 @@
 #include "db/Database.hpp"
 #include "protocol/NodeList.hpp"
 #include "stats/NodeAddresses.hpp"
+#include "stats/tests/Fixtures.hpp"
 #include "storage/Identifier.hpp"
 
 using db::Database;
 using db::SqliteError;
+using fixtures::node;
+using fixtures::own_id;
 using protocol::NodeList;
 using stats::NodeAddresses;
-using storage::Identifier;
 using namespace std::chrono_literals;
 
 namespace {
@@ -47,16 +49,6 @@ constexpr std::string_view second = "http://203.0.113.2:4300";
 constexpr std::string_view third = "http://203.0.113.3:4300";
 constexpr std::string_view fourth = "http://203.0.113.4:4300";
 constexpr std::string_view own_endpoint = "http://198.51.100.7:4300";
-
-// The id of a node whose hash is digit, over and over.
-Identifier node(char digit) {
-    return {"sha256", std::string(Identifier::longest_hash_digits(), digit)};
-}
-
-// This node's own id.
-Identifier own_id() {
-    return node('0');
-}
 
 // A list naming the node of digit at endpoint.
 NodeList list_of(std::string_view endpoint, char digit) {
