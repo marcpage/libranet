@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Fixtures.hpp"
+#include "io/tests/Fixtures.hpp"
 #include "logger/Logger.hpp"
 #include "storage/DataDir.hpp"
 #include "storage/HashPrefix.hpp"
@@ -22,6 +23,7 @@
 using fixtures::hello;
 using fixtures::hello_hash;
 using fixtures::KeepingOutput;
+using fixtures::names_in;
 using fixtures::ScratchDirectory;
 using fixtures::write_file;
 using logger::Logger;
@@ -61,19 +63,6 @@ std::vector<std::string> hashes_of(const DataDir::Identifiers& identifiers) {
                    [](const Identifier& identifier) { return identifier.hash(); });
     std::sort(hashes.begin(), hashes.end());
     return hashes;
-}
-
-// The names of what is in directory, in order.
-std::vector<std::string> names_in(const std::filesystem::path& directory) {
-    std::vector<std::string> names;
-
-    std::transform(std::filesystem::directory_iterator(directory),
-                   std::filesystem::directory_iterator(), std::back_inserter(names),
-                   [](const std::filesystem::directory_entry& entry) {
-        return entry.path().filename().string();
-    });
-    std::sort(names.begin(), names.end());
-    return names;
 }
 
 // The lines logged at Warning, or more severe, while run runs.

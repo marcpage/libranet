@@ -10,11 +10,11 @@
 #include <vector>
 
 #include "api/SearchHandler.hpp"
+#include "api/tests/Fixtures.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "msg/Channel.hpp"
 #include "msg/Message.hpp"
-#include "net/Address.hpp"
 #include "stats/Recorder.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
@@ -27,10 +27,13 @@
 #include "web/ConnectionInfo.hpp"
 
 using api::SearchHandler;
+using fixtures::answer;
+using fixtures::problem_type;
+using fixtures::request_of;
+using fixtures::status_of;
+using fixtures::unsigned_connection;
 using http::Request;
-using http::Response;
 using msg::Channel;
-using net::Address;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::SearchAnswered;
@@ -59,16 +62,6 @@ constexpr std::string_view hello_hash =
 // the SHA-256 of "abc" (FIPS 180-2 B.1).
 constexpr std::string_view node_hash =
     "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-
-// Where a connection came from: an address set aside for documentation
-// (RFC 5737), and a port the system might pick for a client.
-constexpr std::string_view remote_host = "192.0.2.1";
-constexpr Address::Port remote_port = 50'000;
-
-// The address of this machine the connection reached: another set aside for
-// documentation, and the port a node might listen on.
-constexpr std::string_view local_host = "198.51.100.1";
-constexpr Address::Port local_port = 8'080;
 
 // The leading bits a match must share with what is searched for, as
 // storage.search_min_bits is by default, and how long an answer is kept.
@@ -103,16 +96,6 @@ SearchHandler empty_handler() {
     return SearchHandler(answers_of({}));
 }
 
-// A request of method for uri, with body.
-Request request_of(std::string method, std::string uri, std::string body = "") {
-    Request request;
-
-    request.set_method(std::move(method));
-    request.set_uri(std::move(uri));
-    request.set_body(std::move(body));
-    return request;
-}
-
 Request get(std::string uri) {
     return request_of("GET", std::move(uri));
 }
@@ -129,41 +112,12 @@ Request post(std::string uri, std::string body) {
     return request_of("POST", std::move(uri), std::move(body));
 }
 
-// A connection that carries no node's signature.
-ConnectionInfo anonymous() {
-    return ConnectionInfo(Address(remote_host, remote_port), Address(local_host, local_port));
-}
-
 // A connection that carries the signature of the node node_id() names.
 ConnectionInfo from_node() {
-    auto connection = anonymous();
+    auto connection = unsigned_connection();
 
     connection.set_node(node_id());
     return connection;
-}
-
-// What handler answers request with, on connection.
-Response answer(const SearchHandler& handler, const Request& request,
-                const ConnectionInfo& connection) {
-    Response response;
-
-    handler(request, response, connection);
-    return response;
-}
-
-// What handler answers request with, on a connection that carries no
-// node's signature.
-Response answer(const SearchHandler& handler, const Request& request) {
-    return answer(handler, request, anonymous());
-}
-
-int status_of(const SearchHandler& handler, const Request& request) {
-    return answer(handler, request).status_code();
-}
-
-// The type of the problem a response describes.
-std::string problem_type(const Response& response) {
-    return Json::parse(response.body()).at("type").string();
 }
 
 // The body of a search's answer naming identifiers.

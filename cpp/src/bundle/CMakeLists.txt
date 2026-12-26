@@ -17,6 +17,7 @@ target_link_libraries(libranet_bundle
         libranet::io
         libranet::storage
     PRIVATE
+        libranet::http
         libranet::msg
         libranet::types
         libranet::unicode

@@ -142,7 +142,6 @@ private:
         bool _skip_digits() noexcept;
         std::uint32_t _parse_hex4();
         std::uint32_t _parse_code_point();
-        static void _append_utf8(std::uint32_t code_point, std::string& text);
 
         Json _parse_value();
         Json _parse_null();
@@ -173,7 +172,6 @@ private:
                            int indent, int current_indent);
     static void _escape_string(const std::string& text, std::ostringstream& out_stream);
     static void _write_real(double value, std::ostringstream& out_stream);
-    static std::uint32_t _next_code_point(std::string_view text, std::size_t& cursor);
     static void _append_escape(std::uint32_t code_unit, std::string& text);
 };
 
@@ -678,7 +676,7 @@ inline std::string Json::dump_ascii(int indent) const {
     std::size_t cursor = 0;
 
     while (cursor < text.size()) {
-        const std::uint32_t code_point = _next_code_point(text, cursor);
+        const std::uint32_t code_point = Converter::next_code_point(text, cursor);
 
         if (code_point < first_escaped) {
             ascii += static_cast<char>(code_point);
@@ -694,39 +692,6 @@ inline std::string Json::dump_ascii(int indent) const {
     }
 
     return ascii;
-}
-
-// The character at cursor in text, which must be UTF-8. Moves cursor past it.
-inline std::uint32_t Json::_next_code_point(std::string_view text, std::size_t& cursor) {
-    constexpr std::uint32_t two_byte_lead = 0xC0;
-    constexpr std::uint32_t three_byte_lead = 0xE0;
-    constexpr std::uint32_t four_byte_lead = 0xF0;
-    constexpr std::uint32_t continuation_mask = 0x3F;
-    constexpr unsigned int continuation_bits = 6;
-
-    const std::uint32_t lead = static_cast<unsigned char>(text.at(cursor++));
-
-    if (lead < two_byte_lead) {
-        return lead;
-    }
-
-    unsigned int continuations = 1;
-
-    if (lead >= four_byte_lead) {
-        continuations = 3;
-    } else if (lead >= three_byte_lead) {
-        continuations = 2;
-    }
-
-    // Each byte more that a character takes leaves its first byte one bit less.
-    std::uint32_t code_point = lead & (continuation_mask >> continuations);
-
-    for (unsigned int index = 0; index < continuations; ++index) {
-        const std::uint32_t continuation = static_cast<unsigned char>(text.at(cursor++));
-        code_point = (code_point << continuation_bits) | (continuation & continuation_mask);
-    }
-
-    return code_point;
 }
 
 // Appends code_unit, of UTF-16, to text as a \u escape.
@@ -954,7 +919,7 @@ inline std::string Json::Parser::_parse_raw_string() {
                 case 'n': result += '\n'; break;
                 case 'r': result += '\r'; break;
                 case 't': result += '\t'; break;
-                case 'u': _append_utf8(_parse_code_point(), result); break;
+                case 'u': result += Converter::utf8_of(_parse_code_point()); break;
                 default:
                     result += escape;
                     break;
@@ -1013,40 +978,6 @@ inline std::uint32_t Json::Parser::_parse_code_point() {
 
     return surrogate_pair_base + ((first - high_surrogate_first) << surrogate_bits)
            + (second - low_surrogate_first);
-}
-
-// Appends code_point to text, in UTF-8.
-inline void Json::Parser::_append_utf8(std::uint32_t code_point, std::string& text) {
-    constexpr std::uint32_t one_byte_end = 0x80;
-    constexpr std::uint32_t two_byte_end = 0x800;
-    constexpr std::uint32_t three_byte_end = 0x10000;
-    constexpr std::uint32_t two_byte_lead = 0xC0;
-    constexpr std::uint32_t three_byte_lead = 0xE0;
-    constexpr std::uint32_t four_byte_lead = 0xF0;
-    constexpr std::uint32_t continuation_lead = 0x80;
-    constexpr std::uint32_t continuation_mask = 0x3F;
-    constexpr unsigned int continuation_bits = 6;
-
-    const auto byte = [&text](std::uint32_t value) { text += static_cast<char>(value); };
-    const auto continuation = [&byte, code_point](unsigned int shift) {
-        byte(continuation_lead | ((code_point >> shift) & continuation_mask));
-    };
-
-    if (code_point < one_byte_end) {
-        byte(code_point);
-    } else if (code_point < two_byte_end) {
-        byte(two_byte_lead | (code_point >> continuation_bits));
-        continuation(0);
-    } else if (code_point < three_byte_end) {
-        byte(three_byte_lead | (code_point >> (2 * continuation_bits)));
-        continuation(continuation_bits);
-        continuation(0);
-    } else {
-        byte(four_byte_lead | (code_point >> (3 * continuation_bits)));
-        continuation(2 * continuation_bits);
-        continuation(continuation_bits);
-        continuation(0);
-    }
 }
 
 inline Json Json::Parser::_parse_string_value() {

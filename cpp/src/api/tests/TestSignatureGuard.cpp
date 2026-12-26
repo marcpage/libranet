@@ -6,10 +6,10 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "api/SignatureGuard.hpp"
+#include "api/tests/Fixtures.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
@@ -22,10 +22,11 @@
 #include "storage/Identifier.hpp"
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
-#include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
 
 using api::SignatureGuard;
+using fixtures::problem_type;
+using fixtures::request_of;
 using http::Request;
 using http::Response;
 using identity::KnownKeys;
@@ -35,7 +36,6 @@ using identity::NodeIdentity;
 using logger::Logger;
 using net::Address;
 using types::Converter;
-using types::Json;
 using web::ConnectionInfo;
 
 namespace {
@@ -46,7 +46,7 @@ using Statuses = std::vector<int>;
 
 // The path of content, and what the handler answers each request it serves
 // with, and that answer's Content-Digest.
-constexpr std::string_view hello_path =
+constexpr auto hello_path =
     "/data/sha256/2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 constexpr std::string_view served = "served";
 constexpr std::string_view served_digest = "sha-256=:j+iL8BW1Oze1+oTccmzZOqzKl/YBGFvhH1+3T6PXeAI=:";
@@ -68,16 +68,6 @@ constexpr Address::Port local_port = 8'080;
 
 ConnectionInfo new_connection() {
     return ConnectionInfo(Address(remote_host, remote_port), Address(local_host, local_port));
-}
-
-Request request_of(std::string method, std::string_view uri = hello_path,
-                   std::string_view body = "") {
-    Request request;
-
-    request.set_method(std::move(method));
-    request.set_uri(std::string(uri));
-    request.set_body(std::string(body));
-    return request;
 }
 
 // request, signed by peer.
@@ -103,8 +93,9 @@ Statuses statuses(const Handler& guarded, const std::vector<const NodeIdentity*>
 
     std::for_each(peers.begin(), peers.end(),
                   [&found, &guarded, &connection](const NodeIdentity* peer) {
-        found.push_back(answer(guarded, signed_by(*peer, request_of("GET")), connection)
-                            .status_code());
+        const auto request = signed_by(*peer, request_of("GET", hello_path));
+
+        found.push_back(answer(guarded, request, connection).status_code());
     });
     return found;
 }
@@ -114,11 +105,6 @@ std::string node_of(const ConnectionInfo& connection) {
     const auto& node = connection.node();
 
     return node ? node->to_string() : "";
-}
-
-// The type of the problem a response describes.
-std::string problem_type(const Response& response) {
-    return Json::parse(response.body()).at("type").string();
 }
 
 // What is logged, at Debug and above, as guarded answers request, a line after
@@ -204,14 +190,14 @@ TEST_F(SignatureGuardTest, UnsignedReadsAreServed) {
     const auto guard = new_guard();
     const auto guarded = guard->in_front_of(handler());
     auto connection = new_connection();
-    const auto response = answer(guarded, request_of("GET"), connection);
+    const auto response = answer(guarded, request_of("GET", hello_path), connection);
 
     EXPECT_EQ(response.status_code(), 200);
     EXPECT_EQ(response.body(), served);
     EXPECT_FALSE(connection.node().has_value());
     EXPECT_FALSE(connection.is_closing());
-    EXPECT_EQ(answer(guarded, request_of("HEAD"), connection).status_code(), 200);
-    EXPECT_EQ(answer(guarded, request_of("DELETE"), connection).status_code(), 200);
+    EXPECT_EQ(answer(guarded, request_of("HEAD", hello_path), connection).status_code(), 200);
+    EXPECT_EQ(answer(guarded, request_of("DELETE", hello_path), connection).status_code(), 200);
     EXPECT_EQ(served_count(), 3U);
 }
 
@@ -236,7 +222,7 @@ TEST_F(SignatureGuardTest, EachAnswerIsSigned) {
     const auto guard = new_guard();
     const auto guarded = guard->in_front_of(handler());
     auto connection = new_connection();
-    const auto response = answer(guarded, request_of("GET"), connection);
+    const auto response = answer(guarded, request_of("GET", hello_path), connection);
 
     EXPECT_EQ(response.headers().get("Content-Digest"), served_digest);
     EXPECT_TRUE(is_signed_by_node(response));
@@ -246,7 +232,7 @@ TEST_F(SignatureGuardTest, AnswerToHeadIsSignedWithoutItsBody) {
     const auto guard = new_guard();
     const auto guarded = guard->in_front_of(handler());
     auto connection = new_connection();
-    auto response = answer(guarded, request_of("HEAD"), connection);
+    auto response = answer(guarded, request_of("HEAD", hello_path), connection);
 
     EXPECT_EQ(response.status_code(), 200);
     // The body stays, for the server to give its length, and is not sent.
@@ -288,7 +274,8 @@ TEST_F(SignatureGuardTest, SignerWithoutKeyIsTrustedForAFewRequests) {
     EXPECT_FALSE(connection.node().has_value());
     EXPECT_FALSE(connection.is_closing());
 
-    const auto refused = answer(guarded, signed_by(peer, request_of("GET")), connection);
+    const auto refused =
+        answer(guarded, signed_by(peer, request_of("GET", hello_path)), connection);
 
     EXPECT_EQ(refused.status_code(), 401);
     EXPECT_EQ(problem_type(refused), invalid_signature);
@@ -353,7 +340,7 @@ TEST_F(SignatureGuardTest, SignatureThatFailsClosesTheConnection) {
     const auto guarded = guard->in_front_of(handler());
     const auto peer = new_peer("peer");
     auto connection = new_connection();
-    auto request = signed_by(peer, request_of("GET"));
+    auto request = signed_by(peer, request_of("GET", hello_path));
 
     obtain_key(peer);
     request.set_uri("/data/seek");
@@ -375,7 +362,7 @@ TEST_F(SignatureGuardTest, KeyInARefusedTargetIsNotLogged) {
     const auto peer = new_peer("peer");
     const auto bundle = std::string(hello_path) + "/AES256-CBC/";
     const std::string key(64, 'b');
-    auto request = signed_by(peer, request_of("GET"));
+    auto request = signed_by(peer, request_of("GET", hello_path));
 
     obtain_key(peer);
     request.set_uri(bundle + key + "/film.mp4");
@@ -409,7 +396,7 @@ TEST_F(SignatureGuardTest, HalfASignatureClosesTheConnection) {
     const auto guarded = guard->in_front_of(handler());
     const auto peer = new_peer("peer");
     auto connection = new_connection();
-    auto request = signed_by(peer, request_of("GET"));
+    auto request = signed_by(peer, request_of("GET", hello_path));
 
     obtain_key(peer);
     request.headers().remove("Signature-Input");
@@ -430,7 +417,8 @@ TEST_F(SignatureGuardTest, WhatTheHandlerThrowsIsThrownOn) {
     });
     auto connection = new_connection();
 
-    EXPECT_THROW((void)answer(guarded, request_of("GET"), connection), std::runtime_error);
+    EXPECT_THROW((void)answer(guarded, request_of("GET", hello_path), connection),
+                 std::runtime_error);
 }
 
 TEST_F(SignatureGuardTest, RefusesWhatItCannotWorkWith) {

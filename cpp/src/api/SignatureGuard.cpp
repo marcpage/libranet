@@ -77,21 +77,6 @@ size_t checked_signers(size_t tracked_signers) {
     return tracked_signers;
 }
 
-// Signs response with signer as it is sent: an answer to a HEAD goes
-// without its body, so its signature covers none.
-void sign_answer(const MessageSigner& signer, const Request& request, Response& response) {
-    if ("HEAD" != request.method()) {
-        signer.sign(response);
-        return;
-    }
-
-    auto body = string(response.body());
-
-    response.set_body("");
-    signer.sign(response);
-    response.set_body(std::move(body));
-}
-
 } // namespace
 
 namespace api {
@@ -117,7 +102,7 @@ void SignatureGuard::_serve(const Handler& handler, const Request& request, Resp
         handler(request, response, connection);
     }
 
-    sign_answer(m_signer, request, response);
+    m_signer.sign_answer(request, response);
 }
 
 // Whether request is to be served; when not, it has been answered.

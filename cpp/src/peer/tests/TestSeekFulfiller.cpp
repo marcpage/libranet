@@ -7,7 +7,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -29,6 +28,7 @@
 #include "peer/PeerConnection.hpp"
 #include "peer/PeerSession.hpp"
 #include "peer/SeekFulfiller.hpp"
+#include "peer/tests/Fixtures.hpp"
 #include "protocol/SearchResults.hpp"
 #include "protocol/SeekList.hpp"
 #include "storage/HashPrefix.hpp"
@@ -37,6 +37,8 @@
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
+using fixtures::parsed;
+using fixtures::read_request;
 using http::Request;
 using http::Response;
 using identity::KnownKeys;
@@ -64,9 +66,6 @@ namespace {
 // a test fails rather than waits forever when it does not come.
 constexpr auto patience = std::chrono::seconds(10);
 
-// The header that gives a body's length, as a line of a message's head.
-constexpr std::string_view length_line = "Content-Length: ";
-
 // How large a list or an answer the tests read may be once decompressed.
 constexpr std::size_t decompressed_limit = 4'194'304;
 
@@ -76,33 +75,6 @@ constexpr std::size_t decompressed_limit = 4'194'304;
 constexpr auto searched = "abcdef";
 constexpr auto matching_digits = "abcdef";
 constexpr auto other_digits = "123456";
-
-// The next request on socket, as sent: its line and headers, each ended with
-// a CRLF, and its body, as long as its Content-Length gives. Nothing once
-// the connection has closed.
-std::optional<Request> read_request(ISocket& socket) {
-    std::string text;
-    std::string line;
-    std::size_t length = 0;
-
-    while (socket.read_line(line) && !line.empty()) {
-        text += line + "\r\n";
-
-        if (0 == line.rfind(length_line, 0)) {
-            length = std::stoul(line.substr(length_line.size()));
-        }
-    }
-
-    if (text.empty()) {
-        return std::nullopt;
-    }
-
-    std::istringstream sent(text + "\r\n" + Converter::text_of(socket.read_exact(length)));
-    Request request;
-
-    sent >> request;
-    return request;
-}
 
 // An answer of status with the body, and its length.
 Response answer(Status status, std::string body = "") {
@@ -191,8 +163,8 @@ StandInNode::StandInNode(std::optional<MessageSigner> signer)
 
             connection->set_receive_timeout(patience);
 
-            while (auto request = read_request(*connection)) {
-                connection->send_all(_answer_to(std::move(*request)).to_string());
+            while (const auto text = read_request(*connection)) {
+                connection->send_all(_answer_to(parsed(*text)).to_string());
             }
             // This node may end the connection while answers are on their
             // way, as a session does once one fails its check.

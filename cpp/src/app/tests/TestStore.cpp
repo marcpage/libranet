@@ -2,9 +2,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
-#include <fstream>
 #include <future>
-#include <ios>
 #include <optional>
 #include <random>
 #include <stdexcept>
@@ -14,12 +12,13 @@
 #include <vector>
 
 #include "app/Store.hpp"
-#include "io/FileReader.hpp"
+#include "io/tests/Fixtures.hpp"
 #include "types/Constants.hpp"
 #include "types/Json.hpp"
 
 using app::Store;
-using io::FileReader;
+using fixtures::read_file;
+using fixtures::write_file;
 using std::invalid_argument;
 using std::runtime_error;
 using std::string;
@@ -39,20 +38,6 @@ constexpr auto root_file = "8a5edab282632443219e051e4ade2d1d5bbc671c781051bf1437
 // Of {"a":"x","b":[1,2]}, hashed the same way.
 constexpr auto object_etag =
     "\"sha256-721ef82f2d6c0997bffb7a8ab3f40f8fb45b0b52ce2af3afa6b0f05efbdc317f\"";
-
-// What the file at file_path holds.
-string read_file(const path& file_path) {
-    return FileReader(file_path).read_all();
-}
-
-// The file at file_path, with text in it, and the directory it is in.
-void write_file(const path& file_path, string_view text) {
-    std::filesystem::create_directories(file_path.parent_path());
-
-    std::ofstream file(file_path, std::ios::binary | std::ios::trunc);
-
-    file << text;
-}
 
 // Arrays, each in the one before, depth of them.
 Json nested(std::size_t depth) {

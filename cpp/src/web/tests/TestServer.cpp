@@ -24,12 +24,14 @@
 #include "logger/Logger.hpp"
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
+#include "net/tests/Fixtures.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "web/ConnectionInfo.hpp"
 #include "web/Server.hpp"
 
+using fixtures::connect_when_listening;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
@@ -48,13 +50,6 @@ namespace {
 
 // The connections the system queues until the server takes them.
 constexpr auto backlog = 8;
-
-// How long to wait, at most, for the server to listen, and how long between
-// tries. The server binds when it is made, but listens only once its thread
-// has started it. Until then, Linux refuses a connection to it, and macOS
-// holds one until it listens.
-constexpr auto listen_timeout = std::chrono::seconds(30);
-constexpr auto retry_interval = std::chrono::milliseconds(5);
 
 // How long to wait, at most, for the server to send what a test reads, so
 // that a test fails rather than waits forever when it sends nothing.
@@ -99,26 +94,6 @@ constexpr std::string_view too_large_past_4 =
 // the SHA-256 of nothing.
 constexpr std::string_view node_id =
     "sha256/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-
-// A connection to address, once the server there is listening.
-ISocket::Ptr connect_when_listening(const Address& address) {
-    const auto deadline = std::chrono::steady_clock::now() + listen_timeout;
-
-    while (true) {
-        try {
-            auto connection = ISocket::connect(address);
-
-            connection->set_receive_timeout(answer_timeout);
-            return connection;
-        } catch (const std::system_error&) {
-            if (std::chrono::steady_clock::now() >= deadline) {
-                throw;
-            }
-        }
-
-        std::this_thread::sleep_for(retry_interval);
-    }
-}
 
 // All the server sends on connection, until it closes it.
 std::string read_all(ISocket& connection) {

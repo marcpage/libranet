@@ -17,6 +17,7 @@ if(BUILD_TESTING)
         tests/TestResponse.cpp
         tests/TestResponseCode.cpp
         tests/TestStructuredField.cpp
+        tests/TestTokens.cpp
         tests/TestUrl.cpp
     )
     target_link_libraries(http_tests PRIVATE libranet::http GTest::gtest_main)

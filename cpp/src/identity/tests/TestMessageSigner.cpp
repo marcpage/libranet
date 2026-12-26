@@ -15,6 +15,7 @@
 #include "identity/MessageSigner.hpp"
 #include "identity/NodeIdentity.hpp"
 #include "identity/SignatureBase.hpp"
+#include "io/tests/Fixtures.hpp"
 #include "storage/tests/Fixtures.hpp"
 
 using crypto::ISignKey;
@@ -211,6 +212,51 @@ TEST_F(MessageSignerTest, PythonAnswerWithoutBody) {
     python_signer(identity).sign(response);
 
     EXPECT_EQ(response.headers().size(), 2U);
+    EXPECT_FALSE(response.headers().has("Content-Digest"));
+    EXPECT_EQ(field(response.headers(), "Signature-Input"),
+              "libranet=(\"@status\");created=1757080000"
+              ";keyid=\"sha256/22ce02aa18eb1ee5f39482d0f57a6ba56f4d549f81db547f3bea2863207c8a01\"");
+    EXPECT_EQ(field(response.headers(), "Signature"),
+              "libranet=:yB156y/jTYmkK1iUwn2nHvX2DkLZ8lpURdVvLIV0kaBEXbgCTzE1UKywkJeZBs77BI1A"
+              "2MXzMtqCIYE7MNfwDQ==:");
+}
+
+// The answer to a GET is sent with its body, and signed as the Python node
+// signs one.
+TEST_F(MessageSignerTest, AnswerToGetIsSignedWithItsBody) {
+    const auto identity = rfc_identity();
+    Request request;
+    Response response;
+
+    request.set_method("GET");
+    request.set_uri(string(hello_path));
+    response.set_status_code(http::ResponseCode::Status::Ok);
+    response.set_body("hello");
+    python_signer(identity).sign_answer(request, response);
+
+    EXPECT_EQ(response.body(), "hello");
+    EXPECT_EQ(field(response.headers(), "Content-Digest"),
+              "sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:");
+    EXPECT_EQ(field(response.headers(), "Signature"),
+              "libranet=:1pVYtim0VmBNeA/zYV1Fm3yxuXm0YuiYZx/CRFfcI3x2vJNBeLqohetYGcwRkXnkCPkm"
+              "fuzmoc0WBR7wynbBCw==:");
+}
+
+// The answer to a HEAD is sent without its body, and signed as the Python
+// node signs one that has none. The body stays, for the server to give its
+// length.
+TEST_F(MessageSignerTest, AnswerToHeadIsSignedWithoutItsBody) {
+    const auto identity = rfc_identity();
+    Request request;
+    Response response;
+
+    request.set_method("HEAD");
+    request.set_uri(string(hello_path));
+    response.set_status_code(http::ResponseCode::Status::NotFound);
+    response.set_body("hello");
+    python_signer(identity).sign_answer(request, response);
+
+    EXPECT_EQ(response.body(), "hello");
     EXPECT_FALSE(response.headers().has("Content-Digest"));
     EXPECT_EQ(field(response.headers(), "Signature-Input"),
               "libranet=(\"@status\");created=1757080000"

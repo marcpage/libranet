@@ -6,9 +6,11 @@
 #include <string>
 #include <string_view>
 
+#include "Tokens.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
+using http::Tokens;
 using std::array;
 using std::find_if;
 using std::optional;
@@ -249,6 +251,53 @@ string_view extension_of(string_view path) {
     return name.substr(last_dot);
 }
 
+// Moves text past expected, if it starts with it.
+bool skip(string_view& text, char expected) {
+    if (text.empty() || text.front() != expected) {
+        return false;
+    }
+
+    text.remove_prefix(1);
+    return true;
+}
+
+// Moves text past the characters it starts with that are among characters.
+// Whether there were any comes back.
+bool skip_all(string_view& text, string_view characters) {
+    const auto count = std::min(text.find_first_not_of(characters), text.size());
+
+    text.remove_prefix(count);
+    return count > 0;
+}
+
+// Moves text past the quoted string it starts with (RFC 9110 §5.6.4), of
+// printable ASCII only. Whether it starts with one comes back.
+bool skip_quoted_string(string_view& text) {
+    if (!skip(text, '"')) {
+        return false;
+    }
+
+    while (!skip(text, '"')) {
+        // What follows a backslash is taken as it is, even a quote.
+        (void)skip(text, '\\');
+
+        if (text.empty() || text.front() < ' ' || text.front() > '~') {
+            return false;
+        }
+
+        text.remove_prefix(1);
+    }
+
+    return true;
+}
+
+// Moves text past the parameter it starts with, "name=value". Whether it
+// starts with one comes back.
+bool skip_parameter(string_view& text) {
+    return skip_all(text, Tokens::characters) && skip(text, '=')
+           && (skip_all(text, Tokens::characters) || skip_quoted_string(text));
+}
+
 } // namespace
 
 namespace http {
@@ -269,6 +318,32 @@ string MediaTypes::for_file(string_view path, const optional<string>& bundle_con
     }
 
     return string(known->media_type);
+}
+
+bool MediaTypes::is_media_type(string_view text) {
+    if (!skip_all(text, Tokens::characters) || !skip(text, '/')
+        || !skip_all(text, Tokens::characters)) {
+        return false;
+    }
+
+    while (!text.empty()) {
+        (void)skip_all(text, " ");
+
+        if (!skip(text, ';')) {
+            return false;
+        }
+
+        (void)skip_all(text, " ");
+
+        // RFC 9110 §5.6.6 lets a parameter be left out after its ";".
+        const auto left_out = text.empty() || ';' == text.front();
+
+        if (!left_out && !skip_parameter(text)) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 } // namespace http

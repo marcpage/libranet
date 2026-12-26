@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "api/NodesHandler.hpp"
+#include "api/tests/Fixtures.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "msg/Channel.hpp"
@@ -22,10 +23,11 @@
 #include "storage/Zlib.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
-#include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
 
 using api::NodesHandler;
+using fixtures::problem_type;
+using fixtures::request_of;
 using http::Request;
 using http::Response;
 using msg::Channel;
@@ -36,7 +38,6 @@ using stats::Recorder;
 using storage::Identifier;
 using storage::Zlib;
 using types::Converter;
-using types::Json;
 using web::ConnectionInfo;
 using namespace std::chrono_literals;
 
@@ -113,16 +114,6 @@ NodesHandler own_handler() {
     return {own_id(), {std::string(own_endpoint)}};
 }
 
-// A request of method for uri, with body.
-Request request_of(std::string method, std::string uri, std::string body = "") {
-    Request request;
-
-    request.set_method(std::move(method));
-    request.set_uri(std::move(uri));
-    request.set_body(std::move(body));
-    return request;
-}
-
 Request get(std::string uri = std::string(types::nodes_path)) {
     return request_of("GET", std::move(uri));
 }
@@ -151,11 +142,6 @@ Response answer(const NodesHandler& handler, const Request& request,
 // What handler answers request with, on a connection from the peer.
 Response answer(const NodesHandler& handler, const Request& request) {
     return answer(handler, request, peer_connection());
-}
-
-// The type of the problem a response describes.
-std::string problem_type(const Response& response) {
-    return Json::parse(response.body()).at("type").string();
 }
 
 } // namespace

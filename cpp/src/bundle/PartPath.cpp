@@ -15,7 +15,6 @@
 
 using crypto::IEncryptKey;
 using std::array;
-using std::byte;
 using std::invalid_argument;
 using std::runtime_error;
 using std::size_t;
@@ -87,7 +86,7 @@ Segments split(string_view text) {
 
 // The size bytes hex spells, in either case. Throws invalid_argument, naming
 // them as what, for any other text.
-Data bytes_of_hex(string_view hex, size_t size, const string& what) {
+Data sized_bytes_of(string_view hex, size_t size, const string& what) {
     constexpr size_t digits_per_byte = 2;
 
     if (hex.size() != size * digits_per_byte
@@ -95,18 +94,7 @@ Data bytes_of_hex(string_view hex, size_t size, const string& what) {
         throw invalid_argument(what + " must be " + std::to_string(size) + " bytes in hex");
     }
 
-    const auto digits = Converter::lower_case(hex);
-    Data bytes;
-
-    bytes.reserve(size);
-
-    for (size_t start = 0; start < digits.size(); start += digits_per_byte) {
-        const auto value = Converter::parse_hex(string_view(digits).substr(start, digits_per_byte));
-
-        bytes.push_back(static_cast<byte>(value));
-    }
-
-    return bytes;
+    return Converter::bytes_of_hex(hex);
 }
 
 // The IV a path's cipher names, or all zeros when it names none. Throws
@@ -125,7 +113,7 @@ Data vector_of(string_view cipher) {
                                "or AES256-CBC-IV: and an IV");
     }
 
-    return bytes_of_hex(rest.substr(vector_prefix.size()), vector_size, "An encrypted part's IV");
+    return sized_bytes_of(rest.substr(vector_prefix.size()), vector_size, "An encrypted part's IV");
 }
 
 } // namespace
@@ -141,7 +129,7 @@ PartPath PartPath::parse(string_view text) {
     // which arguments are not.
     auto identifier = Identifier(algorithm_name, hash_hex);
     auto vector = vector_of(cipher);
-    auto key_bytes = bytes_of_hex(key, key_size, "An encrypted part's key");
+    auto key_bytes = sized_bytes_of(key, key_size, "An encrypted part's key");
 
     return PartPath(std::move(identifier), std::move(vector), std::move(key_bytes));
 }
