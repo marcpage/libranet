@@ -696,6 +696,31 @@ TEST_F(SeekFulfillerTest, ListTooLargeOnceDecompressedIsNotCounted) {
                                                       "PUT /data/" + held.to_string()}));
 }
 
+TEST_F(SeekFulfillerTest, SeekListInAnAnswerIsGiven) {
+    const auto sought = id_of(other_digits, 1);
+    const StandInNode node(first_signer());
+    const auto session = first_at(node.address());
+    const auto list = seeking({sought}, {searched});
+    const auto given = fulfiller()->seek_list_in(answer(Status::Ok, list.body().text), *session);
+
+    ASSERT_TRUE(given.has_value());
+    // ASSERT_TRUE has checked that it holds one, which the check does not
+    // follow.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+    EXPECT_EQ(given->body().text, list.body().text);
+}
+
+TEST_F(SeekFulfillerTest, AnswerWithNoSeekListThatCanBeReadGivesNone) {
+    const StandInNode node(first_signer());
+    const auto session = first_at(node.address());
+    const auto text = seeking({id_of(other_digits, 1)}).body().text;
+    const auto fulfilling = fulfiller();
+
+    EXPECT_FALSE(fulfilling->seek_list_in(answer(Status::NotFound, text), *session).has_value());
+    EXPECT_FALSE(
+        fulfilling->seek_list_in(answer(Status::Ok, "not a list"), *session).has_value());
+}
+
 // The answer is not signed, so the session ends, and the read is logged as
 // having failed.
 TEST_F(SeekFulfillerTest, ReadThatFailsIsLoggedAndNotCounted) {

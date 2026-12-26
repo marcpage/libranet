@@ -143,23 +143,6 @@ Request post_of(const string& prefix, const vector<Identifier>& identifiers) {
     return request;
 }
 
-// The seek list answer carries, from the node from describes, decompressed
-// to no more than list_bytes: nothing when it carries none that can be read,
-// as when it is not 200 OK.
-optional<SeekList> seek_list_in(const Response& answer, const string& from, size_t list_bytes) {
-    if (answer.code() != Status::Ok) {
-        lDebug << from << "sent no seek list but answered" << answer.status_code();
-        return nullopt;
-    }
-
-    try {
-        return SeekList::from_body(answer.body(), list_bytes);
-    } catch (const invalid_argument& error) {
-        lDebug << "Ignoring the seek list from" << from + ":" << error.what();
-        return nullopt;
-    }
-}
-
 // Whether answer says a put was taken: the content was stored, or was held.
 bool is_taken(const Response& answer) {
     return answer.code().is_success();
@@ -197,6 +180,22 @@ SeekFulfiller::SeekFulfiller(IDataSource::Ptr store, const Settings& settings, C
     , m_settings(checked(settings))
     , m_clock(checked(std::move(clock)))
     , m_found(held_in(m_store), m_settings.search_min_bits, m_settings.refresh, m_clock) {}
+
+optional<SeekList> SeekFulfiller::seek_list_in(const Response& answer,
+                                               const PeerSession& session) const {
+    if (answer.code() != Status::Ok) {
+        lDebug << session.description() << "sent no seek list but answered"
+               << answer.status_code();
+        return nullopt;
+    }
+
+    try {
+        return SeekList::from_body(answer.body(), m_settings.list_bytes);
+    } catch (const invalid_argument& error) {
+        lDebug << "Ignoring the seek list from" << session.description() + ":" << error.what();
+        return nullopt;
+    }
+}
 
 void SeekFulfiller::fulfill(PeerSession& session, const SeekList& seek) {
     const auto now = m_clock();
@@ -284,11 +283,9 @@ void SeekFulfiller::_let_go(const ByNode& open, Clock::time_point now) {
 // Reads the seek list of the node of session again and fulfills it, and says
 // whether it was read. What fails is logged.
 bool SeekFulfiller::_refresh(PeerSession& session) {
-    const auto from = session.description();
-
     try {
         const auto answers = session.exchange({seek_get()});
-        const auto seek = seek_list_in(answers.at(0), from, m_settings.list_bytes);
+        const auto seek = seek_list_in(answers.at(0), session);
 
         if (seek) {
             _fulfill(session, *seek);
@@ -296,7 +293,8 @@ bool SeekFulfiller::_refresh(PeerSession& session) {
 
         return seek.has_value();
     } catch (const exception& error) {
-        lInfo << "Could not fulfill the seek list of" << from + ":" << error.what();
+        lInfo << "Could not fulfill the seek list of" << session.description() + ":"
+              << error.what();
         return false;
     }
 }

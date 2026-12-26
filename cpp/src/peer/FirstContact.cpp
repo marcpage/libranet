@@ -167,24 +167,6 @@ optional<string_view> list_body(const Response& answer, string_view asked,
     return answer.body();
 }
 
-// The seek list answer carries, from address, decompressed to no more than
-// list_bytes: none when it carries none that can be read.
-SeekList seek_list_in(const Response& answer, const Address& address, size_t list_bytes) {
-    const string asked = "GET " + string(seek_path);
-    const auto body = list_body(answer, asked, address);
-
-    if (!body) {
-        return {};
-    }
-
-    try {
-        return SeekList::from_body(*body, list_bytes);
-    } catch (const invalid_argument& error) {
-        lDebug << "Ignoring the seek list from" << address.to_string() + ":" << error.what();
-        return {};
-    }
-}
-
 // The node list answer carries, from address, decompressed to no more than
 // list_bytes: nothing when it carries none that can be read.
 optional<NodeList> node_list_in(const Response& answer, const Address& address,
@@ -448,7 +430,7 @@ FirstContact::Contact FirstContact::make(unique_ptr<PeerConnection> connection,
         }
     }
 
-    auto seek = seek_list_in(answers.at(1), session.address(), list_bytes);
+    auto seek = m_fulfiller->seek_list_in(answers.at(1), session).value_or(SeekList());
 
     trade(session, seek, own_seek, *m_fulfiller, *m_store, m_content_bytes);
     return {std::move(session), std::move(seek)};
