@@ -307,7 +307,11 @@ void trade(PeerSession& session, const SeekList& seek, const SeekList& own_seek,
         if (session.is_open()) {
             ask_for(session, own_seek.data(), store, fulfiller.pipeline_depth(), content_bytes);
         }
-    } catch (const PeerConnection::Closed&) {
+    } catch (const Unauthenticated&) {
+        // One the node did not sign does not show that it turned this node
+        // away, whatever it says.
+        throw;
+    } catch (const PeerSession::Ended&) {
         if (!session.was_turned_away()) {
             throw;
         }

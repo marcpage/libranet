@@ -156,6 +156,11 @@ std::string unsigned_echo(const std::string& request) {
     return ok(request).to_string();
 }
 
+// Answers each request with what cannot be read as an answer.
+std::string unreadable(const std::string& request) {
+    return "not an answer to " + request;
+}
+
 // Answers each request with a body other than the one signer signed.
 Answering changed_after_signing(const MessageSigner& signer) {
     return [signer](const std::string& /*request*/) {
@@ -313,7 +318,7 @@ TEST_F(PeerSessionTest, UnsignedAnswerEndsTheSession) {
                  PeerSession::Unauthenticated);
     EXPECT_FALSE(session.is_open());
     EXPECT_FALSE(session.was_turned_away());
-    EXPECT_THROW((void)session.exchange({request("GET", "/third")}), PeerConnection::Closed);
+    EXPECT_THROW((void)session.exchange({request("GET", "/third")}), PeerSession::Ended);
 }
 
 TEST_F(PeerSessionTest, AnswerSignedByAnotherNodeEndsTheSession) {
@@ -332,6 +337,22 @@ TEST_F(PeerSessionTest, AnswerWhoseSignatureFailsEndsTheSession) {
     EXPECT_THROW((void)session.exchange({request("GET", "/data/seek")}),
                  PeerSession::Unauthenticated);
     EXPECT_FALSE(session.is_open());
+}
+
+TEST_F(PeerSessionTest, AnswerThatCannotBeReadEndsTheSession) {
+    const StandInNode peer(unreadable);
+    auto session = session_with(peer.address());
+
+    EXPECT_THROW((void)session.exchange({request("GET", "/data/seek")}), PeerSession::Ended);
+    EXPECT_FALSE(session.is_open());
+}
+
+// One that catches Ended catches this too.
+TEST_F(PeerSessionTest, UnsignedAnswerIsOneWayASessionEnds) {
+    const StandInNode peer(unsigned_echo);
+    auto session = session_with(peer.address());
+
+    EXPECT_THROW((void)session.exchange({request("GET", "/data/seek")}), PeerSession::Ended);
 }
 
 // The peer's key should have been fetched before the session began
@@ -384,7 +405,7 @@ TEST_F(PeerSessionTest, CloseEndsTheSession) {
 
     EXPECT_FALSE(session.is_open());
     EXPECT_FALSE(session.was_turned_away());
-    EXPECT_THROW((void)session.exchange({request("GET", "/data/seek")}), PeerConnection::Closed);
+    EXPECT_THROW((void)session.exchange({request("GET", "/data/seek")}), PeerSession::Ended);
 }
 
 TEST_F(PeerSessionTest, DescriptionNamesTheNodeAndWhereItIs) {

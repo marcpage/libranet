@@ -38,7 +38,6 @@ using std::map;
 using std::min;
 using std::nullopt;
 using std::optional;
-using std::runtime_error;
 using std::scoped_lock;
 using std::shared_ptr;
 using std::size_t;
@@ -127,11 +126,8 @@ optional<Response> answer_from(PeerSession& session, const Request& request) {
         auto answers = session.exchange({request});
 
         return std::move(answers.at(0));
-    } catch (const runtime_error& error) {
+    } catch (const PeerSession::Ended& error) {
         lDebug << "Could not ask" << session.node_id().to_string() << "to search:" << error;
-    } catch (const invalid_argument& error) {
-        lDebug << "Could not read the answer of" << session.node_id().to_string()
-               << "to a search:" << error;
     }
 
     return nullopt;

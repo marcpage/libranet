@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <exception>
 #include <future>
 #include <memory>
 #include <optional>
@@ -27,6 +28,7 @@ using identity::MessageVerifier;
 using net::Address;
 using peer::PeerConnection;
 using peer::PeerSession;
+using std::exception;
 using std::future;
 using std::invalid_argument;
 using std::nullopt;
@@ -45,6 +47,16 @@ namespace {
 // The request's method and target, as a message names the request.
 string request_line(const Request& request) {
     return string(request.method()) + " " + string(request.uri());
+}
+
+// The answer promised, once it comes. Throws Ended, saying why, when the
+// connection closes first.
+Response received(future<Response>& promised) {
+    try {
+        return promised.get();
+    } catch (const exception& error) {
+        throw PeerSession::Ended(error.what());
+    }
 }
 
 // Why answer cannot be shown to come from the node node_id, as verifier
@@ -119,14 +131,18 @@ vector<Response> PeerSession::exchange(vector<Request> requests) {
         m_signer.sign(request);
     }
 
-    for (auto& request : requests) {
-        asked.push_back(request_line(request));
-        answers.push_back(m_connection->send(std::move(request)));
+    try {
+        for (auto& request : requests) {
+            asked.push_back(request_line(request));
+            answers.push_back(m_connection->send(std::move(request)));
+        }
+    } catch (const PeerConnection::Closed& error) {
+        throw Ended(error.what());
     }
 
     // Each is checked as it comes, while its signature is fresh.
     for (size_t index = 0; index < answers.size(); ++index) {
-        auto answer = answers.at(index).get();
+        auto answer = received(answers.at(index));
 
         check_answer(m_verifier, *this, answer, asked.at(index));
         checked.push_back(std::move(answer));

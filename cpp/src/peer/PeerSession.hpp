@@ -21,11 +21,18 @@ namespace peer {
 // ends the session (HTTP API §11). Any thread may use it.
 class PeerSession {
 public:
-    // The answer could not be shown to come from the node, so the session
-    // ended.
-    class Unauthenticated : public std::runtime_error {
+    // The session is over: its connection closed or failed, or an answer
+    // could not be read, or could not be shown to come from the node.
+    class Ended : public std::runtime_error {
     public:
         using std::runtime_error::runtime_error;
+    };
+
+    // The answer could not be shown to come from the node, so the session
+    // ended.
+    class Unauthenticated : public Ended {
+    public:
+        using Ended::Ended;
     };
 
     // verifier's keys must hold the node's. Throws std::invalid_argument for
@@ -34,9 +41,10 @@ public:
                 identity::MessageSigner signer, identity::MessageVerifier verifier);
 
     // Sends the requests without waiting for each answer, and gives the
-    // answers in the same order. Throws Unauthenticated for an answer the node
-    // did not sign; what PeerConnection::send() says; and
-    // std::invalid_argument for a request that cannot be signed or sent.
+    // answers in the same order. Throws Ended once the session is over, which
+    // is Unauthenticated for an answer the node did not sign; and
+    // std::invalid_argument for a request that cannot be signed or sent, which
+    // leaves the session open.
     [[nodiscard]] std::vector<http::Response> exchange(std::vector<http::Request> requests);
 
     [[nodiscard]] const storage::Identifier& node_id() const noexcept;
