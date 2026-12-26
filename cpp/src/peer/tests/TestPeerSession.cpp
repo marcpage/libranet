@@ -12,6 +12,7 @@
 #include <system_error>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -24,6 +25,7 @@
 #include "net/ISocket.hpp"
 #include "peer/PeerConnection.hpp"
 #include "peer/PeerSession.hpp"
+#include "storage/HashPrefix.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/tests/Fixtures.hpp"
@@ -39,6 +41,7 @@ using net::Address;
 using net::ISocket;
 using peer::PeerConnection;
 using peer::PeerSession;
+using storage::HashPrefix;
 using storage::IDataSource;
 using storage::Identifier;
 using types::Converter;
@@ -196,6 +199,14 @@ Request request(const std::string& method, const std::string& target,
     made.set_uri(target);
     made.set_body(body);
     return made;
+}
+
+// The id of a node whose hash begins with digits, with zeros after them.
+Identifier id_of(std::string digits) {
+    constexpr std::size_t hash_digits = 64;
+
+    digits.resize(hash_digits, '0');
+    return {"sha256", std::move(digits)};
 }
 
 // A verifier of the keys store holds.
@@ -397,7 +408,7 @@ TEST_F(PeerSessionTest, NeedsAConnectionAndANodeId) {
 }
 
 // The peer's own id matches its node id in every bit, and the other node's
-// in fewer, so the sessions with the peer come first, in the order given.
+// in fewer, so the sessions with the peer come first.
 TEST_F(PeerSessionTest, RankedPutsTheBestMatchesFirstAndLeavesOutThoseNotOpen) {
     const StandInNode first_peer(unsigned_echo);
     const StandInNode second_peer(unsigned_echo);
@@ -417,4 +428,36 @@ TEST_F(PeerSessionTest, RankedPutsTheBestMatchesFirstAndLeavesOutThoseNotOpen) {
     EXPECT_EQ(ranked.at(0), first);
     EXPECT_EQ(ranked.at(1), second);
     EXPECT_EQ(ranked.at(2), other_session);
+}
+
+// 8, 9, and a begin with the same bit, and 1 with the other, so the first
+// three match f alike, in one bit, and rank by their ids, whatever order they
+// are given in.
+TEST_F(PeerSessionTest, RankedPutsThoseThatMatchAlikeInTheOrderOfTheirIds) {
+    const StandInNode eight_node(unsigned_echo);
+    const StandInNode nine_node(unsigned_echo);
+    const StandInNode ten_node(unsigned_echo);
+    const StandInNode one_node(unsigned_echo);
+    const auto eight = shared_session(eight_node.address(), id_of("8"));
+    const auto nine = shared_session(nine_node.address(), id_of("9"));
+    const auto ten = shared_session(ten_node.address(), id_of("a"));
+    const auto one = shared_session(one_node.address(), id_of("1"));
+    const std::vector<std::shared_ptr<PeerSession>> expected{eight, nine, ten, one};
+
+    EXPECT_EQ(PeerSession::ranked({one, ten, eight, nine}, id_of("f")), expected);
+    EXPECT_EQ(PeerSession::ranked({nine, eight, ten, one}, id_of("f")), expected);
+}
+
+// Both match 9 in all four of its bits, so the second, whose id is later,
+// comes after, though it would match more of a longer prefix.
+TEST_F(PeerSessionTest, RankedByAPrefixCountsNoMoreThanItsBits) {
+    const StandInNode first_node(unsigned_echo);
+    const StandInNode second_node(unsigned_echo);
+    const StandInNode other_node(unsigned_echo);
+    const auto first = shared_session(first_node.address(), id_of("90"));
+    const auto second = shared_session(second_node.address(), id_of("99"));
+    const auto other = shared_session(other_node.address(), id_of("8"));
+
+    EXPECT_EQ(PeerSession::ranked({other, second, first}, HashPrefix::parse("9")),
+              (std::vector<std::shared_ptr<PeerSession>>{first, second, other}));
 }

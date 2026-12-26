@@ -99,29 +99,6 @@ void log_error(const string& text) {
     lErr << text;
 }
 
-// The best outgoing connection for identifier: the open one of sessions
-// whose node id shares the most leading bits with its hash, and the first
-// given of those that share alike. Nothing when none is open.
-Session best_for(const vector<Session>& sessions, const Identifier& identifier) {
-    Session best;
-    size_t best_bits = 0;
-
-    for (const auto& session : sessions) {
-        if (!session || !session->is_open()) {
-            continue;
-        }
-
-        const auto bits = session->matching_bits(identifier);
-
-        if (!best || bits > best_bits) {
-            best = session;
-            best_bits = bits;
-        }
-    }
-
-    return best;
-}
-
 // What of stored goes to each peer of sessions, by its node id: each to its
 // best outgoing connection, unless that is the node it came from.
 map<string, Bound> bound_for(const Pusher::Stored& stored, const vector<Session>& sessions) {
@@ -129,13 +106,14 @@ map<string, Bound> bound_for(const Pusher::Stored& stored, const vector<Session>
 
     for (const auto& new_content : stored) {
         const auto& identifier = new_content.identifier;
-        const auto session = best_for(sessions, identifier);
+        const auto ranked = PeerSession::ranked(sessions, identifier);
 
-        if (!session) {
+        if (ranked.empty()) {
             lDebug << "No peer to push" << identifier.to_string() << "to";
             continue;
         }
 
+        const auto& session = ranked.front();
         const auto node = session->node_id().to_string();
 
         if (new_content.node && new_content.node->to_string() == node) {

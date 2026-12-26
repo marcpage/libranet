@@ -42,7 +42,6 @@ using std::runtime_error;
 using std::scoped_lock;
 using std::shared_ptr;
 using std::size_t;
-using std::sort;
 using std::string;
 using std::to_string;
 using std::vector;
@@ -94,29 +93,17 @@ void let_go(Held& held, Clock::time_point now) {
     }
 }
 
-// The sessions of sessions to ask for prefix: those open, but the one with
-// asker, those whose node ids best match prefix first, and those that match
-// it alike in the order of their ids, so that the same peers always rank
-// alike.
-Sessions ranked(const Sessions& sessions, const HashPrefix& prefix,
+// The sessions of sessions to ask for prefix, as PeerSession::ranked() ranks
+// them, but the one with asker.
+Sessions to_ask(const Sessions& sessions, const HashPrefix& prefix,
                 const optional<Identifier>& asker) {
     const auto asker_id = asker ? asker->to_string() : string();
+    const auto ranked = PeerSession::ranked(sessions, prefix);
     Sessions asked;
 
-    copy_if(sessions.begin(), sessions.end(), back_inserter(asked),
+    copy_if(ranked.begin(), ranked.end(), back_inserter(asked),
             [&asker_id](const shared_ptr<PeerSession>& session) {
-        return session && session->is_open() && session->node_id().to_string() != asker_id;
-    });
-    sort(asked.begin(), asked.end(),
-         [&prefix](const shared_ptr<PeerSession>& one, const shared_ptr<PeerSession>& other) {
-        const auto one_bits = prefix.matching_bits(one->node_id());
-        const auto other_bits = prefix.matching_bits(other->node_id());
-
-        if (one_bits != other_bits) {
-            return one_bits > other_bits;
-        }
-
-        return one->node_id().to_string() < other->node_id().to_string();
+        return session->node_id().to_string() != asker_id;
     });
     return asked;
 }
@@ -233,7 +220,7 @@ bool PeerSearch::start(const HashPrefix& prefix, const optional<Asker>& asker) {
 
 optional<PeerSearch::Clock::time_point> PeerSearch::make_passes(const Sessions& sessions) {
     while (const auto pass = _take_due()) {
-        for (const auto& session : ranked(sessions, pass->prefix, pass->asker)) {
+        for (const auto& session : to_ask(sessions, pass->prefix, pass->asker)) {
             ask(*session, pass->prefix, pass->relays, m_settings.list_bytes);
         }
 

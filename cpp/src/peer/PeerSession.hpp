@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cstddef>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -12,6 +11,7 @@
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
 #include "net/Address.hpp"
+#include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
 
 namespace peer {
@@ -46,10 +46,13 @@ public:
     [[nodiscard]] bool is_open() const;
     // Answering with Connection: close.
     [[nodiscard]] bool was_turned_away() const;
-    [[nodiscard]] std::size_t matching_bits(const storage::Identifier& identifier) const;
 
     // The sessions of sessions still open, those whose node ids best match
-    // identifier first, and those that match alike in the order given.
+    // prefix first. Those that match alike are in the order of their node ids,
+    // as in the Python node, so that the same nodes always rank alike.
+    [[nodiscard]] static std::vector<std::shared_ptr<PeerSession>>
+    ranked(std::vector<std::shared_ptr<PeerSession>> sessions, const storage::HashPrefix& prefix);
+    // By identifier's hash. Throws std::invalid_argument when it has none.
     [[nodiscard]] static std::vector<std::shared_ptr<PeerSession>>
     ranked(std::vector<std::shared_ptr<PeerSession>> sessions,
            const storage::Identifier& identifier);

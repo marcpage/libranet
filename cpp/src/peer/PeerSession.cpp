@@ -159,23 +159,31 @@ void PeerSession::close() {
     m_connection->close();
 }
 
-size_t PeerSession::matching_bits(const Identifier& identifier) const {
-    return HashPrefix::parse(node_id().hash()).matching_bits(identifier);
-}
-
 vector<shared_ptr<PeerSession>> PeerSession::ranked(vector<shared_ptr<PeerSession>> sessions,
-                                                    const Identifier& identifier) {
+                                                    const HashPrefix& prefix) {
     const auto is_closed = [](const shared_ptr<PeerSession>& session) {
         return !session || !session->is_open();
     };
 
     sessions.erase(std::remove_if(sessions.begin(), sessions.end(), is_closed), sessions.end());
     std::stable_sort(sessions.begin(), sessions.end(),
-                     [&identifier](const shared_ptr<PeerSession>& left,
-                                   const shared_ptr<PeerSession>& right) {
-        return left->matching_bits(identifier) > right->matching_bits(identifier);
+                     [&prefix](const shared_ptr<PeerSession>& left,
+                               const shared_ptr<PeerSession>& right) {
+        const auto left_bits = prefix.matching_bits(left->node_id());
+        const auto right_bits = prefix.matching_bits(right->node_id());
+
+        if (left_bits != right_bits) {
+            return left_bits > right_bits;
+        }
+
+        return left->node_id().to_string() < right->node_id().to_string();
     });
     return sessions;
+}
+
+vector<shared_ptr<PeerSession>> PeerSession::ranked(vector<shared_ptr<PeerSession>> sessions,
+                                                    const Identifier& identifier) {
+    return ranked(std::move(sessions), HashPrefix::parse(identifier.hash()));
 }
 
 } // namespace peer
