@@ -211,6 +211,34 @@ TEST(ISignKeyTest, KeysOfOtherAlgorithmsRefused) {
               0U);
 }
 
+// DER has one way to write each length, the shortest, so a key with another is
+// not in DER.
+TEST(ISignKeyTest, LengthsNotInTheirShortestFormRefused) {
+    constexpr std::string_view rsa_header = "30819f";
+    const auto spki = Converter::hex_of(crypto::Pem::unwrap(rfc_8032_public_pem).der_bytes);
+    const auto raw_key = spki.substr(std::string_view(ed25519_spki_prefix).size());
+    auto rsa_spki = Converter::hex_of(crypto::Pem::unwrap(fixtures::rsa_spki_public_pem).der_bytes);
+
+    ASSERT_EQ(rsa_spki.rfind(rsa_header, 0), 0U);
+    rsa_spki.replace(0, rsa_header.size(), "3082009f");
+
+    for (const auto& malformed : {
+             // The SubjectPublicKeyInfo's, in the long form, and in that with
+             // a byte to spare.
+             "30812a300506032b6570032100" + raw_key,
+             "3082002a300506032b6570032100" + raw_key,
+             // The AlgorithmIdentifier's.
+             "302b30810506032b6570032100" + raw_key,
+             // The object identifier's.
+             "302b30060681032b6570032100" + raw_key,
+             rsa_spki,
+         }) {
+        const auto pem = crypto::Pem::wrap("PUBLIC KEY", fixtures::bytes(malformed));
+
+        EXPECT_EQ(refusal(pem).find("Neither an RSA nor an Ed25519 key"), 0U) << malformed;
+    }
+}
+
 TEST_P(RsaSignKeyTest, ReadsPythonKey) {
     const auto signer = GetParam()(fixtures::rsa_pkcs1_private_pem);
     const auto verifier = GetParam()(fixtures::rsa_pkcs1_public_pem);

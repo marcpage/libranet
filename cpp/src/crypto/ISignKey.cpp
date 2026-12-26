@@ -8,11 +8,11 @@
 #include <optional>
 #include <stdexcept>
 #include <string_view>
-#include <vector>
 
+#include "DerReader.hpp"
 #include "Ed25519OpenSsl.hpp"
 #include "Pem.hpp"
-#include "types/Constants.hpp"
+#include "RsaDer.hpp"
 
 using Ed25519Key = crypto::Ed25519OpenSsl;
 
@@ -24,7 +24,9 @@ using RsaSignKey = crypto::RsaSignKeyMacos;
 using RsaSignKey = crypto::RsaSignKeyOpenSsl;
 #endif
 
+using crypto::DerReader;
 using crypto::Pem;
+using crypto::RsaDer;
 using std::array;
 using std::byte;
 using std::invalid_argument;
@@ -34,78 +36,12 @@ using std::ptrdiff_t;
 using std::size_t;
 using std::string_view;
 using std::uint8_t;
-using std::vector;
-using types::bits_per_byte;
 
 namespace {
 
-// Where a DER element's contents start and end, in the bytes it was read
-// from.
-struct Contents {
-    size_t start;
-    size_t end;
-};
-
-constexpr byte integer_tag{0x02};
-constexpr byte object_identifier_tag{0x06};
-constexpr byte sequence_tag{0x30};
-
-// The object identifiers of the algorithms, as DER encodes them:
-// rsaEncryption, 1.2.840.113549.1.1.1, from RFC 8017 Appendix A.1, and
-// id-Ed25519, 1.3.101.112, from RFC 8410 §3.
-constexpr array<uint8_t, 9> rsa_encryption{
-    0x2A,
-    0x86,
-    0x48,
-    0x86,
-    0xF7,
-    0x0D,
-    0x01,
-    0x01,
-    0x01,
-};
+// The object identifier of Ed25519 keys, as DER encodes it: id-Ed25519,
+// 1.3.101.112, from RFC 8410 §3.
 constexpr array<uint8_t, 3> ed25519{0x2B, 0x65, 0x70};
-
-// The contents of the DER element at offset in der, if it has tag and ends
-// by limit.
-optional<Contents> contents_at(const vector<byte>& der, size_t offset,
-                               size_t limit, byte tag) {
-    // A first length byte from 0x80 up says how many bytes of length follow
-    // it, big-endian; a key's lengths take no more than four.
-    constexpr size_t long_length = 0x80;
-    constexpr size_t most_length_bytes = 4;
-
-    if (limit > der.size() || offset >= limit || limit - offset < 2 || der.at(offset) != tag) {
-        return nullopt;
-    }
-
-    auto size = std::to_integer<size_t>(der.at(offset + 1));
-    auto start = offset + 2;
-
-    if (size >= long_length) {
-        const auto length_bytes = size - long_length;
-
-        if (0 == length_bytes || length_bytes > most_length_bytes
-            || limit - start < length_bytes) {
-            return nullopt;
-        }
-
-        size = 0;
-
-        for (size_t index = 0; index < length_bytes; ++index) {
-            size = (size << bits_per_byte)
-                   | std::to_integer<size_t>(der.at(start + index));
-        }
-
-        start += length_bytes;
-    }
-
-    if (limit - start < size) {
-        return nullopt;
-    }
-
-    return Contents{start, start + size};
-}
 
 // The object identifier of the algorithm a key is for, in a PEM labeled
 // "PUBLIC KEY", which holds a SubjectPublicKeyInfo, or "PRIVATE KEY", which
@@ -113,33 +49,31 @@ optional<Contents> contents_at(const vector<byte>& der, size_t offset,
 // AlgorithmIdentifier, a SEQUENCE that starts with the identifier; in
 // PKCS #8, after an INTEGER, the version. There is none in a PEM of another
 // label, or in DER of another shape.
-optional<Contents> algorithm(const Pem::Unwrapped& pem) {
-    const auto& der = pem.der_bytes;
-    const auto info = contents_at(der, 0, der.size(), sequence_tag);
-
-    if (!info || (pem.label != "PUBLIC KEY" && pem.label != "PRIVATE KEY")) {
+optional<DerReader::Element> algorithm(const Pem::Unwrapped& pem) {
+    if (pem.label != "PUBLIC KEY" && pem.label != "PRIVATE KEY") {
         return nullopt;
     }
 
-    auto offset = info->start;
+    const auto& der = pem.der_bytes;
 
-    if ("PRIVATE KEY" == pem.label) {
-        const auto version = contents_at(der, offset, info->end, integer_tag);
+    try {
+        size_t offset = 0;
+        const auto info = DerReader::read(der, offset, der.size(), DerReader::sequence_tag);
 
-        if (!version) {
-            return nullopt;
+        offset = info.start;
+
+        if ("PRIVATE KEY" == pem.label) {
+            (void)DerReader::read(der, offset, info.end, DerReader::integer_tag);
         }
 
-        offset = version->end;
-    }
+        const auto identifier = DerReader::read(der, offset, info.end, DerReader::sequence_tag);
 
-    const auto identifier = contents_at(der, offset, info->end, sequence_tag);
-
-    if (!identifier) {
+        offset = identifier.start;
+        return DerReader::read(der, offset, identifier.end, DerReader::object_identifier_tag);
+    } catch (const invalid_argument&) {
+        // Not DER, or of another shape.
         return nullopt;
     }
-
-    return contents_at(der, identifier->start, identifier->end, object_identifier_tag);
 }
 
 // Whether the key in the PEM is for the algorithm whose object identifier,
@@ -163,7 +97,7 @@ bool is_for(const Pem::Unwrapped& pem, const array<uint8_t, size>& expected) {
 // "RSA PUBLIC KEY", or in PKCS #8 or SubjectPublicKeyInfo, as rsaEncryption.
 bool is_rsa(const Pem::Unwrapped& pem) {
     return "RSA PRIVATE KEY" == pem.label || "RSA PUBLIC KEY" == pem.label
-           || is_for(pem, rsa_encryption);
+           || is_for(pem, RsaDer::rsa_encryption);
 }
 
 // Whether the PEM holds an Ed25519 key, in PKCS #8 or SubjectPublicKeyInfo.
