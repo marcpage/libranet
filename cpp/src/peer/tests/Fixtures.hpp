@@ -13,6 +13,8 @@
 #include "http/tests/Fixtures.hpp"
 #include "identity/KnownKeys.hpp"
 #include "identity/MessageVerifier.hpp"
+#include "io/IReader.hpp"
+#include "io/SocketReader.hpp"
 #include "net/ISocket.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
@@ -30,15 +32,21 @@ inline constexpr std::string_view length_line = "Content-Length: ";
 // with a CRLF, and its body, as long as its Content-Length gives. Nothing
 // once the connection has closed.
 inline std::optional<std::string> read_request(net::ISocket& socket) {
+    io::SocketReader reader(socket);
     std::string text;
-    std::string line;
     std::size_t length = 0;
 
-    while (socket.read_line(line) && !line.empty()) {
-        text += line + "\r\n";
+    while (true) {
+        const auto line = reader.read_line(io::IReader::EolAction::MustHaveEol);
 
-        if (0 == line.rfind(length_line, 0)) {
-            length = std::stoul(line.substr(length_line.size()));
+        if (!line || line->empty()) {
+            break;
+        }
+
+        text += *line + "\r\n";
+
+        if (0 == line->rfind(length_line, 0)) {
+            length = std::stoul(line->substr(length_line.size()));
         }
     }
 
@@ -46,7 +54,7 @@ inline std::optional<std::string> read_request(net::ISocket& socket) {
         return std::nullopt;
     }
 
-    return text + "\r\n" + types::Converter::text_of(socket.read_exact(length));
+    return text + "\r\n" + types::Converter::text_of(reader.read_exact(length));
 }
 
 // The request text holds, as sent.

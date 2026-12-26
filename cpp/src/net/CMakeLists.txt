@@ -16,7 +16,7 @@ if(BUILD_TESTING)
         tests/TestLookupPosix.cpp
         tests/TestSocketPosix.cpp
     )
-    target_link_libraries(net_tests PRIVATE libranet::net GTest::gtest_main)
+    target_link_libraries(net_tests PRIVATE libranet::io libranet::net GTest::gtest_main)
     gtest_discover_tests(net_tests)
 endif()
 

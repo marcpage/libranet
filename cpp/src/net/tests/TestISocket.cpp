@@ -4,27 +4,23 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
-#include "types/Converter.hpp"
 
 using net::Address;
 using net::ISocket;
-using types::Converter;
 using std::chrono_literals::operator""ms;
 
 namespace {
 
-// A socket that reads the text it is given, as much as fits each read, and
-// keeps what is sent to it, at most a set number of bytes at a time. It
-// keeps the timeouts it is given. It cannot listen, accept, or say its
-// addresses.
+// A socket that keeps what is sent to it, at most a set number of bytes at a
+// time, and the timeouts it is given. It cannot listen, accept, receive, or
+// say its addresses.
 class ScriptedSocket : public ISocket {
 public:
-    ScriptedSocket(std::string input, std::size_t send_limit);
+    explicit ScriptedSocket(std::size_t send_limit);
 
     [[nodiscard]] const std::string& sent() const noexcept;
     [[nodiscard]] Milliseconds receive_timeout() const noexcept;
@@ -43,17 +39,14 @@ public:
     void close() override;
 
 private:
-    std::string m_input;
-    std::size_t m_read = 0;
     std::size_t m_send_limit;
     std::string m_sent;
     Milliseconds m_receive_timeout{};
     Milliseconds m_send_timeout{};
 };
 
-ScriptedSocket::ScriptedSocket(std::string input, std::size_t send_limit)
-    : m_input(std::move(input))
-    , m_send_limit(send_limit) {}
+ScriptedSocket::ScriptedSocket(std::size_t send_limit)
+    : m_send_limit(send_limit) {}
 
 const std::string& ScriptedSocket::sent() const noexcept {
     return m_sent;
@@ -82,17 +75,8 @@ std::size_t ScriptedSocket::send(std::string_view data) {
     return count;
 }
 
-bool ScriptedSocket::receive(std::vector<std::byte>& buffer) {
-    const auto count = std::min(buffer.size(), m_input.size() - m_read);
-    const auto first = m_input.begin() + static_cast<std::string::difference_type>(m_read);
-
-    buffer.resize(count);
-    std::transform(first, first + static_cast<std::string::difference_type>(count),
-                   buffer.begin(), [](char character) {
-        return static_cast<std::byte>(character);
-    });
-    m_read += count;
-    return count > 0;
+bool ScriptedSocket::receive([[maybe_unused]] std::vector<std::byte>& buffer) {
+    throw std::logic_error("ScriptedSocket cannot receive");
 }
 
 Address ScriptedSocket::local_address() const {
@@ -123,7 +107,7 @@ void ScriptedSocket::close() {}
 
 TEST(ISocketTest, SendAllSendsInPieces) {
     constexpr std::size_t send_limit = 3;
-    ScriptedSocket socket("", send_limit);
+    ScriptedSocket socket(send_limit);
 
     socket.send_all("hello world");
 
@@ -131,48 +115,14 @@ TEST(ISocketTest, SendAllSendsInPieces) {
 }
 
 TEST(ISocketTest, SendAllRefusesWhenNothingIsSent) {
-    ScriptedSocket socket("", 0);
+    ScriptedSocket socket(0);
 
     EXPECT_THROW(socket.send_all("hello"), std::runtime_error);
 }
 
-TEST(ISocketTest, ReadExactStopsAtTheSize) {
-    constexpr std::size_t size = 2;
-    ScriptedSocket socket("abc", 0);
-
-    EXPECT_EQ(Converter::text_of(socket.read_exact(size)), "ab");
-}
-
-TEST(ISocketTest, ReadExactStopsAtTheEndOfInput) {
-    constexpr std::size_t size = 10;
-    ScriptedSocket socket("abc", 0);
-
-    EXPECT_EQ(Converter::text_of(socket.read_exact(size)), "abc");
-}
-
-// A line's carriage returns are dropped, and a last line without the
-// delimiter is still a line.
-TEST(ISocketTest, ReadLineToTheDelimiterOrTheEnd) {
-    ScriptedSocket socket("first\r\nlast", 0);
-    std::string line;
-
-    EXPECT_EQ(socket.read_line(), "first");
-    EXPECT_TRUE(socket.read_line(line));
-    EXPECT_EQ(line, "last");
-    EXPECT_FALSE(socket.read_line(line));
-    EXPECT_EQ(line, "");
-}
-
-TEST(ISocketTest, ReadLineToAnotherDelimiter) {
-    ScriptedSocket socket("first;second", 0);
-
-    EXPECT_EQ(socket.read_line(';'), "first");
-    EXPECT_EQ(socket.read_line(';'), "second");
-}
-
 TEST(ISocketTest, SetTimeoutSetsBoth) {
     constexpr auto timeout = 250ms;
-    ScriptedSocket socket("", 0);
+    ScriptedSocket socket(0);
 
     socket.set_timeout(timeout);
 
