@@ -205,7 +205,7 @@ checks `.clang-tidy` lists as not yet met are not repeated here.
 
 | Where | Departure |
 | --- | --- |
-| `types/Converter.hpp`, `Integer.hpp`, and `Json.hpp`; every class in `http/` but `MediaTypes`; `crypto/Base64.hpp`, `Pem.hpp`, and `RsaDer.hpp`; `identity/ContentDigest.hpp`; `io/BufferedReader.hpp`; `msg/Timer.hpp`; `protocol/SearchResults.hpp` and `SeekList.hpp`; `storage/DataDir.hpp`, `HashPrefix.hpp`, and `Identifier.hpp` | A class in a header alone, though it has helpers or long members (§3.1) |
+| `types/Converter.hpp`, `Integer.hpp`, and `Json.hpp`; `http/BasicCredentials.hpp`, `ByteRange.hpp`, `Headers.hpp`, `Problem.hpp`, `Query.hpp`, `Request.hpp`, `Response.hpp`, `ResponseCode.hpp`, `StructuredField.hpp`, and `Url.hpp`; `crypto/Base64.hpp`, `Pem.hpp`, and `RsaDer.hpp`; `identity/ContentDigest.hpp`; `io/BufferedReader.hpp`; `msg/Timer.hpp`; `protocol/SearchResults.hpp` and `SeekList.hpp`; `storage/DataDir.hpp`, `HashPrefix.hpp`, and `Identifier.hpp` | A class in a header alone, though it has helpers or long members (§3.1) |
 | `net/Address.hpp` and `IpAddress.hpp`, whose `*Posix.cpp` files define only the members that call the system | Members defined in the header of a class that has a `.cpp` file (§3.1) |
 | `types/Integer.hpp` `word_t`, `double_word_t` | A type alias in snake_case (§4) |
 | The `std::chrono` durations throughout, as `retry_after` in `peer/Fetch.hpp`, `timeout` in `net/ISocket.hpp`, and `patience` in the tests | A duration whose name leaves out its unit (§4) |
