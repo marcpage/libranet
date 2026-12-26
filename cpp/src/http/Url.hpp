@@ -6,7 +6,6 @@
 #include <initializer_list>
 #include <iomanip>
 #include <iostream>
-#include <limits>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -105,9 +104,9 @@ private:
     static void _extract_fragment(std::string_view& url_string, std::string& fragment);
     static void _extract_query(std::string_view& url_string, Query& query);
     static void _extract_scheme(std::string_view& url_string, std::string& scheme);
-    static void _parse_authority(std::string_view authority, std::string& username,
-                                 std::string& password, std::string& host,
-                                 std::optional<std::uint16_t>& port);
+    [[nodiscard]] static bool _parse_authority(std::string_view authority, std::string& username,
+                                               std::string& password, std::string& host,
+                                               std::optional<std::uint16_t>& port);
     static std::optional<std::uint16_t> _parse_port(std::string_view text);
     [[nodiscard]] static bool _is_hex_digit(char character) noexcept;
 };
@@ -357,7 +356,9 @@ inline std::optional<Url> Url::parse(std::string_view url_string) {
         url.m_path = "/";
     }
 
-    _parse_authority(authority, url.m_username, url.m_password, url.m_host, url.m_port);
+    if (!_parse_authority(authority, url.m_username, url.m_password, url.m_host, url.m_port)) {
+        return std::nullopt;
+    }
 
     // Only the brackets around an IPv6 address: in a host they would be
     // written as if they were those.
@@ -468,11 +469,13 @@ inline void Url::_extract_scheme(std::string_view& url_string, std::string& sche
     }
 }
 
-inline void Url::_parse_authority(std::string_view authority, std::string& username,
+// Returns false for a port that is not one. An empty one is none (RFC 3986
+// §3.2.3).
+inline bool Url::_parse_authority(std::string_view authority, std::string& username,
                                   std::string& password, std::string& host,
                                   std::optional<std::uint16_t>& port) {
     if (authority.empty()) {
-        return;
+        return true;
     }
 
     const auto at_position = authority.rfind('@');
@@ -497,9 +500,14 @@ inline void Url::_parse_authority(std::string_view authority, std::string& usern
         const auto closing_bracket = authority.rfind(']');
 
         if (std::string_view::npos == closing_bracket || colon_position > closing_bracket) {
-            const auto port_string = std::string(authority.substr(colon_position + 1));
+            const auto port_text = authority.substr(colon_position + 1);
 
-            port = _parse_port(port_string);
+            port = _parse_port(port_text);
+
+            if (!port && !port_text.empty()) {
+                return false;
+            }
+
             authority = authority.substr(0, colon_position);
         }
     }
@@ -510,6 +518,7 @@ inline void Url::_parse_authority(std::string_view authority, std::string& usern
     }
 
     host = std::string(authority);
+    return true;
 }
 
 inline void Url::append(std::string_view relative_url) {
@@ -630,25 +639,13 @@ inline bool operator<(const Url& left, const Url& right) {
 }
 
 inline std::optional<std::uint16_t> Url::_parse_port(std::string_view text) {
-    constexpr auto max_port_number = std::numeric_limits<std::uint16_t>::max();
-
-    if (text.empty()) {
-        return std::nullopt;
-    }
-
     try {
-        const auto port_number = std::stoul(std::string(text));
-
-        if (port_number <= max_port_number) {
-            return static_cast<std::uint16_t>(port_number);
-        }
+        return types::Converter::parse_decimal<std::uint16_t>(text);
     } catch (const std::invalid_argument&) {
         return std::nullopt; // not a number
     } catch (const std::out_of_range&) {
-        return std::nullopt; // too large for unsigned long
+        return std::nullopt; // too large for a port
     }
-
-    return std::nullopt;
 }
 
 } // namespace http

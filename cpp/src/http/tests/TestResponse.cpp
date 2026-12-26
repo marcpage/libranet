@@ -77,6 +77,8 @@ TEST(ResponseTest, ParseStatusLine) {
 
     // Malformed: non-numeric status code
     EXPECT_FALSE(response.parse_status_line("HTTP/1.1 ABC OK"));
+    EXPECT_FALSE(response.parse_status_line("HTTP/1.1 200abc OK"));
+    EXPECT_FALSE(response.parse_status_line("HTTP/1.1 +200 OK"));
 
     // Malformed: missing status code
     EXPECT_FALSE(response.parse_status_line("HTTP/1.1"));
@@ -152,6 +154,8 @@ TEST(ResponseTest, StatusCodeOutOfRangeIsRefused) {
     Response response;
 
     EXPECT_FALSE(response.parse_status_line("HTTP/1.1 99999999999999999999 OK"));
+    // 65736 is 200 in its low 16 bits.
+    EXPECT_FALSE(response.parse_status_line("HTTP/1.1 65736 OK"));
 }
 
 // The tests read optionals after ASSERT_TRUE(x.has_value()), which this

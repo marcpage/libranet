@@ -1,11 +1,12 @@
 #pragma once
 
 #include <cstdint>
-#include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "types/Converter.hpp"
 
 namespace net {
 
@@ -53,19 +54,13 @@ inline Address Address::parse(std::string_view endpoint) {
         throw std::invalid_argument("Invalid address format, brackets in the host");
     }
 
-    int port_number = 0;
-
     try {
-        port_number = std::stoi(std::string(port_text));
+        return {host, types::Converter::parse_decimal<Port>(port_text)};
+    } catch (const std::invalid_argument&) {
+        throw std::invalid_argument("Invalid address format, port is not a number");
     } catch (const std::out_of_range&) {
         throw std::invalid_argument("Invalid address format, port out of range");
     }
-
-    if (port_number < 0 || port_number > std::numeric_limits<Port>::max()) {
-        throw std::invalid_argument("Invalid address format, port out of range");
-    }
-
-    return {host, static_cast<Port>(port_number)};
 }
 
 inline Address::Address(std::string_view host, Port port)

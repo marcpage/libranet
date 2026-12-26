@@ -70,10 +70,10 @@ bool is_bare_endpoint(const Url& url) {
 }
 
 // The URL endpoint is, or nothing when it is not an endpoint: an http or
-// https URL naming a host, and a port if any, and nothing more. Url reads a
-// port it cannot use as no port, and "80a" as 80, so endpoint is one only as
-// Url writes it back, which also refuses a path of "/" and an IPv6 address
-// not in brackets.
+// https URL naming a host, and a port if any, and nothing more. Url reads an
+// empty port as no port, and "080" as 80, so endpoint is one only as Url
+// writes it back, which also refuses a path of "/" and an IPv6 address not in
+// brackets.
 optional<Url> endpoint_url(string_view endpoint) {
     auto url = Url::parse(endpoint);
 

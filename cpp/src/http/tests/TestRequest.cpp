@@ -267,6 +267,8 @@ TEST(RequestTest, ReadOfBadHeadersIsRefused) {
              " continues nothing",
              "Host: local\rhost",
              "Content-Length: five",
+             "Content-Length: 5abc",
+             "Content-Length: +5",
              "Content-Length: -5",
              "Content-Length:",
          }) {
