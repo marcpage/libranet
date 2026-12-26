@@ -4,6 +4,7 @@ add_library(libranet_node STATIC
     Node.cpp
     SettingsFile.cpp
     SettingsReader.cpp
+    StopSignals.cpp
 )
 add_library(libranet::node ALIAS libranet_node)
 target_include_directories(libranet_node PUBLIC ${PROJECT_SOURCE_DIR}/src)
@@ -32,6 +33,7 @@ if(BUILD_TESTING)
         tests/TestNode.cpp
         tests/TestSettingsFile.cpp
         tests/TestSettingsReader.cpp
+        tests/TestStopSignals.cpp
     )
     target_link_libraries(node_tests PRIVATE libranet::node GTest::gtest_main)
     gtest_discover_tests(node_tests)
