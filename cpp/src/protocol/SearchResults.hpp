@@ -12,6 +12,7 @@
 
 #include "Body.hpp"
 #include "http/Response.hpp"
+#include "http/ResponseCode.hpp"
 #include "logger/Logger.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Zlib.hpp"
@@ -41,7 +42,7 @@ public:
     [[nodiscard]] const Identifiers& results() const noexcept;
     // Naming as many of the results, from the first, as fit in max_size.
     [[nodiscard]] Body body() const;
-    // Sets the response's Content-Type, Content-Encoding, and body.
+    // With 200, and a Content-Encoding when the body is compressed.
     void answer(http::Response& response) const;
 
 private:
@@ -91,13 +92,12 @@ inline Body SearchResults::body() const {
 inline void SearchResults::answer(http::Response& response) const {
     auto written = body();
 
-    response.headers().set("Content-Type", std::string(types::json_content_type));
-
     if (written.compressed) {
         response.headers().set("Content-Encoding", "deflate");
     }
 
-    response.set_body(std::move(written.text));
+    response.answer(http::ResponseCode::Status::Ok, types::json_content_type,
+                    std::move(written.text));
 }
 
 // The answer, compressed, naming all of the results if they fit, or else as

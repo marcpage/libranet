@@ -145,7 +145,6 @@ void answer_get(SearchAnswers& answers, const HashPrefix& prefix, const Request&
                 Response& response, const ConnectionInfo& connection) {
     const auto& node = connection.node();
 
-    response.set_status_code(Status::Ok);
     SearchResults(answers.answer(prefix)).answer(response);
     Channel::post(SearchRequested::name,
                   SearchRequested{prefix, node, node ? relays_of(request) : 0});

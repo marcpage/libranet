@@ -267,15 +267,14 @@ TEST(SearchResultsTest, AsManyAsFitAreNamed) {
 }
 
 TEST(SearchResultsTest, AnswersAResponse) {
-    constexpr auto status = http::ResponseCode::Status::Accepted;
     const SearchResults answer({Identifier::parse(hello), Identifier::parse(abc)});
     http::Response response;
 
-    response.set_status_code(status);
+    response.set_status_code(http::ResponseCode::Status::Accepted);
     response.headers().set("X-Request-Path", "/data/search/2cf2");
     answer.answer(response);
 
-    EXPECT_EQ(response.code().status(), status);
+    EXPECT_EQ(response.code().status(), http::ResponseCode::Status::Ok);
     EXPECT_EQ(response.headers().get("Content-Type"), "application/json");
     EXPECT_FALSE(response.headers().has("Content-Encoding"));
     EXPECT_EQ(response.headers().get("X-Request-Path"), "/data/search/2cf2");

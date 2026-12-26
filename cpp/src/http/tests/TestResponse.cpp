@@ -123,6 +123,31 @@ TEST(ResponseTest, StatusCodeFromAStatus) {
     EXPECT_EQ(response.code(), ResponseCode::Status::NotFound);
 }
 
+TEST(ResponseTest, AnswerSetsTheStatusTypeAndBody) {
+    Response response;
+
+    response.answer(ResponseCode::Status::Created, "text/plain", "Made");
+
+    EXPECT_EQ(response.code(), ResponseCode::Status::Created);
+    EXPECT_EQ(response.reason_phrase(), "Created");
+    EXPECT_EQ(response.headers().get("Content-Type"), "text/plain");
+    EXPECT_EQ(response.body(), "Made");
+}
+
+TEST(ResponseTest, AnswerReplacesAnEarlierOneButKeepsOtherHeaders) {
+    Response response;
+
+    response.headers().set("X-Request-Path", "/data/client");
+    response.answer(ResponseCode::Status::Ok, "application/json", "{}");
+    response.answer(ResponseCode::Status::NotFound, "text/plain", "Missing");
+
+    EXPECT_EQ(response.to_string(), "HTTP/1.1 404 Not Found\r\n"
+                                    "Content-Type: text/plain\r\n"
+                                    "X-Request-Path: /data/client\r\n"
+                                    "\r\n"
+                                    "Missing");
+}
+
 TEST(ResponseTest, StatusCodeOutOfRangeIsRefused) {
     Response response;
 

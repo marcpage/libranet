@@ -267,13 +267,11 @@ void answer_unsatisfiable(const ByteRange& range, Response& response) {
 // range of them, and 200 for them all.
 void answer_sent(const Bundle::File& file, const string& path, const optional<ByteRange>& range,
                  Response& response) {
-    auto& headers = response.headers();
-
-    response.set_status_code(range ? Status::PartialContent : Status::Ok);
-    headers.set("Content-Type", MediaTypes::for_file(path, file.metadata().content_type));
+    response.answer(range ? Status::PartialContent : Status::Ok,
+                    MediaTypes::for_file(path, file.metadata().content_type), "");
 
     if (range) {
-        headers.set("Content-Range", range->content_range());
+        response.headers().set("Content-Range", range->content_range());
     }
 }
 
