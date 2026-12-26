@@ -2,14 +2,10 @@
 
 #include <algorithm>
 #include <cctype>
-#include <charconv>
-#include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <system_error>
 
 #include "http/Url.hpp"
 #include "net/IpAddress.hpp"
@@ -19,12 +15,9 @@
 using http::Url;
 using net::IpAddress;
 using std::all_of;
-using std::errc;
-using std::from_chars;
 using std::invalid_argument;
 using std::isalnum;
-using std::next;
-using std::ptrdiff_t;
+using std::logic_error;
 using std::string;
 using std::string_view;
 using std::uint16_t;
@@ -157,12 +150,15 @@ uint16_t port_of(string_view text, string_view address) {
         return http_port;
     }
 
-    const auto* const first = text.data();
-    const auto* const last = next(first, static_cast<ptrdiff_t>(text.size()));
     uint16_t port = 0;
-    const auto [stop, error] = from_chars(first, last, port);
 
-    if (errc() != error || stop != last || 0 == port) {
+    try {
+        port = Converter::parse_decimal<uint16_t>(text);
+    } catch (const logic_error&) {
+        port = 0; // Not a number, or too large: refused as 0 is
+    }
+
+    if (0 == port) {
         throw invalid_argument("An address's port must be a number from 1 to 65535: "
                                + string(address));
     }

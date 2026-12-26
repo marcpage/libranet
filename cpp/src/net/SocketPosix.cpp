@@ -31,6 +31,7 @@
 #include "Address.hpp"
 #include "ISocket.hpp"
 #include "LookupPosix.hpp"
+#include "types/Converter.hpp"
 
 using net::Address;
 using net::AddrInfoPtr;
@@ -51,6 +52,7 @@ using std::unique_ptr;
 using std::vector;
 using std::chrono::milliseconds;
 using std::chrono::steady_clock;
+using types::Converter;
 
 namespace {
 
@@ -136,13 +138,7 @@ Address address_from_sockaddr(const sockaddr* address, socklen_t length) {
     assert_condition<runtime_error>(
         0 == info.error, string("getnameinfo: ") + ::gai_strerror(info.error));
 
-    const auto port = std::stoul(info.service);
-
-    assert_condition<runtime_error>(
-        port <= numeric_limits<Address::Port>::max(),
-        "Socket returned an invalid port");
-
-    return {info.host, static_cast<Address::Port>(port)};
+    return {info.host, Converter::parse_decimal<Address::Port>(info.service)};
 }
 
 using Clock = steady_clock;

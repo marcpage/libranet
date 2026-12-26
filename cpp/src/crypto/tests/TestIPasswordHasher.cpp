@@ -109,6 +109,9 @@ TEST(IPasswordHasherTest, RejectsMalformedHashes) {
              "$argon2id$v=19$m=1024,t=2$bGlicmFuZXQtc2FsdC0xNg" + hash_part,
              "$argon2id$v=19$t=2,m=1024,p=4$bGlicmFuZXQtc2FsdC0xNg" + hash_part,
              "$argon2id$v=19$m=4294967296,t=2,p=4$bGlicmFuZXQtc2FsdC0xNg" + hash_part,
+             // A cost with no digits, or with a sign.
+             "$argon2id$v=19$m=,t=2,p=4$bGlicmFuZXQtc2FsdC0xNg" + hash_part,
+             "$argon2id$v=19$m=+1024,t=2,p=4$bGlicmFuZXQtc2FsdC0xNg" + hash_part,
              // Less memory than 4 lanes need, which OpenSSL turns down.
              "$argon2id$v=19$m=8,t=2,p=4$bGlicmFuZXQtc2FsdC0xNg" + hash_part,
              // No hash, padding, or a character outside Base64.

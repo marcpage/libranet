@@ -3,7 +3,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -21,6 +20,8 @@
 #include "Base64.hpp"
 #include "IPasswordHasher.hpp"
 #include "OpenSsl.hpp"
+#include "types/Constants.hpp"
+#include "types/Converter.hpp"
 
 namespace crypto {
 
@@ -240,30 +241,17 @@ inline bool Argon2idOpenSsl::PhcString::_skip(std::string_view& text, std::strin
 // must be at least one, and the number they make must fit in 32 bits.
 inline bool Argon2idOpenSsl::PhcString::_read_number(std::string_view& text,
                                                      std::uint32_t& number) {
-    constexpr std::uint64_t base = 10;
-    std::uint64_t value = 0;
-    std::size_t digits = 0;
+    const auto digits = text.substr(0, text.find_first_not_of(types::decimal_digits));
 
-    for (const char character : text) {
-        if (character < '0' || character > '9') {
-            break;
-        }
-
-        value = (value * base) + static_cast<std::uint64_t>(character - '0');
-
-        if (value > std::numeric_limits<std::uint32_t>::max()) {
-            return false;
-        }
-
-        ++digits;
-    }
-
-    if (0 == digits) {
+    try {
+        number = types::Converter::parse_decimal<std::uint32_t>(digits);
+    } catch (const std::invalid_argument&) {
+        return false;
+    } catch (const std::out_of_range&) {
         return false;
     }
 
-    number = static_cast<std::uint32_t>(value);
-    text.remove_prefix(digits);
+    text.remove_prefix(digits.size());
     return true;
 }
 
