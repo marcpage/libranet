@@ -28,7 +28,7 @@
 #include "identity/NodeIdentity.hpp"
 #include "msg/AsyncChannel.hpp"
 #include "net/Address.hpp"
-#include "protocol/NodeList.hpp"
+#include "protocol/Body.hpp"
 #include "storage/Arrivals.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/SearchAnswers.hpp"
@@ -74,7 +74,7 @@ public:
         // The largest body a request may have.
         std::size_t object_bytes = DataHandler::max_body_bytes;
         // The lists served are each sent in fewer bytes.
-        std::size_t served_list_bytes = protocol::NodeList::max_size;
+        std::size_t served_list_bytes = protocol::Body::max_size;
         // storage.max_application_store_bytes
         std::size_t application_store_bytes = 1 * types::Megabyte;
         // Those a page may change its application's store at, besides this

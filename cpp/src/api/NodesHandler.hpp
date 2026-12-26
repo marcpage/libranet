@@ -7,6 +7,7 @@
 #include "ServedBody.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
+#include "protocol/Body.hpp"
 #include "protocol/NodeList.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Constants.hpp"
@@ -23,7 +24,7 @@ public:
     // std::invalid_argument for an own endpoint that is not one.
     NodesHandler(const storage::Identifier& own_id, const std::vector<std::string>& own_endpoints,
                  std::size_t list_bytes = types::max_decompressed_list_size,
-                 std::size_t served_bytes = protocol::NodeList::max_size);
+                 std::size_t served_bytes = protocol::Body::max_size);
 
     // Any thread may call it.
     void set_list(const protocol::NodeList& new_list);

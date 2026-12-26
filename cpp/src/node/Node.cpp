@@ -36,8 +36,7 @@
 #include "peer/Pusher.hpp"
 #include "peer/SeekFulfiller.hpp"
 #include "peer/Seeker.hpp"
-#include "protocol/NodeList.hpp"
-#include "protocol/SeekList.hpp"
+#include "protocol/Body.hpp"
 #include "stats/Recorder.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
@@ -63,8 +62,7 @@ using peer::Connections;
 using peer::Fetch;
 using peer::Seeker;
 using peer::SeekFulfiller;
-using protocol::NodeList;
-using protocol::SeekList;
+using protocol::Body;
 using stats::Recorder;
 using std::any_of;
 using std::array;
@@ -140,7 +138,7 @@ constexpr size_t most_prefix_bits = Buckets::ExpectedSizes::max_prefix_bits;
 // The fewest bytes the lists served may be held to, as the Python node
 // allows, and the most, as the protocol allows (HttpApi §10.6, §10.7.1).
 constexpr size_t least_list_bytes = 64;
-constexpr size_t most_list_bytes = std::min(NodeList::max_size, SeekList::max_size);
+constexpr size_t most_list_bytes = Body::max_size;
 
 // How long a peer's connection may be idle before the web server, the
 // Python node's, or this node's, closes it: a node's seek list must be read

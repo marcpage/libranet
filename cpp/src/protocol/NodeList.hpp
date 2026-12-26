@@ -23,9 +23,6 @@ public:
 
     using Entries = std::vector<Entry>;
 
-    // As it is sent, compressed or not (HttpApi §10.6).
-    static constexpr std::size_t max_size = 1 * types::Megabyte;
-
     // JSON, or zlib-compressed JSON of no more than decompressed_limit bytes.
     // An entry that is not valid is left out. Throws std::invalid_argument
     // for a body that is neither, or not an object holding a "nodes" object.
@@ -51,7 +48,7 @@ public:
     // Less than limit bytes: compressed only when too large, and leaving out
     // the entries at its end that do not fit even then. Throws
     // std::invalid_argument for a limit too small for an empty list.
-    [[nodiscard]] Body body(std::size_t limit = max_size) const;
+    [[nodiscard]] Body body(std::size_t limit = Body::max_size) const;
 
     NodeList() = default;
 

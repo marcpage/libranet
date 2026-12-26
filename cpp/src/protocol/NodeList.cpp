@@ -15,7 +15,6 @@
 #include "logger/Logger.hpp"
 #include "net/IpAddress.hpp"
 #include "storage/Identifier.hpp"
-#include "storage/Zlib.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 
@@ -30,10 +29,8 @@ using std::optional;
 using std::size_t;
 using std::string;
 using std::string_view;
-using std::to_string;
 using std::vector;
 using storage::Identifier;
-using storage::Zlib;
 using types::Converter;
 using types::Json;
 
@@ -44,6 +41,9 @@ using Entries = protocol::NodeList::Entries;
 // The host a node names itself by when it does not know the address it is
 // reached at (HttpApi §10).
 constexpr string_view localhost = "localhost";
+
+// What Body calls one.
+constexpr string_view body_kind = "node list";
 
 // Whether host, as Url reads it from an endpoint, is one: an IPv6
 // address, which the endpoint names in brackets, or a name or IPv4 address,
@@ -227,24 +227,6 @@ protocol::NodeList from_json(const Json& json) {
     return list;
 }
 
-// The JSON body holds, as it is or once decompressed. Throws
-// invalid_argument when it holds none either way.
-Json json_in_body(string_view body, size_t decompressed_limit) {
-    if (auto json = Json::try_parse(body)) {
-        return std::move(*json);
-    }
-
-    // Not JSON as it is, so it can only be compressed.
-    const auto content = Zlib::decompress(Converter::bytes_of(body), decompressed_limit);
-
-    if (!content) {
-        throw invalid_argument("A node list must be JSON, or a zlib stream of no more than "
-                               + to_string(decompressed_limit) + " bytes of JSON");
-    }
-
-    return Json::parse(Converter::text_of(*content));
-}
-
 // The JSON of the first count of entries, as compact as it is written:
 // {"nodes":{"<endpoint>":"<node id>",...}}.
 string json_of(const Entries& entries, size_t count) {
@@ -265,62 +247,12 @@ string json_of(const Entries& entries, size_t count) {
     return text + "}}";
 }
 
-// The first count of entries as a node list is sent: their JSON, or when that
-// is limit bytes or more, their JSON as a zlib stream; nothing when that is
-// too.
-optional<Body> encoded(const Entries& entries, size_t count, size_t limit) {
-    auto json = json_of(entries, count);
-
-    if (json.size() < limit) {
-        return Body{std::move(json), false};
-    }
-
-    auto compressed = Converter::text_of(Zlib::compress(Converter::bytes_of(json),
-                                                        Zlib::max_level));
-
-    if (compressed.size() < limit) {
-        return Body{std::move(compressed), true};
-    }
-
-    return nullopt;
-}
-
-// The longest run of entries, from the first, that is sent in less than limit
-// bytes, found by halving the counts between one that fits and one that does
-// not. The whole list is known not to fit. Throws invalid_argument when
-// not even a list that names no node fits.
-Body longest_encoded(const Entries& entries, size_t limit) {
-    auto fitting = encoded(entries, 0, limit);
-    size_t fits = 0;
-    auto too_many = entries.size();
-
-    if (!fitting) {
-        throw invalid_argument("A node list cannot be sent in less than "
-                               + to_string(limit) + " bytes");
-    }
-
-    while (too_many - fits > 1) {
-        const auto count = fits + ((too_many - fits) / 2);
-
-        if (auto candidate = encoded(entries, count, limit)) {
-            fits = count;
-            fitting = std::move(candidate);
-        } else {
-            too_many = count;
-        }
-    }
-
-    lDebug << "Left out" << entries.size() - fits << "entries of a node list, which did not fit in"
-           << limit << "bytes";
-    return std::move(*fitting);
-}
-
 } // namespace
 
 namespace protocol {
 
 NodeList NodeList::from_body(string_view body, size_t decompressed_limit) {
-    return from_json(json_in_body(body, decompressed_limit));
+    return from_json(Body::read(body, decompressed_limit, body_kind));
 }
 
 NodeList::NodeList(const Identifier& own_id,
@@ -378,11 +310,9 @@ string NodeList::to_string() const {
 }
 
 Body NodeList::body(size_t limit) const {
-    if (auto whole = encoded(m_entries, m_entries.size(), limit)) {
-        return std::move(*whole);
-    }
-
-    return longest_encoded(m_entries, limit);
+    return Body::write(body_kind, m_entries.size(), [this](size_t count) {
+        return json_of(m_entries, count);
+    }, limit);
 }
 
 } // namespace protocol
