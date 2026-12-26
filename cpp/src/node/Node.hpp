@@ -14,6 +14,7 @@
 #include "logger/Logger.hpp"
 #include "net/Address.hpp"
 #include "node/SettingsFile.hpp"
+#include "node/SettingsReader.hpp"
 #include "peer/Connections.hpp"
 #include "peer/Fetch.hpp"
 #include "peer/HandOff.hpp"
@@ -93,7 +94,9 @@ private:
     // Made last, as the lists it posts as it starts are for the parts above.
     stats::Recorder m_recorder;
 
-    [[nodiscard]] static PartSettings _settings_of(const SettingsFile& settings,
+    Node(SettingsReader settings, const std::vector<std::string>& seeds);
+
+    [[nodiscard]] static PartSettings _settings_of(SettingsReader& settings,
                                                    const std::vector<std::string>& seeds);
 };
 

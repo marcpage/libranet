@@ -1076,6 +1076,17 @@ TEST_F(NodeTest, RefusesSettingsItCannotUse) {
     }
 }
 
+// 0, for a port the system picks, is one it takes, and it says so of one it
+// does not.
+TEST_F(NodeTest, SaysWhichPortsItMayListenOn) {
+    auto values = loopback(data_dir());
+
+    values["network.listen_port"] = "65536";
+
+    EXPECT_EQ(refusal(values),
+              "network.listen_port: must be a whole number from 0 to 65535, not '65536'");
+}
+
 // Without storage.data_dir, the node keeps its data where the Python node
 // does.
 TEST_F(NodeTest, DefaultDataDirectory) {

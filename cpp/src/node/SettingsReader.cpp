@@ -1,0 +1,157 @@
+#include "SettingsReader.hpp"
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "SettingsFile.hpp"
+#include "types/Constants.hpp"
+
+using node::SettingsFile;
+using node::SettingsReader;
+using std::domain_error;
+using std::exception;
+using std::invalid_argument;
+using std::nullopt;
+using std::optional;
+using std::out_of_range;
+using std::size_t;
+using std::string;
+using std::to_string;
+using std::uintmax_t;
+using std::vector;
+using types::decimal_digits;
+
+namespace node {
+
+SettingsReader::SettingsReader(SettingsFile settings)
+    : m_settings(std::move(settings)) {}
+
+bool SettingsReader::has(const string& name) {
+    m_used.insert(name);
+    return m_settings.has(name);
+}
+
+string SettingsReader::text(const string& name, const string& fallback) {
+    if (!has(name)) {
+        return fallback;
+    }
+
+    try {
+        return m_settings.value(name);
+    } catch (const domain_error&) {
+        throw invalid_argument(name + ": must be one value, not a list");
+    }
+}
+
+SettingsFile::List SettingsReader::list(const string& name, SettingsFile::List fallback) {
+    if (!has(name)) {
+        return fallback;
+    }
+
+    try {
+        return m_settings.list(name);
+    } catch (const domain_error&) {
+        throw invalid_argument(name + ": must be a list, not one value");
+    }
+}
+
+SettingsReader::Milliseconds SettingsReader::seconds(const string& name, Milliseconds fallback,
+                                                     Zero zero) {
+    constexpr double milliseconds_per_second = 1'000.0;
+
+    if (!has(name)) {
+        return fallback;
+    }
+
+    const auto value = text(name, "");
+    const auto* const least = Zero::Allowed == zero ? "0" : "more than 0";
+    const auto refused = [&name, &value, least] {
+        return invalid_argument(name + ": must be a number of seconds, " + least + ", not '"
+                                + value + "'");
+    };
+    double number = 0.0;
+    size_t used = 0;
+
+    try {
+        number = std::stod(value, &used);
+    } catch (const exception&) {
+        throw refused();
+    }
+
+    if (used != value.size() || !std::isfinite(number) || number < 0.0
+        || number > static_cast<double>(most_seconds)
+        || (Zero::Refused == zero && number <= 0.0)) {
+        throw refused();
+    }
+
+    const Milliseconds duration(
+        static_cast<Milliseconds::rep>(std::llround(number * milliseconds_per_second)));
+
+    if (Zero::Refused == zero && duration <= Milliseconds::zero()) {
+        throw invalid_argument(name + ": must be at least 0.001 seconds, not '" + value + "'");
+    }
+
+    return duration;
+}
+
+optional<uintmax_t> SettingsReader::whole_given(const string& name, uintmax_t least,
+                                                uintmax_t most) {
+    if (!has(name)) {
+        return nullopt;
+    }
+
+    const auto value = text(name, "");
+    const auto refused = [&name, &value, least, most] {
+        return invalid_argument(name + ": must be a whole number from " + to_string(least)
+                                + " to " + to_string(most) + ", not '" + value + "'");
+    };
+
+    if (value.empty() || string::npos != value.find_first_not_of(decimal_digits)) {
+        throw refused();
+    }
+
+    uintmax_t number = 0;
+
+    try {
+        number = std::stoull(value);
+    } catch (const out_of_range&) {
+        throw refused();
+    }
+
+    if (number < least || number > most) {
+        throw refused();
+    }
+
+    return number;
+}
+
+vector<string> SettingsReader::names() const {
+    return m_settings.names();
+}
+
+bool SettingsReader::is_used(const string& name) const {
+    return m_used.find(name) != m_used.end();
+}
+
+string SettingsReader::as_given(const string& name) const {
+    try {
+        return m_settings.value(name);
+    } catch (const domain_error&) {
+        string listed;
+
+        for (const auto& value : m_settings.list(name)) {
+            listed += (listed.empty() ? "" : ", ") + value;
+        }
+
+        return "[" + listed + "]";
+    }
+}
+
+} // namespace node

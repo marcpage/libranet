@@ -4,12 +4,9 @@
 #include <array>
 #include <cerrno>
 #include <chrono>
-#include <cmath>
 #include <csignal>
 #include <cstddef>
-#include <cstdint>
 #include <cstdlib>
-#include <exception>
 #include <filesystem>
 #include <iterator>
 #include <limits>
@@ -36,6 +33,7 @@
 #include "logger/Logger.hpp"
 #include "net/Address.hpp"
 #include "node/SettingsFile.hpp"
+#include "node/SettingsReader.hpp"
 #include "peer/Buckets.hpp"
 #include "peer/Connections.hpp"
 #include "peer/Fetch.hpp"
@@ -48,7 +46,6 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Manager.hpp"
-#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 
@@ -65,6 +62,7 @@ using logger::Logger;
 using net::Address;
 using node::Node;
 using node::SettingsFile;
+using node::SettingsReader;
 using peer::Buckets;
 using peer::Connections;
 using peer::Fetch;
@@ -72,8 +70,6 @@ using protocol::NodeList;
 using protocol::SeekList;
 using std::any_of;
 using std::array;
-using std::domain_error;
-using std::exception;
 using std::find;
 using std::generic_category;
 using std::invalid_argument;
@@ -81,16 +77,12 @@ using std::make_shared;
 using std::nullopt;
 using std::numeric_limits;
 using std::optional;
-using std::out_of_range;
 using std::runtime_error;
 using std::size_t;
-using std::stoul;
 using std::string;
 using std::string_view;
 using std::system_error;
 using std::to_string;
-using std::uint8_t;
-using std::uintmax_t;
 using std::vector;
 using std::filesystem::create_directories;
 using std::filesystem::path;
@@ -98,15 +90,16 @@ using storage::IDataSource;
 using storage::Identifier;
 using storage::Manager;
 using types::Converter;
-using types::decimal_digits;
 using types::Json;
 
 namespace {
 
 using Milliseconds = std::chrono::milliseconds;
 using Seed = Connections::Seed;
+using Zero = SettingsReader::Zero;
 
-// The settings the node uses, as the Python node names them.
+// The settings named more than once, as the Python node names them. Each other
+// is named where it is read.
 constexpr auto data_dir_setting = "storage.data_dir";
 constexpr auto listen_address_setting = "network.listen_address";
 constexpr auto listen_port_setting = "network.listen_port";
@@ -114,93 +107,13 @@ constexpr auto config_port_setting = "network.config_port";
 constexpr auto config_hosts_setting = "network.config_hosts";
 constexpr auto log_level_setting = "logging.level";
 constexpr auto retry_after_setting = "network.retry_after_seconds";
-constexpr auto app_wait_setting = "network.app_wait_seconds";
-constexpr auto read_ahead_setting = "network.read_ahead_parts";
 constexpr auto min_outgoing_setting = "peers.min_outgoing_connections";
-constexpr auto bucket_bits_setting = "peers.bucket_prefix_bits";
 constexpr auto min_neighborhood_setting = "peers.min_neighborhood_connections";
-constexpr auto neighborhood_bits_setting = "peers.neighborhood_prefix_bits";
-constexpr auto connect_timeout_setting = "peers.connect_timeout_seconds";
-constexpr auto request_timeout_setting = "peers.request_timeout_seconds";
-constexpr auto retry_delay_setting = "peers.retry_delay_seconds";
-constexpr auto turned_away_setting = "peers.turned_away_rest_seconds";
 constexpr auto seek_refresh_setting = "peers.seek_refresh_seconds";
 constexpr auto search_passes_setting = "peers.search_passes";
-constexpr auto search_relays_setting = "peers.search_relays";
 constexpr auto failed_hold_setting = "peers.failed_search_hold_seconds";
 constexpr auto broadcast_hold_setting = "peers.broadcast_hold_seconds";
-constexpr auto search_workers_setting = "peers.search_workers";
-constexpr auto pipeline_depth_setting = "peers.pipeline_depth";
 constexpr auto seed_file_setting = "peers.seed_file";
-constexpr auto min_free_setting = "storage.min_free_bytes";
-constexpr auto max_storage_setting = "storage.max_storage_bytes";
-constexpr auto max_hand_offs_setting = "storage.max_hand_offs";
-constexpr auto candidates_timeout_setting = "storage.candidates_timeout_seconds";
-constexpr auto max_candidates_setting = "storage.max_candidates";
-constexpr auto stored_grace_setting = "storage.stored_grace_seconds";
-constexpr auto search_ttl_setting = "storage.search_cache_ttl_seconds";
-constexpr auto search_min_bits_setting = "storage.search_min_bits";
-constexpr auto list_bytes_setting = "storage.max_decompressed_list_bytes";
-constexpr auto content_bytes_setting = "storage.max_decompressed_bundle_bytes";
-constexpr auto object_bytes_setting = "storage.max_object_bytes";
-constexpr auto store_bytes_setting = "storage.max_application_store_bytes";
-constexpr auto cached_bundles_setting = "storage.max_cached_bundles";
-constexpr auto trust_attempts_setting = "identity.provisional_trust_attempts";
-constexpr auto max_age_setting = "identity.signature_max_age_seconds";
-constexpr auto clock_skew_setting = "identity.signature_clock_skew_seconds";
-constexpr auto derive_interval_setting = "stats.derive_interval_seconds";
-constexpr auto max_list_setting = "stats.max_list_bytes";
-constexpr auto seek_ttl_setting = "stats.seek_entry_ttl_seconds";
-constexpr auto address_failures_setting = "stats.max_address_failures";
-constexpr auto node_failures_setting = "stats.max_node_failures";
-constexpr array used_settings{
-    data_dir_setting,
-    listen_address_setting,
-    listen_port_setting,
-    config_port_setting,
-    config_hosts_setting,
-    log_level_setting,
-    retry_after_setting,
-    app_wait_setting,
-    read_ahead_setting,
-    min_outgoing_setting,
-    bucket_bits_setting,
-    min_neighborhood_setting,
-    neighborhood_bits_setting,
-    connect_timeout_setting,
-    request_timeout_setting,
-    retry_delay_setting,
-    turned_away_setting,
-    seek_refresh_setting,
-    search_passes_setting,
-    search_relays_setting,
-    failed_hold_setting,
-    broadcast_hold_setting,
-    search_workers_setting,
-    pipeline_depth_setting,
-    seed_file_setting,
-    min_free_setting,
-    max_storage_setting,
-    max_hand_offs_setting,
-    candidates_timeout_setting,
-    max_candidates_setting,
-    stored_grace_setting,
-    search_ttl_setting,
-    search_min_bits_setting,
-    list_bytes_setting,
-    content_bytes_setting,
-    object_bytes_setting,
-    store_bytes_setting,
-    cached_bundles_setting,
-    trust_attempts_setting,
-    max_age_setting,
-    clock_skew_setting,
-    derive_interval_setting,
-    max_list_setting,
-    seek_ttl_setting,
-    address_failures_setting,
-    node_failures_setting,
-};
 
 // The settings logged whether the file gives them or not.
 constexpr array always_logged{
@@ -213,7 +126,7 @@ constexpr array always_logged{
 // The Python node's defaults: every address, IPv6 and IPv4; port 8080; and
 // lines at INFO and more severe.
 constexpr auto default_listen_address = "::";
-constexpr auto default_listen_port = "8080";
+constexpr Address::Port default_listen_port = 8080;
 constexpr auto default_log_level = "INFO";
 
 // The hosts /config is served as when the settings name none, as the Python
@@ -243,128 +156,8 @@ constexpr size_t most_list_bytes = std::min(NodeList::max_size, SeekList::max_si
 // more often than that, to keep it open (web::Server::default_idle).
 constexpr Milliseconds idle_timeout{60'000};
 
-// The longest a duration may be, in seconds: far longer than any setting
-// needs, and short enough that no clock overflows reaching it.
-constexpr double most_seconds = 1e9;
-constexpr double milliseconds_per_second = 1'000.0;
-
 // The option of the command line that names seeds.
 constexpr auto seed_option = "--seed";
-
-// The value of the setting name, or fallback when the settings do not give
-// it.
-string text(const SettingsFile& settings, const string& name, const string& fallback) {
-    if (!settings.has(name)) {
-        return fallback;
-    }
-
-    try {
-        return settings.value(name);
-    } catch (const domain_error&) {
-        throw invalid_argument(name + ": must be one value, not a list");
-    }
-}
-
-// The setting name, which the settings give, as they give it: one value, or
-// a list of them, as YAML writes one on a line.
-string as_given(const SettingsFile& settings, const string& name) {
-    try {
-        return settings.value(name);
-    } catch (const domain_error&) {
-        string listed;
-
-        for (const auto& value : settings.list(name)) {
-            listed += (listed.empty() ? "" : ", ") + value;
-        }
-
-        return "[" + listed + "]";
-    }
-}
-
-// The setting name, which the settings give, as a whole number from least
-// to most.
-uintmax_t whole_given(const SettingsFile& settings, const string& name, uintmax_t least,
-                      uintmax_t most) {
-    const auto value = text(settings, name, "");
-    const auto refused = [&name, &value, least, most] {
-        return invalid_argument(name + ": must be a whole number from " + to_string(least)
-                                + " to " + to_string(most) + ", not '" + value + "'");
-    };
-
-    if (value.empty() || string::npos != value.find_first_not_of(decimal_digits)) {
-        throw refused();
-    }
-
-    uintmax_t number = 0;
-
-    try {
-        number = std::stoull(value);
-    } catch (const out_of_range&) {
-        throw refused();
-    }
-
-    if (number < least || number > most) {
-        throw refused();
-    }
-
-    return number;
-}
-
-// The setting name as a whole number from least to most, or fallback when
-// the settings do not give it.
-template<typename Number>
-Number whole(const SettingsFile& settings, const string& name, Number fallback, uintmax_t least,
-             uintmax_t most = static_cast<uintmax_t>(numeric_limits<Number>::max())) {
-    if (!settings.has(name)) {
-        return fallback;
-    }
-
-    return static_cast<Number>(whole_given(settings, name, least, most));
-}
-
-// Whether a duration may be zero, or must be more.
-enum class Zero : uint8_t {
-    Allowed,
-    Refused,
-};
-
-// The setting name, a number of seconds, which may have a fraction, to the
-// millisecond; or fallback when the settings do not give it.
-Milliseconds seconds(const SettingsFile& settings, const string& name, Milliseconds fallback,
-                     Zero zero = Zero::Refused) {
-    if (!settings.has(name)) {
-        return fallback;
-    }
-
-    const auto value = text(settings, name, "");
-    const auto* const least = Zero::Allowed == zero ? "0" : "more than 0";
-    const auto refused = [&name, &value, least] {
-        return invalid_argument(name + ": must be a number of seconds, " + least + ", not '"
-                                + value + "'");
-    };
-    double number = 0.0;
-    size_t used = 0;
-
-    try {
-        number = std::stod(value, &used);
-    } catch (const exception&) {
-        throw refused();
-    }
-
-    if (used != value.size() || !std::isfinite(number) || number < 0.0 || number > most_seconds
-        || (Zero::Refused == zero && number <= 0.0)) {
-        throw refused();
-    }
-
-    const Milliseconds duration(
-        static_cast<Milliseconds::rep>(std::llround(number * milliseconds_per_second)));
-
-    if (Zero::Refused == zero && duration <= Milliseconds::zero()) {
-        throw invalid_argument(name + ": must be at least 0.001 seconds, not '" + value + "'");
-    }
-
-    return duration;
-}
 
 // Throws invalid_argument, naming setting, unless there are buckets enough
 // for connections, as prefix_bits has.
@@ -481,13 +274,13 @@ vector<Seed> seeds_in(const path& file) {
 
 // The seeds the command line names, then those of the seed file, if the
 // settings name one.
-vector<Seed> seeds_of(const SettingsFile& settings, const vector<string>& given) {
+vector<Seed> seeds_of(SettingsReader& settings, const vector<string>& given) {
     vector<Seed> seeds;
 
     std::transform(given.begin(), given.end(), std::back_inserter(seeds), &seed_of);
 
     if (settings.has(seed_file_setting)) {
-        const auto file = text(settings, seed_file_setting, "");
+        const auto file = settings.text(seed_file_setting, "");
 
         if (file.empty()) {
             throw invalid_argument(string(seed_file_setting) + ": must not be empty");
@@ -516,8 +309,8 @@ Fetch::Peers sessions_of(const Connections& connections) {
     return [&connections] { return connections.open_sessions(); };
 }
 
-Logger::Level log_level(const SettingsFile& settings) {
-    const auto level = text(settings, log_level_setting, default_log_level);
+Logger::Level log_level(SettingsReader& settings) {
+    const auto level = settings.text(log_level_setting, default_log_level);
 
     if ("CRITICAL" == level) {
         return Logger::Level::Fatal;
@@ -546,7 +339,7 @@ Logger::Level log_level(const SettingsFile& settings) {
 
 // The log level the settings give, set for the log before the node makes
 // anything, so that what its parts log as they are made is shown.
-Logger::Level applied_log_level(const SettingsFile& settings) {
+Logger::Level applied_log_level(SettingsReader& settings) {
     const auto level = log_level(settings);
 
     Logger::reset_levels(level);
@@ -566,8 +359,8 @@ path default_data_dir() {
     return *data_dir / "libranet";
 }
 
-path data_dir(const SettingsFile& settings) {
-    auto directory = text(settings, data_dir_setting, default_data_dir());
+path data_dir(SettingsReader& settings) {
+    auto directory = settings.text(data_dir_setting, default_data_dir());
 
     if (directory.empty()) {
         throw invalid_argument(string(data_dir_setting) + ": must not be empty");
@@ -576,44 +369,22 @@ path data_dir(const SettingsFile& settings) {
     return directory;
 }
 
-// A whole number from 0, for a port the system picks, to 65535.
-Address::Port listen_port(const SettingsFile& settings) {
-    constexpr size_t most_digits = 5;
-    const auto port = text(settings, listen_port_setting, default_listen_port);
-
-    if (port.empty() || port.size() > most_digits
-        || string::npos != port.find_first_not_of(decimal_digits)) {
-        throw invalid_argument(string(listen_port_setting)
-                               + ": must be a positive whole number, not '" + port + "'");
-    }
-
-    const auto number = stoul(port);
-    const auto max_port = numeric_limits<Address::Port>::max();
-
-    if (number > max_port) {
-        throw invalid_argument(string(listen_port_setting)
-                               + ": cannot be greater than "
-                               + to_string(max_port)
-                               + ", not '" + port + "'");
-    }
-
-    return static_cast<Address::Port>(number);
-}
-
-Address listen_address(const SettingsFile& settings) {
-    return {text(settings, listen_address_setting, default_listen_address),
-            listen_port(settings)};
+// Its port may be 0, for one the system picks.
+Address listen_address(SettingsReader& settings) {
+    return {settings.text(listen_address_setting, default_listen_address),
+            settings.whole(listen_port_setting, default_listen_port, 0)};
 }
 
 // The port /config listens on, from 0, for a port the system picks, to
 // 65535, but never main_port itself; or none, for /config to take the first
 // port free above main_port, which must then leave one, as the Python node
 // asks.
-optional<Address::Port> config_port(const SettingsFile& settings, Address::Port main_port) {
+optional<Address::Port> config_port(SettingsReader& settings, Address::Port main_port) {
     constexpr auto step = config::Service::port_step;
     const auto max_port = numeric_limits<Address::Port>::max();
+    const auto given = settings.whole_given(config_port_setting, 0, max_port);
 
-    if (!settings.has(config_port_setting)) {
+    if (!given) {
         if (main_port > max_port - step) {
             throw invalid_argument(string(config_port_setting) + ": must be set, as "
                                    + listen_port_setting + ", " + to_string(main_port)
@@ -624,8 +395,7 @@ optional<Address::Port> config_port(const SettingsFile& settings, Address::Port 
         return nullopt;
     }
 
-    const auto port =
-        static_cast<Address::Port>(whole_given(settings, config_port_setting, 0, max_port));
+    const auto port = static_cast<Address::Port>(*given);
 
     if (0 != port && main_port == port) {
         throw invalid_argument(string(config_port_setting) + ": must not be "
@@ -638,19 +408,9 @@ optional<Address::Port> config_port(const SettingsFile& settings, Address::Port 
 // The hosts /config is served as, as shell-style patterns: the list the
 // settings give, which may be empty, or the Python node's when they give
 // none.
-vector<string> config_hosts(const SettingsFile& settings) {
-    if (!settings.has(config_hosts_setting)) {
-        return {default_config_hosts.begin(), default_config_hosts.end()};
-    }
-
-    vector<string> hosts;
-
-    try {
-        hosts = settings.list(config_hosts_setting);
-    } catch (const domain_error&) {
-        throw invalid_argument(string(config_hosts_setting) + ": must be a list, not one value");
-    }
-
+vector<string> config_hosts(SettingsReader& settings) {
+    auto hosts = settings.list(config_hosts_setting,
+                               {default_config_hosts.begin(), default_config_hosts.end()});
     const auto holds_nul = [](const string& host) { return string::npos != host.find('\0'); };
 
     // Turned down here, as config::Guard would only once the node's other
@@ -707,13 +467,13 @@ Manager::Ptr with_shipped(const IDataSource::Ptr& kept, const Shipped& shipped) 
 // Each setting the file gives that the node uses, but for those logged
 // whether it gives them or not; and each it does not use, as a mistyped name
 // would be.
-void log_given(const SettingsFile& settings) {
+void log_given(const SettingsReader& settings) {
     for (const auto& name : settings.names()) {
-        if (find(used_settings.begin(), used_settings.end(), name) == used_settings.end()) {
+        if (!settings.is_used(name)) {
             lWarn << "Setting not used:" << name;
         } else if (find(always_logged.begin(), always_logged.end(), name)
                    == always_logged.end()) {
-            lInfo << name << "=" << as_given(settings, name);
+            lInfo << name << "=" << settings.as_given(name);
         }
     }
 }
@@ -782,6 +542,9 @@ void Node::run(const SettingsFile& settings, const vector<string>& seeds) {
 }
 
 Node::Node(const SettingsFile& settings, const vector<string>& seeds)
+    : Node(SettingsReader(settings), seeds) {}
+
+Node::Node(SettingsReader settings, const vector<string>& seeds)
     : m_log_level(applied_log_level(settings))
     , m_data_dir(data_dir(settings))
     , m_listen_address(listen_address(settings))
@@ -821,7 +584,7 @@ Node::Node(const SettingsFile& settings, const vector<string>& seeds)
     lInfo << data_dir_setting << "=" << m_data_dir.string();
     lInfo << listen_address_setting << "=" << m_listen_address.host();
     lInfo << listen_port_setting << "=" << m_listen_address.port();
-    lInfo << log_level_setting << "=" << text(settings, log_level_setting, default_log_level);
+    lInfo << log_level_setting << "=" << settings.text(log_level_setting, default_log_level);
     log_given(settings);
     lInfo << "Seeds:" << m_settings.connections.seeds.size();
     lInfo << "Node id:" << m_identity.id().to_string();
@@ -832,7 +595,7 @@ const Address& Node::local_address() const noexcept {
     return m_service.local_address();
 }
 
-Node::PartSettings Node::_settings_of(const SettingsFile& settings, const vector<string>& seeds) {
+Node::PartSettings Node::_settings_of(SettingsReader& settings, const vector<string>& seeds) {
     constexpr auto most_size = numeric_limits<size_t>::max();
     PartSettings parts;
     auto& service = parts.service;
@@ -844,49 +607,59 @@ Node::PartSettings Node::_settings_of(const SettingsFile& settings, const vector
     auto& evictor = parts.evictor;
     auto& recorder = parts.recorder;
     // Whole seconds, as Retry-After carries them (HttpApi §5.2).
-    const auto retry_after = whole<std::chrono::seconds::rep>(
-        settings, retry_after_setting,
+    const auto retry_after = settings.whole<std::chrono::seconds::rep>(
+        retry_after_setting,
         std::chrono::duration_cast<std::chrono::seconds>(service.retry_after).count(), 0,
-        static_cast<uintmax_t>(most_seconds));
+        SettingsReader::most_seconds);
 
     // The web server's.
     service.retry_after = std::chrono::seconds(retry_after);
     service.search_min_bits =
-        whole(settings, search_min_bits_setting, service.search_min_bits, 0, most_search_bits);
-    service.search_cache_ttl = seconds(settings, search_ttl_setting, service.search_cache_ttl);
-    service.window.max_age = seconds(settings, max_age_setting, service.window.max_age);
+        settings.whole("storage.search_min_bits", service.search_min_bits, 0, most_search_bits);
+    service.search_cache_ttl =
+        settings.seconds("storage.search_cache_ttl_seconds", service.search_cache_ttl);
+    service.window.max_age =
+        settings.seconds("identity.signature_max_age_seconds", service.window.max_age);
     service.window.clock_skew =
-        seconds(settings, clock_skew_setting, service.window.clock_skew, Zero::Allowed);
+        settings.seconds("identity.signature_clock_skew_seconds", service.window.clock_skew,
+                         Zero::Allowed);
     service.provisional_trust_attempts =
-        whole(settings, trust_attempts_setting, service.provisional_trust_attempts, 2);
-    service.list_bytes = whole(settings, list_bytes_setting, service.list_bytes, 1);
+        settings.whole("identity.provisional_trust_attempts", service.provisional_trust_attempts,
+                       2);
+    service.list_bytes =
+        settings.whole("storage.max_decompressed_list_bytes", service.list_bytes, 1);
     // The Python node's limit on a bundle once decompressed: this node holds
     // all the content it is sent to it.
-    service.content_bytes = whole(settings, content_bytes_setting, service.content_bytes, 1);
+    service.content_bytes =
+        settings.whole("storage.max_decompressed_bundle_bytes", service.content_bytes, 1);
     service.app_wait =
-        seconds(settings, app_wait_setting, service.app_wait, Zero::Allowed);
-    service.read_ahead_parts = whole(settings, read_ahead_setting, service.read_ahead_parts, 0);
-    service.cached_bundles = whole(settings, cached_bundles_setting, service.cached_bundles, 1);
-    service.object_bytes = whole(settings, object_bytes_setting, service.object_bytes, 1,
-                                 DataHandler::max_body_bytes);
-    service.served_list_bytes = whole(settings, max_list_setting, service.served_list_bytes,
-                                      least_list_bytes, most_list_bytes);
+        settings.seconds("network.app_wait_seconds", service.app_wait, Zero::Allowed);
+    service.read_ahead_parts =
+        settings.whole("network.read_ahead_parts", service.read_ahead_parts, 0);
+    service.cached_bundles =
+        settings.whole("storage.max_cached_bundles", service.cached_bundles, 1);
+    service.object_bytes =
+        settings.whole("storage.max_object_bytes", service.object_bytes, 1,
+                       DataHandler::max_body_bytes);
+    service.served_list_bytes =
+        settings.whole("stats.max_list_bytes", service.served_list_bytes, least_list_bytes,
+                       most_list_bytes);
     service.application_store_bytes =
-        whole(settings, store_bytes_setting, service.application_store_bytes, 1);
+        settings.whole("storage.max_application_store_bytes", service.application_store_bytes, 1);
     // A page changes its application's store as /config is served.
     service.hosts = config_hosts(settings);
 
     // The searches of the peers, for content and for prefixes.
     fetch.retry_after = service.retry_after;
-    fetch.passes = whole(settings, search_passes_setting, fetch.passes, 2);
-    fetch.failed_search_hold = seconds(settings, failed_hold_setting, fetch.failed_search_hold);
+    fetch.passes = settings.whole(search_passes_setting, fetch.passes, 2);
+    fetch.failed_search_hold = settings.seconds(failed_hold_setting, fetch.failed_search_hold);
     fetch.content_bytes = service.content_bytes;
     search.passes = fetch.passes;
     search.pass_interval = fetch.retry_after;
-    search.relays = whole(settings, search_relays_setting, search.relays, 0);
-    search.hold = seconds(settings, broadcast_hold_setting, search.hold);
+    search.relays = settings.whole("peers.search_relays", search.relays, 0);
+    search.hold = settings.seconds(broadcast_hold_setting, search.hold);
     search.list_bytes = service.list_bytes;
-    parts.seeker.workers = whole(settings, search_workers_setting, parts.seeker.workers, 1);
+    parts.seeker.workers = settings.whole("peers.search_workers", parts.seeker.workers, 1);
     check_outlasts_searches(failed_hold_setting, fetch.failed_search_hold, fetch.passes,
                             fetch.retry_after);
     check_outlasts_searches(broadcast_hold_setting, search.hold, search.passes,
@@ -894,30 +667,31 @@ Node::PartSettings Node::_settings_of(const SettingsFile& settings, const vector
 
     // The connections.
     sizes.min_primary_connections =
-        whole(settings, min_outgoing_setting, sizes.min_primary_connections, 1);
+        settings.whole(min_outgoing_setting, sizes.min_primary_connections, 1);
     sizes.primary_prefix_bits =
-        whole(settings, bucket_bits_setting, sizes.primary_prefix_bits, 1, most_prefix_bits);
+        settings.whole("peers.bucket_prefix_bits", sizes.primary_prefix_bits, 1, most_prefix_bits);
     sizes.min_secondary_connections =
-        whole(settings, min_neighborhood_setting, sizes.min_secondary_connections, 0);
-    sizes.secondary_prefix_bits = whole(settings, neighborhood_bits_setting,
-                                        sizes.secondary_prefix_bits, 1, most_prefix_bits);
+        settings.whole(min_neighborhood_setting, sizes.min_secondary_connections, 0);
+    sizes.secondary_prefix_bits =
+        settings.whole("peers.neighborhood_prefix_bits", sizes.secondary_prefix_bits, 1,
+                       most_prefix_bits);
     check_buckets(min_outgoing_setting, sizes.min_primary_connections, sizes.primary_prefix_bits);
     check_buckets(min_neighborhood_setting, sizes.min_secondary_connections,
                   sizes.secondary_prefix_bits);
     connections.limits.connect_timeout =
-        seconds(settings, connect_timeout_setting, connections.limits.connect_timeout);
+        settings.seconds("peers.connect_timeout_seconds", connections.limits.connect_timeout);
     connections.limits.request_timeout =
-        seconds(settings, request_timeout_setting, connections.limits.request_timeout);
+        settings.seconds("peers.request_timeout_seconds", connections.limits.request_timeout);
     connections.limits.answer.body_bytes = service.object_bytes;
     connections.content_bytes = service.content_bytes;
     connections.rests.retry_delay =
-        seconds(settings, retry_delay_setting, connections.rests.retry_delay);
+        settings.seconds("peers.retry_delay_seconds", connections.rests.retry_delay);
     connections.rests.turned_away_rest =
-        seconds(settings, turned_away_setting, connections.rests.turned_away_rest);
+        settings.seconds("peers.turned_away_rest_seconds", connections.rests.turned_away_rest);
     connections.seeds = seeds_of(settings, seeds);
-    fulfiller.refresh = seconds(settings, seek_refresh_setting, fulfiller.refresh);
+    fulfiller.refresh = settings.seconds(seek_refresh_setting, fulfiller.refresh);
     fulfiller.search_min_bits = service.search_min_bits;
-    fulfiller.pipeline_depth = whole(settings, pipeline_depth_setting, fulfiller.pipeline_depth, 1);
+    fulfiller.pipeline_depth = settings.whole("peers.pipeline_depth", fulfiller.pipeline_depth, 1);
     fulfiller.list_bytes = service.list_bytes;
 
     if (fulfiller.refresh >= idle_timeout) {
@@ -929,27 +703,25 @@ Node::PartSettings Node::_settings_of(const SettingsFile& settings, const vector
     }
 
     // The evictor's.
-    if (settings.has(max_storage_setting)) {
-        evictor.max_storage_bytes = whole_given(settings, max_storage_setting, 0,
-                                                numeric_limits<uintmax_t>::max());
-    }
-
-    evictor.min_free_bytes = whole(settings, min_free_setting, evictor.min_free_bytes, 0);
-    evictor.max_hand_offs = whole(settings, max_hand_offs_setting, evictor.max_hand_offs, 1);
+    evictor.max_storage_bytes = settings.whole_given("storage.max_storage_bytes", 0);
+    evictor.min_free_bytes = settings.whole("storage.min_free_bytes", evictor.min_free_bytes, 0);
+    evictor.max_hand_offs = settings.whole("storage.max_hand_offs", evictor.max_hand_offs, 1);
     evictor.stored_grace =
-        seconds(settings, stored_grace_setting, evictor.stored_grace, Zero::Allowed);
+        settings.seconds("storage.stored_grace_seconds", evictor.stored_grace, Zero::Allowed);
     evictor.candidates_timeout =
-        seconds(settings, candidates_timeout_setting, evictor.candidates_timeout);
+        settings.seconds("storage.candidates_timeout_seconds", evictor.candidates_timeout);
 
     // The recorder's.
-    recorder.derive_interval = seconds(settings, derive_interval_setting, recorder.derive_interval);
-    recorder.seek_entry_ttl = seconds(settings, seek_ttl_setting, recorder.seek_entry_ttl);
+    recorder.derive_interval =
+        settings.seconds("stats.derive_interval_seconds", recorder.derive_interval);
+    recorder.seek_entry_ttl =
+        settings.seconds("stats.seek_entry_ttl_seconds", recorder.seek_entry_ttl);
     recorder.max_candidates =
-        whole(settings, max_candidates_setting, recorder.max_candidates, 1, most_size);
+        settings.whole("storage.max_candidates", recorder.max_candidates, 1, most_size);
     recorder.limits.max_address_failures =
-        whole(settings, address_failures_setting, recorder.limits.max_address_failures, 1);
+        settings.whole("stats.max_address_failures", recorder.limits.max_address_failures, 1);
     recorder.limits.max_node_failures =
-        whole(settings, node_failures_setting, recorder.limits.max_node_failures, 1);
+        settings.whole("stats.max_node_failures", recorder.limits.max_node_failures, 1);
 
     return parts;
 }
