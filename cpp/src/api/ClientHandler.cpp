@@ -17,7 +17,6 @@ using app::OwnPages;
 using http::Problem;
 using http::Request;
 using http::Response;
-using std::string;
 using types::client_path;
 using types::Json;
 using types::json_content_type;
@@ -53,9 +52,8 @@ void ClientHandler::operator()(const Request& request, Response& response,
         return;
     }
 
-    response.set_status_code(Status::Ok);
-    response.headers().set("Content-Type", string(json_content_type));
-    response.set_body(Json(Json::Object{{"local", connection.has_local_client()}}).dump());
+    response.answer(Status::Ok, json_content_type,
+                    Json(Json::Object{{"local", connection.has_local_client()}}).dump());
 }
 
 } // namespace api

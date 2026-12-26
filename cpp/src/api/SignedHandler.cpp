@@ -173,10 +173,8 @@ void answer_checked(const SignedBundle& bundle, const IDataSource& store,
             {"contents", *contents},
         });
 
-        response.set_status_code(Status::Ok);
-        response.headers().set("Content-Type", string(json_content_type));
+        response.answer(Status::Ok, json_content_type, answer.dump());
         response.headers().set("Cache-Control", string(cached_for_good));
-        response.set_body(answer.dump());
     } catch (const SignedBundle::Unverified& error) {
         refuse(identifier, Problem::Type::InvalidBundleSignature, error.what(), response);
     }

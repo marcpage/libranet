@@ -135,9 +135,7 @@ inline types::Json Problem::to_json() const {
 }
 
 inline void Problem::answer(Response& response) const {
-    response.set_status_code(m_status);
-    response.headers().set("Content-Type", std::string(content_type));
-    response.set_body(to_json().dump());
+    response.answer(m_status, content_type, to_json().dump());
 }
 
 inline void Problem::answer_not_found(Response& response) {
@@ -169,8 +167,7 @@ inline void Problem::answer_unavailable(std::string detail,
     const auto seconds = std::chrono::ceil<std::chrono::seconds>(retry_after_ms).count();
 
     body["retry_after"] = seconds;
-    problem.answer(response);
-    response.set_body(body.dump());
+    response.answer(problem.status(), content_type, body.dump());
     response.headers().set("Retry-After", std::to_string(seconds));
     response.headers().set("Cache-Control", "no-store");
 }

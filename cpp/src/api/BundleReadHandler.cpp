@@ -268,9 +268,7 @@ void answer_listing(const Entries& entries, const string& directory, Response& r
     Json::Object body;
 
     body["entries"] = std::move(listed);
-    response.set_status_code(Status::Ok);
-    response.headers().set("Content-Type", string(types::json_content_type));
-    response.set_body(Json(std::move(body)).dump());
+    response.answer(Status::Ok, types::json_content_type, Json(std::move(body)).dump());
 }
 
 } // namespace

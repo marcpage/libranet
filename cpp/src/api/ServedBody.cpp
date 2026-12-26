@@ -39,9 +39,7 @@ void ServedBody::set_text(string new_text) {
 }
 
 void ServedBody::answer(Response& response) const {
-    response.set_status_code(ResponseCode::Status::Ok);
-    response.headers().set("Content-Type", string(json_content_type));
-    response.set_body(copy_of(m_mutex, m_text));
+    response.answer(ResponseCode::Status::Ok, json_content_type, copy_of(m_mutex, m_text));
 }
 
 } // namespace api

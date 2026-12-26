@@ -196,9 +196,7 @@ void answer_get(const IDataSource& store, const IsHeldOff& is_held_off,
         return;
     }
 
-    response.set_status_code(Status::Ok);
-    response.headers().set("Content-Type", string(octet_stream_content_type));
-    response.set_body(Converter::text_of(*body));
+    response.answer(Status::Ok, octet_stream_content_type, Converter::text_of(*body));
 }
 
 // Stores the body as it came, once it is checked to be no larger than

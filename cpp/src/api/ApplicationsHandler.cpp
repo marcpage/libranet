@@ -18,7 +18,6 @@ using app::Registry;
 using http::Problem;
 using http::Request;
 using http::Response;
-using std::string;
 using std::string_view;
 using types::applications_path;
 using types::Json;
@@ -74,9 +73,7 @@ void ApplicationsHandler::operator()(const Request& request, Response& response,
         return;
     }
 
-    response.set_status_code(Status::Ok);
-    response.headers().set("Content-Type", string(json_content_type));
-    response.set_body(list_of(*m_registry).dump());
+    response.answer(Status::Ok, json_content_type, list_of(*m_registry).dump());
 }
 
 } // namespace api

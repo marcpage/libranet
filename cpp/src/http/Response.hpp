@@ -36,6 +36,10 @@ public:
     void set_status_code(ResponseCode::Status new_status_code);
     void set_reason_phrase(std::string new_reason_phrase);
     void set_body(std::string new_body);
+    // Sets the status, the Content-Type, and the body, and leaves the other
+    // headers as they are.
+    void answer(ResponseCode::Status new_status_code, std::string_view content_type,
+                std::string new_body);
 
     bool parse_status_line(std::string_view line);
     [[nodiscard]] std::string to_string() const;
@@ -97,6 +101,13 @@ inline void Response::set_reason_phrase(std::string new_reason_phrase) {
 
 inline void Response::set_body(std::string new_body) {
     m_body = std::move(new_body);
+}
+
+inline void Response::answer(ResponseCode::Status new_status_code, std::string_view content_type,
+                             std::string new_body) {
+    set_status_code(new_status_code);
+    m_headers.set("Content-Type", std::string(content_type));
+    set_body(std::move(new_body));
 }
 
 inline bool Response::parse_status_line(std::string_view line) {
