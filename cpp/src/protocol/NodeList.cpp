@@ -184,26 +184,24 @@ void read_entry(protocol::NodeList& list, const string& endpoint, const Json& no
         return;
     }
 
-    // Exactly "{algorithm}/{hash}", as the Python node reads one.
     const auto& text = node_id.string();
-    const auto slash = text.find('/');
-    const auto has_one_slash = slash != string::npos
-                               && string::npos == text.find('/', slash + 1);
+    const auto algorithm = Identifier::algorithm_in(text);
 
-    if (!has_one_slash || 0 == slash) {
+    // Counted here, as from_text() would warn of it on its own.
+    if (algorithm && !Identifier::is_supported(*algorithm)) {
+        left_out.add_unknown_algorithm(*algorithm);
+        return;
+    }
+
+    auto identifier = Identifier::from_text(text);
+
+    if (!identifier) {
         left_out.add_unusable(endpoint, "its node id is not an algorithm and a hash");
         return;
     }
 
-    const auto algorithm = text.substr(0, slash);
-
-    if (!Identifier::is_supported(algorithm)) {
-        left_out.add_unknown_algorithm(algorithm);
-        return;
-    }
-
     try {
-        list.add(endpoint, Identifier(algorithm, text.substr(slash + 1)));
+        list.add(endpoint, std::move(*identifier));
     } catch (const invalid_argument& error) {
         left_out.add_unusable(endpoint, error.what());
     }

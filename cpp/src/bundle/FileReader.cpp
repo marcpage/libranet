@@ -70,6 +70,12 @@ optional<PartPath> encrypted_part(const string& path) {
     return PartPath::parse(path);
 }
 
+// What the part path names is stored under, given what encrypted_part() makes
+// of path.
+Identifier identifier_of(const string& path, const optional<PartPath>& encrypted) {
+    return encrypted ? encrypted->identifier() : Identifier::parse(path);
+}
+
 // Throws invalid_argument unless span is within the file, and its parts can be
 // found.
 void check_span(const Bundle::File& file, const FileReader::Span& span) {
@@ -193,7 +199,10 @@ void FileReader::_add_pieces(const Bundle::File& file) {
 
     std::transform(paths.begin(), paths.end(), std::back_inserter(m_pieces),
                    [](const string& path) {
-        return Piece{Identifier::parse(path), encrypted_part(path), nullopt, nullopt};
+        auto encrypted = encrypted_part(path);
+        auto identifier = identifier_of(path, encrypted);
+
+        return Piece{std::move(identifier), std::move(encrypted), nullopt, nullopt};
     });
 }
 
@@ -212,7 +221,10 @@ void FileReader::_add_pieces(const Bundle::File& file, const Bundle::Sizes& size
             const auto held_stop = std::min(span.stop, part_stop) - part_start;
             const Span held{held_start, held_stop};
 
-            m_pieces.push_back({Identifier::parse(path), encrypted_part(path), part_size, held});
+            auto encrypted = encrypted_part(path);
+            auto identifier = identifier_of(path, encrypted);
+
+            m_pieces.push_back({std::move(identifier), std::move(encrypted), part_size, held});
         }
 
         part_start = part_stop;

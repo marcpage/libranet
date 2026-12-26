@@ -20,7 +20,6 @@
 #include "http/Response.hpp"
 #include "http/StructuredField.hpp"
 #include "storage/Identifier.hpp"
-#include "types/Json.hpp"
 
 using http::Headers;
 using http::Request;
@@ -40,7 +39,6 @@ using std::string;
 using std::string_view;
 using std::vector;
 using storage::Identifier;
-using types::Json;
 
 namespace {
 
@@ -212,7 +210,7 @@ Identifier node_id_of(const InnerList& signature_params) {
         throw invalid_argument("A signature names its signer with a keyid string");
     }
 
-    auto node_id = Identifier::from_json(Json(*text));
+    auto node_id = Identifier::from_text(*text);
 
     if (!node_id) {
         throw invalid_argument("A signature's keyid is not a node id: " + *text);

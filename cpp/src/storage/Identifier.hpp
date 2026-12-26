@@ -22,10 +22,14 @@ class Identifier {
 public:
     using Data = std::vector<std::byte>;
 
-    [[nodiscard]] static Identifier parse(std::string_view text);
-    [[nodiscard]] static Identifier of(const Data& data);
-    // Nothing for a value that is not a string of "{algorithm}/{hash}" of a
+    // The identifier text names, as "{algorithm}/{hash}" and nothing more.
+    // Throws std::invalid_argument, saying why, for text that is not one of a
     // supported algorithm, which is warned of as the constructor warns of it.
+    [[nodiscard]] static Identifier parse(std::string_view text);
+    // Nothing for text that parse() refuses.
+    [[nodiscard]] static std::optional<Identifier> from_text(std::string_view text);
+    [[nodiscard]] static Identifier of(const Data& data);
+    // Nothing for a value that is not a string from_text() reads.
     [[nodiscard]] static std::optional<Identifier> from_json(const types::Json& value);
 
     // Throws std::invalid_argument for an algorithm that is not supported, or
@@ -45,6 +49,9 @@ public:
     // So that an identifier under an unknown algorithm can be told from one
     // that is not valid.
     [[nodiscard]] static bool is_supported(std::string_view algorithm) noexcept;
+    // The algorithm text names, supported or not, or nothing when text is not
+    // "{algorithm}/{hash}". Its hash is not checked, but for having no slash.
+    [[nodiscard]] static std::optional<std::string_view> algorithm_in(std::string_view text);
 
     Identifier() = default;
 
@@ -63,29 +70,24 @@ private:
 };
 
 inline Identifier Identifier::parse(std::string_view text) {
-    auto identifier_view = text;
-    const auto start = identifier_view.find_first_not_of('/');
+    const auto algorithm = algorithm_in(text);
 
-    if (start == std::string_view::npos) {
-        throw std::invalid_argument("Invalid identifier format: empty or contains only slashes.");
+    // Refused here, so that what comes before a slash in text of another form
+    // is not warned of as an algorithm the node does not know.
+    if (!algorithm) {
+        throw std::invalid_argument("Invalid identifier format: not \"{algorithm}/{hash}\"");
     }
 
-    identifier_view.remove_prefix(start);
+    return Identifier(std::string(*algorithm), std::string(text.substr(algorithm->size() + 1)));
+}
 
-    const auto first_slash = identifier_view.find('/');
-
-    if (first_slash == std::string_view::npos) {
-        throw std::invalid_argument("Invalid identifier format: missing hash component.");
+inline std::optional<Identifier> Identifier::from_text(std::string_view text) {
+    try {
+        return parse(text);
+    } catch (const std::invalid_argument&) {
+        // Not an identifier of a supported algorithm: nothing.
+        return std::nullopt;
     }
-
-    const std::string algorithm(identifier_view.substr(0, first_slash));
-
-    identifier_view.remove_prefix(first_slash + 1);
-
-    const auto second_slash = identifier_view.find('/');
-    const std::string hash(identifier_view.substr(0, second_slash));
-
-    return Identifier(algorithm, hash);
 }
 
 inline Identifier Identifier::of(const Data& data) {
@@ -97,21 +99,7 @@ inline std::optional<Identifier> Identifier::from_json(const types::Json& value)
         return std::nullopt;
     }
 
-    const auto& text = value.string();
-    const auto slash = text.find('/');
-
-    // Text with no algorithm before its slash is refused here, so that it
-    // is not warned of as an algorithm the node does not know.
-    if (0 == slash || std::string::npos == slash) {
-        return std::nullopt;
-    }
-
-    try {
-        return Identifier(text.substr(0, slash), text.substr(slash + 1));
-    } catch (const std::invalid_argument&) {
-        // Not an identifier of a supported algorithm: nothing.
-        return std::nullopt;
-    }
+    return from_text(value.string());
 }
 
 inline Identifier::Identifier(std::string algorithm, std::string hash)
@@ -164,6 +152,16 @@ inline std::size_t Identifier::longest_hash_digits() {
 
 inline bool Identifier::is_supported(std::string_view algorithm) noexcept {
     return sha256 == algorithm;
+}
+
+inline std::optional<std::string_view> Identifier::algorithm_in(std::string_view text) {
+    const auto slash = text.find('/');
+
+    if (0 == slash || std::string_view::npos == slash || text.rfind('/') != slash) {
+        return std::nullopt;
+    }
+
+    return text.substr(0, slash);
 }
 
 // Whether data hashes to this identifier. SHA-256 is the only algorithm

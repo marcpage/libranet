@@ -13,6 +13,7 @@
 
 #include "bundle/Bundle.hpp"
 #include "bundle/FileReader.hpp"
+#include "bundle/PartPath.hpp"
 #include "msg/Channel.hpp"
 #include "msg/Message.hpp"
 #include "storage/Arrivals.hpp"
@@ -28,6 +29,7 @@
 
 using bundle::Bundle;
 using bundle::FileReader;
+using bundle::PartPath;
 using msg::Channel;
 using std::nullopt;
 using std::optional;
@@ -325,7 +327,7 @@ TEST_F(BundleFileReaderTest, PartsMayBeStoredCompressedOrEncrypted) {
                      metadata_of(string(first) + string(encrypted_part)));
 
     source()->put(id_of(first), Zlib::compress(Converter::bytes_of(first), Zlib::max_level));
-    source()->put(Identifier::parse(encrypted_path), bytes(ciphertext_hex));
+    source()->put(PartPath::parse(encrypted_path).identifier(), bytes(ciphertext_hex));
 
     auto reader = reader_of(encrypted_file);
 
