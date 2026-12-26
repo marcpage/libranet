@@ -2,15 +2,11 @@
 
 #include <gtest/gtest.h>
 #include <filesystem>
-#include <fstream>
-#include <ios>
 #include <random>
-#include <sstream>
 #include <string>
 #include <system_error>
 
-// What more than one of the logger tests uses: a file to write a log to, and
-// a way to read it back.
+// What more than one of the logger tests uses: a file to write a log to.
 namespace fixtures {
 
 // A path in the system's temporary directory, named for the test, whose file
@@ -48,15 +44,6 @@ inline ScratchFile::~ScratchFile() {
 
 inline const std::filesystem::path& ScratchFile::path() const noexcept {
     return m_path;
-}
-
-// What the file at path holds.
-inline std::string read_file(const std::filesystem::path& path) {
-    const std::ifstream in_stream(path, std::ios::binary);
-    std::ostringstream text;
-
-    text << in_stream.rdbuf();
-    return text.str();
 }
 
 } // namespace fixtures

@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <filesystem>
 #include <future>
-#include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -12,7 +11,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -23,12 +21,14 @@
 #include "config/Service.hpp"
 #include "http/BasicCredentials.hpp"
 #include "identity/NodeIdentity.hpp"
+#include "io/tests/Fixtures.hpp"
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
 #include "msg/Channel.hpp"
 #include "msg/Message.hpp"
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
+#include "net/tests/Fixtures.hpp"
 #include "peer/Connections.hpp"
 #include "storage/DataNotFound.hpp"
 #include "storage/IDataSource.hpp"
@@ -43,6 +43,8 @@ using app::Shipped;
 using bundle::Builder;
 using config::NotOffered;
 using config::Service;
+using fixtures::answer_to;
+using fixtures::connect_when_listening;
 using http::BasicCredentials;
 using identity::NodeIdentity;
 using logger::ILogOutput;
@@ -76,14 +78,8 @@ namespace {
 using Port = Address::Port;
 using Settings = Service::Settings;
 
-// How long to wait, at most, for the service to listen, and how long between
-// tries. The service binds when it is made, but listens only once its thread
-// has started.
+// How long to wait, at most, for the service to post a message.
 constexpr auto wait_timeout = std::chrono::seconds(30);
-constexpr auto retry_interval = std::chrono::milliseconds(5);
-
-// How many bytes to read from a connection at a time.
-constexpr std::size_t read_size = 4'096;
 
 // A main port for the tests that name /config's port, so that it is not used.
 constexpr Port main_port = 8'080;
@@ -202,43 +198,6 @@ string post_address(string_view address) {
 // Whether answer carries the header name, with value.
 bool has_header(const string& answer, string_view name, string_view value) {
     return string::npos != answer.find("\r\n" + string(name) + ": " + string(value) + "\r\n");
-}
-
-// A connection to address, once the service there is listening.
-ISocket::Ptr connect_when_listening(const Address& address) {
-    const auto deadline = std::chrono::steady_clock::now() + wait_timeout;
-
-    while (true) {
-        try {
-            return ISocket::connect(address);
-        } catch (const std::system_error&) {
-            if (std::chrono::steady_clock::now() >= deadline) {
-                throw;
-            }
-        }
-
-        std::this_thread::sleep_for(retry_interval);
-    }
-}
-
-// What the service at address answers to request, sent on a connection of
-// its own, until it closes the connection.
-string answer_to(const Address& address, string_view request) {
-    const auto connection = connect_when_listening(address);
-    string answer;
-    std::vector<std::byte> buffer(read_size);
-
-    connection->send_all(request);
-
-    while (connection->receive(buffer)) {
-        std::transform(buffer.begin(), buffer.end(), std::back_inserter(answer),
-                       [](std::byte byte) {
-            return static_cast<char>(std::to_integer<unsigned char>(byte));
-        });
-        buffer.resize(read_size);
-    }
-
-    return answer;
 }
 
 // The body of answer, after its head.

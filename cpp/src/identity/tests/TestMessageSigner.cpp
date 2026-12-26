@@ -15,6 +15,7 @@
 #include "identity/MessageSigner.hpp"
 #include "identity/NodeIdentity.hpp"
 #include "identity/SignatureBase.hpp"
+#include "io/tests/Fixtures.hpp"
 #include "storage/tests/Fixtures.hpp"
 
 using crypto::ISignKey;
