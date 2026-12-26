@@ -3,9 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <exception>
-#include <functional>
-#include <future>
-#include <list>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -31,11 +28,7 @@ using peer::PeerSearch;
 using peer::Seeker;
 using std::any_of;
 using std::exception;
-using std::function;
-using std::future;
-using std::future_status;
 using std::invalid_argument;
-using std::list;
 using std::nullopt;
 using std::optional;
 using std::scoped_lock;
@@ -81,7 +74,7 @@ Seeker::Peers checked_peers(Seeker::Peers peers) {
     return peers;
 }
 
-// Reports what the thread could not handle.
+// Reports what the thread, or a job, could not handle.
 void log_error(const string& text) {
     lErr << text;
 }
@@ -97,6 +90,7 @@ Seeker::Seeker(Fetch& fetch, Peers peers, const Settings& settings,
     , m_workers(checked_workers(settings.workers))
     , m_clock(clock)
     , m_search(settings.search, clock)
+    , m_jobs(log_error)
     , m_channel({DataNotFound::name, SearchRequested::name, pass_due},
                 [this](const IMessage::Ptr& message) { _handle(message); }, log_error)
     , m_timer(pass_due, checked_interval(settings.check_interval)) {}
@@ -112,18 +106,7 @@ Seeker::~Seeker() {
     m_timer.stop();
     m_channel.stop();
     m_fetch->stop();
-
-    // No job starts once it is stopping, so those taken are all there are.
-    list<future<void>> jobs;
-
-    {
-        const scoped_lock lock(m_mutex);
-        jobs.swap(m_jobs);
-    }
-
-    for (const auto& job : jobs) {
-        job.wait();
-    }
+    m_jobs.stop();
 }
 
 void Seeker::_handle(const IMessage::Ptr& message) {
@@ -163,7 +146,7 @@ void Seeker::_lacked(const Identifier& identifier) {
     }
 
     ++m_fetching;
-    _start([this, to_fetch = identifier] { _fetch_from(to_fetch); });
+    m_jobs.start([this, to_fetch = identifier] { _fetch_from(to_fetch); });
 }
 
 // Starts a search of the peers for what requested names, and makes its first
@@ -208,7 +191,7 @@ void Seeker::_pass() {
 
     m_passing = true;
     m_due.reset();
-    _start([this] { _make_passes(); });
+    m_jobs.start([this] { _make_passes(); });
 }
 
 // Fetches identifier's content, then each that waits its turn, until none
@@ -251,25 +234,6 @@ void Seeker::_make_passes() {
     m_passing = false;
     m_due = m_pass_again ? m_clock() : next;
     m_pass_again = false;
-}
-
-// Runs job on a thread of its own, unless it is stopping, and lets go of
-// the jobs that have ended. Called holding m_mutex.
-void Seeker::_start(function<void()> job) {
-    if (m_stopping) {
-        return;
-    }
-
-    m_jobs.remove_if([](const future<void>& started) {
-        return future_status::ready == started.wait_for(Milliseconds::zero());
-    });
-    m_jobs.push_back(std::async(std::launch::async, [job = std::move(job)] {
-        try {
-            job();
-        } catch (const exception& error) {
-            lErr << "The seeker could not finish:" << error.what();
-        }
-    }));
 }
 
 } // namespace peer

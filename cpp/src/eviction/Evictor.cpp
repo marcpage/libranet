@@ -5,7 +5,6 @@
 #include <exception>
 #include <filesystem>
 #include <functional>
-#include <future>
 #include <map>
 #include <optional>
 #include <stdexcept>
@@ -29,8 +28,6 @@ using msg::value_of;
 using std::any_of;
 using std::exception;
 using std::function;
-using std::future;
-using std::future_status;
 using std::invalid_argument;
 using std::map;
 using std::max;
@@ -196,7 +193,7 @@ uintmax_t excess_of(const Settings& settings, const FreeSpace& free_space, uintm
     return excess;
 }
 
-// Reports what the thread could not handle.
+// Reports what the thread, or a job, could not handle.
 void log_error(const string& text) {
     lErr << text;
 }
@@ -236,17 +233,13 @@ Evictor::Evictor(Identifier own_id, IDataSource::Ptr store, Peers peers, FreeSpa
     , m_settings(checked_settings(settings))
     , m_clock(present(std::move(clock), "a clock"))
     , m_held(m_settings.max_storage_bytes ? m_store->size() : 0)
+    , m_jobs(log_error)
     , m_channel({DataStored::name, Candidates::name, HandedOff::name},
                 [this](const IMessage::Ptr& message) { _handle(message); }, log_error) {}
 
 Evictor::~Evictor() {
     m_channel.stop();
-
-    // The thread has stopped, so no hand-off starts now, and those started
-    // are all there are.
-    for (const auto& job : m_jobs) {
-        job.wait();
-    }
+    m_jobs.stop();
 }
 
 // Handles message, once what was stored before the grace is forgotten.
@@ -391,17 +384,13 @@ void Evictor::_ask(uintmax_t bytes, const Identifiers& kept) {
 }
 
 // Offers held to the peers on a thread of its own, which posts what came of
-// it to this one, and lets go of the hand-offs that have ended.
+// it to this one.
 void Evictor::_hand_off(const Held& held) {
-    m_jobs.remove_if([](const future<void>& job) {
-        return future_status::ready == job.wait_for(Milliseconds::zero());
-    });
     // Captured as copies of their own, so that moving the job moves them.
-    m_jobs.push_back(std::async(std::launch::async,
-                                [hand_off = m_peers.hand_off, to_offer = held] {
+    m_jobs.start([hand_off = m_peers.hand_off, to_offer = held] {
         Channel::post(HandedOff::name,
                       HandedOff{to_offer, taker_of(hand_off, to_offer.identifier)});
-    }));
+    });
     m_handing_off.emplace(held.identifier.to_string(), held);
     lDebug << "Handing off" << held.identifier.to_string();
 }
