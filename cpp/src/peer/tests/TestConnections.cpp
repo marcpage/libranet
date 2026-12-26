@@ -694,7 +694,7 @@ TEST_F(ConnectionsTest, SessionsAreThoseOfTheNodesConnected) {
 }
 
 // Each node's seek list is read at first contact, and again every
-// peers.seek_refresh_seconds while its connection lasts (Handshake Protocol
+// peers.seek_refresh_seconds while its connection lasts (HandshakeProtocol
 // §3.3).
 TEST_F(ConnectionsTest, SeekListsAreReadAgainWhileConnected) {
     const StandInNode node(peer());

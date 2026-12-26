@@ -64,7 +64,7 @@ constexpr string_view document = "document";
 
 // The headers that grant another origin's page a request of /config (the
 // WHATWG Fetch Standard's CORS protocol, and W3C Private Network Access),
-// none of which a /config answer carries (HTTP API §2.3.3).
+// none of which a /config answer carries (HttpApi §2.3.3).
 constexpr array cross_origin_grants{
     "Access-Control-Allow-Origin",
     "Access-Control-Allow-Credentials",
@@ -82,7 +82,7 @@ bool names_config_api(const Request& request) {
 }
 
 // Whether path, percent-decoded, is a page of /config: /config, or a path
-// beneath it outside /config/api (HTTP API §2.5).
+// beneath it outside /config/api (HttpApi §2.5).
 bool is_config_page(string_view path) {
     return Url::is_at_or_beneath(path, config_path)
            && !Url::is_at_or_beneath(path, config_api_path);
@@ -98,7 +98,7 @@ bool says(const Request& request, string_view name, string_view value) {
 
 // Whether request is for a page of /config that a page of the same site, such
 // as the root application's on the main port, opens in a window of its own: a
-// GET outside /config/api (HTTP API §2.3.3). The page that opens it is of
+// GET outside /config/api (HttpApi §2.3.3). The page that opens it is of
 // another origin, which can neither read it nor drive it.
 bool is_opened_from_same_site(const Request& request) {
     return "GET" == request.method() && !names_config_api(request)
@@ -115,7 +115,7 @@ SiteChecks::Refusal referer_refused(const string& reason) {
 }
 
 // Why request, beneath /config/api, is from no page of /config, as its
-// Referer names it at the host and port its Host names (HTTP API §2.5); or
+// Referer names it at the host and port its Host names (HttpApi §2.5); or
 // nothing, when it is from one.
 optional<SiteChecks::Refusal> referer_refusal(const Request& request) {
     try {
@@ -131,7 +131,7 @@ optional<SiteChecks::Refusal> referer_refusal(const Request& request) {
 }
 
 // Has response carry Guard::policy, and no header granting another origin's
-// page a request (HTTP API §2.3.3).
+// page a request (HttpApi §2.3.3).
 void keep_to_own_origin(Response& response) {
     auto& headers = response.headers();
 
@@ -142,7 +142,7 @@ void keep_to_own_origin(Response& response) {
     headers.set(string(Guard::policy_header), string(Guard::policy));
 }
 
-// Answers 403 for a request from a client elsewhere (HTTP API §2.3).
+// Answers 403 for a request from a client elsewhere (HttpApi §2.3).
 void refuse_elsewhere(Response& response) {
     Problem(Status::Forbidden, "/config is served only to clients on this machine.")
         .answer(response);
@@ -160,7 +160,7 @@ void challenge(Response& response) {
 
 // Why request is taken to be another site's page's, as checks say, or no page
 // of /config's when it is beneath /config/api; or nothing, when it is neither
-// (HTTP API §2.3.3, §2.5). A page another page of the same site opens passes
+// (HttpApi §2.3.3, §2.5). A page another page of the same site opens passes
 // the checks the rest must, but for Host's.
 optional<SiteChecks::Refusal> refusal(const SiteChecks& checks, const Request& request,
                                       const ConnectionInfo& connection) {

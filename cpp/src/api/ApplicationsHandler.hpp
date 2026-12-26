@@ -8,7 +8,7 @@
 
 namespace api {
 
-// GET of /data/applications, for the node's own pages (HTTP API §2.5, §13.4).
+// GET of /data/applications, for the node's own pages (HttpApi §2.5, §13.4).
 // Called from several threads at once.
 class ApplicationsHandler {
 public:

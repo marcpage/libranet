@@ -54,7 +54,7 @@ using Status = http::ResponseCode::Status;
 
 constexpr char separator = '/';
 
-// HTTP API §13: a bundle has no field yet to name another.
+// HttpApi §13: a bundle has no field yet to name another.
 constexpr string_view default_file = "index.html";
 
 // The path in a bundle of the file at rest, what follows an application's name

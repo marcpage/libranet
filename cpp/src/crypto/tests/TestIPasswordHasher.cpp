@@ -34,7 +34,7 @@ constexpr auto python_one_lane =
     "$78lwJ582sqaKETY34LOhZjG0nobCJOV7u97RWaaxZEQ";
 
 // The salt a bundle's key is derived with for the username "alice", the
-// SHA-256 of "libranet-user:alice" (Bundle Specification §6.2.1).
+// SHA-256 of "libranet-user:alice" (BundleSpecification §6.2.1).
 constexpr auto alice_salt = "13caa615f3947c1fd4ddc7fc99e21164ad31a26c1a28d20197061afa85744f99";
 
 // Keys Python's cryptography package derived from

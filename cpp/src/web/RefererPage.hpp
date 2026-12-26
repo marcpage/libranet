@@ -8,7 +8,7 @@
 namespace web {
 
 // The page a request's Referer names, at the host and port its Host names
-// (HTTP API §2.5). A script names the page it stands in for, as curl -e does,
+// (HttpApi §2.5). A script names the page it stands in for, as curl -e does,
 // so this is not a protection: it keeps out a request that no page made.
 class RefererPage {
 public:

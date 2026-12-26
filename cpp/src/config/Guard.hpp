@@ -10,7 +10,7 @@
 
 namespace config {
 
-// Stands in front of every handler on /config's port (HTTP API §2.3): turns
+// Stands in front of every handler on /config's port (HttpApi §2.3): turns
 // away requests from elsewhere or from other sites, then checks the
 // credential, or captures it when there is none.
 class Guard {
@@ -21,7 +21,7 @@ public:
 
     static constexpr std::string_view policy_header = "Content-Security-Policy";
 
-    // The reference node's Content-Security-Policy (HTTP API §2.3.3).
+    // The reference node's Content-Security-Policy (HttpApi §2.3.3).
     static constexpr std::string_view policy =
         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' "
         "'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";

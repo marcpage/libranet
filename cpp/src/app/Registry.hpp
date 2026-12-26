@@ -10,7 +10,7 @@
 
 namespace app {
 
-// The names the node serves applications at (HTTP API §13). A name is taken
+// The names the node serves applications at (HttpApi §13). A name is taken
 // whatever its case.
 class Registry {
 public:

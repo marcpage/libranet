@@ -12,7 +12,7 @@
 
 namespace identity {
 
-// Checks the signature on a request or an answer (HTTP API §11,
+// Checks the signature on a request or an answer (HttpApi §11,
 // HandshakeProtocol §2). Any thread may use it, if clock may be called from
 // any.
 class MessageVerifier {

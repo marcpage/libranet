@@ -47,7 +47,7 @@ constexpr string_view admin = "admin:secret";
 // What the handler answers each request it serves with.
 constexpr string_view served = "served";
 
-// The problem types the guard answers with (HTTP API §17.2).
+// The problem types the guard answers with (HttpApi §17.2).
 constexpr string_view credential_required = "https://libranet.org/problems/credential-required";
 constexpr string_view about_blank = "about:blank";
 
@@ -288,7 +288,7 @@ TEST_F(GuardTest, AChallengedRequestsBodyIsNotRead) {
     EXPECT_EQ(served_count(), 1U);
 }
 
-// 127.0.0.0/8 and ::1, an IPv4 one in its IPv4-mapped form too (HTTP API
+// 127.0.0.0/8 and ::1, an IPv4 one in its IPv4-mapped form too (HttpApi
 // §2.3).
 TEST_F(GuardTest, ServesALoopbackClient) {
     for (const auto* const source : {"127.0.0.1", "127.255.0.9", "::1", "::ffff:127.0.0.1"}) {
@@ -299,7 +299,7 @@ TEST_F(GuardTest, ServesALoopbackClient) {
 }
 
 // A client on this machine that connects to one of its network addresses
-// comes from that address (HTTP API §2.3).
+// comes from that address (HttpApi §2.3).
 TEST_F(GuardTest, ServesAClientFromTheAddressItsConnectionReached) {
     constexpr auto mapped = "::ffff:198.51.100.1";
     constexpr auto ipv6 = "2001:db8::5";
@@ -321,7 +321,7 @@ TEST_F(GuardTest, RefusesAClientElsewhereWhateverItCarries) {
     EXPECT_EQ(served_count(), 1U);
 }
 
-// HTTP API §2.3.
+// HttpApi §2.3.
 TEST_F(GuardTest, AClientElsewhereCapturesNothing) {
     const auto response = answer(giving(basic(admin)), connection_from(elsewhere));
 
@@ -358,7 +358,7 @@ TEST_F(GuardTest, ThrowsWhatTheHandlerThrows) {
     EXPECT_THROW(guarded(giving(basic(admin)), response, connection), std::runtime_error);
 }
 
-// HTTP API §2.3.3: a site can point a name of its own at this machine.
+// HttpApi §2.3.3: a site can point a name of its own at this machine.
 TEST_F(GuardTest, RefusesAHostItIsNotServedAs) {
     auto request = giving(basic(admin));
 
@@ -435,7 +435,7 @@ TEST_F(GuardTest, ServesAnOriginThatIsTheHost) {
 }
 
 // The root application's link to /config from the main port, on a node
-// with no credential yet (HTTP API §2.3.3).
+// with no credential yet (HttpApi §2.3.3).
 TEST_F(GuardTest, ServesAPageAPageOfTheSameSiteOpensInAWindow) {
     for (const auto* const target : {"/config/", "/config", "/config/x?y=1"}) {
         const auto request = bare("GET", target,
@@ -491,7 +491,7 @@ TEST_F(GuardTest, RefusesTheSameSiteAnythingElse) {
     EXPECT_FALSE(captured());
 }
 
-// HTTP API §2.5: curl -e names the page a script stands in for.
+// HttpApi §2.5: curl -e names the page a script stands in for.
 TEST_F(GuardTest, ServesTheApiToEachPageOfConfig) {
     const vector<std::pair<string_view, string_view>> pages{
         {"127.0.0.1:8180", "http://127.0.0.1:8180/config/"},
@@ -593,7 +593,7 @@ TEST_F(GuardTest, ARefusalNamesNoPathTheRefererGives) {
 }
 
 // Before the credential is looked at, so that none is captured, and one
-// that does not match is not challenged (HTTP API §2.3.3).
+// that does not match is not challenged (HttpApi §2.3.3).
 TEST_F(GuardTest, RefusesAnotherSitesPageWhateverItGives) {
     ASSERT_EQ(answer(giving(basic(admin))).body(), served);
 
@@ -642,7 +642,7 @@ TEST_F(GuardTest, LogsEachRefusalAsAWarningNamingTheHeader) {
     }
 }
 
-// HTTP API §2.3.3.
+// HttpApi §2.3.3.
 TEST_F(GuardTest, EveryAnswerCarriesThePolicy) {
     auto refused = giving(basic(admin));
 

@@ -405,7 +405,7 @@ TEST_F(FetchTest, ContentSentIsStoredAndPosted) {
 }
 
 // Content sent compressed is kept as it came, so that content over 1 MiB is
-// kept compressed (High-Level Design §4.3).
+// kept compressed (HighLevelDesign §4.3).
 TEST_F(FetchTest, CompressedContentIsStoredAsSent) {
     const auto compressed = Converter::text_of(
         Zlib::compress(Converter::bytes_of(content_text), Zlib::balance_level));

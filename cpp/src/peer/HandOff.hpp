@@ -12,7 +12,7 @@
 namespace peer {
 
 // Hands an object the node means to let go of to the best outgoing connection
-// that takes it (High-Level Design §4.5, §4.6), without deleting it. Any
+// that takes it (HighLevelDesign §4.5, §4.6), without deleting it. Any
 // thread may use it.
 class HandOff {
 public:

@@ -60,7 +60,7 @@ constexpr auto answer_timeout = std::chrono::seconds(10);
 // How many bytes to read from a connection at a time.
 constexpr std::size_t read_size = 4'096;
 
-// The problem details (HTTP API §17) the server answers with: to a request
+// The problem details (HttpApi §17) the server answers with: to a request
 // it cannot read, for a path with no handler, when a handler throws, to a
 // request line or headers past the limit, to a body sent with a
 // Transfer-Encoding, and to a body past the limit, by default and of 4
@@ -92,7 +92,7 @@ constexpr std::string_view too_large_past_4 =
     R"("status":413,"title":"Content too large",)"
     R"("type":"https://libranet.org/problems/content-too-large"})";
 
-// The id of a node, the identifier of its public key (HTTP API §11.2): here
+// The id of a node, the identifier of its public key (HttpApi §11.2): here
 // the SHA-256 of nothing.
 constexpr std::string_view node_id =
     "sha256/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
@@ -569,7 +569,7 @@ TEST_F(ServerTest, RequestsSentWithoutWaitingAreAnsweredInOrder) {
     EXPECT_EQ(read_answer(*connection), answer("200 OK", "/slow?again", "slow"));
 }
 
-// A request saying ConnectionInfo: close, alone or in a list, in any case, is
+// A request saying Connection: close, alone or in a list, in any case, is
 // answered so, and its connection then closed.
 TEST_F(ServerTest, RequestSayingCloseClosesTheConnection) {
     server().register_handler("/hello", answer_with("Hello"));

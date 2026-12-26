@@ -29,7 +29,7 @@ struct KnownType {
 // Python 3.14's mimetypes table, with its common types, as the Python node
 // uses. It leaves out .gz, and has no other compression's extension, so that
 // a compressed file is served as bytes: its type would describe what it holds
-// once decompressed (HTTP API §13).
+// once decompressed (HttpApi §13).
 constexpr array known_types{
     KnownType{".3g2", "audio/3gpp2"},
     KnownType{".3gp", "audio/3gpp"},

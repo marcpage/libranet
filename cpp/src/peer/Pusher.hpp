@@ -12,8 +12,8 @@
 
 namespace peer {
 
-// Passes new content on toward the node whose id best matches its hash (HTTP
-// API §7.4, High-Level Design §4.10), putting it to the best outgoing
+// Passes new content on toward the node whose id best matches its hash
+// (HttpApi §7.4, HighLevelDesign §4.10), putting it to the best outgoing
 // connection, unless that is the node it came from. What is stored while it
 // pushes is taken together, in runs sent without waiting for each answer.
 // cppcheck-suppress noConstructor

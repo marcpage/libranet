@@ -25,18 +25,18 @@ public:
     ConnectionInfo(net::Address remote_address, net::Address local_address);
 
     [[nodiscard]] const net::Address& remote_address() const noexcept;
-    // The address of this machine the connection reached (HTTP API §2.3,
+    // The address of this machine the connection reached (HttpApi §2.3,
     // §2.4).
     [[nodiscard]] const net::Address& local_address() const noexcept;
     // Whether the client is on this machine: it came from a loopback address,
-    // or from the address it reached (HTTP API §2.4).
+    // or from the address it reached (HttpApi §2.4).
     [[nodiscard]] bool has_local_client() const;
 
     // The one being answered included.
     [[nodiscard]] std::size_t requests() const noexcept;
     void add_a_request() noexcept;
 
-    // Once verified (HTTP API §11), and nothing before.
+    // Once verified (HttpApi §11), and nothing before.
     [[nodiscard]] const std::optional<storage::Identifier>& node() const noexcept;
     void set_node(storage::Identifier new_node);
 

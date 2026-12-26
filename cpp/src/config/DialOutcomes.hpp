@@ -27,8 +27,8 @@ public:
     // As the Python node allows.
     static constexpr Milliseconds default_report_time{std::chrono::seconds(5)};
 
-    // A request waits as long as one dial may take within limits (Handshake
-    // Protocol §3), and report_time more.
+    // A request waits as long as one dial may take within limits
+    // (HandshakeProtocol §3), and report_time more.
     explicit DialOutcomes(const peer::PeerConnection::Limits& limits,
                           Milliseconds report_time = default_report_time);
     // Lets each request waiting go, and waits for each to leave.

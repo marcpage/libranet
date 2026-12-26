@@ -13,8 +13,8 @@
 namespace peer {
 
 // Which candidates to dial now, to fill the buckets this node's server nodes
-// leave empty (High-Level Design §4.6), resting each that was not reached or
-// turned this node away (Handshake Protocol §5.1).
+// leave empty (HighLevelDesign §4.6), resting each that was not reached or
+// turned this node away (HandshakeProtocol §5.1).
 class DialPlan {
 public:
     using Candidate = stats::NodeAddresses::Candidate;
@@ -46,7 +46,7 @@ public:
     // It was reached at none of its endpoints, or its connection closed.
     void rest_failed(const storage::Identifier& node_id);
 
-    // It closed the connection once it had answered (Handshake Protocol §5.2).
+    // It closed the connection once it had answered (HandshakeProtocol §5.2).
     void rest_turned_away(const storage::Identifier& node_id);
 
 private:

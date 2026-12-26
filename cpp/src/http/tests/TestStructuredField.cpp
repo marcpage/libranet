@@ -135,7 +135,7 @@ TEST(StructuredFieldTest, ReadsASignatureInput) {
     EXPECT_EQ(field.to_string(), text);
 }
 
-// As HTTP API §11 has a node sign a request with a body.
+// As HttpApi §11 has a node sign a request with a body.
 TEST(StructuredFieldTest, WritesASignatureInput) {
     constexpr std::int64_t created = 1'757'080'000;
     const InnerList signature_input{

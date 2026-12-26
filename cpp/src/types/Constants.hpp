@@ -43,7 +43,7 @@ constexpr std::string_view signed_path_prefix = "/data/signed/";
 constexpr std::string_view store_path_prefix = "/data/store/";
 constexpr std::string_view applications_path = "/data/applications";
 
-// HTTP API §2.3: /config listens at config_listen_host alone.
+// HttpApi §2.3: /config listens at config_listen_host alone.
 constexpr std::string_view config_path = "/config";
 constexpr std::string_view config_api_path = "/config/api";
 constexpr std::string_view config_listen_host = "127.0.0.1";

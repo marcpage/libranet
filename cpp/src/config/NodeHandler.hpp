@@ -13,7 +13,7 @@
 namespace config {
 
 // GET /config/api/node: the node's id, main port, and advertised endpoint
-// (HTTP API §10.1).
+// (HttpApi §10.1).
 class NodeHandler {
 public:
     static constexpr std::string_view path = "/config/api/node";

@@ -33,7 +33,7 @@ constexpr string_view main_host = "::";
 constexpr Address::Port main_port = 8'080;
 
 // The endpoint the node names itself at when it does not know the address it
-// is reached at (HTTP API §10.1), and one it might be reached at from
+// is reached at (HttpApi §10.1), and one it might be reached at from
 // elsewhere.
 constexpr string_view direct_endpoint = "http://localhost:8080";
 constexpr string_view external_endpoint = "https://node.example:443";

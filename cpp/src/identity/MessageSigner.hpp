@@ -9,7 +9,7 @@
 
 namespace identity {
 
-// Signs what the node sends as the node (HTTP API §11), as the Python node's
+// Signs what the node sends as the node (HttpApi §11), as the Python node's
 // MessageSigner does. Any thread may use it, if clock may be called from any.
 class MessageSigner {
 public:

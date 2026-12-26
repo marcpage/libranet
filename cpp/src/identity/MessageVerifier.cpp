@@ -51,7 +51,7 @@ using Window = MessageVerifier::Window;
 // cannot overflow.
 using Moment = std::chrono::time_point<MessageVerifier::Clock, MessageVerifier::Milliseconds>;
 
-// A parameter a libranet signature may have besides its own (HTTP API
+// A parameter a libranet signature may have besides its own (HttpApi
 // §11.2), and the one algorithm a node's key signs with, which alg may name,
 // though a node does not send it (RFC 9421 §3.3.6).
 constexpr string_view alg_parameter = "alg";
@@ -63,7 +63,7 @@ struct LibranetSignature {
     Bytes signature;
 };
 
-// What a libranet signature says of itself (HTTP API §11.2).
+// What a libranet signature says of itself (HttpApi §11.2).
 struct Claims {
     Identifier node_id;
     Moment created;
@@ -113,7 +113,7 @@ Bytes signature_of(string_view signature) {
 
 // The signature a message's headers give: nothing when they give neither
 // Signature-Input nor Signature. Throws std::invalid_argument when they give
-// one without the other, or either is not as HTTP API §11.2 says.
+// one without the other, or either is not as HttpApi §11.2 says.
 optional<LibranetSignature> libranet_signature(const Headers& headers) {
     const auto signature_input = headers.get(SignatureBase::signature_input_field);
     const auto signature = headers.get(SignatureBase::signature_field);
@@ -142,7 +142,7 @@ bool covers(const InnerList& signature_params, string_view name) {
 
 // The components a signature on message must cover: components, and
 // content-digest when message has a body, or a Content-Digest that says it
-// has none (HTTP API §11).
+// has none (HttpApi §11).
 template<typename Message>
 vector<string_view> must_cover(const Message& message, vector<string_view> components) {
     if (!message.body().empty() || message.headers().has(ContentDigest::field_name)) {
@@ -199,7 +199,7 @@ optional<Moment> time_parameter(const InnerList& signature_params, string_view n
     return Moment(std::chrono::seconds(*seconds));
 }
 
-// The node id the keyid parameter names (HTTP API §11.2): "{algorithm}/
+// The node id the keyid parameter names (HttpApi §11.2): "{algorithm}/
 // {hash}", and nothing more. Throws std::invalid_argument when it names
 // none, as when its algorithm is not one the node knows, which is warned of.
 Identifier node_id_of(const InnerList& signature_params) {
@@ -267,7 +267,7 @@ void check_fresh(const Claims& claims, Moment now, const Window& window) {
 }
 
 // Throws std::invalid_argument when signature_params covers content-digest,
-// and headers give no Content-Digest, or one that is not body's (HTTP API
+// and headers give no Content-Digest, or one that is not body's (HttpApi
 // §11.2).
 void check_digest(const InnerList& signature_params, const Headers& headers, string_view body) {
     if (!covers(signature_params, SignatureBase::digest_component)) {

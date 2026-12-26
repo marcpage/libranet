@@ -124,7 +124,7 @@ TEST(RegistryTest, FirstSegmentNamesTheApplication) {
     EXPECT_EQ(place_in(three_applications(), "movie/index.html"), "movie /index.html");
 }
 
-// So that the first can be redirected to the second (HTTP API §13).
+// So that the first can be redirected to the second (HttpApi §13).
 TEST(RegistryTest, PathIsEmptyOnlyWithNoSlashAfterTheName) {
     EXPECT_EQ(place_in(three_applications(), "/movie"), "movie ");
     EXPECT_EQ(place_in(three_applications(), "/movie/"), "movie /");
@@ -169,7 +169,7 @@ TEST(RegistryTest, WithoutARootApplicationOnlyNamedPathsHaveOne) {
     EXPECT_EQ(place_in(registry, "/other"), "none");
 }
 
-// HTTP API §2.3.
+// HttpApi §2.3.
 TEST(RegistryTest, ConfigsPortHasTheConfigApplication) {
     EXPECT_EQ(config_place_in(three_applications(), "/config"), "config ");
     EXPECT_EQ(config_place_in(three_applications(), "/config/"), "config /");

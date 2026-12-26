@@ -241,7 +241,7 @@ TEST(ConnectHandlerTest, BodyIsJsonWhateverTheParametersOrCaseOfItsType) {
 }
 
 // A page on another site can send a form's types without asking the node
-// first (HTTP API §2.3.3), so none of them is read.
+// first (HttpApi §2.3.3), so none of them is read.
 TEST(ConnectHandlerTest, BodyNotSaidToBeJsonIsRefusedUnread) {
     DialOutcomes outcomes(python_limits());
     const Dialer dialer(Outcome::Connected, node_reached());

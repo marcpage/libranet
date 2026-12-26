@@ -7,7 +7,7 @@
 namespace http {
 
 // Media types (RFC 9110 §8.3.1): what is one, and which files are served as
-// (HTTP API §13), from a table of the node's own, so that it does not depend
+// (HttpApi §13), from a table of the node's own, so that it does not depend
 // on its host's.
 class MediaTypes {
 public:

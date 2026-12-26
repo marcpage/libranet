@@ -346,7 +346,7 @@ TEST_F(HandlerTest, NoOtherApplicationIsServedOnConfigsPort) {
     }
 }
 
-// However the path is spelled (HTTP API §2.3).
+// However the path is spelled (HttpApi §2.3).
 TEST_F(HandlerTest, WhatConfigHoldsBeneathItsApiIsNeverServed) {
     const auto config = put_files({{"api/index.html", "a page"}, {"api/node", "a file"}});
 

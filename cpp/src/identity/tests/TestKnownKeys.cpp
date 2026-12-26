@@ -167,7 +167,7 @@ TEST(KnownKeysTest, KeyOfANewNodeChecksItsSignatures) {
     EXPECT_FALSE((*key)->verify("message", ISignKey::Ed25519()->sign("message")));
 }
 
-// A key may be held compressed, as any content may (HTTP API §8, §11.2).
+// A key may be held compressed, as any content may (HttpApi §8, §11.2).
 TEST(KnownKeysTest, CompressedKeyIsRead) {
     const auto store = std::make_shared<MemorySource>();
     const auto content = Converter::bytes_of(rfc_8032_public_pem);
@@ -263,7 +263,7 @@ TEST(KnownKeysTest, PrivateKeyIsRefused) {
     EXPECT_TRUE(says(refusal(keys, node_id), "private key"));
 }
 
-// Anyone can sign for a key of small order (HTTP API §11.2).
+// Anyone can sign for a key of small order (HttpApi §11.2).
 TEST(KnownKeysTest, KeyOfSmallOrderIsRefused) {
     const auto store = std::make_shared<MemorySource>();
     KnownKeys keys(store);

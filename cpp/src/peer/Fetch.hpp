@@ -20,7 +20,7 @@
 
 namespace peer {
 
-// Searches the connected peers for content the node lacks (High-Level Design
+// Searches the connected peers for content the node lacks (HighLevelDesign
 // §4.7). Several threads may fetch at once, and each fetch must end before
 // this goes.
 class Fetch {

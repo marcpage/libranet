@@ -88,7 +88,7 @@ optional<string> read_hash(const path& file) {
 // Whether it was kept comes back. It is written whole to a file of its own
 // first, and linked into place, which fails when a file is there: so the
 // file is never seen part written, and of two requests capturing at once,
-// whichever links first wins (HTTP API §2.3.1).
+// whichever links first wins (HttpApi §2.3.1).
 bool capture(const path& file, string_view credentials) {
     SafeWriteFile partial(file, SafeWriteFile::Access::Owner);
 
@@ -117,7 +117,7 @@ bool Credential::authenticate(string_view credentials) const {
     }
 
     // Another request captured one first, so this one is checked against
-    // that one (HTTP API §2.3.1).
+    // that one (HttpApi §2.3.1).
     const auto winner = read_hash(m_file);
 
     if (!winner) {

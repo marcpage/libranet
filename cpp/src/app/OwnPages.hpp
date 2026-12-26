@@ -9,9 +9,9 @@
 
 namespace app {
 
-// Which application's page a request came from, as its Referer names it (HTTP
-// API §2.5). As web::RefererPage says, this is not a protection. No refusal
-// gives the page's path, which could be one not to be repeated.
+// Which application's page a request came from, as its Referer names it
+// (HttpApi §2.5). As web::RefererPage says, this is not a protection. No
+// refusal gives the page's path, which could be one not to be repeated.
 class OwnPages {
 public:
     struct Page {

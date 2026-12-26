@@ -267,7 +267,7 @@ TEST_F(CredentialTest, AFileFarLargerThanAHashIsRefused) {
 }
 
 // Of two requests capturing at once, whichever makes the file first wins,
-// and the others are checked against it (HTTP API §2.3.1).
+// and the others are checked against it (HttpApi §2.3.1).
 TEST_F(CredentialTest, OfRequestsRacingToCaptureOneWins) {
     vector<string> given;
 

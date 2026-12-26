@@ -16,7 +16,7 @@
 
 namespace peer {
 
-// The first-contact exchange, as the client (Handshake Protocol §3). Any
+// The first-contact exchange, as the client (HandshakeProtocol §3). Any
 // thread may use it.
 class FirstContact {
 public:

@@ -13,7 +13,7 @@
 namespace peer {
 
 // Tells the nodes this node is connected to of the entries its node list newly
-// names (Handshake Protocol §3.3). Any thread may use it.
+// names (HandshakeProtocol §3.3). Any thread may use it.
 class NodeListPublisher {
 public:
     using Sessions = std::vector<std::shared_ptr<PeerSession>>;

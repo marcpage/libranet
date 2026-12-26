@@ -20,11 +20,11 @@
 namespace app {
 
 // GET and HEAD of the applications' files, at the paths registry serves them
-// at (HTTP API §13, §14). Called from several threads at once.
+// at (HttpApi §13, §14). Called from several threads at once.
 // cppcheck-suppress noConstructor
 class Handler {
 public:
-    // Each port serves applications of its own (HTTP API §2.3).
+    // Each port serves applications of its own (HttpApi §2.3).
     enum class Serves : std::uint8_t {
         Applications, // Registry::place_of()'s, on the main port
         Config,       // Registry::config_place_of()'s, on /config's

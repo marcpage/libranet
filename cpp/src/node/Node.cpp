@@ -159,7 +159,7 @@ void check_buckets(const char* setting, size_t connections, size_t prefix_bits) 
 
 // Throws invalid_argument, naming setting, unless hold outlasts a search,
 // which lasts a retry after for each pass after the first, as the peers'
-// searches last on a network whose nodes are set alike (High-Level Design
+// searches last on a network whose nodes are set alike (HighLevelDesign
 // §4.7).
 void check_outlasts_searches(const char* setting, Milliseconds hold, size_t passes,
                              Milliseconds retry_after) {

@@ -28,7 +28,7 @@ namespace {
 
 constexpr char separator = '/';
 
-// HTTP API §2.
+// HttpApi §2.
 constexpr array<string_view, 4> reserved_names{"data", "web", "chaos", Registry::config_name};
 
 // Whether name, in lower case, is reserved.

@@ -40,7 +40,7 @@ using types::Kilobyte;
 namespace {
 
 // What ISignKey::id() gives for an Ed25519 key, the only kind a node's key
-// may be (HTTP API §11.2).
+// may be (HttpApi §11.2).
 constexpr string_view ed25519_id = "ed25519-key";
 
 // A node's key is 119 bytes as PEM, so a file of more than this holds none,
@@ -126,7 +126,7 @@ NodeIdentity::NodeIdentity(const path& key_file, const IDataSource& store)
     , m_public_pem(m_key->public_pem())
     , m_id(Identifier::of(Converter::bytes_of(m_public_pem))) {
     // Stored as content, so that other nodes can fetch the key by the
-    // node's id (HTTP API §11.1).
+    // node's id (HttpApi §11.1).
     if (!store.has(m_id)) {
         store.put(m_id, Converter::bytes_of(m_public_pem));
     }

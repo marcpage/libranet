@@ -13,7 +13,7 @@
 
 namespace app {
 
-// The JSON values each application keeps on this node (HTTP API §13.3), in a
+// The JSON values each application keeps on this node (HttpApi §13.3), in a
 // file for each application. An application's name is taken whatever its case.
 // cppcheck-suppress noConstructor
 class Store {

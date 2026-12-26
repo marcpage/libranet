@@ -58,7 +58,7 @@ TEST(ProblemTest, WithATypeIsTitledAsThatType) {
     EXPECT_EQ(problem.detail(), "The supplied content address is not valid.");
 }
 
-// The types and titles of HTTP API §17.2, and of §13.1's example for
+// The types and titles of HttpApi §17.2, and of §13.1's example for
 // bundle-authentication-required.
 TEST(ProblemTest, EachTypeHasTheUriAndTitleOfTheSpecification) {
     EXPECT_EQ(uri_and_title(Problem::Type::InvalidContentAddress),
@@ -110,7 +110,7 @@ TEST(ProblemTest, TypeThatNamesNoneIsRefused) {
                  std::invalid_argument);
 }
 
-// HTTP API §17.1's example, without the instance it names.
+// HttpApi §17.1's example, without the instance it names.
 TEST(ProblemTest, JsonHasTheTypeTitleStatusAndDetail) {
     const Problem problem(Problem::Type::InvalidContentAddress, ResponseCode::Status::BadRequest,
                           "The supplied content address is not valid.");
