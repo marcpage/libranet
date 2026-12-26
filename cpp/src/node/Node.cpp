@@ -39,6 +39,7 @@
 #include "peer/Fetch.hpp"
 #include "peer/HandOff.hpp"
 #include "peer/Pusher.hpp"
+#include "peer/SeekFulfiller.hpp"
 #include "peer/Seeker.hpp"
 #include "protocol/NodeList.hpp"
 #include "protocol/SeekList.hpp"
@@ -66,8 +67,11 @@ using node::SettingsReader;
 using peer::Buckets;
 using peer::Connections;
 using peer::Fetch;
+using peer::Seeker;
+using peer::SeekFulfiller;
 using protocol::NodeList;
 using protocol::SeekList;
+using stats::Recorder;
 using std::any_of;
 using std::array;
 using std::find;
@@ -422,6 +426,188 @@ vector<string> config_hosts(SettingsReader& settings) {
     return hosts;
 }
 
+// How long a client is asked to wait: whole seconds, as Retry-After carries
+// them (HttpApi §5.2).
+Milliseconds retry_after(SettingsReader& settings, Milliseconds fallback) {
+    const auto fallback_seconds =
+        std::chrono::duration_cast<std::chrono::seconds>(fallback).count();
+
+    return std::chrono::seconds(settings.whole(retry_after_setting, fallback_seconds, 0,
+                                               SettingsReader::most_seconds));
+}
+
+// How old a signature may be.
+MessageVerifier::Window window_settings(SettingsReader& settings) {
+    MessageVerifier::Window window;
+
+    window.max_age = settings.seconds("identity.signature_max_age_seconds", window.max_age);
+    window.clock_skew = settings.seconds("identity.signature_clock_skew_seconds",
+                                         window.clock_skew, Zero::Allowed);
+    return window;
+}
+
+// How the web server answers, and what it holds and takes.
+Service::Settings service_settings(SettingsReader& settings) {
+    Service::Settings service;
+
+    service.retry_after = retry_after(settings, service.retry_after);
+    service.search_min_bits =
+        settings.whole("storage.search_min_bits", service.search_min_bits, 0, most_search_bits);
+    service.search_cache_ttl =
+        settings.seconds("storage.search_cache_ttl_seconds", service.search_cache_ttl);
+    service.window = window_settings(settings);
+    service.provisional_trust_attempts =
+        settings.whole("identity.provisional_trust_attempts", service.provisional_trust_attempts,
+                       2);
+    service.list_bytes =
+        settings.whole("storage.max_decompressed_list_bytes", service.list_bytes, 1);
+    // The Python node's limit on a bundle once decompressed: this node holds
+    // all the content it is sent to it.
+    service.content_bytes =
+        settings.whole("storage.max_decompressed_bundle_bytes", service.content_bytes, 1);
+    service.app_wait =
+        settings.seconds("network.app_wait_seconds", service.app_wait, Zero::Allowed);
+    service.read_ahead_parts =
+        settings.whole("network.read_ahead_parts", service.read_ahead_parts, 0);
+    service.cached_bundles =
+        settings.whole("storage.max_cached_bundles", service.cached_bundles, 1);
+    service.object_bytes =
+        settings.whole("storage.max_object_bytes", service.object_bytes, 1,
+                       DataHandler::max_body_bytes);
+    service.served_list_bytes =
+        settings.whole("stats.max_list_bytes", service.served_list_bytes, least_list_bytes,
+                       most_list_bytes);
+    service.application_store_bytes =
+        settings.whole("storage.max_application_store_bytes", service.application_store_bytes, 1);
+    // A page changes its application's store as /config is served.
+    service.hosts = config_hosts(settings);
+    return service;
+}
+
+// The searches of the peers for content, waiting and holding as much as
+// service does.
+Fetch::Settings fetch_settings(SettingsReader& settings, const Service::Settings& service) {
+    Fetch::Settings fetch;
+
+    fetch.retry_after = service.retry_after;
+    fetch.passes = settings.whole(search_passes_setting, fetch.passes, 2);
+    fetch.failed_search_hold = settings.seconds(failed_hold_setting, fetch.failed_search_hold);
+    fetch.content_bytes = service.content_bytes;
+    check_outlasts_searches(failed_hold_setting, fetch.failed_search_hold, fetch.passes,
+                            fetch.retry_after);
+    return fetch;
+}
+
+// The searches of the peers for prefixes, in as many passes, as far apart, as
+// fetch makes for content.
+Seeker::Settings seeker_settings(SettingsReader& settings, const Service::Settings& service,
+                                 const Fetch::Settings& fetch) {
+    Seeker::Settings seeker;
+    auto& search = seeker.search;
+
+    search.passes = fetch.passes;
+    search.pass_interval = fetch.retry_after;
+    search.relays = settings.whole("peers.search_relays", search.relays, 0);
+    search.hold = settings.seconds(broadcast_hold_setting, search.hold);
+    search.list_bytes = service.list_bytes;
+    seeker.workers = settings.whole("peers.search_workers", seeker.workers, 1);
+    check_outlasts_searches(broadcast_hold_setting, search.hold, search.passes,
+                            search.pass_interval);
+    return seeker;
+}
+
+// How many nodes the node connects to, and the buckets they are spread over.
+Buckets::ExpectedSizes bucket_settings(SettingsReader& settings) {
+    Buckets::ExpectedSizes sizes;
+
+    sizes.min_primary_connections =
+        settings.whole(min_outgoing_setting, sizes.min_primary_connections, 1);
+    sizes.primary_prefix_bits =
+        settings.whole("peers.bucket_prefix_bits", sizes.primary_prefix_bits, 1, most_prefix_bits);
+    sizes.min_secondary_connections =
+        settings.whole(min_neighborhood_setting, sizes.min_secondary_connections, 0);
+    sizes.secondary_prefix_bits =
+        settings.whole("peers.neighborhood_prefix_bits", sizes.secondary_prefix_bits, 1,
+                       most_prefix_bits);
+    check_buckets(min_outgoing_setting, sizes.min_primary_connections, sizes.primary_prefix_bits);
+    check_buckets(min_neighborhood_setting, sizes.min_secondary_connections,
+                  sizes.secondary_prefix_bits);
+    return sizes;
+}
+
+// What the node does with the seek lists of the nodes it connects to.
+SeekFulfiller::Settings fulfiller_settings(SettingsReader& settings,
+                                           const Service::Settings& service) {
+    SeekFulfiller::Settings fulfiller;
+
+    fulfiller.refresh = settings.seconds(seek_refresh_setting, fulfiller.refresh);
+    fulfiller.search_min_bits = service.search_min_bits;
+    fulfiller.pipeline_depth = settings.whole("peers.pipeline_depth", fulfiller.pipeline_depth, 1);
+    fulfiller.list_bytes = service.list_bytes;
+
+    if (fulfiller.refresh >= idle_timeout) {
+        throw invalid_argument(string(seek_refresh_setting) + ": must be less than the "
+                               + to_string(std::chrono::duration_cast<std::chrono::seconds>(
+                                               idle_timeout)
+                                               .count())
+                               + " seconds a connection may be idle");
+    }
+
+    return fulfiller;
+}
+
+// The connections', to seeds first, as --seed gives them, and then to those of
+// the seed file.
+Connections::Settings connections_settings(SettingsReader& settings,
+                                           const Service::Settings& service,
+                                           const vector<string>& seeds) {
+    Connections::Settings connections;
+
+    connections.sizes = bucket_settings(settings);
+    connections.limits.connect_timeout =
+        settings.seconds("peers.connect_timeout_seconds", connections.limits.connect_timeout);
+    connections.limits.request_timeout =
+        settings.seconds("peers.request_timeout_seconds", connections.limits.request_timeout);
+    connections.limits.answer.body_bytes = service.object_bytes;
+    connections.content_bytes = service.content_bytes;
+    connections.rests.retry_delay =
+        settings.seconds("peers.retry_delay_seconds", connections.rests.retry_delay);
+    connections.rests.turned_away_rest =
+        settings.seconds("peers.turned_away_rest_seconds", connections.rests.turned_away_rest);
+    connections.seeds = seeds_of(settings, seeds);
+    connections.fulfiller = fulfiller_settings(settings, service);
+    return connections;
+}
+
+Evictor::Settings evictor_settings(SettingsReader& settings) {
+    Evictor::Settings evictor;
+
+    evictor.max_storage_bytes = settings.whole_given("storage.max_storage_bytes", 0);
+    evictor.min_free_bytes = settings.whole("storage.min_free_bytes", evictor.min_free_bytes, 0);
+    evictor.max_hand_offs = settings.whole("storage.max_hand_offs", evictor.max_hand_offs, 1);
+    evictor.stored_grace =
+        settings.seconds("storage.stored_grace_seconds", evictor.stored_grace, Zero::Allowed);
+    evictor.candidates_timeout =
+        settings.seconds("storage.candidates_timeout_seconds", evictor.candidates_timeout);
+    return evictor;
+}
+
+Recorder::Settings recorder_settings(SettingsReader& settings) {
+    Recorder::Settings recorder;
+
+    recorder.derive_interval =
+        settings.seconds("stats.derive_interval_seconds", recorder.derive_interval);
+    recorder.seek_entry_ttl =
+        settings.seconds("stats.seek_entry_ttl_seconds", recorder.seek_entry_ttl);
+    recorder.max_candidates =
+        settings.whole("storage.max_candidates", recorder.max_candidates, 1);
+    recorder.limits.max_address_failures =
+        settings.whole("stats.max_address_failures", recorder.limits.max_address_failures, 1);
+    recorder.limits.max_node_failures =
+        settings.whole("stats.max_node_failures", recorder.limits.max_node_failures, 1);
+    return recorder;
+}
+
 // How /config is served: on port and as hosts, dialing as connections do,
 // and with its application read as service reads the others.
 config::Service::Settings config_settings(optional<Address::Port> port, vector<string> hosts,
@@ -596,133 +782,14 @@ const Address& Node::local_address() const noexcept {
 }
 
 Node::PartSettings Node::_settings_of(SettingsReader& settings, const vector<string>& seeds) {
-    constexpr auto most_size = numeric_limits<size_t>::max();
     PartSettings parts;
-    auto& service = parts.service;
-    auto& fetch = parts.fetch;
-    auto& connections = parts.connections;
-    auto& sizes = connections.sizes;
-    auto& fulfiller = connections.fulfiller;
-    auto& search = parts.seeker.search;
-    auto& evictor = parts.evictor;
-    auto& recorder = parts.recorder;
-    // Whole seconds, as Retry-After carries them (HttpApi §5.2).
-    const auto retry_after = settings.whole<std::chrono::seconds::rep>(
-        retry_after_setting,
-        std::chrono::duration_cast<std::chrono::seconds>(service.retry_after).count(), 0,
-        SettingsReader::most_seconds);
 
-    // The web server's.
-    service.retry_after = std::chrono::seconds(retry_after);
-    service.search_min_bits =
-        settings.whole("storage.search_min_bits", service.search_min_bits, 0, most_search_bits);
-    service.search_cache_ttl =
-        settings.seconds("storage.search_cache_ttl_seconds", service.search_cache_ttl);
-    service.window.max_age =
-        settings.seconds("identity.signature_max_age_seconds", service.window.max_age);
-    service.window.clock_skew =
-        settings.seconds("identity.signature_clock_skew_seconds", service.window.clock_skew,
-                         Zero::Allowed);
-    service.provisional_trust_attempts =
-        settings.whole("identity.provisional_trust_attempts", service.provisional_trust_attempts,
-                       2);
-    service.list_bytes =
-        settings.whole("storage.max_decompressed_list_bytes", service.list_bytes, 1);
-    // The Python node's limit on a bundle once decompressed: this node holds
-    // all the content it is sent to it.
-    service.content_bytes =
-        settings.whole("storage.max_decompressed_bundle_bytes", service.content_bytes, 1);
-    service.app_wait =
-        settings.seconds("network.app_wait_seconds", service.app_wait, Zero::Allowed);
-    service.read_ahead_parts =
-        settings.whole("network.read_ahead_parts", service.read_ahead_parts, 0);
-    service.cached_bundles =
-        settings.whole("storage.max_cached_bundles", service.cached_bundles, 1);
-    service.object_bytes =
-        settings.whole("storage.max_object_bytes", service.object_bytes, 1,
-                       DataHandler::max_body_bytes);
-    service.served_list_bytes =
-        settings.whole("stats.max_list_bytes", service.served_list_bytes, least_list_bytes,
-                       most_list_bytes);
-    service.application_store_bytes =
-        settings.whole("storage.max_application_store_bytes", service.application_store_bytes, 1);
-    // A page changes its application's store as /config is served.
-    service.hosts = config_hosts(settings);
-
-    // The searches of the peers, for content and for prefixes.
-    fetch.retry_after = service.retry_after;
-    fetch.passes = settings.whole(search_passes_setting, fetch.passes, 2);
-    fetch.failed_search_hold = settings.seconds(failed_hold_setting, fetch.failed_search_hold);
-    fetch.content_bytes = service.content_bytes;
-    search.passes = fetch.passes;
-    search.pass_interval = fetch.retry_after;
-    search.relays = settings.whole("peers.search_relays", search.relays, 0);
-    search.hold = settings.seconds(broadcast_hold_setting, search.hold);
-    search.list_bytes = service.list_bytes;
-    parts.seeker.workers = settings.whole("peers.search_workers", parts.seeker.workers, 1);
-    check_outlasts_searches(failed_hold_setting, fetch.failed_search_hold, fetch.passes,
-                            fetch.retry_after);
-    check_outlasts_searches(broadcast_hold_setting, search.hold, search.passes,
-                            search.pass_interval);
-
-    // The connections.
-    sizes.min_primary_connections =
-        settings.whole(min_outgoing_setting, sizes.min_primary_connections, 1);
-    sizes.primary_prefix_bits =
-        settings.whole("peers.bucket_prefix_bits", sizes.primary_prefix_bits, 1, most_prefix_bits);
-    sizes.min_secondary_connections =
-        settings.whole(min_neighborhood_setting, sizes.min_secondary_connections, 0);
-    sizes.secondary_prefix_bits =
-        settings.whole("peers.neighborhood_prefix_bits", sizes.secondary_prefix_bits, 1,
-                       most_prefix_bits);
-    check_buckets(min_outgoing_setting, sizes.min_primary_connections, sizes.primary_prefix_bits);
-    check_buckets(min_neighborhood_setting, sizes.min_secondary_connections,
-                  sizes.secondary_prefix_bits);
-    connections.limits.connect_timeout =
-        settings.seconds("peers.connect_timeout_seconds", connections.limits.connect_timeout);
-    connections.limits.request_timeout =
-        settings.seconds("peers.request_timeout_seconds", connections.limits.request_timeout);
-    connections.limits.answer.body_bytes = service.object_bytes;
-    connections.content_bytes = service.content_bytes;
-    connections.rests.retry_delay =
-        settings.seconds("peers.retry_delay_seconds", connections.rests.retry_delay);
-    connections.rests.turned_away_rest =
-        settings.seconds("peers.turned_away_rest_seconds", connections.rests.turned_away_rest);
-    connections.seeds = seeds_of(settings, seeds);
-    fulfiller.refresh = settings.seconds(seek_refresh_setting, fulfiller.refresh);
-    fulfiller.search_min_bits = service.search_min_bits;
-    fulfiller.pipeline_depth = settings.whole("peers.pipeline_depth", fulfiller.pipeline_depth, 1);
-    fulfiller.list_bytes = service.list_bytes;
-
-    if (fulfiller.refresh >= idle_timeout) {
-        throw invalid_argument(string(seek_refresh_setting) + ": must be less than the "
-                               + to_string(std::chrono::duration_cast<std::chrono::seconds>(
-                                               idle_timeout)
-                                               .count())
-                               + " seconds a connection may be idle");
-    }
-
-    // The evictor's.
-    evictor.max_storage_bytes = settings.whole_given("storage.max_storage_bytes", 0);
-    evictor.min_free_bytes = settings.whole("storage.min_free_bytes", evictor.min_free_bytes, 0);
-    evictor.max_hand_offs = settings.whole("storage.max_hand_offs", evictor.max_hand_offs, 1);
-    evictor.stored_grace =
-        settings.seconds("storage.stored_grace_seconds", evictor.stored_grace, Zero::Allowed);
-    evictor.candidates_timeout =
-        settings.seconds("storage.candidates_timeout_seconds", evictor.candidates_timeout);
-
-    // The recorder's.
-    recorder.derive_interval =
-        settings.seconds("stats.derive_interval_seconds", recorder.derive_interval);
-    recorder.seek_entry_ttl =
-        settings.seconds("stats.seek_entry_ttl_seconds", recorder.seek_entry_ttl);
-    recorder.max_candidates =
-        settings.whole("storage.max_candidates", recorder.max_candidates, 1, most_size);
-    recorder.limits.max_address_failures =
-        settings.whole("stats.max_address_failures", recorder.limits.max_address_failures, 1);
-    recorder.limits.max_node_failures =
-        settings.whole("stats.max_node_failures", recorder.limits.max_node_failures, 1);
-
+    parts.service = service_settings(settings);
+    parts.fetch = fetch_settings(settings, parts.service);
+    parts.seeker = seeker_settings(settings, parts.service, parts.fetch);
+    parts.connections = connections_settings(settings, parts.service, seeds);
+    parts.evictor = evictor_settings(settings);
+    parts.recorder = recorder_settings(settings);
     return parts;
 }
 
