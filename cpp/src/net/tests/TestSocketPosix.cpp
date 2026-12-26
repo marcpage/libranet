@@ -63,6 +63,18 @@ Connection connect_ephemeral() {
     return {std::move(server), std::move(client), std::move(peer)};
 }
 
+// What attempt failed with, or no error if it did not throw a system_error.
+template<typename Attempt>
+std::error_code failure_of(const Attempt& attempt) {
+    try {
+        attempt();
+    } catch (const std::system_error& error) {
+        return error.code();
+    }
+
+    return {};
+}
+
 } // namespace
 
 TEST(SocketPosixTest, BindAndLocalAddress) {
@@ -78,6 +90,23 @@ TEST(SocketPosixTest, BindAndLocalAddress) {
 
     server->close();
     EXPECT_FALSE(server->is_open());
+}
+
+TEST(SocketPosixTest, BindAndConnectSayWhyTheyFailed) {
+    const auto bound = bind_ephemeral();
+    const auto& server = bound.first;
+    const auto& address = bound.second;
+
+    server->listen(1);
+
+    const auto bind_failure = failure_of([&] { (void)SocketPosix::bind(address); });
+
+    server->close();
+
+    const auto connect_failure = failure_of([&] { (void)SocketPosix::connect(address); });
+
+    EXPECT_EQ(bind_failure, std::errc::address_in_use);
+    EXPECT_EQ(connect_failure, std::errc::connection_refused);
 }
 
 TEST(SocketPosixTest, ListenAcceptConnect) {
