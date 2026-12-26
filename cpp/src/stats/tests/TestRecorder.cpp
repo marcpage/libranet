@@ -24,6 +24,7 @@
 #include "stats/ContentUses.hpp"
 #include "stats/NodeAddresses.hpp"
 #include "stats/Recorder.hpp"
+#include "stats/tests/Fixtures.hpp"
 #include "storage/DataDeleted.hpp"
 #include "storage/DataNotFound.hpp"
 #include "storage/DataRequested.hpp"
@@ -34,7 +35,10 @@
 using db::Database;
 using db::SqliteError;
 using eviction::Evictor;
+using fixtures::node;
+using fixtures::own_id;
 using fixtures::ScratchDirectory;
+using fixtures::texts_of;
 using msg::Channel;
 using protocol::NodeList;
 using protocol::SeekList;
@@ -109,16 +113,6 @@ constexpr std::string_view second = "http://203.0.113.2:4300";
 constexpr std::string_view third = "http://203.0.113.3:4300";
 constexpr std::string_view own_endpoint = "http://198.51.100.7:4300";
 
-// The id of a node whose hash is digit, over and over.
-Identifier node(char digit) {
-    return {"sha256", std::string(Identifier::longest_hash_digits(), digit)};
-}
-
-// This node's own id.
-Identifier own_id() {
-    return node('0');
-}
-
 // The content whose hash is digit, over and over.
 Identifier content(char digit) {
     return node(digit);
@@ -170,16 +164,6 @@ std::vector<Dialable> dialable_of(const std::vector<Candidate>& candidates) {
         return Dialable(candidate.node_id.to_string(), candidate.endpoints);
     });
     return found;
-}
-
-// The text of each of entries, in order.
-template<typename Entry>
-Texts texts_of(const std::vector<Entry>& entries) {
-    Texts texts;
-
-    std::transform(entries.begin(), entries.end(), std::back_inserter(texts),
-                   [](const Entry& entry) { return entry.to_string(); });
-    return texts;
 }
 
 // Whether a Recorder refuses own_endpoints or settings as invalid.

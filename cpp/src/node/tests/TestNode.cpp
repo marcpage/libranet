@@ -5,9 +5,6 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
-#include <ios>
-#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -23,12 +20,14 @@
 
 #include "app/Shipped.hpp"
 #include "eviction/Evictor.hpp"
+#include "io/tests/Fixtures.hpp"
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
 #include "msg/Channel.hpp"
 #include "msg/Message.hpp"
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
+#include "net/tests/Fixtures.hpp"
 #include "node/Node.hpp"
 #include "node/SettingsFile.hpp"
 #include "storage/DataNotFound.hpp"
@@ -38,11 +37,13 @@
 
 using app::Shipped;
 using eviction::Evictor;
+using fixtures::answer_to;
+using fixtures::connect_when_listening;
+using fixtures::write_file;
 using logger::ILogOutput;
 using logger::Logger;
 using msg::Channel;
 using net::Address;
-using net::ISocket;
 using node::Node;
 using node::SettingsFile;
 using std::invalid_argument;
@@ -105,15 +106,10 @@ Identifier shipped_bundle(const string& name) {
     return Shipped().bundles().at(name);
 }
 
-// How long to wait, at most, for the node to listen, and how long between
-// tries. The node binds when it is made, but listens only once its thread
-// has started. Until then, Linux refuses a connection to it, and macOS holds
-// one until it listens.
-constexpr auto listen_timeout = seconds(30);
+// How long to wait, at most, for the node to log a line, and how long between
+// looks.
+constexpr auto log_timeout = seconds(30);
 constexpr auto retry_interval = milliseconds(5);
-
-// How many bytes to read from a connection at a time.
-constexpr std::size_t read_size = 4'096;
 
 // A directory of the running test's own, made under the system's directory
 // for temporary files, and removed with all it holds when this is destroyed.
@@ -280,52 +276,6 @@ string refusal(const Values& values, const vector<string>& seeds = {}) {
     return "";
 }
 
-// The file at file_path, with text in it, and the directories it is in.
-void write_file(const path& file_path, string_view text) {
-    std::filesystem::create_directories(file_path.parent_path());
-
-    std::ofstream file(file_path, std::ios::binary | std::ios::trunc);
-
-    file << text;
-}
-
-// A connection to address, once the node there is listening.
-ISocket::Ptr connect_when_listening(const Address& address) {
-    const auto deadline = steady_clock::now() + listen_timeout;
-
-    while (true) {
-        try {
-            return ISocket::connect(address);
-        } catch (const system_error&) {
-            if (steady_clock::now() >= deadline) {
-                throw;
-            }
-        }
-
-        std::this_thread::sleep_for(retry_interval);
-    }
-}
-
-// What the node at address answers to request, sent on a connection of its
-// own, until it closes the connection.
-string answer_to(const Address& address, string_view request) {
-    const auto connection = connect_when_listening(address);
-    string answer;
-    vector<std::byte> buffer(read_size);
-
-    connection->send_all(request);
-
-    while (connection->receive(buffer)) {
-        std::transform(buffer.begin(), buffer.end(), std::back_inserter(answer),
-                       [](std::byte byte) {
-            return static_cast<char>(std::to_integer<unsigned char>(byte));
-        });
-        buffer.resize(read_size);
-    }
-
-    return answer;
-}
-
 // The body of answer, after its head.
 string body_of(const string& answer) {
     const auto end_of_head = answer.find("\r\n\r\n");
@@ -433,7 +383,7 @@ protected:
     // Whether a line the log wrote holds text, once one does, or the wait for
     // it ends.
     [[nodiscard]] bool logged_eventually(string_view text) const {
-        const auto deadline = steady_clock::now() + listen_timeout;
+        const auto deadline = steady_clock::now() + log_timeout;
 
         while (!logged(text) && steady_clock::now() < deadline) {
             std::this_thread::sleep_for(retry_interval);

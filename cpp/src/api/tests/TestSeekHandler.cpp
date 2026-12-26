@@ -10,32 +10,33 @@
 #include <vector>
 
 #include "api/SeekHandler.hpp"
+#include "api/tests/Fixtures.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
-#include "net/Address.hpp"
 #include "protocol/SeekList.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Zlib.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
-#include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
 
 using api::SeekHandler;
+using fixtures::answer;
+using fixtures::problem_type;
+using fixtures::request_of;
+using fixtures::status_of;
+using fixtures::unsigned_connection;
 using http::Request;
-using http::Response;
 using logger::ILogOutput;
 using logger::Logger;
-using net::Address;
 using protocol::SeekList;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::Zlib;
 using types::Converter;
-using types::Json;
 using web::ConnectionInfo;
 
 namespace {
@@ -49,16 +50,6 @@ constexpr std::string_view hello_hash =
 constexpr std::string_view node_hash =
     "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
-// Where a connection came from: an address set aside for documentation
-// (RFC 5737), and a port the system might pick for a client.
-constexpr std::string_view remote_host = "192.0.2.1";
-constexpr Address::Port remote_port = 50'000;
-
-// The address of this machine the connection reached: another set aside for
-// documentation, and the port a node might listen on.
-constexpr std::string_view local_host = "198.51.100.1";
-constexpr Address::Port local_port = 8'080;
-
 // A list that seeks hello, by identifier and by the prefix of its hash, as
 // it is posted.
 constexpr std::string_view hello_list_text =
@@ -70,27 +61,12 @@ SeekList hello_list() {
     return {{Identifier("sha256", std::string(hello_hash))}, {HashPrefix::parse("2cf2")}};
 }
 
-// A request of method for uri, with body.
-Request request_of(std::string method, std::string uri, std::string body = "") {
-    Request request;
-
-    request.set_method(std::move(method));
-    request.set_uri(std::move(uri));
-    request.set_body(std::move(body));
-    return request;
-}
-
 Request get(std::string uri = "/data/seek") {
     return request_of("GET", std::move(uri));
 }
 
 Request post(std::string body) {
     return request_of("POST", "/data/seek", std::move(body));
-}
-
-// A connection that carries no node's signature.
-ConnectionInfo unsigned_connection() {
-    return ConnectionInfo(Address(remote_host, remote_port), Address(local_host, local_port));
 }
 
 // A connection that carries the signature of the node node_hash names.
@@ -101,34 +77,9 @@ ConnectionInfo signed_connection() {
     return connection;
 }
 
-// What handler answers request with, on connection.
-Response answer(const SeekHandler& handler, const Request& request,
-                const ConnectionInfo& connection) {
-    Response response;
-
-    handler(request, response, connection);
-    return response;
-}
-
-// What handler answers request with, on a connection that carries no
-// node's signature.
-Response answer(const SeekHandler& handler, const Request& request) {
-    return answer(handler, request, unsigned_connection());
-}
-
-// The status handler answers request with.
-int status_of(const SeekHandler& handler, const Request& request) {
-    return answer(handler, request).status_code();
-}
-
 // The body handler answers a GET of /data/seek with.
 std::string served(const SeekHandler& handler) {
     return std::string(answer(handler, get()).body());
-}
-
-// The type of the problem a response describes.
-std::string problem_type(const Response& response) {
-    return Json::parse(response.body()).at("type").string();
 }
 
 // Keeps each line it is given, where a test can read them while the Logger

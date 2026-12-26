@@ -3,7 +3,6 @@
 #include <gtest/gtest.h>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <map>
 #include <memory>
 #include <optional>
@@ -28,15 +27,6 @@ namespace fixtures {
 inline constexpr auto hello = "hello";
 inline constexpr auto hello_hash =
     "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
-
-// The file at path, with text in it, and the directories it is in.
-inline void write_file(const std::filesystem::path& path, std::string_view text) {
-    std::filesystem::create_directories(path.parent_path());
-
-    std::ofstream file(path, std::ios::binary | std::ios::trunc);
-
-    file << text;
-}
 
 // A directory of the running test's own, made under the system's directory
 // for temporary files, and removed with all it holds when this is destroyed.

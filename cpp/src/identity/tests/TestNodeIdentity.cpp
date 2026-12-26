@@ -3,9 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
-#include <ios>
-#include <iterator>
 #include <memory>
 #include <optional>
 #include <random>
@@ -19,6 +16,7 @@
 #include "crypto/IMultiKey.hpp"
 #include "crypto/ISignKey.hpp"
 #include "identity/NodeIdentity.hpp"
+#include "io/tests/Fixtures.hpp"
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
 #include "storage/DataDir.hpp"
@@ -30,6 +28,9 @@
 
 using crypto::IMultiKey;
 using crypto::ISignKey;
+using fixtures::names_in;
+using fixtures::read_file;
+using fixtures::write_file;
 using identity::NodeIdentity;
 using logger::ILogOutput;
 using logger::Logger;
@@ -98,33 +99,6 @@ string hex_of(const NodeIdentity::Data& data) {
     }
 
     return hex;
-}
-
-// What the file at file_path holds.
-string read_file(const path& file_path) {
-    std::ifstream file(file_path, std::ios::binary);
-
-    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-}
-
-// The file at file_path, with text in it.
-void write_file(const path& file_path, string_view text) {
-    std::ofstream file(file_path, std::ios::binary | std::ios::trunc);
-
-    file << text;
-}
-
-// The names of what is in directory, in order.
-vector<string> names_in(const path& directory) {
-    vector<string> names;
-
-    std::transform(std::filesystem::directory_iterator(directory),
-                   std::filesystem::directory_iterator(), std::back_inserter(names),
-                   [](const std::filesystem::directory_entry& entry) {
-        return entry.path().filename().string();
-    });
-    std::sort(names.begin(), names.end());
-    return names;
 }
 
 // A directory of the running test's own, made under the system's directory

@@ -1,12 +1,7 @@
 #include <gtest/gtest.h>
-#include <algorithm>
 #include <cstddef>
 #include <filesystem>
-#include <fstream>
-#include <ios>
-#include <iterator>
 #include <random>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -14,7 +9,11 @@
 #include <vector>
 
 #include "io/SafeWriteFile.hpp"
+#include "io/tests/Fixtures.hpp"
 
+using fixtures::names_in;
+using fixtures::read_file;
+using fixtures::write_file;
 using io::SafeWriteFile;
 
 namespace {
@@ -81,35 +80,6 @@ public:
 private:
     std::filesystem::path m_previous;
 };
-
-// The file at path, with text in it.
-void write_file(const std::filesystem::path& path, std::string_view text) {
-    std::ofstream file(path, std::ios::binary | std::ios::trunc);
-
-    file << text;
-}
-
-// The text in the file at path.
-std::string read_file(const std::filesystem::path& path) {
-    const std::ifstream file(path, std::ios::binary);
-    std::ostringstream text;
-
-    text << file.rdbuf();
-    return text.str();
-}
-
-// The names of what is in directory, in order.
-std::vector<std::string> names_in(const std::filesystem::path& directory) {
-    std::vector<std::string> names;
-
-    std::transform(std::filesystem::directory_iterator(directory),
-                   std::filesystem::directory_iterator(), std::back_inserter(names),
-                   [](const std::filesystem::directory_entry& entry) {
-        return entry.path().filename().string();
-    });
-    std::sort(names.begin(), names.end());
-    return names;
-}
 
 } // namespace
 

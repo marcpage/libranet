@@ -12,11 +12,11 @@
 #include <vector>
 
 #include "api/DataHandler.hpp"
+#include "api/tests/Fixtures.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "msg/Channel.hpp"
 #include "msg/Message.hpp"
-#include "net/Address.hpp"
 #include "storage/DataNotFound.hpp"
 #include "storage/DataRequested.hpp"
 #include "storage/DataStored.hpp"
@@ -30,10 +30,14 @@
 #include "web/ConnectionInfo.hpp"
 
 using api::DataHandler;
+using fixtures::answer;
+using fixtures::problem_type;
+using fixtures::request_of;
+using fixtures::status_of;
+using fixtures::unsigned_connection;
 using http::Request;
 using http::Response;
 using msg::Channel;
-using net::Address;
 using storage::DataNotFound;
 using storage::DataRequested;
 using storage::DataStored;
@@ -64,16 +68,6 @@ constexpr std::string_view hello_hash =
 // the SHA-256 of "abc" (FIPS 180-2 B.1).
 constexpr std::string_view node_hash =
     "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-
-// Where a connection came from: an address set aside for documentation
-// (RFC 5737), and a port the system might pick for a client.
-constexpr std::string_view remote_host = "192.0.2.1";
-constexpr Address::Port remote_port = 50'000;
-
-// The address of this machine the connection reached: another set aside for
-// documentation, and the port a node might listen on.
-constexpr std::string_view local_host = "198.51.100.1";
-constexpr Address::Port local_port = 8'080;
 
 // A store that keeps what it is given in memory, by identifier. put() is
 // const in IDataSource, so what it keeps is mutable.
@@ -142,49 +136,12 @@ std::string compressed_hello() {
     return Converter::text_of(Zlib::compress(Converter::bytes_of(hello), Zlib::max_level));
 }
 
-// A request of method for uri, with body.
-Request request_of(std::string method, std::string uri, std::string body = "") {
-    Request request;
-
-    request.set_method(std::move(method));
-    request.set_uri(std::move(uri));
-    request.set_body(std::move(body));
-    return request;
-}
-
 Request get(std::string uri) {
     return request_of("GET", std::move(uri));
 }
 
 Request put(std::string uri, std::string body) {
     return request_of("PUT", std::move(uri), std::move(body));
-}
-
-// What handler answers request with, on connection.
-Response answer(const DataHandler& handler, const Request& request,
-                ConnectionInfo& connection) {
-    Response response;
-
-    handler(request, response, connection);
-    return response;
-}
-
-// What handler answers request with, on a connection that carries no
-// node's signature.
-Response answer(const DataHandler& handler, const Request& request) {
-    ConnectionInfo connection(Address(remote_host, remote_port), Address(local_host, local_port));
-
-    return answer(handler, request, connection);
-}
-
-// The status handler answers request with.
-int status_of(const DataHandler& handler, const Request& request) {
-    return answer(handler, request).status_code();
-}
-
-// The type of the problem a response describes.
-std::string problem_type(const Response& response) {
-    return Json::parse(response.body()).at("type").string();
 }
 
 // Says each search is held off, and keeps the text of each identifier it is
@@ -535,11 +492,11 @@ TEST(DataHandlerTest, PutStoresCompressedContentAsReceived) {
 // connection carries.
 TEST(DataHandlerTest, PutNamesTheNodeItCameFrom) {
     const DataHandler handler(std::make_shared<MemoryStore>());
-    ConnectionInfo connection(Address(remote_host, remote_port), Address(local_host, local_port));
+    auto connection = unsigned_connection();
     Channel stored(DataStored::name);
     connection.set_node(Identifier("sha256", std::string(node_hash)));
 
-    (void)answer(handler, put(hello_path(), std::string(hello)), connection);
+    (void)answer(handler, put(hello_path(), std::string(hello)), std::move(connection));
     const auto posted = stored.next<DataStored>(0ms);
 
     ASSERT_TRUE(posted.has_value());

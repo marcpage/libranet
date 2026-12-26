@@ -9,6 +9,7 @@
 
 #include "config/ConnectHandler.hpp"
 #include "config/DialOutcomes.hpp"
+#include "config/tests/Fixtures.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -25,6 +26,7 @@
 
 using config::ConnectHandler;
 using config::DialOutcomes;
+using fixtures::python_limits;
 using http::Problem;
 using http::Request;
 using http::Response;
@@ -67,11 +69,6 @@ PeerConnection::Limits brief() {
 }
 
 constexpr DialOutcomes::Milliseconds brief_report = 5ms;
-
-// The Python node's, as peer::Connections is given them by default.
-PeerConnection::Limits python_limits() {
-    return {};
-}
 
 // A node reached, as a dial's outcome names it.
 Identifier node_reached() {

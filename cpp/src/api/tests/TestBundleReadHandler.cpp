@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "api/BundleReadHandler.hpp"
+#include "api/tests/Fixtures.hpp"
 #include "bundle/FileReader.hpp"
 #include "bundle/Reader.hpp"
 #include "crypto/IEncryptKey.hpp"
@@ -40,6 +41,7 @@ using bundle::FileReader;
 using bundle::Reader;
 using crypto::IEncryptKey;
 using crypto::IHasher;
+using fixtures::request_of;
 using http::Request;
 using http::Response;
 using logger::Logger;
@@ -299,14 +301,6 @@ ConnectionInfo connection() {
     constexpr Address::Port local_port = 8'080;
 
     return {Address("192.0.2.1", remote_port), Address("198.51.100.1", local_port)};
-}
-
-Request request_of(const std::string& method, const std::string& uri) {
-    Request request;
-
-    request.set_method(method);
-    request.set_uri(uri);
-    return request;
 }
 
 // Each test has a store in a directory of its own, holding nothing, and a

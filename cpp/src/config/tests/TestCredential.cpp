@@ -2,9 +2,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
-#include <fstream>
 #include <future>
-#include <ios>
 #include <iterator>
 #include <memory>
 #include <random>
@@ -16,11 +14,15 @@
 #include <vector>
 
 #include "config/Credential.hpp"
+#include "io/tests/Fixtures.hpp"
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
 #include "types/Constants.hpp"
 
 using config::Credential;
+using fixtures::names_in;
+using fixtures::read_file;
+using fixtures::write_file;
 using logger::ILogOutput;
 using logger::Logger;
 using std::runtime_error;
@@ -48,33 +50,6 @@ constexpr std::size_t racers = 6;
 
 // What only its owner may do with the credential's file.
 constexpr auto owner_only = perms::owner_read | perms::owner_write;
-
-// What the file at file_path holds.
-string read_file(const path& file_path) {
-    std::ifstream file(file_path, std::ios::binary);
-
-    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-}
-
-// The file at file_path, with text in it.
-void write_file(const path& file_path, string_view text) {
-    std::ofstream file(file_path, std::ios::binary | std::ios::trunc);
-
-    file << text;
-}
-
-// The names of what is in directory, in order.
-vector<string> names_in(const path& directory) {
-    vector<string> names;
-
-    std::transform(std::filesystem::directory_iterator(directory),
-                   std::filesystem::directory_iterator(), std::back_inserter(names),
-                   [](const std::filesystem::directory_entry& entry) {
-        return entry.path().filename().string();
-    });
-    std::sort(names.begin(), names.end());
-    return names;
-}
 
 // Whether credential takes each of given, each asked from a thread of its
 // own, all at once.

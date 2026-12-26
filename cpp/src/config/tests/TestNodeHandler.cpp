@@ -2,10 +2,10 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "config/NodeHandler.hpp"
+#include "config/tests/Fixtures.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "net/Address.hpp"
@@ -14,6 +14,7 @@
 #include "web/ConnectionInfo.hpp"
 
 using config::NodeHandler;
+using fixtures::request_of;
 using http::Request;
 using http::Response;
 using net::Address;
@@ -56,14 +57,6 @@ ConnectionInfo connection() {
     return {Address(loopback, client_port), Address(loopback, config_port)};
 }
 
-Request request_of(string method, string uri = string(NodeHandler::path)) {
-    Request request;
-
-    request.set_method(std::move(method));
-    request.set_uri(std::move(uri));
-    return request;
-}
-
 // What handler answers request with.
 Response answer(const NodeHandler& handler, const Request& request) {
     Response response;
@@ -79,13 +72,13 @@ NodeHandler direct_handler() {
 
 // What handler says the node is.
 Json description(const NodeHandler& handler) {
-    return Json::parse(answer(handler, request_of("GET")).body());
+    return Json::parse(answer(handler, request_of("GET", string(NodeHandler::path))).body());
 }
 
 } // namespace
 
 TEST(ConfigNodeHandlerTest, AnswersAGetWithJson) {
-    const auto response = answer(direct_handler(), request_of("GET"));
+    const auto response = answer(direct_handler(), request_of("GET", string(NodeHandler::path)));
 
     EXPECT_EQ(response.status_code(), 200);
     EXPECT_EQ(response.headers().get("Content-Type", ""), "application/json");
@@ -130,7 +123,8 @@ TEST(ConfigNodeHandlerTest, AnswersWhateverTheQuery) {
 
 TEST(ConfigNodeHandlerTest, RefusesAnyOtherMethod) {
     for (const auto* const method : {"POST", "PUT", "DELETE", "PATCH", "HEAD"}) {
-        const auto response = answer(direct_handler(), request_of(method));
+        const auto response =
+            answer(direct_handler(), request_of(method, string(NodeHandler::path)));
 
         EXPECT_EQ(response.status_code(), 405) << method;
         EXPECT_EQ(response.headers().get("Allow", ""), "GET") << method;

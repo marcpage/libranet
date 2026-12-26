@@ -1,7 +1,5 @@
 #include <gtest/gtest.h>
-#include <algorithm>
 #include <chrono>
-#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -11,12 +9,14 @@
 #include "db/Statement.hpp"
 #include "protocol/SeekList.hpp"
 #include "stats/Sought.hpp"
+#include "stats/tests/Fixtures.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
 
 using db::Database;
 using db::SqliteError;
 using db::Statement;
+using fixtures::texts_of;
 using stats::Sought;
 using storage::HashPrefix;
 using storage::Identifier;
@@ -46,16 +46,6 @@ Identifier content(char digit) {
 // The prefix of text.
 HashPrefix prefix(std::string_view text) {
     return HashPrefix::parse(text);
-}
-
-// The text of each of entries, in order.
-template<typename Entry>
-Texts texts_of(const std::vector<Entry>& entries) {
-    Texts texts;
-
-    std::transform(entries.begin(), entries.end(), std::back_inserter(texts),
-                   [](const Entry& entry) { return entry.to_string(); });
-    return texts;
 }
 
 // Whether Sought refuses ttl or clock as invalid.

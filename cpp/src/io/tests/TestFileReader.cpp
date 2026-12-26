@@ -2,8 +2,6 @@
 #include <array>
 #include <cstddef>
 #include <filesystem>
-#include <fstream>
-#include <ios>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -15,9 +13,11 @@
 
 #include "io/FileReader.hpp"
 #include "io/IReader.hpp"
+#include "io/tests/Fixtures.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
+using fixtures::write_file;
 using io::FileReader;
 using io::IReader;
 using types::Converter;
@@ -58,13 +58,6 @@ public:
 private:
     std::filesystem::path m_path;
 };
-
-// The file at path, with text in it.
-void write_file(const std::filesystem::path& path, std::string_view text) {
-    std::ofstream file(path, std::ios::binary | std::ios::trunc);
-
-    file << text;
-}
 
 // Each byte from 0 to 255, so that none is changed on the way, and so that
 // what is read is not mistaken for text.
