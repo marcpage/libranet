@@ -90,14 +90,16 @@ TEST(UrlTest, PortValidationAndEffectivePorts) {
     EXPECT_EQ(max_port_url->effective_port(), 65'535);
 
     // 2. Out of range port (> 65535)
-    auto overflow_port_url = Url::parse("http://localhost:65536");
-    ASSERT_TRUE(overflow_port_url.has_value());
-    EXPECT_FALSE(overflow_port_url->port().has_value());
+    EXPECT_FALSE(Url::parse("http://localhost:65536").has_value());
 
-    // 3. Non-numeric port string
-    auto invalid_port_url = Url::parse("http://localhost:abc");
-    ASSERT_TRUE(invalid_port_url.has_value());
-    EXPECT_FALSE(invalid_port_url->port().has_value());
+    // 3. Port that is not digits alone, or is empty (RFC 3986 §3.2.3)
+    EXPECT_FALSE(Url::parse("http://h:abc/").has_value());
+    EXPECT_FALSE(Url::parse("http://h:80abc/").has_value());
+    EXPECT_FALSE(Url::parse("http://h:+80/").has_value());
+
+    auto empty_port_url = Url::parse("http://h:/");
+    ASSERT_TRUE(empty_port_url.has_value());
+    EXPECT_FALSE(empty_port_url->port().has_value());
 
     // 4. Programmatic port number setter
     constexpr auto https_port = 443;
@@ -462,10 +464,7 @@ TEST(UrlTest, AppendToAPathWithoutSlash) {
 }
 
 TEST(UrlTest, PortTooLargeToRead) {
-    const Url url = Url::parse("http://localhost:99999999999999999999999/").value();
-
-    EXPECT_FALSE(url.port().has_value());
-    EXPECT_EQ(url.host(), "localhost");
+    EXPECT_FALSE(Url::parse("http://localhost:99999999999999999999999/").has_value());
 }
 
 // NOLINTEND(bugprone-unchecked-optional-access)

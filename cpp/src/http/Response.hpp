@@ -11,6 +11,7 @@
 #include "Headers.hpp"
 #include "ResponseCode.hpp"
 #include "io/MeteredReader.hpp"
+#include "types/Converter.hpp"
 
 namespace http {
 
@@ -130,17 +131,15 @@ inline bool Response::parse_status_line(std::string_view line) {
         return false;
     }
 
-    int parsed_code = 0;
+    std::uint16_t code_value = 0;
 
     try {
-        parsed_code = std::stoi(std::string(fields.at(1)));
+        code_value = types::Converter::parse_decimal<std::uint16_t>(fields.at(1));
     } catch (const std::invalid_argument&) {
         return false;
     } catch (const std::out_of_range&) {
         return false;
     }
-
-    const auto code_value = static_cast<std::uint16_t>(parsed_code);
 
     m_version = std::string(fields.at(0));
     m_status = ResponseCode(code_value, (3 == fields.size())

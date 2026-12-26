@@ -279,16 +279,13 @@ inline std::size_t Headers::body_length(std::size_t most_bytes) const {
         return 0;
     }
 
-    if (value->empty()
-        || std::string_view::npos != value->find_first_not_of(types::decimal_digits)) {
-        throw std::invalid_argument("Content-Length is not a length: " + std::string(*value));
-    }
-
     std::size_t length = 0;
     bool fits = true;
 
     try {
-        length = std::stoull(std::string(*value));
+        length = types::Converter::parse_decimal<std::size_t>(*value);
+    } catch (const std::invalid_argument&) {
+        throw std::invalid_argument("Content-Length is not a length: " + std::string(*value));
     } catch (const std::out_of_range&) {
         fits = false;
     }

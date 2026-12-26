@@ -76,6 +76,13 @@ string_view authority_of(string_view address) {
 // one naming a host with a bracket in it other than those around an IPv6
 // address, from which Url reads no URL.
 Url host_url_of(string_view authority, string_view address) {
+    const auto port_start = authority.find_last_of(":]");
+
+    // Without its port, which port_of() reads, and says more of if refused.
+    if (port_start != string_view::npos && ':' == authority.at(port_start)) {
+        authority = authority.substr(0, port_start + 1);
+    }
+
     const auto url = Url::parse(authority);
 
     if (!url && !authority.empty()) {

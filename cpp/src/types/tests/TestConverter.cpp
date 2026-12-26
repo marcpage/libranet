@@ -23,6 +23,18 @@ bool hex_refused(std::string_view hex_text) {
     return false;
 }
 
+// Whether Converter::parse_decimal() turns down text as not a number, rather
+// than as one too large.
+bool decimal_refused(std::string_view text) {
+    try {
+        (void)Converter::parse_decimal<std::uint16_t>(text);
+    } catch (const std::invalid_argument&) {
+        return true;
+    }
+
+    return false;
+}
+
 // Whether Converter::utf8_of() turns down code_point as invalid.
 bool code_point_refused(std::uint32_t code_point) {
     try {
@@ -242,6 +254,35 @@ TEST(ConverterTest, ParseHexRefusesWhatIsNot) {
 
 TEST(ConverterTest, ParseHexRefusesMoreDigitsThanFit) {
     EXPECT_THROW((void)Converter::parse_hex("10000000000000000"), std::invalid_argument);
+}
+
+TEST(ConverterTest, ParseDecimal) {
+    EXPECT_EQ(Converter::parse_decimal<std::uint16_t>("0"), 0U);
+    EXPECT_EQ(Converter::parse_decimal<std::uint16_t>("0080"), 80U);
+    EXPECT_EQ(Converter::parse_decimal<std::uint16_t>("65535"),
+              std::numeric_limits<std::uint16_t>::max());
+    EXPECT_EQ(Converter::parse_decimal<std::uint64_t>("18446744073709551615"),
+              std::numeric_limits<std::uint64_t>::max());
+}
+
+// What is not digits is told from a number too large, even where text is both.
+TEST(ConverterTest, ParseDecimalRefusesWhatIsNot) {
+    EXPECT_TRUE(decimal_refused(""));
+    EXPECT_TRUE(decimal_refused("abc"));
+    EXPECT_TRUE(decimal_refused("80abc"));
+    EXPECT_TRUE(decimal_refused("+5"));
+    EXPECT_TRUE(decimal_refused("-1"));
+    EXPECT_TRUE(decimal_refused(" 5"));
+    EXPECT_TRUE(decimal_refused("5 "));
+    EXPECT_TRUE(decimal_refused("5.0"));
+    EXPECT_TRUE(decimal_refused("99999999999999999999abc"));
+    EXPECT_TRUE(decimal_refused(std::string_view("5\0", 2)));
+}
+
+TEST(ConverterTest, ParseDecimalRefusesMoreThanFits) {
+    EXPECT_THROW((void)Converter::parse_decimal<std::uint16_t>("65536"), std::out_of_range);
+    EXPECT_THROW((void)Converter::parse_decimal<std::uint64_t>("18446744073709551616"),
+                 std::out_of_range);
 }
 
 TEST(ConverterTest, NextHex4) {

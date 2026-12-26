@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "net/Address.hpp"
@@ -17,6 +18,18 @@ constexpr auto http_port = 80;
 constexpr auto development_port = 3'000;
 constexpr auto alternate_http_port = 8'080;
 constexpr auto highest_port = 65'535;
+
+// What Address::parse() says of endpoint as it turns it down, or nothing
+// when it does not.
+std::string refusal_of(std::string_view endpoint) {
+    try {
+        (void)Address::parse(endpoint);
+    } catch (const std::invalid_argument& error) {
+        return error.what();
+    }
+
+    return {};
+}
 
 } // namespace
 
@@ -85,7 +98,10 @@ TEST(AddressTest, ParsingExceptions) {
     EXPECT_THROW((void)Address::parse("127.0.0.1"), std::invalid_argument);
 
     // Invalid non-numeric port
-    EXPECT_THROW((void)Address::parse("127.0.0.1:abc"), std::invalid_argument);
+    EXPECT_EQ(refusal_of("127.0.0.1:abc"), "Invalid address format, port is not a number");
+    EXPECT_EQ(refusal_of("127.0.0.1:80abc"), "Invalid address format, port is not a number");
+    EXPECT_EQ(refusal_of("127.0.0.1:+80"), "Invalid address format, port is not a number");
+    EXPECT_EQ(refusal_of("127.0.0.1:"), "Invalid address format, port is not a number");
 
     // Empty string
     EXPECT_THROW((void)Address::parse(""), std::invalid_argument);

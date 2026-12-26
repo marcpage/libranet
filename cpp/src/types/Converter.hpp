@@ -3,12 +3,16 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <numeric>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <type_traits>
 #include <vector>
 
 #include "Constants.hpp"
@@ -31,6 +35,10 @@ public:
     // In either case. Both throw std::invalid_argument for what is not hex.
     [[nodiscard]] static std::uint64_t hex_digit_value(char hex_digit);
     [[nodiscard]] static std::uint64_t parse_hex(std::string_view hex_text);
+    // Of digits alone. Throws std::invalid_argument for any other text, and
+    // std::out_of_range for a number too large for Number.
+    template<typename Number>
+    [[nodiscard]] static Number parse_decimal(std::string_view text);
     // What the four hex digits at cursor in text spell. Moves cursor past
     // them, or throws std::invalid_argument if there are not four.
     [[nodiscard]] static std::uint32_t next_hex4(std::string_view text, std::size_t& cursor);
@@ -180,6 +188,27 @@ inline std::uint64_t Converter::parse_hex(std::string_view hex_text) {
     };
 
     return std::accumulate(hex_text.begin(), hex_text.end(), std::uint64_t{0}, append_digit);
+}
+
+template<typename Number>
+Number Converter::parse_decimal(std::string_view text) {
+    static_assert(std::is_unsigned_v<Number>, "A signed number may have a sign");
+
+    const auto* const first = text.data();
+    const auto* const last = std::next(first, static_cast<std::ptrdiff_t>(text.size()));
+    Number number = 0;
+    const auto [stop, error] = std::from_chars(first, last, number);
+
+    // Even for a number too large, stop is past the last of its digits.
+    if (std::errc::invalid_argument == error || stop != last) {
+        throw std::invalid_argument("Not a decimal number");
+    }
+
+    if (std::errc::result_out_of_range == error) {
+        throw std::out_of_range("The decimal number is too large");
+    }
+
+    return number;
 }
 
 inline std::uint32_t Converter::next_hex4(std::string_view text, std::size_t& cursor) {
