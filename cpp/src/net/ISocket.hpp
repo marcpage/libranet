@@ -3,7 +3,6 @@
 #include <chrono>
 #include <cstddef>
 #include <memory>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -28,9 +27,6 @@ public:
     [[nodiscard]] virtual Ptr accept() = 0;
 
     void send_all(std::string_view data);
-    [[nodiscard]] std::vector<std::byte> read_exact(std::size_t size);
-    [[nodiscard]] std::string read_line(char delimiter = '\n');
-    bool read_line(std::string& line, char delimiter = '\n');
 
     virtual std::size_t send(std::string_view data) = 0;
     virtual bool receive(std::vector<std::byte>& buffer) = 0;

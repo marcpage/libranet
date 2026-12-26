@@ -20,6 +20,7 @@
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
 #include "io/IReader.hpp"
+#include "io/SocketReader.hpp"
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
 #include "net/Address.hpp"
@@ -36,6 +37,7 @@ using http::Request;
 using http::Response;
 using http::ResponseCode;
 using io::IReader;
+using io::SocketReader;
 using logger::ILogOutput;
 using logger::Logger;
 using net::Address;
@@ -111,13 +113,15 @@ std::string read_all(ISocket& connection) {
 // The status line and headers of the next answer the server sends on
 // connection, or what it sends of them, if it closes the connection first.
 std::string read_head(ISocket& connection) {
+    SocketReader reader(connection);
     std::string text;
-    std::string line;
 
-    while (connection.read_line(line)) {
-        text += line + "\r\n";
+    while (true) {
+        const auto line = reader.read_until('\n');
 
-        if (line.empty()) {
+        text += line;
+
+        if (line.empty() || "\r\n" == line) {
             break;
         }
     }
@@ -135,7 +139,7 @@ std::string read_answer(ISocket& connection) {
     if (std::string::npos != found) {
         const auto length = std::stoul(text.substr(found + length_header.size()));
 
-        text += Converter::text_of(connection.read_exact(length));
+        text += Converter::text_of(SocketReader(connection).read_exact(length));
     }
 
     return text;

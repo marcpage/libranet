@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 #include <chrono>
 #include <cstddef>
-#include <limits>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -9,11 +8,13 @@
 #include <utility>
 #include <vector>
 
+#include "io/SocketReader.hpp"
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
 #include "net/SocketPosix.hpp"
 #include "types/Converter.hpp"
 
+using io::SocketReader;
 using net::Address;
 using net::ISocket;
 using net::SocketPosix;
@@ -144,7 +145,7 @@ TEST(SocketPosixTest, SendAndReceive) {
     server->close();
 }
 
-TEST(SocketPosixTest, HelpersSendAllAndReadExact) {
+TEST(SocketPosixTest, SendAll) {
     auto bound = bind_ephemeral();
     ISocket::Ptr server = std::move(bound.first);
     Address address = bound.second;
@@ -162,7 +163,7 @@ TEST(SocketPosixTest, HelpersSendAllAndReadExact) {
     const std::string payload = "BinaryPayloadData12345";
     client->send_all(payload);
 
-    const std::vector<std::byte> exact_bytes = peer->read_exact(payload.size());
+    const std::vector<std::byte> exact_bytes = SocketReader(*peer).read_exact(payload.size());
     EXPECT_EQ(exact_bytes.size(), payload.size());
 
     const std::string received_payload = Converter::text_of(exact_bytes);
@@ -173,36 +174,7 @@ TEST(SocketPosixTest, HelpersSendAllAndReadExact) {
     server->close();
 }
 
-TEST(SocketPosixTest, ReadExactBeyondWhatArrives) {
-    // A size far past what arrives returns what arrived, without first taking
-    // that much memory.
-    auto bound = bind_ephemeral();
-    ISocket::Ptr server = std::move(bound.first);
-    Address address = bound.second;
-
-    server->listen(1);
-
-    ISocket::Ptr client;
-    std::thread connector([&] {
-        client = SocketPosix::connect(address);
-    });
-
-    auto peer = server->accept();
-    connector.join();
-
-    client->send_all("partial");
-    client->close();
-
-    const std::vector<std::byte> bytes =
-        peer->read_exact(std::numeric_limits<std::size_t>::max());
-
-    EXPECT_EQ(Converter::text_of(bytes), "partial");
-
-    peer->close();
-    server->close();
-}
-
-TEST(SocketPosixTest, ReadExactLongerThanOnePiece) {
+TEST(SocketPosixTest, SendAllLongerThanOnePiece) {
     constexpr std::size_t payload_bytes = 200'000;
     const std::string payload(payload_bytes, 'x');
     auto bound = bind_ephemeral();
@@ -223,42 +195,14 @@ TEST(SocketPosixTest, ReadExactLongerThanOnePiece) {
         client->send_all(payload + "extra");
     });
 
-    const std::vector<std::byte> bytes = peer->read_exact(payload_bytes);
-    const std::vector<std::byte> extra_bytes = peer->read_exact(5);
+    SocketReader reader(*peer);
+    const std::vector<std::byte> bytes = reader.read_exact(payload_bytes);
+    const std::vector<std::byte> extra_bytes = reader.read_exact(5);
 
     sender.join();
 
     EXPECT_EQ(Converter::text_of(bytes), payload);
     EXPECT_EQ(Converter::text_of(extra_bytes), "extra");
-
-    client->close();
-    peer->close();
-    server->close();
-}
-
-TEST(SocketPosixTest, HelperReadLine) {
-    auto bound = bind_ephemeral();
-    ISocket::Ptr server = std::move(bound.first);
-    Address address = bound.second;
-
-    server->listen(1);
-
-    ISocket::Ptr client;
-    std::thread connector([&] {
-        client = SocketPosix::connect(address);
-    });
-
-    auto peer = server->accept();
-    connector.join();
-
-    // Send HTTP-style lines with CRLF
-    client->send_all("GET /index.html HTTP/1.1\r\nHost: localhost\r\n\r\n");
-
-    const std::string line1 = peer->read_line('\n');
-    const std::string line2 = peer->read_line('\n');
-
-    EXPECT_EQ(line1, "GET /index.html HTTP/1.1");
-    EXPECT_EQ(line2, "Host: localhost");
 
     client->close();
     peer->close();
@@ -321,9 +265,9 @@ TEST(SocketPosixTest, ConnectWithinATimeout) {
     const auto peer = server->accept();
 
     client->send_all("ping");
-    EXPECT_EQ(Converter::text_of(peer->read_exact(4)), "ping");
+    EXPECT_EQ(Converter::text_of(SocketReader(*peer).read_exact(4)), "ping");
     peer->send_all("pong");
-    EXPECT_EQ(Converter::text_of(client->read_exact(4)), "pong");
+    EXPECT_EQ(Converter::text_of(SocketReader(*client).read_exact(4)), "pong");
 }
 
 // A listener that takes no connection holds as many as its queue has room

@@ -19,7 +19,9 @@
 
 #include "http/Request.hpp"
 #include "http/Response.hpp"
+#include "io/IReader.hpp"
 #include "io/MeteredReader.hpp"
+#include "io/SocketReader.hpp"
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
 #include "net/Address.hpp"
@@ -31,6 +33,8 @@ using fixtures::length_line;
 using fixtures::read_request;
 using http::Request;
 using http::Response;
+using io::IReader;
+using io::SocketReader;
 using logger::ILogOutput;
 using logger::Logger;
 using net::Address;
@@ -58,9 +62,9 @@ std::string ok(const std::string& body, const std::string& headers = "") {
 
 // Waits until the connection closes.
 void wait_for_end(ISocket& socket) {
-    std::string line;
+    SocketReader reader(socket);
 
-    while (socket.read_line(line)) {
+    while (reader.read_line(IReader::EolAction::MustHaveEol)) {
     }
 }
 
