@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+#include <sys/stat.h>
+
 #include "crypto/IMultiKey.hpp"
 #include "crypto/ISignKey.hpp"
 #include "identity/NodeIdentity.hpp"
@@ -84,6 +86,10 @@ constexpr std::size_t rsa_key_bits = 2'048;
 // What only its owner may do with a key file.
 constexpr auto owner_only = perms::owner_read | perms::owner_write;
 
+// The usual umask, which lets everyone read a file made with no mode of its
+// own.
+constexpr mode_t usual_umask = 022;
+
 // data, as lower-case hex.
 string hex_of(const NodeIdentity::Data& data) {
     constexpr string_view digits = "0123456789abcdef";
@@ -139,6 +145,28 @@ ScratchDirectory::~ScratchDirectory() {
 
 const path& ScratchDirectory::directory() const noexcept {
     return m_path;
+}
+
+// The umask, set to mask until this is destroyed.
+class ScopedUmask {
+public:
+    explicit ScopedUmask(mode_t mask) noexcept;
+    ~ScopedUmask();
+
+    ScopedUmask(const ScopedUmask&) = delete;
+    ScopedUmask& operator=(const ScopedUmask&) = delete;
+    ScopedUmask(ScopedUmask&&) = delete;
+    ScopedUmask& operator=(ScopedUmask&&) = delete;
+
+private:
+    mode_t m_saved;
+};
+
+ScopedUmask::ScopedUmask(mode_t mask) noexcept
+    : m_saved(::umask(mask)) {}
+
+ScopedUmask::~ScopedUmask() {
+    (void)::umask(m_saved);
 }
 
 // A store that says it holds everything, and fails the test when anything
@@ -260,6 +288,8 @@ TEST_F(NodeIdentityTest, MakesAKeyWhenThereIsNone) {
 }
 
 TEST_F(NodeIdentityTest, OnlyItsOwnerMayReadTheKeyItMakes) {
+    const ScopedUmask mask(usual_umask);
+
     (void)NodeIdentity(key_file(), store());
 
     EXPECT_EQ(std::filesystem::status(key_file()).permissions(), owner_only);
