@@ -45,11 +45,17 @@ public:
     [[nodiscard]] static std::optional<Request> read(io::MeteredReader& reader,
                                                      const Limits& limits);
 
+    // A request with a Content-Type only where content_type is not empty.
+    [[nodiscard]] static Request make(std::string method, std::string target,
+                                      std::string body = "", std::string_view content_type = "");
+
     [[nodiscard]] std::string_view method() const noexcept;
     [[nodiscard]] std::string_view uri() const noexcept;
     // What uri() names, without its query, as sent: not percent-decoded.
     [[nodiscard]] std::string_view path() const;
     [[nodiscard]] std::string_view version() const noexcept;
+    // The method and target, without the version, as a message names the request.
+    [[nodiscard]] std::string request_line() const;
 
     [[nodiscard]] const Headers& headers() const noexcept;
     Headers& headers() noexcept;
@@ -89,6 +95,21 @@ inline const Request& Request::Refused::request() const noexcept {
     return *m_request;
 }
 
+inline Request Request::make(std::string method, std::string target, std::string body,
+                             std::string_view content_type) {
+    Request request;
+
+    request.set_method(std::move(method));
+    request.set_uri(std::move(target));
+
+    if (!content_type.empty()) {
+        request.m_headers.set("Content-Type", std::string(content_type));
+    }
+
+    request.set_body(std::move(body));
+    return request;
+}
+
 inline std::string_view Request::method() const noexcept {
     return m_method;
 }
@@ -103,6 +124,10 @@ inline std::string_view Request::path() const {
 
 inline std::string_view Request::version() const noexcept {
     return m_version;
+}
+
+inline std::string Request::request_line() const {
+    return m_method + " " + m_uri;
 }
 
 inline const Headers& Request::headers() const noexcept {

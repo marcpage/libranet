@@ -44,11 +44,6 @@ using storage::Identifier;
 
 namespace {
 
-// The request's method and target, as a message names the request.
-string request_line(const Request& request) {
-    return string(request.method()) + " " + string(request.uri());
-}
-
 // The answer promised, once it comes. Throws Ended, saying why, when the
 // connection closes first.
 Response received(future<Response>& promised) {
@@ -133,7 +128,7 @@ vector<Response> PeerSession::exchange(vector<Request> requests) {
 
     try {
         for (auto& request : requests) {
-            asked.push_back(request_line(request));
+            asked.push_back(request.request_line());
             answers.push_back(m_connection->send(std::move(request)));
         }
     } catch (const PeerConnection::Closed& error) {

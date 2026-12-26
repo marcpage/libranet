@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "DataPath.hpp"
 #include "Parallel.hpp"
 #include "PeerSession.hpp"
 #include "Runs.hpp"
@@ -33,6 +34,7 @@
 
 using http::Request;
 using http::Response;
+using peer::data_path;
 using peer::PeerSession;
 using protocol::SearchResults;
 using protocol::SeekList;
@@ -53,7 +55,6 @@ using storage::IDataSource;
 using storage::Identifier;
 using storage::SearchAnswers;
 using types::Converter;
-using types::data_path_prefix;
 using types::json_content_type;
 using types::octet_stream_content_type;
 using types::search_path_prefix;
@@ -104,23 +105,14 @@ SearchAnswers::Held held_in(const IDataSource::Ptr& store) {
 
 // The request for a node's seek list.
 Request seek_get() {
-    Request request;
-
-    request.set_method("GET");
-    request.set_uri(string(seek_path));
-    return request;
+    return Request::make("GET", string(seek_path));
 }
 
 // The put of body, the content identifier names as it is stored (HttpApi
 // §7), which may be compressed.
 Request put_of(const Identifier& identifier, const IDataSource::Data& body) {
-    Request request;
-
-    request.set_method("PUT");
-    request.set_uri(string(data_path_prefix) + identifier.to_string());
-    request.headers().set("Content-Type", string(octet_stream_content_type));
-    request.set_body(Converter::text_of(body));
-    return request;
+    return Request::make("PUT", data_path(identifier), Converter::text_of(body),
+                         octet_stream_content_type);
 }
 
 // The post naming identifiers, best match first, for the search entry
@@ -128,17 +120,13 @@ Request put_of(const Identifier& identifier, const IDataSource::Data& body) {
 // where it must be to stay within 1 MiB, and then said to be.
 Request post_of(const string& prefix, const vector<Identifier>& identifiers) {
     auto body = SearchResults(identifiers).body();
-    Request request;
-
-    request.set_method("POST");
-    request.set_uri(string(search_path_prefix) + prefix);
-    request.headers().set("Content-Type", string(json_content_type));
+    auto request = Request::make("POST", string(search_path_prefix) + prefix,
+                                 std::move(body.text), json_content_type);
 
     if (body.compressed) {
         request.headers().set("Content-Encoding", "deflate");
     }
 
-    request.set_body(std::move(body.text));
     return request;
 }
 

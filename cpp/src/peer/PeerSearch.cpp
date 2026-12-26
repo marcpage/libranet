@@ -110,10 +110,8 @@ Sessions to_ask(const Sessions& sessions, const HashPrefix& prefix,
 // The search for prefix, telling the peer it may pass it on relays times
 // more.
 Request search_request(const HashPrefix& prefix, size_t relays) {
-    Request request;
+    auto request = Request::make("GET", string(search_path_prefix) + prefix.to_string());
 
-    request.set_method("GET");
-    request.set_uri(string(search_path_prefix) + prefix.to_string());
     request.headers().set(string(search_relays_header), to_string(relays));
     return request;
 }
