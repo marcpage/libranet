@@ -4,10 +4,51 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 #include "types/Converter.hpp"
 
 using types::Converter;
+
+namespace {
+
+// Whether Converter::parse_hex() turns down hex_text as invalid.
+bool hex_refused(std::string_view hex_text) {
+    try {
+        (void)Converter::parse_hex(hex_text);
+    } catch (const std::invalid_argument&) {
+        return true;
+    }
+
+    return false;
+}
+
+// Whether Converter::utf8_of() turns down code_point as invalid.
+bool code_point_refused(std::uint32_t code_point) {
+    try {
+        (void)Converter::utf8_of(code_point);
+    } catch (const std::invalid_argument&) {
+        return true;
+    }
+
+    return false;
+}
+
+// Whether Converter::next_code_point() turns down what is at cursor in text
+// as invalid, and leaves cursor where it was.
+bool character_refused(std::string_view text, std::size_t cursor = 0) {
+    const auto start = cursor;
+
+    try {
+        (void)Converter::next_code_point(text, cursor);
+    } catch (const std::invalid_argument&) {
+        return start == cursor;
+    }
+
+    return false;
+}
+
+} // namespace
 
 TEST(ConverterTest, LowerCase) {
     EXPECT_EQ(Converter::lower_case("MiXeD 123"), "mixed 123");
@@ -30,6 +71,27 @@ TEST(ConverterTest, HexOfBytes) {
 
     EXPECT_EQ(Converter::hex_of(bytes), "000fa5ff");
     EXPECT_EQ(Converter::hex_of(Converter::Bytes{}), "");
+}
+
+TEST(ConverterTest, BytesOfHex) {
+    const Converter::Bytes bytes{
+        std::byte{0x00},
+        std::byte{0x0F},
+        std::byte{0xA5},
+        std::byte{0xFF},
+    };
+
+    EXPECT_EQ(Converter::bytes_of_hex("000fa5ff"), bytes);
+    EXPECT_EQ(Converter::bytes_of_hex("000Fa5FF"), bytes);
+    EXPECT_EQ(Converter::bytes_of_hex(""), Converter::Bytes{});
+}
+
+TEST(ConverterTest, BytesOfHexRefusesWhatIsNot) {
+    // Half a byte.
+    EXPECT_THROW((void)Converter::bytes_of_hex("a"), std::invalid_argument);
+    EXPECT_THROW((void)Converter::bytes_of_hex("a5f"), std::invalid_argument);
+    EXPECT_THROW((void)Converter::bytes_of_hex("a5fg"), std::invalid_argument);
+    EXPECT_THROW((void)Converter::bytes_of_hex("0x"), std::invalid_argument);
 }
 
 TEST(ConverterTest, Trimmed) {
@@ -71,12 +133,81 @@ TEST(ConverterTest, IsUtf8RefusesWhatIsNot) {
     EXPECT_FALSE(Converter::is_utf8("\xF0\x9F\x94\x41"));
 }
 
+TEST(ConverterTest, CodePointsReadBackFromUtf8) {
+    // The first and last characters each length takes, and those on either
+    // side of the surrogates.
+    const std::u32string code_points{
+        0x00U,
+        0x7FU,
+        0x80U,
+        0x7FFU,
+        0x800U,
+        0xD7FFU,
+        0xE000U,
+        0xFFFFU,
+        0x10000U,
+        0x10FFFFU,
+    };
+    const std::string text("\x00\x7F\xC2\x80\xDF\xBF\xE0\xA0\x80\xED\x9F\xBF"
+                           "\xEE\x80\x80\xEF\xBF\xBF\xF0\x90\x80\x80\xF4\x8F\xBF\xBF",
+                           26);
+    std::string written;
+    std::u32string read;
+    std::size_t cursor = 0;
+
+    for (const auto code_point : code_points) {
+        written += Converter::utf8_of(code_point);
+    }
+
+    while (cursor < text.size()) {
+        read += static_cast<char32_t>(Converter::next_code_point(text, cursor));
+    }
+
+    EXPECT_EQ(written, text);
+    EXPECT_EQ(read, code_points);
+    EXPECT_EQ(cursor, text.size());
+}
+
+TEST(ConverterTest, CodePointsThatAreNoCharacterAreRefused) {
+    // The first and last surrogates, one past the last character, and one
+    // whose bits past those four bytes hold would leave U+10000.
+    EXPECT_TRUE(code_point_refused(0xD800U));
+    EXPECT_TRUE(code_point_refused(0xDFFFU));
+    EXPECT_TRUE(code_point_refused(0x110000U));
+    EXPECT_TRUE(code_point_refused(0x4010000U));
+}
+
+TEST(ConverterTest, NextCodePointRefusesWhatIsNotUtf8) {
+    EXPECT_TRUE(character_refused("\x80"));
+    EXPECT_TRUE(character_refused("\xC0\xAF"));
+    EXPECT_TRUE(character_refused("\xED\xA0\x80"));
+    // Cut short, and in the middle of a character.
+    EXPECT_TRUE(character_refused("ok\xE2\x82", 2));
+    EXPECT_TRUE(character_refused("\xE2\x82\xAC", 1));
+    // At the end, and past it.
+    EXPECT_TRUE(character_refused(""));
+    EXPECT_TRUE(character_refused("ok", 2));
+    EXPECT_TRUE(character_refused("ok", 3));
+}
+
 TEST(ConverterTest, ParseHex) {
     constexpr std::uint64_t two_digits = 0xA5;
 
     EXPECT_EQ(Converter::parse_hex(""), 0U);
     EXPECT_EQ(Converter::parse_hex("a5"), two_digits);
+    EXPECT_EQ(Converter::parse_hex("A5"), two_digits);
     EXPECT_EQ(Converter::parse_hex("ffffffffffffffff"), std::numeric_limits<std::uint64_t>::max());
+}
+
+TEST(ConverterTest, ParseHexRefusesWhatIsNot) {
+    EXPECT_TRUE(hex_refused("g"));
+    EXPECT_TRUE(hex_refused("G"));
+    EXPECT_TRUE(hex_refused("a5g"));
+    EXPECT_TRUE(hex_refused("0xa5"));
+    EXPECT_TRUE(hex_refused("-1"));
+    EXPECT_TRUE(hex_refused(" a5"));
+    EXPECT_TRUE(hex_refused(std::string_view("a\0", 2)));
+    EXPECT_TRUE(hex_refused("\xE1"));
 }
 
 TEST(ConverterTest, ParseHexRefusesMoreDigitsThanFit) {
