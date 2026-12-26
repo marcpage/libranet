@@ -7,6 +7,7 @@ if(BUILD_TESTING)
     add_executable(types_tests
         tests/TestBlockingQueue.cpp
         tests/TestConverter.cpp
+        tests/TestExpiringMap.cpp
         tests/TestInteger.cpp
         tests/TestJson.cpp
     )

@@ -579,6 +579,24 @@ TEST_F(EvictorTest, WhatWasStoredIsLetGoOfOnceItsGraceIsOver) {
     EXPECT_EQ(next_deleted().identifier.to_string(), named('b').to_string());
 }
 
+// With no grace, what an event stores is still neither listed nor offered as
+// that event is handled.
+TEST_F(EvictorTest, WhatWasJustStoredIsKeptEvenWithNoGrace) {
+    auto settings = test_settings();
+
+    settings.stored_grace = 0ms;
+    go_over(settings);
+
+    EXPECT_EQ(texts_of(next_request().exclude), texts_of("0b"));
+
+    answer({{named('c'), mebibyte}, {named('d'), mebibyte}});
+    (void)next_handed_off();
+    store('d', 1);
+
+    EXPECT_EQ(texts_of(next_request().exclude), texts_of("0d"));
+    EXPECT_EQ(stand_in().offered(), texts_of("c"));
+}
+
 TEST_F(EvictorTest, AKeyConnectedMeanwhileIsNotDeleted) {
     stand_in().set_taker(named('8'));
     stand_in().hold();

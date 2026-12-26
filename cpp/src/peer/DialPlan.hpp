@@ -2,13 +2,13 @@
 
 #include <chrono>
 #include <functional>
-#include <map>
 #include <string>
 #include <vector>
 
 #include "Buckets.hpp"
 #include "stats/NodeAddresses.hpp"
 #include "storage/Identifier.hpp"
+#include "types/ExpiringMap.hpp"
 
 namespace peer {
 
@@ -54,7 +54,7 @@ private:
     std::string m_own_id;
     Rests m_rests;
     ClockFunction m_clock;
-    std::map<std::string, Clock::time_point> m_resting; // Until when, by node id
+    types::ExpiringMap<std::string> m_resting; // By node id
 };
 
 } // namespace peer

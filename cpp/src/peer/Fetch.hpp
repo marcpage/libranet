@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -17,6 +16,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Constants.hpp"
+#include "types/ExpiringMap.hpp"
 
 namespace peer {
 
@@ -85,10 +85,10 @@ private:
     Settings m_settings;
     ClockFunction m_clock;
     mutable std::mutex m_mutex;
-    std::condition_variable m_stopping;              // stop() was called
-    bool m_stopped{false};                           // Guarded by m_mutex
-    std::set<std::string> m_under_way;               // Guarded by m_mutex
-    std::map<std::string, Clock::time_point> m_held; // Guarded by m_mutex: until when
+    std::condition_variable m_stopping;     // stop() was called
+    bool m_stopped{false};                  // Guarded by m_mutex
+    std::set<std::string> m_under_way;      // Guarded by m_mutex
+    types::ExpiringMap<std::string> m_held; // Guarded by m_mutex
 
     [[nodiscard]] std::optional<Outcome> _start(const storage::Identifier& identifier);
     [[nodiscard]] Outcome _search(const storage::Identifier& identifier);

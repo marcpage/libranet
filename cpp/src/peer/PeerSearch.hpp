@@ -14,6 +14,7 @@
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Constants.hpp"
+#include "types/ExpiringMap.hpp"
 
 namespace peer {
 
@@ -88,8 +89,8 @@ private:
     Settings m_settings;
     ClockFunction m_clock;
     std::mutex m_mutex;
-    std::map<std::string, Search> m_searches;        // By prefix; guarded by m_mutex
-    std::map<std::string, Clock::time_point> m_held; // Until when, by prefix; guarded by m_mutex
+    std::map<std::string, Search> m_searches; // By prefix; guarded by m_mutex
+    types::ExpiringMap<std::string> m_held;   // By prefix; guarded by m_mutex
 
     [[nodiscard]] std::optional<Pass> _take_due();
     void _made(const Pass& pass);
