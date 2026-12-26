@@ -3,6 +3,7 @@ find_package(ZLIB REQUIRED)
 add_library(libranet_storage STATIC
     Arrivals.cpp
     Manager.cpp
+    Received.cpp
     SearchAnswers.cpp
     Zlib.cpp
 )
@@ -32,6 +33,7 @@ if(BUILD_TESTING)
         tests/TestIdentifier.cpp
         tests/TestManager.cpp
         tests/TestMemorySource.cpp
+        tests/TestReceived.cpp
         tests/TestSearchAnswered.cpp
         tests/TestSearchAnswers.cpp
         tests/TestZlib.cpp

@@ -23,10 +23,9 @@
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
 #include "logger/Logger.hpp"
-#include "msg/Channel.hpp"
-#include "storage/DataStored.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/Received.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
@@ -34,7 +33,6 @@ using http::Headers;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
-using msg::Channel;
 using peer::data_path;
 using peer::Fetch;
 using peer::PeerSession;
@@ -54,9 +52,10 @@ using std::uint64_t;
 using std::unique_lock;
 using std::vector;
 using std::chrono::hours;
-using storage::DataStored;
 using storage::IDataSource;
 using storage::Identifier;
+using storage::Received;
+using storage::store_received;
 using types::Converter;
 using types::decimal_digits;
 
@@ -187,14 +186,10 @@ bool kept(const IDataSource& store, const Identifier& identifier, const PeerSess
 
     const auto body = Converter::bytes_of(answer.body());
 
-    if (!identifier.content_of(body, limit)) {
+    if (Received::NotContent
+        == store_received(store, identifier, body, limit, session.node_id())) {
         lInfo << session.address().to_string() << "sent what is not" << identifier.to_string();
         return false;
-    }
-
-    if (!store.has(identifier)) {
-        store.put(identifier, body);
-        Channel::post(DataStored::name, DataStored{identifier, session.node_id(), body.size()});
     }
 
     return true;
