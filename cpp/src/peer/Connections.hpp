@@ -3,9 +3,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
-#include <future>
-#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -26,6 +23,7 @@
 #include "identity/NodeIdentity.hpp"
 #include "msg/AsyncChannel.hpp"
 #include "msg/IMessage.hpp"
+#include "msg/Jobs.hpp"
 #include "msg/Timer.hpp"
 #include "protocol/NodeList.hpp"
 #include "protocol/SeekList.hpp"
@@ -159,7 +157,7 @@ private:
     std::map<std::string, Clock::time_point> m_seeds_resting; // Guarded: until, by endpoint
     bool m_refreshing = false;                                // Guarded: seek lists
     bool m_stopping = false;                                  // Guarded by m_mutex
-    std::list<std::future<void>> m_jobs;                      // Guarded: dials, posts, reads
+    msg::Jobs m_jobs;                                         // Dials, posts, reads
 
     // Made last, and so stopped first.
     msg::AsyncChannel m_channel;
@@ -171,7 +169,6 @@ private:
     void _refresh_seek_lists();
     void _maintain();
     void _dial_seeds();
-    void _start(std::function<void()> job);
     void _dial(const Candidate& candidate);
     void _dial_seed(const Seed& seed);
     void _take_request(const DialRequested& request);

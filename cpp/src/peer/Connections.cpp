@@ -2,9 +2,6 @@
 
 #include <algorithm>
 #include <exception>
-#include <functional>
-#include <future>
-#include <list>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -55,11 +52,7 @@ using stats::Recorder;
 using std::any_of;
 using std::exception;
 using std::find_if;
-using std::function;
-using std::future;
-using std::future_status;
 using std::invalid_argument;
-using std::list;
 using std::make_shared;
 using std::make_unique;
 using std::nullopt;
@@ -123,7 +116,7 @@ Address address_of(const string& endpoint) {
 // even one that answered.
 constexpr auto stopping_detail = "connections are stopping";
 
-// Reports what the thread could not handle.
+// Reports what the thread, or a job, could not handle.
 void log_error(const string& text) {
     lErr << text;
 }
@@ -179,6 +172,7 @@ Connections::Connections(const NodeIdentity& identity, const vector<string>& own
     , m_clock(clock)
     , m_plan(m_own_id, settings.sizes, settings.rests, std::move(clock))
     , m_own_list(m_own_id, own_endpoints)
+    , m_jobs(log_error)
     , m_channel({
                     CandidatesUpdated::name,
                     NodesUpdated::name,
@@ -203,23 +197,16 @@ Connections::~Connections() {
     m_timer.stop();
     m_channel.stop();
 
-    // No job starts once it is stopping, so those taken are all there are.
     // Each connection is closed first, so that a job waiting on one ends.
-    list<future<void>> jobs;
-
     {
         const scoped_lock lock(m_mutex);
 
         for (const auto& [node, peer] : m_peers) {
             peer.session->close();
         }
-
-        jobs.swap(m_jobs);
     }
 
-    for (const auto& job : jobs) {
-        job.wait();
-    }
+    m_jobs.stop();
 }
 
 void Connections::_handle(const IMessage::Ptr& message) {
@@ -259,12 +246,12 @@ void Connections::_take_nodes(const NodeList& nodes, const NodeList& added) {
         sessions.push_back(peer.session);
     }
 
-    if (added.entries().empty() || sessions.empty()) {
+    if (m_stopping || added.entries().empty() || sessions.empty()) {
         return;
     }
 
     // Captured as copies of their own, so that moving the job moves them.
-    _start([this, to_post = added, sessions = std::move(sessions)] {
+    m_jobs.start([this, to_post = added, sessions = std::move(sessions)] {
         (void)m_publisher.publish(to_post, sessions);
     });
 }
@@ -311,7 +298,7 @@ void Connections::_refresh_seek_lists() {
     }
 
     m_refreshing = true;
-    _start([this, open = _open_sessions()] {
+    m_jobs.start([this, open = _open_sessions()] {
         try {
             (void)m_fulfiller->refresh(open);
         } catch (const exception& error) {
@@ -351,7 +338,7 @@ void Connections::_maintain() {
 
     for (const auto& candidate : m_plan.to_dial(*m_candidates, server_ids)) {
         m_dialing.emplace(candidate.node_id.to_string(), candidate.node_id);
-        _start([this, to_dial = candidate] { _dial(to_dial); });
+        m_jobs.start([this, to_dial = candidate] { _dial(to_dial); });
     }
 }
 
@@ -373,27 +360,8 @@ void Connections::_dial_seeds() {
         }
 
         m_seeds_dialing.insert(seed.endpoint);
-        _start([this, to_dial = seed] { _dial_seed(to_dial); });
+        m_jobs.start([this, to_dial = seed] { _dial_seed(to_dial); });
     }
-}
-
-// Runs job on a thread of its own, unless it is stopping, and lets go of
-// the jobs that have ended. Called holding m_mutex.
-void Connections::_start(function<void()> job) {
-    if (m_stopping) {
-        return;
-    }
-
-    m_jobs.remove_if([](const future<void>& started) {
-        return future_status::ready == started.wait_for(Milliseconds::zero());
-    });
-    m_jobs.push_back(std::async(std::launch::async, [job = std::move(job)] {
-        try {
-            job();
-        } catch (const exception& error) {
-            lErr << "Connections could not finish:" << error.what();
-        }
-    }));
 }
 
 // Dials candidate at each of its endpoints in turn, until one reaches it,
@@ -458,7 +426,7 @@ void Connections::_take_request(const DialRequested& request) {
     } else if (m_stopping) {
         answer.detail = stopping_detail;
     } else {
-        _start([this, to_dial = request] { _dial_requested(to_dial); });
+        m_jobs.start([this, to_dial = request] { _dial_requested(to_dial); });
         return;
     }
 
