@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "Channel.hpp"
+#include "Handler.hpp"
 #include "IMessage.hpp"
 
 namespace msg {
@@ -19,6 +20,10 @@ public:
 
     AsyncChannel(const std::string& name, Callback callback);
     AsyncChannel(std::vector<std::string> names, Callback callback);
+    // Listens on the name of each of handlers, and hands each message to the
+    // one for its type. One of a type with none is logged. Throws
+    // std::invalid_argument for no handlers, or two for one type.
+    explicit AsyncChannel(const std::vector<Handler>& handlers);
     ~AsyncChannel();
 
     void stop();

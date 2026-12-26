@@ -327,7 +327,7 @@ void hold_key(const IDataSource& store, const MessageSigner& signer,
         throw;
     }
 
-    Channel::post(DataStored::name, DataStored{node_id, node_id, key.size()});
+    Channel::post(DataStored{node_id, node_id, key.size()});
 }
 
 // Steps 1 and, where it is needed, 2: the node at the other end of
@@ -398,7 +398,7 @@ FirstContact::Contact FirstContact::make(unique_ptr<PeerConnection> connection,
             received_from(*nodes, node_id, m_identity->id(), session.address().host());
 
         if (!received.nodes.entries().empty()) {
-            Channel::post(Recorder::NodesReceived::name, std::move(received));
+            Channel::post(std::move(received));
         }
     }
 

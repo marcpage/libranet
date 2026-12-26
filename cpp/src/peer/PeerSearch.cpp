@@ -146,8 +146,7 @@ void ask(PeerSession& session, const HashPrefix& prefix, size_t relays, size_t l
         return;
     }
 
-    Channel::post(SearchAnswered::name,
-                  SearchAnswered{prefix, session.node_id(), std::move(*results)});
+    Channel::post(SearchAnswered{prefix, session.node_id(), std::move(*results)});
 }
 
 } // namespace

@@ -12,6 +12,7 @@ if(BUILD_TESTING)
         tests/TestAsyncChannel.cpp
         tests/TestAsyncChannelOf.cpp
         tests/TestChannel.cpp
+        tests/TestHandler.cpp
         tests/TestJobs.cpp
         tests/TestMessage.cpp
         tests/TestTimer.cpp

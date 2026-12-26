@@ -424,7 +424,7 @@ void Connections::_take_request(const DialRequested& request) {
         return;
     }
 
-    Channel::post(AddressDialed::name, std::move(answer));
+    Channel::post(std::move(answer));
 }
 
 // Dials the endpoint request names, expecting no node in particular, and
@@ -441,7 +441,7 @@ void Connections::_dial_requested(const DialRequested& request) {
     } catch (const exception& error) {
         lInfo << "Could not reach" << request.endpoint + ":" << error.what();
         dialed.detail = error.what();
-        Channel::post(AddressDialed::name, std::move(dialed));
+        Channel::post(std::move(dialed));
         return;
     }
 
@@ -456,7 +456,7 @@ void Connections::_dial_requested(const DialRequested& request) {
         dialed.node_id = node_id;
     }
 
-    Channel::post(AddressDialed::name, std::move(dialed));
+    Channel::post(std::move(dialed));
 }
 
 // Dials endpoint and makes first contact with whichever node proves its
@@ -489,7 +489,7 @@ bool Connections::_reach(const string& endpoint, const optional<Identifier>& exp
         lInfo << "Could not reach" << endpoint + ":" << error.what();
 
         if (expected) {
-            Channel::post(ConnectionFailed::name, ConnectionFailed{*expected, endpoint});
+            Channel::post(ConnectionFailed{*expected, endpoint});
         }
 
         return false;
@@ -501,7 +501,7 @@ bool Connections::_reach(const string& endpoint, const optional<Identifier>& exp
     if (expected && *expected != node_id) {
         lInfo << endpoint << "answered as" << node_id.to_string() + ", not"
               << expected->to_string();
-        Channel::post(ConnectionFailed::name, ConnectionFailed{*expected, endpoint});
+        Channel::post(ConnectionFailed{*expected, endpoint});
         was_expected = false;
     }
 
@@ -543,7 +543,7 @@ Outcome Connections::_admit(const shared_ptr<PeerSession>& session, const string
     }
 
     if (!is_this_node) {
-        Channel::post(ConnectionOpened::name, ConnectionOpened{node_id, endpoint});
+        Channel::post(ConnectionOpened{node_id, endpoint});
     }
 
     if (!refusal.empty()) {
@@ -600,7 +600,7 @@ void Connections::_post_connected() const {
         connected.node_ids.push_back(peer.session->node_id());
     }
 
-    Channel::post(PeersConnected::name, std::move(connected));
+    Channel::post(std::move(connected));
 }
 
 } // namespace peer

@@ -312,7 +312,7 @@ void FileReader::_ask_ahead() {
         const auto& identifier = m_pieces.at(index).identifier;
 
         if (index >= m_requested) {
-            Channel::post(DataRequested::name, DataRequested{identifier});
+            Channel::post(DataRequested{identifier});
             m_requested = index + 1;
         }
 
@@ -330,7 +330,7 @@ FileReader::Clock::time_point FileReader::_ask(const Identifier& identifier) {
 
     if (now >= ask_again) {
         ask_again = now + m_settings.retry_after_ms;
-        Channel::post(DataNotFound::name, DataNotFound{identifier});
+        Channel::post(DataNotFound{identifier});
     }
 
     return ask_again;

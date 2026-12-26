@@ -424,8 +424,8 @@ void Recorder::_handle(const IMessage::Ptr& message) {
     } else if (const auto* const deleted = value_of<DataDeleted>(message)) {
         m_content_uses.record_deleted(deleted->identifier);
     } else if (const auto* const asked = value_of<CandidatesRequested>(message)) {
-        Channel::post(Evictor::Candidates::name, candidates_for(m_content_uses, m_own_id, m_clock(),
-                                                                *asked, m_max_candidates));
+        Channel::post(candidates_for(m_content_uses, m_own_id, m_clock(), *asked,
+                                     m_max_candidates));
     } else if (nullptr != value_of<Timer::Tick>(message)) {
         _derive();
     } else {
@@ -438,12 +438,12 @@ void Recorder::_derive() {
     auto candidates = m_addresses.candidates(m_own_id);
 
     if (!m_derived || !same_entries(m_node_list, nodes)) {
-        Channel::post(NodesUpdated::name, NodesUpdated{nodes, newly_named(m_node_list, nodes)});
+        Channel::post(NodesUpdated{nodes, newly_named(m_node_list, nodes)});
         m_node_list = std::move(nodes);
     }
 
     if (!m_derived || !same_candidates(m_candidates, candidates)) {
-        Channel::post(CandidatesUpdated::name, CandidatesUpdated{candidates});
+        Channel::post(CandidatesUpdated{candidates});
         m_candidates = std::move(candidates);
     }
 
@@ -456,7 +456,7 @@ void Recorder::_post_seek_list() {
     auto seek = m_sought.seek_list();
 
     if (!m_derived || !same_seek(m_seek_list, seek)) {
-        Channel::post(SeekUpdated::name, SeekUpdated{seek});
+        Channel::post(SeekUpdated{seek});
         m_seek_list = std::move(seek);
     }
 }

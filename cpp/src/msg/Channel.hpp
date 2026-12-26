@@ -37,6 +37,9 @@ public:
 
     template<typename Type>
     static void post(const std::string& name, Type value);
+    // Under Type::name.
+    template<typename Type>
+    static void post(Type value);
 
     Channel(const Channel&) = delete;
     Channel& operator=(const Channel&) = delete;
@@ -74,6 +77,11 @@ std::optional<Type> Channel::next(Milliseconds timeout) {
 template<typename Type>
 void Channel::post(const std::string& name, Type value) {
     post_message(name, std::make_shared<Message<Type>>(std::move(value)));
+}
+
+template<typename Type>
+void Channel::post(Type value) {
+    post(Type::name, std::move(value));
 }
 
 } // namespace msg

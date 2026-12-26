@@ -16,6 +16,20 @@ using namespace std::chrono_literals;
 // a failure.
 // NOLINTBEGIN(bugprone-unchecked-optional-access)
 
+namespace {
+
+struct Greeting {
+    static constexpr auto name = "test.greeting";
+
+    // A plain struct, but for its conversion to text.
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes)
+    std::string text;
+
+    explicit operator std::string() const { return text; }
+};
+
+} // namespace
+
 TEST(ChannelTest, ConstructionAndBasicOperations) {
     Channel channel("test.basic");
 
@@ -163,6 +177,16 @@ TEST(ChannelTest, MultipleMessagesFifoOrder) {
     EXPECT_EQ(channel.next<int>(), second_value);
     EXPECT_EQ(channel.next<int>(), third_value);
     EXPECT_TRUE(channel.empty());
+}
+
+TEST(ChannelTest, PostsUnderTheNameOfTheType) {
+    Channel channel(Greeting::name);
+
+    Channel::post(Greeting{"hello"});
+
+    const auto greeting = channel.next<Greeting>(0ms);
+    ASSERT_TRUE(greeting.has_value());
+    EXPECT_EQ(greeting->text, "hello");
 }
 
 TEST(ChannelTest, ListensOnSeveralNames) {
