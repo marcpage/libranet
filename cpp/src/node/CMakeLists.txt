@@ -2,6 +2,7 @@ find_package(yaml-cpp REQUIRED)
 
 add_library(libranet_node STATIC
     Node.cpp
+    SeedReader.cpp
     SettingsFile.cpp
     SettingsReader.cpp
     StopSignals.cpp
@@ -31,6 +32,7 @@ target_link_libraries(libranet_node
 if(BUILD_TESTING)
     add_executable(node_tests
         tests/TestNode.cpp
+        tests/TestSeedReader.cpp
         tests/TestSettingsFile.cpp
         tests/TestSettingsReader.cpp
         tests/TestStopSignals.cpp
