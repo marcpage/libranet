@@ -34,6 +34,7 @@
 #include "storage/DataStored.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/Received.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
@@ -67,6 +68,8 @@ using std::vector;
 using storage::DataStored;
 using storage::IDataSource;
 using storage::Identifier;
+using storage::Received;
+using storage::store_received;
 using types::Converter;
 using types::json_content_type;
 using types::nodes_path;
@@ -227,17 +230,9 @@ void keep(const Identifier& identifier, const Response& answer, const Identifier
 
     const auto body = Converter::bytes_of(answer.body());
 
-    if (!identifier.content_of(body, content_bytes)) {
+    if (Received::NotContent == store_received(store, identifier, body, content_bytes, node_id)) {
         lInfo << node_id.to_string() << "sent what is not" << identifier.to_string();
-        return;
     }
-
-    if (store.has(identifier)) {
-        return;
-    }
-
-    store.put(identifier, body);
-    Channel::post(DataStored::name, DataStored{identifier, node_id, body.size()});
 }
 
 // Step 7: asks the node of session for each of sought that store does not

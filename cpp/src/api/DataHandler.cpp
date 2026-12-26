@@ -18,9 +18,9 @@
 #include "msg/Channel.hpp"
 #include "storage/DataNotFound.hpp"
 #include "storage/DataRequested.hpp"
-#include "storage/DataStored.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/Received.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "web/ConnectionInfo.hpp"
@@ -40,9 +40,10 @@ using std::string_view;
 using std::to_string;
 using storage::DataNotFound;
 using storage::DataRequested;
-using storage::DataStored;
 using storage::IDataSource;
 using storage::Identifier;
+using storage::Received;
+using storage::store_received;
 using types::Converter;
 using types::data_path_prefix;
 using types::octet_stream_content_type;
@@ -212,19 +213,15 @@ void answer_put(const IDataSource& store, size_t content_bytes, size_t body_byte
 
     const auto body = Converter::bytes_of(request.body());
 
-    if (!identifier.content_of(body, content_bytes)) {
+    const auto received =
+        store_received(store, identifier, body, content_bytes, connection.node());
+
+    if (Received::NotContent == received) {
         answer_not_content(identifier, content_bytes, response);
         return;
     }
 
-    if (store.has(identifier)) {
-        response.set_status_code(Status::Ok);
-        return;
-    }
-
-    store.put(identifier, body);
-    Channel::post(DataStored::name, DataStored{identifier, connection.node(), body.size()});
-    response.set_status_code(Status::Created);
+    response.set_status_code(Received::Stored == received ? Status::Created : Status::Ok);
 }
 
 } // namespace
