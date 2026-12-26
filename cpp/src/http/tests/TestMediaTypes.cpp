@@ -60,3 +60,29 @@ TEST(MediaTypesTest, BundleContentTypeComesFirst) {
     EXPECT_EQ(MediaTypes::for_file("archive.tar.gz", "application/gzip"), "application/gzip");
     EXPECT_EQ(MediaTypes::for_file("README", "text/plain"), "text/plain");
 }
+
+TEST(MediaTypesTest, TypeMayHaveParameters) {
+    EXPECT_TRUE(MediaTypes::is_media_type("audio/flac"));
+    EXPECT_TRUE(MediaTypes::is_media_type("image/svg+xml"));
+    EXPECT_TRUE(MediaTypes::is_media_type("text/html; charset=utf-8"));
+    EXPECT_TRUE(MediaTypes::is_media_type("text/html;a=b ;c=d;"));
+    EXPECT_TRUE(MediaTypes::is_media_type(R"(a/b; c="d \" ;e")"));
+    EXPECT_TRUE(MediaTypes::is_media_type(R"(a/b; c="")"));
+}
+
+TEST(MediaTypesTest, OtherTextIsNoMediaType) {
+    EXPECT_FALSE(MediaTypes::is_media_type(""));
+    EXPECT_FALSE(MediaTypes::is_media_type("audio"));
+    EXPECT_FALSE(MediaTypes::is_media_type("audio/"));
+    EXPECT_FALSE(MediaTypes::is_media_type("/flac"));
+    EXPECT_FALSE(MediaTypes::is_media_type("audio/flac "));
+    EXPECT_FALSE(MediaTypes::is_media_type("audio/flac x"));
+    EXPECT_FALSE(MediaTypes::is_media_type("audio/fl\u00e4c"));
+    EXPECT_FALSE(MediaTypes::is_media_type("audio/flac\r\nX: y"));
+    EXPECT_FALSE(MediaTypes::is_media_type("a/b; c"));
+    EXPECT_FALSE(MediaTypes::is_media_type("a/b; c="));
+    EXPECT_FALSE(MediaTypes::is_media_type(R"(a/b; c=")"));
+    EXPECT_FALSE(MediaTypes::is_media_type(R"(a/b; c="d)"));
+    EXPECT_FALSE(MediaTypes::is_media_type(R"(a/b; c="d\)"));
+    EXPECT_FALSE(MediaTypes::is_media_type("a/b; c=\"d\n\""));
+}

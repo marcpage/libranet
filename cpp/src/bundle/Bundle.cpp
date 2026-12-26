@@ -13,11 +13,13 @@
 #include <variant>
 
 #include "EntryPath.hpp"
+#include "http/MediaTypes.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 using bundle::Bundle;
 using bundle::EntryPath;
+using http::MediaTypes;
 using std::invalid_argument;
 using std::nullopt;
 using std::optional;
@@ -27,87 +29,6 @@ using types::Converter;
 using types::Json;
 
 namespace {
-
-// MARK: Media types
-
-// RFC 9110 §5.6.2.
-constexpr string_view token_characters = "!#$%&'*+-.^_`|~0123456789"
-                                         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-
-// Moves text past expected, if it starts with it.
-bool skip(string_view& text, char expected) {
-    if (text.empty() || text.front() != expected) {
-        return false;
-    }
-
-    text.remove_prefix(1);
-    return true;
-}
-
-// Moves text past the characters it starts with that are among characters.
-// Whether there were any comes back.
-bool skip_all(string_view& text, string_view characters) {
-    const auto count = std::min(text.find_first_not_of(characters), text.size());
-
-    text.remove_prefix(count);
-    return count > 0;
-}
-
-// Moves text past the quoted string it starts with (RFC 9110 §5.6.4), of
-// printable ASCII only. Whether it starts with one comes back.
-bool skip_quoted_string(string_view& text) {
-    if (!skip(text, '"')) {
-        return false;
-    }
-
-    while (!skip(text, '"')) {
-        // What follows a backslash is taken as it is, even a quote.
-        (void)skip(text, '\\');
-
-        if (text.empty() || text.front() < ' ' || text.front() > '~') {
-            return false;
-        }
-
-        text.remove_prefix(1);
-    }
-
-    return true;
-}
-
-// Moves text past the parameter it starts with, "name=value". Whether it
-// starts with one comes back.
-bool skip_parameter(string_view& text) {
-    return skip_all(text, token_characters) && skip(text, '=')
-           && (skip_all(text, token_characters) || skip_quoted_string(text));
-}
-
-// Whether text is a media type (RFC 9110 §8.3.1). It is sent in a header, so
-// it may have no control character, nor any beyond ASCII.
-bool is_media_type(string_view text) {
-    if (!skip_all(text, token_characters) || !skip(text, '/')
-        || !skip_all(text, token_characters)) {
-        return false;
-    }
-
-    while (!text.empty()) {
-        (void)skip_all(text, " ");
-
-        if (!skip(text, ';')) {
-            return false;
-        }
-
-        (void)skip_all(text, " ");
-
-        // RFC 9110 §5.6.6 lets a parameter be left out after its ";".
-        const auto left_out = text.empty() || ';' == text.front();
-
-        if (!left_out && !skip_parameter(text)) {
-            return false;
-        }
-    }
-
-    return true;
-}
 
 // MARK: Password protection
 
@@ -392,7 +313,7 @@ Bundle::File::File(CasPaths parts, optional<Sizes> sizes, Metadata metadata)
         check_sizes(*m_sizes, m_parts.size(), m_metadata.size);
     }
 
-    if (m_metadata.content_type && !is_media_type(*m_metadata.content_type)) {
+    if (m_metadata.content_type && !MediaTypes::is_media_type(*m_metadata.content_type)) {
         throw invalid_argument("\"content_type\" must be a media type: "
                                + *m_metadata.content_type);
     }

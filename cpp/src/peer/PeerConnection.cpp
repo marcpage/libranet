@@ -1,7 +1,6 @@
 #include "PeerConnection.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <cstddef>
 #include <deque>
@@ -22,6 +21,7 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
+#include "http/Tokens.hpp"
 #include "io/BufferedReader.hpp"
 #include "io/IReader.hpp"
 #include "io/MeteredReader.hpp"
@@ -33,6 +33,7 @@
 using http::Headers;
 using http::Request;
 using http::Response;
+using http::Tokens;
 using io::BufferedReader;
 using io::IReader;
 using io::MeteredReader;
@@ -84,17 +85,6 @@ PeerConnection::Limits checked(const PeerConnection::Limits& limits) {
     return limits;
 }
 
-// Whether text is a token, as a method or a header's name is (RFC 9110
-// §5.6.2).
-bool is_token(string_view text) {
-    constexpr string_view symbols = "!#$%&'*+-.^_`|~";
-
-    return !text.empty() && std::all_of(text.begin(), text.end(), [symbols](char character) {
-        return 0 != std::isalnum(static_cast<unsigned char>(character))
-               || string_view::npos != symbols.find(character);
-    });
-}
-
 // Whether target is a path, and perhaps a query, of visible characters
 // (RFC 9112 §3.2.1).
 bool is_origin_form(string_view target) {
@@ -116,7 +106,7 @@ bool writes_whole(const Headers& headers) {
         const auto end = rest.find(line_end);
         const auto line = rest.substr(0, end);
 
-        if (string_view::npos == end || !is_token(line.substr(0, line.find(':')))
+        if (string_view::npos == end || !Tokens::is_token(line.substr(0, line.find(':')))
             || string_view::npos != line.find_first_of("\r\n")) {
             return false;
         }
@@ -142,7 +132,7 @@ string framed(Request request, const Address& address) {
     auto& headers = request.headers();
     const auto method = request.method();
 
-    if (!is_token(method) || !is_origin_form(request.uri())) {
+    if (!Tokens::is_token(method) || !is_origin_form(request.uri())) {
         throw invalid_argument("Not a request line: " + string(method) + " "
                                + string(request.uri()));
     }
