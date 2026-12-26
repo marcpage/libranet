@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -54,6 +55,11 @@ public:
     [[nodiscard]] static std::optional<std::string_view> algorithm_in(std::string_view text);
 
     Identifier() = default;
+
+    // By algorithm, then hash.
+    friend bool operator==(const Identifier& left, const Identifier& right) noexcept;
+    friend bool operator!=(const Identifier& left, const Identifier& right) noexcept;
+    friend bool operator<(const Identifier& left, const Identifier& right) noexcept;
 
 private:
     // HttpApi §5.4 refuses any other. The algorithm names a directory in a
@@ -164,12 +170,22 @@ inline std::optional<std::string_view> Identifier::algorithm_in(std::string_view
     return text.substr(0, slash);
 }
 
+inline bool operator==(const Identifier& left, const Identifier& right) noexcept {
+    return left.m_algorithm == right.m_algorithm && left.m_hash == right.m_hash;
+}
+
+inline bool operator!=(const Identifier& left, const Identifier& right) noexcept {
+    return !(left == right);
+}
+
+inline bool operator<(const Identifier& left, const Identifier& right) noexcept {
+    return std::tie(left.m_algorithm, left.m_hash) < std::tie(right.m_algorithm, right.m_hash);
+}
+
 // Whether data hashes to this identifier. SHA-256 is the only algorithm
 // supported, so an identifier made with no algorithm names no data.
 inline bool Identifier::_is_hash_of(const Data& data) const {
-    const auto hashed = of(data);
-
-    return hashed.algorithm() == m_algorithm && hashed.hash() == m_hash;
+    return of(data) == *this;
 }
 
 // How many hex digits a SHA-256 hash has: two for each byte of its digest.

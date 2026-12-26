@@ -498,7 +498,7 @@ bool Connections::_reach(const string& endpoint, const optional<Identifier>& exp
     const auto node_id = contact->session.node_id();
     bool was_expected = true;
 
-    if (expected && expected->to_string() != node_id.to_string()) {
+    if (expected && *expected != node_id) {
         lInfo << endpoint << "answered as" << node_id.to_string() + ", not"
               << expected->to_string();
         Channel::post(ConnectionFailed::name, ConnectionFailed{*expected, endpoint});
@@ -520,7 +520,7 @@ bool Connections::_reach(const string& endpoint, const optional<Identifier>& exp
 Outcome Connections::_admit(const shared_ptr<PeerSession>& session, const string& endpoint) {
     const auto& node_id = session->node_id();
     const auto node = node_id.to_string();
-    const auto is_this_node = node == m_own_id.to_string();
+    const auto is_this_node = node_id == m_own_id;
     auto outcome = Outcome::Connected;
     string_view refusal;
 

@@ -305,7 +305,7 @@ protected:
             MessageVerifier(std::make_shared<KnownKeys>(m_store), {}).verify(request);
 
         return signer && signer->verified
-               && signer->node_id.to_string() == m_this_node.id().to_string();
+               && signer->node_id == m_this_node.id();
     }
 
     void advance(std::chrono::milliseconds elapsed) {

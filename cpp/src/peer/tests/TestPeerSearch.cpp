@@ -316,7 +316,7 @@ std::vector<std::string> best_first(const std::vector<const StandInPeer*>& peers
         const auto other_bits = prefix.matching_bits(other);
 
         return one_bits != other_bits ? one_bits > other_bits
-                                      : one.to_string() < other.to_string();
+                                      : one < other;
     });
     return texts_of(node_ids);
 }

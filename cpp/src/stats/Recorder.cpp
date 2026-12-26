@@ -144,8 +144,7 @@ bool same_entries(const NodeList& left, const NodeList& right) {
     return equal(left.entries().begin(), left.entries().end(), right.entries().begin(),
                  right.entries().end(),
                  [](const NodeList::Entry& one, const NodeList::Entry& other) {
-        return one.endpoint == other.endpoint
-               && one.node_id.to_string() == other.node_id.to_string();
+        return one.endpoint == other.endpoint && one.node_id == other.node_id;
     });
 }
 
@@ -154,26 +153,14 @@ bool same_entries(const NodeList& left, const NodeList& right) {
 bool same_candidates(const vector<Candidate>& left, const vector<Candidate>& right) {
     return equal(left.begin(), left.end(), right.begin(), right.end(),
                  [](const Candidate& one, const Candidate& other) {
-        return one.node_id.to_string() == other.node_id.to_string()
-               && one.endpoints == other.endpoints;
+        return one.node_id == other.node_id && one.endpoints == other.endpoints;
     });
-}
-
-// The text of each of entries, in order.
-template<typename Entry>
-vector<string> texts_of(const vector<Entry>& entries) {
-    vector<string> texts;
-
-    transform(entries.begin(), entries.end(), back_inserter(texts),
-              [](const Entry& entry) { return entry.to_string(); });
-    return texts;
 }
 
 // Whether left and right name the same identifiers and prefixes, in the
 // same order.
 bool same_seek(const SeekList& left, const SeekList& right) {
-    return texts_of(left.data()) == texts_of(right.data())
-           && texts_of(left.search()) == texts_of(right.search());
+    return left.data() == right.data() && left.search() == right.search();
 }
 
 // The endpoint and node id of each entry of list.
@@ -282,11 +269,10 @@ bool goes_before(const Scored& left, const Scored& right) {
 
 // held, but for the object identifier names.
 vector<Held> but_for(const vector<Held>& held, const Identifier& identifier) {
-    const auto name = identifier.to_string();
     vector<Held> others;
 
     copy_if(held.begin(), held.end(), back_inserter(others),
-            [&name](const Held& object) { return object.identifier.to_string() != name; });
+            [&identifier](const Held& object) { return object.identifier != identifier; });
     return others;
 }
 

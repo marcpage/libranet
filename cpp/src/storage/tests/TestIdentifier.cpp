@@ -405,3 +405,36 @@ TEST(IdentifierTest, CopyAndMove) {
     EXPECT_EQ(moved.to_string(), text);
     EXPECT_EQ(move_assigned.to_string(), text);
 }
+
+// The hash is kept in lower case, so the case it was given in is no part of
+// it.
+TEST(IdentifierTest, SameAlgorithmAndHashIsEqual) {
+    const auto identifier = Identifier::of(Converter::bytes_of("hello"));
+    const Identifier upper_case(
+        "sha256", "2CF24DBA5FB0A30E26E83B2AC5B9E29E1B161E5C1FA7425E73043362938B9824");
+
+    EXPECT_TRUE(identifier == upper_case);
+    EXPECT_FALSE(identifier != upper_case);
+    EXPECT_TRUE(Identifier() == Identifier());
+}
+
+TEST(IdentifierTest, AnotherHashIsNotEqual) {
+    const auto identifier = Identifier::of(Converter::bytes_of("hello"));
+    const auto other = Identifier::of(Converter::bytes_of("world"));
+
+    EXPECT_TRUE(identifier != other);
+    EXPECT_FALSE(identifier == other);
+    EXPECT_TRUE(identifier != Identifier());
+}
+
+// As their text is ordered: "hello" hashes to 2cf2..., and "world" to
+// 486e....
+TEST(IdentifierTest, OrderedByAlgorithmThenHash) {
+    const auto identifier = Identifier::of(Converter::bytes_of("hello"));
+    const auto other = Identifier::of(Converter::bytes_of("world"));
+
+    EXPECT_TRUE(identifier < other);
+    EXPECT_FALSE(other < identifier);
+    EXPECT_FALSE(identifier < Identifier("sha256", hello_hash));
+    EXPECT_TRUE(Identifier() < identifier);
+}

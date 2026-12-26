@@ -30,6 +30,11 @@ public:
     [[nodiscard]] std::size_t matching_bits(const HashPrefix& other) const;
     [[nodiscard]] const std::string& to_string() const noexcept;
 
+    // By digits, so that a prefix is not equal to a longer one it begins.
+    friend bool operator==(const HashPrefix& left, const HashPrefix& right) noexcept;
+    friend bool operator!=(const HashPrefix& left, const HashPrefix& right) noexcept;
+    friend bool operator<(const HashPrefix& left, const HashPrefix& right) noexcept;
+
 private:
     static constexpr unsigned int top_bit = 0x8U;
 
@@ -60,6 +65,18 @@ inline std::size_t HashPrefix::matching_bits(const HashPrefix& other) const {
 
 inline const std::string& HashPrefix::to_string() const noexcept {
     return m_hex;
+}
+
+inline bool operator==(const HashPrefix& left, const HashPrefix& right) noexcept {
+    return left.m_hex == right.m_hex;
+}
+
+inline bool operator!=(const HashPrefix& left, const HashPrefix& right) noexcept {
+    return !(left == right);
+}
+
+inline bool operator<(const HashPrefix& left, const HashPrefix& right) noexcept {
+    return left.m_hex < right.m_hex;
 }
 
 inline HashPrefix::HashPrefix(std::string hex)

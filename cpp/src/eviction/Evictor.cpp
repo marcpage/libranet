@@ -25,8 +25,8 @@
 using msg::Channel;
 using msg::IMessage;
 using msg::value_of;
-using std::any_of;
 using std::exception;
+using std::find;
 using std::function;
 using std::invalid_argument;
 using std::map;
@@ -124,10 +124,7 @@ uintmax_t bytes_of(const map<string, Held>& handing_off) {
 
 // Whether identifiers names identifier.
 bool names(const vector<Identifier>& identifiers, const Identifier& identifier) {
-    const auto text = identifier.to_string();
-
-    return any_of(identifiers.begin(), identifiers.end(),
-                  [&text](const Identifier& named) { return named.to_string() == text; });
+    return identifiers.end() != find(identifiers.begin(), identifiers.end(), identifier);
 }
 
 // Forgets what stored names that was stored at since or before, as its

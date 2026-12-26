@@ -192,9 +192,7 @@ Recorder::NodesReceived received_from(const NodeList& sent, const Identifier& pe
     set<string> named;
 
     for (const auto& entry : sent.entries()) {
-        const auto node = entry.node_id.to_string();
-
-        if (node == own_id.to_string()) {
+        if (entry.node_id == own_id) {
             continue;
         }
 
@@ -205,7 +203,7 @@ Recorder::NodesReceived received_from(const NodeList& sent, const Identifier& pe
             continue;
         }
 
-        if (node == peer_id.to_string()) {
+        if (entry.node_id == peer_id) {
             received.sources[*endpoint] =
                 *endpoint == entry.endpoint ? Source::Advertised : Source::Observed;
         }
@@ -314,7 +312,7 @@ void hold_key(const IDataSource& store, const MessageSigner& signer,
     try {
         const auto answered_by = signer_of(answer, asked, address, verifier);
 
-        if (answered_by.node_id.to_string() != node_id.to_string()) {
+        if (answered_by.node_id != node_id) {
             throw unauthenticated(asked, address,
                                   "It was signed by " + answered_by.node_id.to_string()
                                       + ", where the answer before was signed by "

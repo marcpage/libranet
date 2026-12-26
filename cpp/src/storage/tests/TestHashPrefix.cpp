@@ -124,3 +124,30 @@ TEST(HashPrefixTest, EmptyIdentifierSharesNoBits) {
 
     EXPECT_EQ(HashPrefix::parse("2cf2").matching_bits(empty), 0U);
 }
+
+// Prefixes are kept in lower case, so the case one was given in is no part
+// of it.
+TEST(HashPrefixTest, SameDigitsAreEqual) {
+    const auto prefix = HashPrefix::parse("2cf2");
+
+    EXPECT_TRUE(prefix == HashPrefix::parse("2CF2"));
+    EXPECT_FALSE(prefix != HashPrefix::parse("2CF2"));
+}
+
+// A longer prefix is another, though every bit the two have matches.
+TEST(HashPrefixTest, OtherDigitsAreNotEqual) {
+    const auto prefix = HashPrefix::parse("2cf2");
+
+    EXPECT_TRUE(prefix != HashPrefix::parse("2cf3"));
+    EXPECT_FALSE(prefix == HashPrefix::parse("2cf3"));
+    EXPECT_TRUE(prefix != HashPrefix::parse("2cf24"));
+}
+
+TEST(HashPrefixTest, OrderedByItsDigits) {
+    const auto prefix = HashPrefix::parse("2cf2");
+
+    EXPECT_TRUE(prefix < HashPrefix::parse("2cfa"));
+    EXPECT_TRUE(prefix < HashPrefix::parse("2cf20"));
+    EXPECT_FALSE(HashPrefix::parse("2cfa") < prefix);
+    EXPECT_FALSE(prefix < HashPrefix::parse("2CF2"));
+}
