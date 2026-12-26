@@ -214,6 +214,58 @@ TEST(StatementTest, BindsTimesAsMillisecondsSinceTheEpoch) {
     EXPECT_THROW((void)statement.time(2), std::domain_error);
 }
 
+TEST(StatementTest, OptionalTimeIsEmptyForNull) {
+    const Statement::Time time(std::chrono::milliseconds(1'700'000'000'123));
+    const ScratchDirectory directory;
+    Database database(directory.database(), nodes_schema);
+    Statement statement(database, "SELECT ?, ?, ?");
+
+    statement.bind(time).bind(std::nullopt).bind("text");
+
+    ASSERT_TRUE(statement.step());
+    EXPECT_EQ(statement.optional_time(0), time);
+    EXPECT_EQ(statement.optional_time(1), std::nullopt);
+    EXPECT_THROW((void)statement.optional_time(2), std::domain_error);
+    EXPECT_THROW((void)statement.optional_time(3), std::out_of_range);
+}
+
+TEST(StatementTest, RunsAStatementThatGivesNoRows) {
+    constexpr std::int64_t attempts = 3;
+    const ScratchDirectory directory;
+    Database database(directory.database(), nodes_schema);
+    Statement insert(database, "INSERT INTO nodes (id, attempts) VALUES (?, ?)");
+
+    insert.bind("first").bind(attempts).run();
+
+    Statement select(database, "SELECT id, attempts FROM nodes");
+
+    ASSERT_TRUE(select.step());
+    EXPECT_EQ(select.text(0), "first");
+    EXPECT_EQ(select.integer(1), attempts);
+    EXPECT_FALSE(select.step());
+}
+
+TEST(StatementTest, RunningAStatementThatGivesARowIsRefused) {
+    const ScratchDirectory directory;
+    Database database(directory.database(), nodes_schema);
+    Statement select(database, "SELECT 1");
+    Statement empty(database, "SELECT id FROM nodes");
+
+    EXPECT_THROW(select.run(), std::logic_error);
+    EXPECT_NO_THROW(empty.run());
+}
+
+TEST(StatementTest, RunFailsAsStepDoes) {
+    const ScratchDirectory directory;
+    Database database(directory.database(), nodes_schema);
+    Statement insert(database, "INSERT INTO nodes (id) VALUES (?)");
+
+    EXPECT_THROW(insert.run(), std::logic_error);
+    insert.bind("taken").run();
+    insert.reset();
+    EXPECT_THROW(insert.bind("taken").run(), SqliteError);
+}
+
 TEST(StatementTest, ResetRunsAgainWithNewValues) {
     constexpr std::int64_t first = 1;
     constexpr std::int64_t second = 2;

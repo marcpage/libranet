@@ -1,6 +1,5 @@
 #include "ContentUses.hpp"
 
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -28,7 +27,6 @@ using storage::Identifier;
 
 namespace {
 
-using Clock = ContentUses::Clock;
 using Held = ContentUses::Held;
 using Uses = ContentUses::Uses;
 
@@ -70,15 +68,6 @@ int place_of(Column column) {
     return static_cast<int>(column);
 }
 
-// The time column holds in the row statement is on, if any.
-optional<Clock::time_point> optional_time(const Statement& statement, Column column) {
-    if (statement.is_null(place_of(column))) {
-        return nullopt;
-    }
-
-    return statement.time(place_of(column));
-}
-
 // The size the row statement is on holds, if any.
 optional<size_t> optional_size(const Statement& statement) {
     if (statement.is_null(place_of(Column::Size))) {
@@ -92,8 +81,8 @@ optional<size_t> optional_size(const Statement& statement) {
 Uses uses_in(const Statement& statement) {
     return Uses{
         optional_size(statement),
-        optional_time(statement, Column::LastStored),
-        optional_time(statement, Column::LastRequested),
+        statement.optional_time(place_of(Column::LastStored)),
+        statement.optional_time(place_of(Column::LastRequested)),
         statement.integer(place_of(Column::Requests)),
     };
 }
@@ -115,21 +104,21 @@ void ContentUses::record_stored(const Identifier& identifier, size_t size) {
 
     statement.bind(identifier.to_string()).bind(static_cast<int64_t>(size));
     statement.bind(m_clock());
-    (void)statement.step();
+    statement.run();
 }
 
 void ContentUses::record_requested(const Identifier& identifier) {
     Statement statement(*m_database, requested_sql);
 
     statement.bind(identifier.to_string()).bind(m_clock());
-    (void)statement.step();
+    statement.run();
 }
 
 void ContentUses::record_deleted(const Identifier& identifier) {
     Statement statement(*m_database, deleted_sql);
 
     statement.bind(identifier.to_string());
-    (void)statement.step();
+    statement.run();
 }
 
 optional<Uses> ContentUses::uses(const Identifier& identifier) const {

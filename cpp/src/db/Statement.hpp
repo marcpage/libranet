@@ -48,6 +48,9 @@ public:
     // Whether there is a next row. Throws std::logic_error while a parameter
     // is unbound, and SqliteError when SQLite fails to run it.
     bool step();
+    // Runs a statement that gives no rows. Throws as step() does, and
+    // std::logic_error when it gives one.
+    void run();
     // With its parameters unbound.
     void reset() noexcept;
 
@@ -61,6 +64,8 @@ public:
     [[nodiscard]] Data blob(int column) const;
     // The time an integer column holds, as bind() holds one.
     [[nodiscard]] Time time(int column) const;
+    // As time(), but empty for NULL.
+    [[nodiscard]] std::optional<Time> optional_time(int column) const;
 
     // Its AS clause's name, or without one, a name SQLite picks, which may
     // change from one release to the next. Throws std::out_of_range for no
