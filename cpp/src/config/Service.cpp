@@ -179,9 +179,7 @@ void answer_index(const string& index, const Request& request, Response& respons
         return;
     }
 
-    response.set_status_code(Status::Ok);
-    response.headers().set("Content-Type", string(json_content_type));
-    response.set_body(index);
+    response.answer(Status::Ok, json_content_type, index);
 }
 
 // handler, behind guard, with every answer signed by signer, the guard's

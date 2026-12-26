@@ -76,9 +76,7 @@ void NodeHandler::operator()(const Request& request, Response& response,
         return;
     }
 
-    response.set_status_code(Status::Ok);
-    response.headers().set("Content-Type", string(json_content_type));
-    response.set_body(m_body);
+    response.answer(Status::Ok, json_content_type, m_body);
 }
 
 } // namespace config
