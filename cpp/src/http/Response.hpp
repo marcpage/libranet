@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iostream>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -11,24 +10,13 @@
 
 #include "Headers.hpp"
 #include "ResponseCode.hpp"
-#include "io/IReader.hpp"
 #include "io/MeteredReader.hpp"
-#include "types/Constants.hpp"
-#include "types/Converter.hpp"
 
 namespace http {
 
 class Response {
 public:
-    static constexpr std::size_t default_head_bytes = 64 * types::Kilobyte;
-    static constexpr std::size_t default_body_bytes = 1 * types::Megabyte;
-
-    struct Limits {
-        // Line ends included.
-        std::size_t head_bytes{default_head_bytes};
-        // A larger body is not read.
-        std::size_t body_bytes{default_body_bytes};
-    };
+    using Limits = Headers::Limits;
 
     [[nodiscard]] static std::optional<Response> read(io::MeteredReader& reader,
                                                       const Limits& limits);
@@ -51,8 +39,6 @@ public:
 
     bool parse_status_line(std::string_view line);
     [[nodiscard]] std::string to_string() const;
-
-    friend std::istream& operator>>(std::istream& in_stream, Response& response);
 
     Response() = default;
 
@@ -180,11 +166,10 @@ inline std::string Response::to_string() const {
 
 inline std::optional<Response> Response::read(io::MeteredReader& reader, const Limits& limits) {
     Response response;
-    std::string last_key;
 
     reader.reset(limits.head_bytes);
 
-    const auto status_line = reader.read_line(io::IReader::EolAction::MustHaveEol);
+    const auto status_line = Headers::read_line(reader);
 
     if (!status_line) {
         return std::nullopt;
@@ -194,110 +179,33 @@ inline std::optional<Response> Response::read(io::MeteredReader& reader, const L
         throw std::invalid_argument("Not an HTTP status line: " + *status_line);
     }
 
-    while (true) {
-        const auto line = reader.read_line(io::IReader::EolAction::MustHaveEol);
+    auto headers = Headers::read(reader);
 
-        if (!line) {
-            return std::nullopt;
-        }
-
-        if (line->empty()) {
-            break;
-        }
-
-        last_key = Headers::add_header_line(*line, last_key, response.m_headers);
-    }
-
-    const auto length = response._body_length(limits);
-
-    reader.reset(length);
-
-    const auto body = reader.read_exact(length);
-
-    if (body.size() != length) {
+    if (!headers) {
         return std::nullopt;
     }
 
-    response.m_body = types::Converter::text_of(body);
+    response.m_headers = std::move(*headers);
+
+    auto body = Headers::read_body(reader, response._body_length(limits));
+
+    if (!body) {
+        return std::nullopt;
+    }
+
+    response.m_body = std::move(*body);
     return response;
 }
 
-// The length of the body the headers give: none for a status that has no
-// body, nor without a Content-Length. A length is digits alone (RFC 9110
-// §8.6), and no larger than limits.body_bytes.
+// The length of the body the headers give, but none for a status that has no
+// body.
 inline std::size_t Response::_body_length(const Limits& limits) const {
     if (m_status.is_informational() || m_status == ResponseCode::Status::NoContent
         || m_status == ResponseCode::Status::NotModified) {
         return 0;
     }
 
-    if (m_headers.has("Transfer-Encoding")) {
-        throw std::invalid_argument("A body sent with a Transfer-Encoding cannot be read.");
-    }
-
-    const auto value = m_headers.get("Content-Length");
-
-    if (!value.has_value()) {
-        return 0;
-    }
-
-    if (value->empty()
-        || std::string_view::npos != value->find_first_not_of(types::decimal_digits)) {
-        throw std::invalid_argument("Content-Length is not a length: " + std::string(*value));
-    }
-
-    std::size_t length = 0;
-    bool fits = true;
-
-    try {
-        length = std::stoull(std::string(*value));
-    } catch (const std::out_of_range&) {
-        fits = false;
-    }
-
-    if (!fits || length > limits.body_bytes) {
-        throw io::LimitExceeded("The response's body is larger than "
-                                + std::to_string(limits.body_bytes) + " bytes.");
-    }
-
-    return length;
-}
-
-inline std::istream& operator>>(std::istream& in_stream, Response& response) {
-    std::string raw_line;
-
-    if (!std::getline(in_stream, raw_line)
-        || !response.parse_status_line(raw_line)) {
-        in_stream.setstate(std::ios_base::failbit);
-        return in_stream;
-    }
-
-    if (!(in_stream >> response.m_headers)) {
-        return in_stream;
-    }
-
-    const auto content_length = response.m_headers.get("Content-Length");
-
-    if (!content_length.has_value()) {
-        response.m_body.clear();
-        return in_stream;
-    }
-
-    std::size_t body_length = 0;
-
-    try {
-        body_length = std::stoull(std::string(content_length.value()));
-    } catch (const std::invalid_argument&) {
-        in_stream.setstate(std::ios_base::failbit);
-        return in_stream;
-    } catch (const std::out_of_range&) {
-        in_stream.setstate(std::ios_base::failbit);
-        return in_stream;
-    }
-
-    Headers::read_body(in_stream, body_length, response.m_body);
-
-    return in_stream;
+    return m_headers.body_length(limits.body_bytes);
 }
 
 } // namespace http

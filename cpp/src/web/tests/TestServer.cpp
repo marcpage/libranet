@@ -979,6 +979,16 @@ TEST_F(ServerTest, HeaderWithoutColonIsBadRequest) {
     EXPECT_EQ(ask(address(), get("/hello")), answer("200 OK", "/hello", "Hello"));
 }
 
+// A CR within a line is refused, so that none is sent back in X-Request-Path.
+TEST_F(ServerTest, CarriageReturnWithinALineIsBadRequest) {
+    start();
+
+    EXPECT_EQ(ask_until_closed(address(), "GET /a\rX-Forged: 1 HTTP/1.1\r\n"),
+              refusal("400 Bad Request", "", bad_request));
+    EXPECT_EQ(ask_until_closed(address(), "GET /a HTTP/1.1\r\nHost: local\rhost\r\n"),
+              refusal("400 Bad Request", "/a", bad_request));
+}
+
 // A header set on every answer is carried by a handler's, in place of the one
 // it gave, and by the server's own: for a path with no handler, when a
 // handler throws, and to a request it refuses.

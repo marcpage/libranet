@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <condition_variable>
 #include <cstddef>
-#include <cstdint>
 #include <exception>
 #include <iterator>
 #include <list>
@@ -44,7 +43,6 @@ using http::Response;
 using http::ResponseCode;
 using io::BufferedReader;
 using io::IReader;
-using io::LimitExceeded;
 using io::MeteredReader;
 using io::SocketReader;
 using net::Address;
@@ -55,7 +53,6 @@ using std::list;
 using std::mutex;
 using std::nullopt;
 using std::optional;
-using std::out_of_range;
 using std::pair;
 using std::runtime_error;
 using std::scoped_lock;
@@ -64,15 +61,14 @@ using std::string;
 using std::string_view;
 using std::system_error;
 using std::thread;
-using std::uint8_t;
 using std::unique_lock;
 using std::unordered_map;
 using std::vector;
 using types::Converter;
-using types::decimal_digits;
 using types::piece_size;
 using web::ConnectionInfo;
 using web::Server;
+using Reason = http::Request::Refused::Reason;
 using Status = http::ResponseCode::Status;
 
 namespace {
@@ -110,31 +106,6 @@ bool is_under(string_view uri, string_view path) {
     return next == '/' || next == '?';
 }
 
-// How reading a line ended.
-enum class Line : uint8_t {
-    Read,    // At its end
-    Ended,   // The connection ended first
-    TooLong, // Before its end, as the limit ran out
-};
-
-// Reads a line, up to its '\n', leaving out each '\r'. It takes no more
-// than the reader's limit has left, its end included.
-Line read_line(MeteredReader& reader, string& line) {
-    try {
-        line = reader.read_until('\n');
-    } catch (const LimitExceeded&) {
-        return Line::TooLong;
-    }
-
-    if (line.empty() || '\n' != line.back()) {
-        return Line::Ended;
-    }
-
-    line.pop_back();
-    line.erase(std::remove(line.begin(), line.end(), '\r'), line.end());
-    return Line::Read;
-}
-
 // A request read from a connection, and why it is refused, if it is. A
 // refused request is answered with the problem, without a handler, and its
 // connection closed.
@@ -161,130 +132,46 @@ Problem too_large(size_t most_bytes) {
                 + " bytes, the most the server takes."};
 }
 
-// Reads the request's headers, after its line, into received, noting why
-// they are refused if they are. Returns false if the connection ended first.
-bool read_headers(MeteredReader& reader, Received& received) {
-    string line;
-    string last_key;
-
-    while (true) {
-        const auto read = read_line(reader, line);
-
-        if (Line::Ended == read) {
-            return false;
-        }
-
-        if (Line::TooLong == read) {
-            received.refusal = Problem(Status::RequestHeaderFieldsTooLarge,
-                                       "The request's headers are longer than the server reads.");
-            return true;
-        }
-
-        if (line.empty()) {
-            return true;
-        }
-
-        try {
-            last_key = Headers::add_header_line(line, last_key, received.request.headers());
-        } catch (const runtime_error& error) {
-            lDebug << "Refused a request whose headers cannot be read:" << error.what();
-            received.refusal = unreadable();
-            return true;
-        } catch (const invalid_argument& error) {
-            lDebug << "Refused a request whose headers cannot be read:" << error.what();
-            received.refusal = unreadable();
-            return true;
-        }
-    }
-}
-
-// The length of the body the headers give, or why the request is refused:
-// a length that is not digits alone (RFC 9110 §8.6), or one larger than
-// most_bytes. A body sent in chunks, or otherwise encoded, is not taken, as
-// where it ends would not be known (RFC 9112 §6.1).
-optional<Problem> body_length(const Headers& headers, size_t most_bytes, size_t& length) {
-    length = 0;
-
-    if (headers.has("Transfer-Encoding")) {
-        return Problem(Status::NotImplemented,
-                       "A body sent with a Transfer-Encoding cannot be read.");
+// Why a request that Request::read() refused for reason is, by a server that
+// takes a body of most_bytes.
+Problem problem_of(Reason reason, size_t most_bytes) {
+    switch (reason) {
+        case Reason::LineTooLong:
+            return {Status::UriTooLong, "The request line is longer than the server reads."};
+        case Reason::HeadersTooLong:
+            return {Status::RequestHeaderFieldsTooLarge,
+                    "The request's headers are longer than the server reads."};
+        case Reason::BodyTooLarge:
+            return too_large(most_bytes);
+        case Reason::TransferEncoded:
+            return {Status::NotImplemented,
+                    "A body sent with a Transfer-Encoding cannot be read."};
+        case Reason::Unreadable:
+            break;
     }
 
-    const auto value = headers.get("Content-Length");
-
-    if (!value.has_value()) {
-        return nullopt;
-    }
-
-    if (value->empty() || string_view::npos != value->find_first_not_of(decimal_digits)) {
-        return unreadable();
-    }
-
-    try {
-        length = std::stoull(string(*value));
-    } catch (const out_of_range&) {
-        return too_large(most_bytes);
-    }
-
-    if (length > most_bytes) {
-        return too_large(most_bytes);
-    }
-
-    return nullopt;
+    return unreadable();
 }
 
 // The next request on the connection, or nothing if the connection ended
-// before it was all sent, as a client's does once it is done. Its line and
-// headers may take limits.head_bytes, and its body the length it gives.
+// before it was all sent, as a client's does once it is done.
 optional<Received> read_request(MeteredReader& reader, const Server::Limits& limits) {
-    Received received;
-    string line;
+    try {
+        auto request = Request::read(reader, {limits.head_bytes, limits.body_bytes});
 
-    reader.reset(limits.head_bytes);
+        if (!request) {
+            return nullopt;
+        }
 
-    const auto read = read_line(reader, line);
-
-    if (Line::Ended == read) {
-        return nullopt;
+        return Received{std::move(*request), true, nullopt};
+    } catch (const Request::Refused& refused) {
+        lDebug << "Refused a request:" << refused.what();
+        return Received{
+            refused.request(),
+            !refused.request().method().empty(),
+            problem_of(refused.reason(), limits.body_bytes),
+        };
     }
-
-    if (Line::TooLong == read) {
-        received.refusal = Problem(Status::UriTooLong,
-                                   "The request line is longer than the server reads.");
-        return received;
-    }
-
-    if (!received.request.parse_request_line(line)) {
-        received.refusal = unreadable();
-        return received;
-    }
-
-    received.line_read = true;
-
-    if (!read_headers(reader, received)) {
-        return nullopt;
-    }
-
-    size_t length = 0;
-
-    if (!received.refusal.has_value()) {
-        received.refusal = body_length(received.request.headers(), limits.body_bytes, length);
-    }
-
-    if (received.refusal.has_value()) {
-        return received;
-    }
-
-    reader.reset(length);
-
-    const auto body = reader.read_exact(length);
-
-    if (body.size() != length) {
-        return nullopt;
-    }
-
-    received.request.set_body(Converter::text_of(body));
-    return received;
 }
 
 bool header_equals(string_view left, string_view right) {

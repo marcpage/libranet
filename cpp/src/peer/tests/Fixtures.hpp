@@ -5,12 +5,12 @@
 #include <iterator>
 #include <memory>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "http/Request.hpp"
+#include "http/tests/Fixtures.hpp"
 #include "identity/KnownKeys.hpp"
 #include "identity/MessageVerifier.hpp"
 #include "net/ISocket.hpp"
@@ -51,11 +51,7 @@ inline std::optional<std::string> read_request(net::ISocket& socket) {
 
 // The request text holds, as sent.
 inline http::Request parsed(const std::string& text) {
-    std::istringstream stream(text);
-    http::Request request;
-
-    stream >> request;
-    return request;
+    return message_of<http::Request>(text);
 }
 
 // The text of each of identifiers, in order.

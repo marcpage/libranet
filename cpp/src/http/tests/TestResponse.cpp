@@ -1,76 +1,28 @@
 #include <gtest/gtest.h>
-#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <memory>
-#include <optional>
-#include <sstream>
 #include <stdexcept>
 #include <string>
-#include <utility>
 
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
+#include "http/tests/Fixtures.hpp"
 #include "io/BufferedReader.hpp"
-#include "io/IReader.hpp"
 #include "io/MeteredReader.hpp"
 #include "io/SocketReader.hpp"
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
 
+using fixtures::connection_of;
 using http::Response;
 using http::ResponseCode;
 using io::BufferedReader;
-using io::IReader;
 using io::LimitExceeded;
 using io::MeteredReader;
 using io::SocketReader;
 using net::Address;
 using net::ISocket;
-
-namespace {
-
-// A reader of the text it is given, at most max_chunk bytes a read, as a
-// connection's bytes arrive a few at a time.
-class StringReader final : public IReader {
-public:
-    static constexpr std::size_t chunk_size = 7;
-
-    explicit StringReader(std::string data, std::size_t max_chunk = chunk_size)
-        : m_data(std::move(data))
-        , m_max_chunk(max_chunk) {}
-
-    [[nodiscard]] std::optional<std::size_t> read_some(std::byte* data,
-                                                       std::size_t size) override {
-        if (m_position >= m_data.size()) {
-            return std::nullopt;
-        }
-
-        const auto count = std::min({size, m_max_chunk, m_data.size() - m_position});
-        const auto first = m_data.begin() + static_cast<std::string::difference_type>(m_position);
-
-        std::transform(first, first + static_cast<std::string::difference_type>(count), data,
-                       [](char single_byte) {
-            return static_cast<std::byte>(single_byte);
-        });
-        m_position += count;
-        return count;
-    }
-
-private:
-    std::string m_data;
-    std::size_t m_max_chunk;
-    std::size_t m_position{0};
-};
-
-// A reader of the text as a connection's, as Response::read() is given one:
-// over a buffer, over the bytes as they arrive.
-MeteredReader connection_of(std::string text) {
-    return MeteredReader(
-        std::make_unique<BufferedReader>(std::make_unique<StringReader>(std::move(text))), 0);
-}
-
-} // namespace
 
 TEST(ResponseTest, ConstructorsAndAccessors) {
     constexpr auto not_found_code = 404;
@@ -133,58 +85,6 @@ TEST(ResponseTest, ParseStatusLine) {
     EXPECT_FALSE(response.parse_status_line(""));
 }
 
-TEST(ResponseTest, StreamParsingAndBody) {
-    std::istringstream in_stream(
-        "HTTP/1.1 200 OK\r\n"
-        "Content-Type: text/plain\r\n"
-        "Content-Length: 12\r\n"
-        "\r\n"
-        "Hello World!");
-
-    Response response;
-    in_stream >> response;
-
-    EXPECT_FALSE(in_stream.fail());
-    EXPECT_EQ(response.version(), "HTTP/1.1");
-    EXPECT_EQ(response.status_code(), 200);
-    EXPECT_EQ(response.reason_phrase(), "OK");
-    EXPECT_EQ(response.headers().get("content-type"), "text/plain");
-    EXPECT_EQ(response.headers().get("content-length"), "12");
-    EXPECT_EQ(response.body(), "Hello World!");
-}
-
-TEST(ResponseTest, ContentLengthBeyondStream) {
-    // A length far past what arrives fails the stream, without first taking
-    // that much memory.
-    std::istringstream in_stream(
-        "HTTP/1.1 200 OK\r\n"
-        "Content-Length: 99999999999\r\n"
-        "\r\n"
-        "partial");
-
-    Response response;
-    in_stream >> response;
-
-    EXPECT_TRUE(in_stream.fail());
-    EXPECT_EQ(response.body(), "partial");
-}
-
-TEST(ResponseTest, BodyLongerThanOnePiece) {
-    constexpr std::size_t body_bytes = 100'000;
-    const std::string body(body_bytes, 'x');
-    std::istringstream in_stream(
-        std::string("HTTP/1.1 200 OK\r\n")
-        + "Content-Length: " + std::to_string(body_bytes) + "\r\n"
-        + "\r\n"
-        + body);
-
-    Response response;
-    in_stream >> response;
-
-    EXPECT_FALSE(in_stream.fail());
-    EXPECT_EQ(response.body(), body);
-}
-
 TEST(ResponseTest, Serialization) {
     constexpr auto created_code = 201;
 
@@ -227,59 +127,6 @@ TEST(ResponseTest, StatusCodeOutOfRangeIsRefused) {
     Response response;
 
     EXPECT_FALSE(response.parse_status_line("HTTP/1.1 99999999999999999999 OK"));
-}
-
-TEST(ResponseTest, StreamWithoutAStatusLineFails) {
-    std::istringstream empty_stream("");
-    std::istringstream bad_line_stream("HTTP/1.1\r\n\r\n");
-    Response response;
-
-    empty_stream >> response;
-    bad_line_stream >> response;
-
-    EXPECT_TRUE(empty_stream.fail());
-    EXPECT_TRUE(bad_line_stream.fail());
-}
-
-// The headers end with an empty line, which this stream never reaches.
-TEST(ResponseTest, StreamEndingInTheHeadersFails) {
-    std::istringstream in_stream("HTTP/1.1 200 OK\r\nConnection: close\r\n");
-    Response response;
-
-    in_stream >> response;
-
-    EXPECT_TRUE(in_stream.fail());
-}
-
-TEST(ResponseTest, StreamWithContentLengthNotANumberFails) {
-    std::istringstream in_stream("HTTP/1.1 200 OK\r\nContent-Length: five\r\n\r\nhello");
-    Response response;
-
-    in_stream >> response;
-
-    EXPECT_TRUE(in_stream.fail());
-}
-
-TEST(ResponseTest, StreamWithContentLengthOutOfRangeFails) {
-    std::istringstream in_stream(
-        "HTTP/1.1 200 OK\r\nContent-Length: 99999999999999999999999\r\n\r\nhello");
-    Response response;
-
-    in_stream >> response;
-
-    EXPECT_TRUE(in_stream.fail());
-}
-
-// With no Content-Length, nothing after the headers is the body.
-TEST(ResponseTest, StreamWithoutContentLengthHasNoBody) {
-    std::istringstream in_stream("HTTP/1.1 200 OK\r\n\r\nnot the body");
-    Response response;
-    response.set_body("old body");
-
-    in_stream >> response;
-
-    EXPECT_FALSE(in_stream.fail());
-    EXPECT_EQ(response.body(), "");
 }
 
 // The tests read optionals after ASSERT_TRUE(x.has_value()), which this
@@ -425,6 +272,29 @@ TEST(ResponseTest, ReadOfABodilessStatusIgnoresItsLength) {
     EXPECT_EQ(with_body->body(), "hello");
 }
 
+TEST(ResponseTest, ReadOfABodyLongerThanOnePiece) {
+    constexpr std::size_t body_bytes = 100'000;
+    const std::string body(body_bytes, 'x');
+    auto reader = connection_of("HTTP/1.1 200 OK\r\nContent-Length: " + std::to_string(body_bytes)
+                                + "\r\n\r\n" + body);
+
+    const auto response = Response::read(reader, Response::Limits{});
+
+    ASSERT_TRUE(response.has_value());
+    EXPECT_EQ(response->body(), body);
+}
+
+// A length far past what arrives leaves nothing read, without first taking
+// that much memory.
+TEST(ResponseTest, ReadOfALengthFarPastTheBodyIsNothing) {
+    constexpr std::size_t body_bytes = 99'999'999'999;
+    auto reader = connection_of("HTTP/1.1 200 OK\r\nContent-Length: 99999999999\r\n\r\npartial");
+
+    EXPECT_FALSE(
+        Response::read(reader, Response::Limits{Response::Limits{}.head_bytes, body_bytes})
+            .has_value());
+}
+
 // A connection that ends before the response is all sent leaves nothing
 // read.
 TEST(ResponseTest, ReadOfAResponseCutShortIsNothing) {
@@ -480,7 +350,16 @@ TEST(ResponseTest, ReadOfATransferEncodingThrows) {
 TEST(ResponseTest, ReadOfABadHeaderLineThrows) {
     auto reader = connection_of("HTTP/1.1 200 OK\r\nno colon here\r\n\r\n");
 
-    EXPECT_THROW((void)Response::read(reader, Response::Limits{}), std::runtime_error);
+    EXPECT_THROW((void)Response::read(reader, Response::Limits{}), std::invalid_argument);
+}
+
+// Nor is a line with a CR within it read.
+TEST(ResponseTest, ReadOfACarriageReturnWithinALineThrows) {
+    auto status_line = connection_of("HTTP/1.1 200 O\rK\r\n\r\n");
+    auto header = connection_of("HTTP/1.1 200 OK\r\nContent-Length: 1\r0\r\n\r\n");
+
+    EXPECT_THROW((void)Response::read(status_line, Response::Limits{}), std::invalid_argument);
+    EXPECT_THROW((void)Response::read(header, Response::Limits{}), std::invalid_argument);
 }
 
 // The status line and headers may take as many bytes as the limit allows,

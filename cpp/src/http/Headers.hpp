@@ -12,7 +12,10 @@
 #include <utility>
 #include <vector>
 
+#include "io/IReader.hpp"
+#include "io/MeteredReader.hpp"
 #include "types/Constants.hpp"
+#include "types/Converter.hpp"
 
 namespace http {
 
@@ -23,6 +26,33 @@ public:
 
         bool operator()(std::string_view left, std::string_view right) const noexcept;
     };
+
+    static constexpr std::size_t default_head_bytes = 64 * types::Kilobyte;
+    static constexpr std::size_t default_body_bytes = 1 * types::Megabyte;
+
+    // Of the message the headers are in.
+    struct Limits {
+        // Line ends included.
+        std::size_t head_bytes{default_head_bytes};
+        // A larger body is not read.
+        std::size_t body_bytes{default_body_bytes};
+    };
+
+    // The body is sent with a Transfer-Encoding, as in chunks.
+    class TransferEncoded : public std::invalid_argument {
+    public:
+        using std::invalid_argument::invalid_argument;
+    };
+
+    // The next line of a message's head, or nothing if the input ends first.
+    // Throws std::invalid_argument for a CR within the line.
+    [[nodiscard]] static std::optional<std::string> read_line(io::IReader& reader);
+    // Up to the blank line that ends them, or nothing if the input ends first.
+    // Throws std::invalid_argument for a line that cannot be read.
+    [[nodiscard]] static std::optional<Headers> read(io::IReader& reader);
+    // Nothing if the input ends before length bytes.
+    [[nodiscard]] static std::optional<std::string> read_body(io::MeteredReader& reader,
+                                                              std::size_t length);
 
     void set(std::string key, std::string value);
     [[nodiscard]] std::optional<std::string_view> get(std::string_view key) const noexcept;
@@ -35,13 +65,16 @@ public:
     [[nodiscard]] std::size_t size() const noexcept;
     [[nodiscard]] bool empty() const noexcept;
 
+    // The length of the message's body: none without a Content-Length. Throws
+    // std::invalid_argument for one that is not a length, TransferEncoded, and
+    // io::LimitExceeded for more than most_bytes.
+    [[nodiscard]] std::size_t body_length(std::size_t most_bytes) const;
     [[nodiscard]] std::string to_string() const;
 
     friend bool operator==(const Headers& left, const Headers& right) noexcept;
     friend bool operator!=(const Headers& left, const Headers& right) noexcept;
 
     friend std::ostream& operator<<(std::ostream& out_stream, const Headers& headers);
-    friend std::istream& operator>>(std::istream& in_stream, Headers& headers);
 
     static std::string_view trim_trailing_cr(std::string_view line) noexcept;
     static std::string_view trim_whitespace(std::string_view text);
@@ -52,7 +85,6 @@ public:
                                        const std::string& last_key, Headers& headers);
     static std::vector<std::string_view> split_spaces(
         std::string_view text, std::size_t max_fields);
-    static void read_body(std::istream& in_stream, std::size_t length, std::string& body);
 
     Headers() = default;
 
@@ -174,23 +206,84 @@ inline std::ostream& operator<<(std::ostream& out_stream, const Headers& headers
     return out_stream << headers.to_string();
 }
 
-inline std::istream& operator>>(std::istream& in_stream, Headers& headers) {
-    std::string raw_line;
-    std::string last_key;
+// A CR ends a line only with the LF after it. RFC 9112 §2.2 has one alone
+// refused, or read as a space, as leaving it in could split the line in two
+// where it is written out again.
+inline std::optional<std::string> Headers::read_line(io::IReader& reader) {
+    auto line = reader.read_line(io::IReader::EolAction::MustHaveEol);
 
-    headers.clear();
-
-    while (std::getline(in_stream, raw_line)) {
-        const std::string_view line = Headers::trim_trailing_cr(raw_line);
-
-        if (line.empty()) {
-            break; // Successfully finished headers
-        }
-
-        last_key = Headers::add_header_line(line, last_key, headers);
+    if (line && std::string::npos != line->find('\r')) {
+        throw std::invalid_argument("A line has a CR within it");
     }
 
-    return in_stream;
+    return line;
+}
+
+inline std::optional<Headers> Headers::read(io::IReader& reader) {
+    Headers headers;
+    std::string last_key;
+
+    while (true) {
+        const auto line = read_line(reader);
+
+        if (!line) {
+            return std::nullopt;
+        }
+
+        if (line->empty()) {
+            return headers;
+        }
+
+        last_key = add_header_line(*line, last_key, headers);
+    }
+}
+
+inline std::optional<std::string> Headers::read_body(io::MeteredReader& reader,
+                                                     std::size_t length) {
+    reader.reset(length);
+
+    const auto body = reader.read_exact(length);
+
+    if (body.size() != length) {
+        return std::nullopt;
+    }
+
+    return types::Converter::text_of(body);
+}
+
+// A length is digits alone (RFC 9110 §8.6). With a Transfer-Encoding, where
+// the body ends would not be known (RFC 9112 §6.1).
+inline std::size_t Headers::body_length(std::size_t most_bytes) const {
+    if (has("Transfer-Encoding")) {
+        throw TransferEncoded("A body sent with a Transfer-Encoding cannot be read");
+    }
+
+    const auto value = get("Content-Length");
+
+    if (!value.has_value()) {
+        return 0;
+    }
+
+    if (value->empty()
+        || std::string_view::npos != value->find_first_not_of(types::decimal_digits)) {
+        throw std::invalid_argument("Content-Length is not a length: " + std::string(*value));
+    }
+
+    std::size_t length = 0;
+    bool fits = true;
+
+    try {
+        length = std::stoull(std::string(*value));
+    } catch (const std::out_of_range&) {
+        fits = false;
+    }
+
+    if (!fits || length > most_bytes) {
+        throw io::LimitExceeded("The body is larger than " + std::to_string(most_bytes)
+                                + " bytes");
+    }
+
+    return length;
 }
 
 inline std::string Headers::add_header_line(
@@ -203,8 +296,8 @@ inline std::string Headers::add_header_line(
 
     if (is_continuation_line(line)) {
         if (last_key.empty()) {
-            throw std::runtime_error("Header starts with continuation line: "
-                                     + std::string(line));
+            throw std::invalid_argument("Header starts with continuation line: "
+                                        + std::string(line));
         }
 
         const auto existing_value = headers.get(last_key);
@@ -234,7 +327,7 @@ inline std::string Headers::add_header_line(
     std::string new_value;
 
     if (!parse_header_line(line, new_key, new_value)) {
-        throw std::runtime_error("Missing colon in header line: " + std::string(line));
+        throw std::invalid_argument("Missing colon in header line: " + std::string(line));
     }
 
     headers.set(new_key, std::move(new_value));
@@ -319,28 +412,6 @@ inline std::vector<std::string_view> Headers::split_spaces(std::string_view text
     }
 
     return fields;
-}
-
-// Reads a body of length bytes a piece at a time, so that a Content-Length
-// larger than what the stream holds takes no more memory than the stream
-// holds. Fails the stream if it ends first, leaving what it had in body.
-inline void Headers::read_body(std::istream& in_stream, std::size_t length, std::string& body) {
-    std::string piece(std::min(types::piece_size, length), '\0');
-
-    body.clear();
-
-    while (body.size() < length) {
-        const std::size_t wanted = std::min(piece.size(), length - body.size());
-        in_stream.read(piece.data(), static_cast<std::streamsize>(wanted));
-
-        const auto received = static_cast<std::size_t>(in_stream.gcount());
-        body.append(piece, 0, received);
-
-        if (received != wanted) {
-            in_stream.setstate(std::ios_base::failbit);
-            return;
-        }
-    }
 }
 
 } // namespace http
