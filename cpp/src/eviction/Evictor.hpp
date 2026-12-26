@@ -18,7 +18,6 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Constants.hpp"
-#include "types/ExpiringMap.hpp"
 
 namespace eviction {
 
@@ -124,14 +123,14 @@ private:
     // Used only by the thread.
     // Mistaken: cppcheck loses the constructor in files `using` the class.
     // cppcheck-suppress uninitMemberVarPrivate
-    std::uintmax_t m_held;                       // Counted where limited
-    types::ExpiringMap<std::string> m_stored;    // Within the grace
-    std::map<std::string, Held> m_handing_off;   // By identifier
-    std::deque<Held> m_candidates;               // The list, as left
-    std::optional<Clock::time_point> m_asked_at; // While asking
-    bool m_may_ask = false;                      // Since the last ask
-    bool m_held_off = false;                     // Until the next store
-    msg::Jobs m_jobs;                            // The hand-offs
+    std::uintmax_t m_held;                             // Counted where limited
+    std::map<std::string, Clock::time_point> m_stored; // Within the grace
+    std::map<std::string, Held> m_handing_off;         // By identifier
+    std::deque<Held> m_candidates;                     // The list, as left
+    std::optional<Clock::time_point> m_asked_at;       // While asking
+    bool m_may_ask = false;                            // Since the last ask
+    bool m_held_off = false;                           // Until the next store
+    msg::Jobs m_jobs;                                  // The hand-offs
 
     // Made last, and so stopped first.
     msg::AsyncChannel m_channel;

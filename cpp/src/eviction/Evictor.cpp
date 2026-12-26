@@ -21,7 +21,6 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Constants.hpp"
-#include "types/ExpiringMap.hpp"
 
 using msg::Channel;
 using msg::IMessage;
@@ -44,7 +43,6 @@ using storage::DataDeleted;
 using storage::DataStored;
 using storage::IDataSource;
 using storage::Identifier;
-using types::ExpiringMap;
 using types::Megabyte;
 
 // The thread takes these events, which others post from other files, so
@@ -132,6 +130,18 @@ bool names(const vector<Identifier>& identifiers, const Identifier& identifier) 
                   [&text](const Identifier& named) { return named.to_string() == text; });
 }
 
+// Forgets what stored names that was stored at since or before, as its
+// grace is over.
+void forget_before(map<string, Clock::time_point>& stored, Clock::time_point since) {
+    for (auto entry = stored.begin(); entry != stored.end();) {
+        if (entry->second <= since) {
+            entry = stored.erase(entry);
+        } else {
+            ++entry;
+        }
+    }
+}
+
 // The node id of the peer hand_off says took identifier, if one did. A
 // hand-off that throws took it to none, and is logged, as the thread it
 // runs on has no one else to tell.
@@ -146,15 +156,14 @@ optional<Identifier> taker_of(const HandOff& hand_off, const Identifier& identif
 }
 
 // Whether identifier is to be kept for now: it is one of kept, is being
-// handed off, as handing_off names, or is within its grace at now, as stored
-// holds it.
+// handed off, as handing_off names, or was stored within its grace, as stored
+// names.
 bool passes_over(const map<string, Held>& handing_off,
-                 const ExpiringMap<string>& stored, Clock::time_point now,
-                 const Identifier& identifier, const vector<Identifier>& kept) {
+                 const map<string, Clock::time_point>& stored, const Identifier& identifier,
+                 const vector<Identifier>& kept) {
     const auto name = identifier.to_string();
 
-    return names(kept, identifier) || 0 != handing_off.count(name)
-           || stored.is_held(name, now);
+    return names(kept, identifier) || 0 != handing_off.count(name) || 0 != stored.count(name);
 }
 
 // The keys signatures are checked against now: those of the nodes connected
@@ -233,7 +242,10 @@ Evictor::~Evictor() {
     m_jobs.stop();
 }
 
+// Handles message, once what was stored before the grace is forgotten.
 void Evictor::_handle(const IMessage::Ptr& message) {
+    forget_before(m_stored, m_clock() - m_settings.stored_grace);
+
     if (const auto* const stored = value_of<DataStored>(message)) {
         _stored(*stored);
     } else if (const auto* const candidates = value_of<Candidates>(message)) {
@@ -248,7 +260,7 @@ void Evictor::_handle(const IMessage::Ptr& message) {
 // Keeps stored for its grace, counts it, and checks storage, with new
 // hand-offs, and a new list, allowed again.
 void Evictor::_stored(const DataStored& stored) {
-    m_stored.hold(stored.identifier.to_string(), m_clock(), m_settings.stored_grace);
+    m_stored[stored.identifier.to_string()] = m_clock();
 
     if (m_settings.max_storage_bytes) {
         m_held += stored.size;
@@ -292,8 +304,7 @@ void Evictor::_handed_off(const HandedOff& handed_off) {
         return;
     }
 
-    if (passes_over(m_handing_off, m_stored, m_clock(), held.identifier,
-                    kept_keys(m_peers, m_own_id))) {
+    if (passes_over(m_handing_off, m_stored, held.identifier, kept_keys(m_peers, m_own_id))) {
         lInfo << held.identifier.to_string() << "is to be kept now, so it is not deleted";
     } else {
         _delete(held, *handed_off.holder);
@@ -330,7 +341,7 @@ void Evictor::_evict() {
 
         m_candidates.pop_front();
 
-        if (passes_over(m_handing_off, m_stored, m_clock(), held.identifier, kept)) {
+        if (passes_over(m_handing_off, m_stored, held.identifier, kept)) {
             continue;
         }
 
@@ -362,7 +373,7 @@ void Evictor::_ask(uintmax_t bytes, const Identifiers& kept) {
         request.exclude.push_back(held.identifier);
     }
 
-    for (const auto& name : m_stored.held(now)) {
+    for (const auto& [name, stored_at] : m_stored) {
         request.exclude.push_back(Identifier::parse(name));
     }
 
