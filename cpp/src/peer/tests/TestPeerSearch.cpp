@@ -9,7 +9,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -32,6 +31,7 @@
 #include "peer/PeerConnection.hpp"
 #include "peer/PeerSearch.hpp"
 #include "peer/PeerSession.hpp"
+#include "peer/tests/Fixtures.hpp"
 #include "protocol/SearchResults.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/IDataSource.hpp"
@@ -41,6 +41,9 @@
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
+using fixtures::parsed;
+using fixtures::read_request;
+using fixtures::texts_of;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
@@ -76,9 +79,6 @@ using Milliseconds = PeerSearch::Milliseconds;
 // something, so that a test fails rather than waits forever when it does
 // not come.
 constexpr auto patience = std::chrono::seconds(10);
-
-// The header that gives a body's length, as a line of a message's head.
-constexpr std::string_view length_line = "Content-Length: ";
 
 // How a peer answers a request: with the text this gives, which it may sign
 // with signer, the peer's.
@@ -119,29 +119,6 @@ std::vector<Asked> Requests::taken() {
     const std::scoped_lock lock(m_mutex);
 
     return std::exchange(m_asked, {});
-}
-
-// The next request on socket, as sent: its line and headers, each ended
-// with a CRLF, and its body, as long as its Content-Length gives. Nothing
-// once the connection has closed.
-std::optional<std::string> read_request(ISocket& socket) {
-    std::string text;
-    std::string line;
-    std::size_t length = 0;
-
-    while (socket.read_line(line) && !line.empty()) {
-        text += line + "\r\n";
-
-        if (0 == line.rfind(length_line, 0)) {
-            length = std::stoul(line.substr(length_line.size()));
-        }
-    }
-
-    if (text.empty()) {
-        return std::nullopt;
-    }
-
-    return text + "\r\n" + Converter::text_of(socket.read_exact(length));
 }
 
 // A peer on the loopback address, with a key of its own, which the store it
@@ -202,10 +179,8 @@ void StandInPeer::_serve(const Answering& answering, Requests& asked) {
         connection->set_receive_timeout(patience);
 
         while (const auto text = read_request(*connection)) {
-            std::istringstream stream(*text);
-            Request request;
+            const auto request = parsed(*text);
 
-            stream >> request;
             asked.add(id(), request);
             connection->send_all(answering(request, signer));
         }
@@ -298,15 +273,6 @@ Identifier identifier_of(char digit) {
     constexpr std::size_t sha256_digits = 64;
 
     return {"sha256", std::string(sha256_digits, digit)};
-}
-
-// The text of each of identifiers, in order.
-std::vector<std::string> texts_of(const std::vector<Identifier>& identifiers) {
-    std::vector<std::string> texts;
-
-    std::transform(identifiers.begin(), identifiers.end(), std::back_inserter(texts),
-                   [](const Identifier& identifier) { return identifier.to_string(); });
-    return texts;
 }
 
 // The method and target of each of asked, in order.

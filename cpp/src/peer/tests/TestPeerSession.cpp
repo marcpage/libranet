@@ -1,11 +1,9 @@
 #include <gtest/gtest.h>
 #include <chrono>
-#include <cstddef>
 #include <exception>
 #include <functional>
 #include <memory>
 #include <optional>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -16,7 +14,6 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
-#include "identity/KnownKeys.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
 #include "identity/NodeIdentity.hpp"
@@ -24,16 +21,17 @@
 #include "net/ISocket.hpp"
 #include "peer/PeerConnection.hpp"
 #include "peer/PeerSession.hpp"
+#include "peer/tests/Fixtures.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/tests/Fixtures.hpp"
-#include "types/Converter.hpp"
 
+using fixtures::parsed;
+using fixtures::read_request;
+using fixtures::verifier_of;
 using http::Request;
 using http::Response;
-using identity::KnownKeys;
 using identity::MessageSigner;
-using identity::MessageVerifier;
 using identity::NodeIdentity;
 using net::Address;
 using net::ISocket;
@@ -41,7 +39,6 @@ using peer::PeerConnection;
 using peer::PeerSession;
 using storage::IDataSource;
 using storage::Identifier;
-using types::Converter;
 
 namespace {
 
@@ -49,34 +46,8 @@ namespace {
 // a test fails rather than waits forever when it does not come.
 constexpr auto patience = std::chrono::seconds(10);
 
-// The header that gives a body's length, as a line of a message's head.
-constexpr std::string_view length_line = "Content-Length: ";
-
 // How a node answers a request, given as sent: with the text this gives.
 using Answering = std::function<std::string(const std::string& request)>;
-
-// The next request on socket, as sent: its line and headers, each ended
-// with a CRLF, and its body, as long as its Content-Length gives. Nothing
-// once the connection has closed.
-std::optional<std::string> read_request(ISocket& socket) {
-    std::string text;
-    std::string line;
-    std::size_t length = 0;
-
-    while (socket.read_line(line) && !line.empty()) {
-        text += line + "\r\n";
-
-        if (0 == line.rfind(length_line, 0)) {
-            length = std::stoul(line.substr(length_line.size()));
-        }
-    }
-
-    if (text.empty()) {
-        return std::nullopt;
-    }
-
-    return text + "\r\n" + Converter::text_of(socket.read_exact(length));
-}
 
 // A node on the loopback address that takes one connection, and answers each
 // request on it in turn, on a thread of its own, until the connection
@@ -198,11 +169,6 @@ Request request(const std::string& method, const std::string& target,
     return made;
 }
 
-// A verifier of the keys store holds.
-MessageVerifier verifier_of(const IDataSource::Ptr& store) {
-    return {std::make_shared<KnownKeys>(store), {}};
-}
-
 // Each test has this node, the peer it has a session with, and another
 // node, each with a key of its own, and a store that holds their public
 // keys.
@@ -255,11 +221,7 @@ protected:
     // Whether the request echoed as answer's body was signed by this node,
     // with its key.
     [[nodiscard]] bool echoes_this_nodes(const Response& answer) const {
-        std::istringstream text{std::string(answer.body())};
-        Request echoed;
-
-        text >> echoed;
-
+        const auto echoed = parsed(std::string(answer.body()));
         const auto signer = verifier_of(m_store).verify(echoed);
 
         return signer && signer->verified

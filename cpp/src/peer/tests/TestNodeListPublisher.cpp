@@ -1,13 +1,11 @@
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <chrono>
-#include <cstddef>
 #include <exception>
 #include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -29,11 +27,14 @@
 #include "peer/NodeListPublisher.hpp"
 #include "peer/PeerConnection.hpp"
 #include "peer/PeerSession.hpp"
+#include "peer/tests/Fixtures.hpp"
 #include "protocol/NodeList.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
+using fixtures::parsed;
+using fixtures::read_request;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
@@ -57,41 +58,11 @@ namespace {
 // a test fails rather than waits forever when it does not come.
 constexpr auto patience = std::chrono::seconds(10);
 
-// The header that gives a body's length, as a line of a message's head.
-constexpr std::string_view length_line = "Content-Length: ";
-
 // This node's own endpoint, and those of other nodes.
 constexpr auto own_endpoint = "http://localhost:8080";
 constexpr auto first_endpoint = "http://192.0.2.1:8080";
 constexpr auto second_endpoint = "http://192.0.2.2:8080";
 constexpr auto third_endpoint = "http://192.0.2.3:8080";
-
-// The next request on socket: its line and headers, each ended with a CRLF,
-// and its body, as long as its Content-Length gives. Nothing once the
-// connection has closed.
-std::optional<Request> read_request(ISocket& socket) {
-    std::string text;
-    std::string line;
-    std::size_t length = 0;
-
-    while (socket.read_line(line) && !line.empty()) {
-        text += line + "\r\n";
-
-        if (0 == line.rfind(length_line, 0)) {
-            length = std::stoul(line.substr(length_line.size()));
-        }
-    }
-
-    if (text.empty()) {
-        return std::nullopt;
-    }
-
-    std::istringstream sent(text + "\r\n" + Converter::text_of(socket.read_exact(length)));
-    Request request;
-
-    sent >> request;
-    return request;
-}
 
 // An answer with the status, signed by signer unless there is none.
 Response answer_of(ResponseCode::Status status, const MessageSigner* signer) {
@@ -141,11 +112,11 @@ StandInNode::StandInNode(ResponseCode::Status status, std::optional<MessageSigne
 
             connection->set_receive_timeout(patience);
 
-            while (auto request = read_request(*connection)) {
+            while (const auto text = read_request(*connection)) {
                 {
                     const std::scoped_lock lock(m_guard);
 
-                    m_requests.push_back(std::move(*request));
+                    m_requests.push_back(parsed(*text));
                 }
 
                 connection->send_all(answer_of(status, signer ? &*signer : nullptr).to_string());
