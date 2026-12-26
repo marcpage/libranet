@@ -16,6 +16,7 @@
 #include "msg/Channel.hpp"
 #include "msg/Message.hpp"
 #include "net/Address.hpp"
+#include "protocol/Body.hpp"
 #include "protocol/NodeList.hpp"
 #include "stats/NodeAddresses.hpp"
 #include "stats/Recorder.hpp"
@@ -32,6 +33,7 @@ using http::Request;
 using http::Response;
 using msg::Channel;
 using net::Address;
+using protocol::Body;
 using protocol::NodeList;
 using stats::NodeAddresses;
 using stats::Recorder;
@@ -190,9 +192,9 @@ TEST(NodesHandlerTest, ServesALargeListCompressed) {
     const auto response = answer(handler, get());
     const auto served = NodeList::from_body(response.body());
 
-    ASSERT_GE(nodes.to_string().size(), NodeList::max_size);
+    ASSERT_GE(nodes.to_string().size(), Body::max_size);
     EXPECT_EQ(response.status_code(), 200);
-    EXPECT_LT(response.body().size(), NodeList::max_size);
+    EXPECT_LT(response.body().size(), Body::max_size);
     EXPECT_EQ(served.entries().size(), count);
 }
 

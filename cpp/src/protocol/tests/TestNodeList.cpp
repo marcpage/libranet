@@ -11,6 +11,7 @@
 
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
+#include "protocol/Body.hpp"
 #include "protocol/NodeList.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Zlib.hpp"
@@ -19,6 +20,7 @@
 
 using logger::ILogOutput;
 using logger::Logger;
+using protocol::Body;
 using protocol::NodeList;
 using storage::Identifier;
 using storage::Zlib;
@@ -433,8 +435,8 @@ TEST(NodeListTest, ListOverOneMibIsSentCompressed) {
 
     ASSERT_FALSE(body.text.empty());
     EXPECT_TRUE(body.compressed);
-    EXPECT_GE(list.to_string().size(), NodeList::max_size);
-    EXPECT_LT(body.text.size(), NodeList::max_size);
+    EXPECT_GE(list.to_string().size(), Body::max_size);
+    EXPECT_LT(body.text.size(), Body::max_size);
     EXPECT_EQ(body.text.front(), '\x78'); // A zlib stream's first byte
     EXPECT_EQ(NodeList::from_body(body.text).entries().size(), entry_count);
 }

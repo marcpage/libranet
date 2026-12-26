@@ -13,6 +13,7 @@
 
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
+#include "protocol/Body.hpp"
 #include "protocol/SeekList.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
@@ -22,6 +23,7 @@
 
 using logger::ILogOutput;
 using logger::Logger;
+using protocol::Body;
 using protocol::SeekList;
 using storage::HashPrefix;
 using storage::Identifier;
@@ -348,8 +350,6 @@ TEST(SeekListTest, LimitTooSmallForAnEmptyListIsRefused) {
     EXPECT_EQ(list.body(empty_list_size + 1).text, R"({"data":[],"search":[]})");
 }
 
-// cppcheck-suppress-end danglingTemporaryLifetime
-
 // A list is sent in less than 1 MiB unless told otherwise. One of 20,000
 // identifiers is about 1.4 MiB as JSON, and half that compressed.
 TEST(SeekListTest, WrittenInLessThanOneMebibyte) {
@@ -359,9 +359,10 @@ TEST(SeekListTest, WrittenInLessThanOneMebibyte) {
     const auto body = list.body();
     const auto reread = SeekList::from_body(body.text, decompressed_limit);
 
-    EXPECT_EQ(SeekList::max_size, 1'048'576U);
-    EXPECT_LT(body.text.size(), SeekList::max_size);
+    EXPECT_LT(body.text.size(), Body::max_size);
     EXPECT_TRUE(body.compressed);
     EXPECT_TRUE(Zlib::decompress(Converter::bytes_of(body.text), decompressed_limit).has_value());
     EXPECT_EQ(texts(reread.data()), texts(list.data()));
 }
+
+// cppcheck-suppress-end danglingTemporaryLifetime

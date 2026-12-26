@@ -5,6 +5,7 @@
 #include "ServedBody.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
+#include "protocol/Body.hpp"
 #include "protocol/SeekList.hpp"
 #include "types/Constants.hpp"
 #include "web/ConnectionInfo.hpp"
@@ -17,7 +18,7 @@ public:
     // list_bytes is the most a list posted may decompress to, and the list
     // served is sent in fewer than served_bytes.
     explicit SeekHandler(std::size_t list_bytes = types::max_decompressed_list_size,
-                         std::size_t served_bytes = protocol::SeekList::max_size);
+                         std::size_t served_bytes = protocol::Body::max_size);
 
     // Any thread may call it. Throws what protocol::SeekList::body() throws.
     void set_list(const protocol::SeekList& new_list);

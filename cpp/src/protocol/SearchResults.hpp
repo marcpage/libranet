@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -15,9 +14,7 @@
 #include "http/ResponseCode.hpp"
 #include "logger/Logger.hpp"
 #include "storage/Identifier.hpp"
-#include "storage/Zlib.hpp"
 #include "types/Constants.hpp"
-#include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 namespace protocol {
@@ -26,9 +23,6 @@ namespace protocol {
 class SearchResults {
 public:
     using Identifiers = std::vector<storage::Identifier>;
-
-    // As sent, compressed or not (HttpApi §6.1).
-    static constexpr std::size_t max_size = 1 * types::Megabyte;
 
     // JSON, or zlib-compressed JSON of no more than decompressed_limit bytes.
     // An entry of an unsupported algorithm is left out. Throws
@@ -40,35 +34,25 @@ public:
     explicit SearchResults(Identifiers results);
 
     [[nodiscard]] const Identifiers& results() const noexcept;
-    // Naming as many of the results, from the first, as fit in max_size.
+    // Naming as many of the results, from the first, as fit in Body::max_size.
     [[nodiscard]] Body body() const;
     // With 200, and a Content-Encoding when the body is compressed.
     void answer(http::Response& response) const;
 
 private:
-    struct Attempt {
-        std::size_t count = 0;
-        std::string text;
-    };
-
-    // As the reference node does (HttpApi §6.1).
-    static constexpr int compression_level = storage::Zlib::balance_level;
+    // What Body calls one.
+    static constexpr std::string_view body_kind = "search answer";
     static constexpr std::string_view results_member = "results";
 
     Identifiers m_results;
 
-    [[nodiscard]] Body _compressed_body() const;
-    [[nodiscard]] static std::size_t _next_count(const Attempt& fitting,
-                                                 const Attempt& overflowing);
-    [[nodiscard]] Attempt _compressed(std::size_t count) const;
     [[nodiscard]] std::string _json_text(std::size_t count) const;
-    [[nodiscard]] static types::Json _json(std::string_view body, std::size_t decompressed_limit);
     [[nodiscard]] static Identifiers _identifiers(const types::Json& value);
 };
 
 inline SearchResults SearchResults::from_body(std::string_view body,
                                               std::size_t decompressed_limit) {
-    return SearchResults(_identifiers(_json(body, decompressed_limit)));
+    return SearchResults(_identifiers(Body::read(body, decompressed_limit, body_kind)));
 }
 
 inline SearchResults::SearchResults(Identifiers results)
@@ -79,13 +63,9 @@ inline const SearchResults::Identifiers& SearchResults::results() const noexcept
 }
 
 inline Body SearchResults::body() const {
-    auto text = _json_text(m_results.size());
-
-    if (text.size() < max_size) {
-        return {std::move(text), false};
-    }
-
-    return _compressed_body();
+    return Body::write(body_kind, m_results.size(), [this](std::size_t count) {
+        return _json_text(count);
+    });
 }
 
 inline void SearchResults::answer(http::Response& response) const {
@@ -97,55 +77,6 @@ inline void SearchResults::answer(http::Response& response) const {
 
     response.answer(http::ResponseCode::Status::Ok, types::json_content_type,
                     std::move(written.text));
-}
-
-// The answer, compressed, naming all of the results if they fit, or else as
-// many as do. Those are found by narrowing the range of how many it names,
-// between as many as are known to fit, none at first, and as many as are
-// known not to, until they are one apart.
-inline Body SearchResults::_compressed_body() const {
-    auto all = _compressed(m_results.size());
-
-    if (all.text.size() < max_size) {
-        return {std::move(all.text), true};
-    }
-
-    auto fitting = _compressed(0);
-    auto overflowing = std::move(all);
-
-    while (overflowing.count - fitting.count > 1) {
-        auto attempt = _compressed(_next_count(fitting, overflowing));
-
-        if (attempt.text.size() < max_size) {
-            fitting = std::move(attempt);
-        } else {
-            overflowing = std::move(attempt);
-        }
-    }
-
-    return {std::move(fitting.text), true};
-}
-
-// How many to name next, between as many as fit and as many as do not:
-// where the limit falls if the size grows evenly from one to the other. It
-// nearly does, since each identifier compresses about alike, so this takes
-// a few attempts where halving the range would take one for each bit of
-// its width. It is kept apart from both, so that the range narrows.
-inline std::size_t SearchResults::_next_count(const Attempt& fitting, const Attempt& overflowing) {
-    const auto counts = overflowing.count - fitting.count;
-    const auto sizes = overflowing.text.size() - fitting.text.size();
-    const auto room = max_size - fitting.text.size();
-    const auto count = fitting.count + (counts * room / sizes);
-
-    return std::clamp(count, fitting.count + 1, overflowing.count - 1);
-}
-
-// The answer naming the first count of the results, zlib-compressed.
-inline SearchResults::Attempt SearchResults::_compressed(std::size_t count) const {
-    const auto compressed = storage::Zlib::compress(types::Converter::bytes_of(_json_text(count)),
-                                                    compression_level);
-
-    return {count, types::Converter::text_of(compressed)};
 }
 
 // The answer naming the first count of the results, as compact JSON.
@@ -160,28 +91,6 @@ inline std::string SearchResults::_json_text(std::size_t count) const {
     });
     members.emplace(results_member, std::move(entries));
     return types::Json(std::move(members)).dump();
-}
-
-// The JSON body holds, as it is or once decompressed. Throws
-// std::invalid_argument for a body that is neither JSON nor one zlib stream
-// of JSON of no more than decompressed_limit bytes.
-inline types::Json SearchResults::_json(std::string_view body, std::size_t decompressed_limit) {
-    auto value = types::Json::try_parse(body);
-
-    if (value) {
-        return std::move(*value);
-    }
-
-    const auto decompressed = storage::Zlib::decompress(types::Converter::bytes_of(body),
-                                                        decompressed_limit);
-
-    if (!decompressed) {
-        throw std::invalid_argument("A search answer must be JSON, or zlib-compressed JSON of "
-                                    "no more than "
-                                    + std::to_string(decompressed_limit) + " bytes");
-    }
-
-    return types::Json::parse(types::Converter::text_of(*decompressed));
 }
 
 // The identifiers an answer names, in its order, less its entries that name

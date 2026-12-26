@@ -14,9 +14,7 @@
 #include "logger/Logger.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
-#include "storage/Zlib.hpp"
 #include "types/Constants.hpp"
-#include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 namespace protocol {
@@ -25,9 +23,6 @@ namespace protocol {
 // and hash prefixes, as "search".
 class SeekList {
 public:
-    // As it is sent, compressed or not (HttpApi §10.7.1).
-    static constexpr std::size_t max_size = 1 * types::Megabyte;
-
     // JSON, or zlib-compressed JSON of no more than decompressed_limit bytes.
     // An entry that is not valid is left out. Throws std::invalid_argument for
     // a body that is neither, or not a seek list.
@@ -42,28 +37,24 @@ public:
     // Fewer than limit bytes: compressed only when too large, and leaving out
     // from the end of each kind what does not fit even then. Throws
     // std::invalid_argument for a limit too small for an empty list.
-    [[nodiscard]] Body body(std::size_t limit = max_size) const;
+    [[nodiscard]] Body body(std::size_t limit = Body::max_size) const;
 
     SeekList() = default;
 
 private:
+    // What Body calls one.
+    static constexpr std::string_view body_kind = "seek list";
     static constexpr std::string_view data_key = "data";
     static constexpr std::string_view search_key = "search";
-    // A list may be compressed many times to find how much fits, and is
-    // hardly smaller at a slower level.
-    static constexpr int compression_level = storage::Zlib::balance_level;
 
     std::vector<storage::Identifier> m_data;
     std::vector<storage::HashPrefix> m_search;
 
-    [[nodiscard]] static types::Json _decode(std::string_view body, std::size_t decompressed_limit);
     template<typename Entry, typename Parse>
     [[nodiscard]] static std::vector<Entry> _entries(const types::Json& list,
                                                      std::string_view key, Parse parse);
     template<typename Entry, typename Parse>
     [[nodiscard]] static std::optional<Entry> _entry(const types::Json& value, Parse parse);
-    [[nodiscard]] Body _longest_within(std::size_t too_many, std::size_t limit) const;
-    [[nodiscard]] Body _body(std::size_t count, std::size_t limit) const;
     [[nodiscard]] types::Json _json(std::size_t count) const;
     template<typename Entry>
     [[nodiscard]] static types::Json::Array _texts(const std::vector<Entry>& entries,
@@ -71,7 +62,7 @@ private:
 };
 
 inline SeekList SeekList::from_body(std::string_view body, std::size_t decompressed_limit) {
-    const auto list = _decode(body, decompressed_limit);
+    const auto list = Body::read(body, decompressed_limit, body_kind);
 
     if (!list.is_object()) {
         throw std::invalid_argument("A seek list must be a JSON object");
@@ -98,34 +89,11 @@ inline const std::vector<storage::HashPrefix>& SeekList::search() const noexcept
 }
 
 inline Body SeekList::body(std::size_t limit) const {
-    const auto all = std::max(m_data.size(), m_search.size());
-    auto whole = _body(all, limit);
+    const auto count_of_each = std::max(m_data.size(), m_search.size());
 
-    if (whole.text.size() < limit) {
-        return whole;
-    }
-
-    return _longest_within(all, limit);
-}
-
-// The JSON body holds, as it is or zlib-compressed. Throws
-// std::invalid_argument for a body that is neither JSON nor one zlib stream
-// of JSON within decompressed_limit.
-inline types::Json SeekList::_decode(std::string_view body, std::size_t decompressed_limit) {
-    if (auto json = types::Json::try_parse(body)) {
-        return std::move(*json);
-    }
-
-    const auto decompressed = storage::Zlib::decompress(types::Converter::bytes_of(body),
-                                                        decompressed_limit);
-
-    if (!decompressed) {
-        throw std::invalid_argument(
-            "A seek list must be JSON, or one zlib stream of JSON of no more than "
-            + std::to_string(decompressed_limit) + " bytes");
-    }
-
-    return types::Json::parse(types::Converter::text_of(*decompressed));
+    return Body::write(body_kind, count_of_each, [this](std::size_t count) {
+        return _json(count).dump();
+    }, limit);
 }
 
 // The entries of list's member key, each read with parse, or none when list
@@ -173,48 +141,6 @@ inline std::optional<Entry> SeekList::_entry(const types::Json& value, Parse par
     } catch (const std::invalid_argument&) {
         return std::nullopt;
     }
-}
-
-// The body of as many of each kind as fit in fewer than limit bytes, fewer
-// than too_many, which do not fit. The range between as many as fit and as
-// many as do not is halved until they are one apart.
-inline Body SeekList::_longest_within(std::size_t too_many, std::size_t limit) const {
-    std::size_t fitting = 0;
-    auto longest = _body(fitting, limit);
-
-    if (longest.text.size() >= limit) {
-        throw std::invalid_argument("A seek list cannot be written in fewer than "
-                                    + std::to_string(limit) + " bytes");
-    }
-
-    while (too_many - fitting > 1) {
-        const auto count = fitting + ((too_many - fitting) / 2);
-        auto candidate = _body(count, limit);
-
-        if (candidate.text.size() < limit) {
-            fitting = count;
-            longest = std::move(candidate);
-        } else {
-            too_many = count;
-        }
-    }
-
-    return longest;
-}
-
-// The first count of each kind, as compact JSON, or zlib-compressed where the
-// JSON is not fewer than limit bytes.
-inline Body SeekList::_body(std::size_t count, std::size_t limit) const {
-    auto json = _json(count).dump();
-
-    if (json.size() < limit) {
-        return {std::move(json), false};
-    }
-
-    const auto compressed = storage::Zlib::compress(types::Converter::bytes_of(json),
-                                                    compression_level);
-
-    return {types::Converter::text_of(compressed), true};
 }
 
 // The first count of each kind, as HttpApi §10.7.1 lists them.

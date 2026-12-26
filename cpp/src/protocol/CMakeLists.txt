@@ -1,4 +1,5 @@
 add_library(libranet_protocol STATIC
+    Body.cpp
     DialRequest.cpp
     NodeList.cpp
 )
@@ -14,6 +15,7 @@ target_link_libraries(libranet_protocol PUBLIC
 
 if(BUILD_TESTING)
     add_executable(protocol_tests
+        tests/TestBody.cpp
         tests/TestDialRequest.cpp
         tests/TestNodeList.cpp
         tests/TestSearchResults.cpp
