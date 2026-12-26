@@ -63,7 +63,6 @@ private:
                                                      std::string_view key, Parse parse);
     template<typename Entry, typename Parse>
     [[nodiscard]] static std::optional<Entry> _entry(const types::Json& value, Parse parse);
-    [[nodiscard]] static storage::Identifier _identifier(std::string_view text);
     [[nodiscard]] Body _longest_within(std::size_t too_many, std::size_t limit) const;
     [[nodiscard]] Body _body(std::size_t count, std::size_t limit) const;
     [[nodiscard]] types::Json _json(std::size_t count) const;
@@ -79,7 +78,7 @@ inline SeekList SeekList::from_body(std::string_view body, std::size_t decompres
         throw std::invalid_argument("A seek list must be a JSON object");
     }
 
-    auto data = _entries<storage::Identifier>(list, data_key, &SeekList::_identifier);
+    auto data = _entries<storage::Identifier>(list, data_key, &storage::Identifier::from_text);
     auto search = _entries<storage::HashPrefix>(list, search_key, &storage::HashPrefix::parse);
 
     return SeekList(std::move(data), std::move(search));
@@ -186,20 +185,6 @@ inline std::optional<Entry> SeekList::_entry(const types::Json& value, Parse par
     } catch (const std::invalid_argument&) {
         return std::nullopt;
     }
-}
-
-// The identifier text names, as "{algorithm}/{hash}" and nothing more.
-// Throws std::invalid_argument for text that is not one.
-inline storage::Identifier SeekList::_identifier(std::string_view text) {
-    const auto slash = text.find('/');
-
-    if (0 == slash || std::string_view::npos == slash) {
-        throw std::invalid_argument("An identifier must be an algorithm and a hash: "
-                                    + std::string(text));
-    }
-
-    return storage::Identifier(std::string(text.substr(0, slash)),
-                               std::string(text.substr(slash + 1)));
 }
 
 // The body of as many of each kind as fit in fewer than limit bytes, fewer

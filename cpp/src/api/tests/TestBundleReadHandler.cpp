@@ -15,6 +15,7 @@
 #include "api/BundleReadHandler.hpp"
 #include "api/tests/Fixtures.hpp"
 #include "bundle/FileReader.hpp"
+#include "bundle/PartPath.hpp"
 #include "bundle/Reader.hpp"
 #include "crypto/IEncryptKey.hpp"
 #include "crypto/IHasher.hpp"
@@ -38,6 +39,7 @@
 
 using api::BundleReadHandler;
 using bundle::FileReader;
+using bundle::PartPath;
 using bundle::Reader;
 using crypto::IEncryptKey;
 using crypto::IHasher;
@@ -808,7 +810,7 @@ TEST_F(BundleReadHandlerTest, EncryptedBundlesRootNeedsNoSlashAfterIt) {
 }
 
 TEST_F(BundleReadHandlerTest, PhotoThePythonNodeImportedEncryptedIsSent) {
-    store()->put(Identifier::parse(photo_bundle), bytes(photo_bundle_ciphertext));
+    store()->put(PartPath::parse(photo_bundle).identifier(), bytes(photo_bundle_ciphertext));
     store()->put(Identifier::of(bytes(photo_part_ciphertext)), bytes(photo_part_ciphertext));
 
     const auto answer = read(std::string(photo_bundle), "");

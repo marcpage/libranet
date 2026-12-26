@@ -5,8 +5,10 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -49,6 +51,13 @@ bool refused(const std::string& text) {
     }
 
     return false;
+}
+
+// What Identifier::from_text() makes of text, as text, or "nothing".
+std::string read_from(std::string_view text) {
+    const auto identifier = Identifier::from_text(text);
+
+    return identifier ? identifier->to_string() : "nothing";
 }
 
 // What Identifier::from_json() makes of value, as text, or "nothing".
@@ -129,14 +138,41 @@ TEST(IdentifierTest, FromText) {
     EXPECT_EQ(identifier.hash(), hello_hash);
 }
 
-// Slashes before the algorithm, and whatever follows the hash, are not part
-// of the identifier.
-TEST(IdentifierTest, FromTextSkipsLeadingSlashesAndWhatFollows) {
-    const auto identifier =
-        Identifier::parse(std::string("//sha256/") + hello_hash + "/more/parts");
+// Text names an identifier and nothing more, with no slash before the
+// algorithm and nothing after the hash.
+TEST(IdentifierTest, TextWithMoreThanAnAlgorithmAndAHashIsRefused) {
+    const std::string hash(hello_hash);
 
-    EXPECT_EQ(identifier.algorithm(), "sha256");
-    EXPECT_EQ(identifier.hash(), hello_hash);
+    EXPECT_TRUE(refused("/sha256/" + hash));
+    EXPECT_TRUE(refused("//sha256/" + hash));
+    EXPECT_TRUE(refused("sha256//" + hash));
+    EXPECT_TRUE(refused("sha256/" + hash + "/"));
+    EXPECT_TRUE(refused("sha256/" + hash + "/more/parts"));
+}
+
+TEST(IdentifierTest, FromTextOrNothing) {
+    const std::string hash(hello_hash);
+
+    EXPECT_EQ(read_from("sha256/" + hash), "sha256/" + hash);
+    EXPECT_EQ(read_from("sha256/" + upper_case(hash)), "sha256/" + hash);
+    EXPECT_EQ(read_from(""), "nothing");
+    EXPECT_EQ(read_from("sha256"), "nothing");
+    EXPECT_EQ(read_from("sha256/abc123"), "nothing");
+    EXPECT_EQ(read_from("md5/" + hash), "nothing");
+    EXPECT_EQ(read_from("/sha256/" + hash), "nothing");
+    EXPECT_EQ(read_from("sha256/" + hash + "/more"), "nothing");
+}
+
+// The algorithm is found whether or not it is supported, and whatever the
+// hash is, but only in text that is an algorithm and a hash.
+TEST(IdentifierTest, AlgorithmInText) {
+    EXPECT_EQ(Identifier::algorithm_in(std::string("sha256/") + hello_hash), "sha256");
+    EXPECT_EQ(Identifier::algorithm_in("md5/0123"), "md5");
+    EXPECT_EQ(Identifier::algorithm_in(""), std::nullopt);
+    EXPECT_EQ(Identifier::algorithm_in("md5"), std::nullopt);
+    EXPECT_EQ(Identifier::algorithm_in("/0123"), std::nullopt);
+    EXPECT_EQ(Identifier::algorithm_in("/md5/0123"), std::nullopt);
+    EXPECT_EQ(Identifier::algorithm_in("md5/0123/more"), std::nullopt);
 }
 
 TEST(IdentifierTest, TextWithoutAHashIsRefused) {
@@ -220,6 +256,15 @@ TEST(IdentifierDeathTest, HashThatIsNotValidIsNotLogged) {
     EXPECT_EXIT(refuse_and_exit({"sha256/abc123", "sha256"}), testing::ExitedWithCode(0), "");
 }
 
+// Nor is text that is not an algorithm and a hash, whatever it starts with.
+TEST(IdentifierDeathTest, TextWithMoreThanAnAlgorithmAndAHashIsNotLogged) {
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    const std::string hash(hello_hash);
+
+    EXPECT_EXIT(refuse_and_exit({"/md5/" + hash, "md5/" + hash + "/more", "md5"}),
+                testing::ExitedWithCode(0), "");
+}
+
 // JSON text with no algorithm before its slash names none the node lacks.
 TEST(IdentifierDeathTest, JsonWithNoAlgorithmIsNotLogged) {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
@@ -245,7 +290,7 @@ TEST(IdentifierTest, JsonThatIsNoStringIsNothing) {
     EXPECT_TRUE(names_none(Json::Object{}));
 }
 
-// Unlike text read from a path, JSON names an identifier and nothing more.
+// A string in JSON is read as any other text is.
 TEST(IdentifierTest, JsonTextThatNamesNoIdentifierIsNothing) {
     const std::string hash(hello_hash);
 
