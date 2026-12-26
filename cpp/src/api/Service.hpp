@@ -6,7 +6,6 @@
 #include <filesystem>
 #include <memory>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "ApplicationsHandler.hpp"
@@ -34,7 +33,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/SearchAnswers.hpp"
 #include "types/Constants.hpp"
-#include "web/Server.hpp"
+#include "web/ServerThread.hpp"
 
 namespace api {
 
@@ -128,7 +127,7 @@ private:
     // answered beneath /config.
     identity::MessageSigner m_signer;
     std::atomic<net::Address::Port> m_config_port{0}; // 0 until set_config_port()
-    web::Server m_server;
+    web::ServerThread m_server;
     // Mistaken: cppcheck loses the constructors in files `using` the class.
     // cppcheck-suppress uninitMemberVarNoCtor
     net::Address m_local_address; // Where m_server listens
@@ -138,7 +137,6 @@ private:
 
     // Made last, and so stopped first.
     msg::AsyncChannel m_lists;
-    std::thread m_server_thread;
 };
 
 } // namespace api

@@ -2,14 +2,12 @@
 
 #include <array>
 #include <cstdint>
-#include <exception>
 #include <filesystem>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -33,6 +31,7 @@
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
 #include "web/Server.hpp"
+#include "web/ServerThread.hpp"
 
 using app::Registry;
 using config::ConnectHandler;
@@ -50,13 +49,11 @@ using net::Address;
 using std::array;
 using std::errc;
 using std::error_code;
-using std::exception;
 using std::invalid_argument;
 using std::optional;
 using std::string;
 using std::string_view;
 using std::system_error;
-using std::thread;
 using std::to_string;
 using std::uint32_t;
 using std::vector;
@@ -68,6 +65,7 @@ using types::Json;
 using types::json_content_type;
 using web::ConnectionInfo;
 using web::Server;
+using web::ServerThread;
 
 namespace {
 
@@ -128,12 +126,12 @@ bool is_taken(const system_error& error) {
 // A server at config_listen_host on the first of ports it can listen on.
 // Throws system_error when it can listen on none, or cannot listen for any
 // other reason than a port taken.
-Server first_free(const vector<Port>& ports) {
+ServerThread first_free(const vector<Port>& ports) {
     error_code last_error = std::make_error_code(errc::address_in_use);
 
     for (const auto port : ports) {
         try {
-            return Server(Address(config_listen_host, port));
+            return ServerThread("/config web server", Address(config_listen_host, port));
         } catch (const system_error& error) {
             if (!is_taken(error)) {
                 throw;
@@ -193,15 +191,6 @@ Server::RequestHandler guarded(const Guard& guard, const MessageSigner& signer,
     };
 }
 
-// Has server serve until it is stopped, logging why when it stops before.
-void serve(Server& server) {
-    try {
-        server.start(Server::default_backlog);
-    } catch (const exception& error) {
-        lErr << "The /config web server stopped:" << error;
-    }
-}
-
 } // namespace
 
 namespace config {
@@ -252,26 +241,16 @@ Service::Service(const NodeIdentity& identity, const Registry& registry,
 
     lInfo << "/config is at http://" + string(config_listen_host) + ":"
                  + to_string(m_local_address.port()) + string(config_path) + "/";
-    m_server_thread = thread([this] {
-        serve(m_server);
-    });
+    m_server.start();
 }
 
 Service::~Service() {
-    // A thread that cannot be stopped would outlive this object, so then
-    // nothing is safe but to end the program, as thread's destructor
-    // would.
-    try {
-        // A request waiting on a dial, or for the application's bundle, would
-        // keep its connection's thread as long as either may take, so each is
-        // let go first.
-        m_dial_outcomes.stop();
-        m_arrivals.stop();
-        m_server.stop();
-        m_server_thread.join();
-    } catch (const exception& error) {
-        lFatal << "Could not stop the /config web server:" << error.what();
-    }
+    // A request waiting on a dial, or for the application's bundle, would
+    // keep its connection's thread as long as either may take, so each is
+    // let go first.
+    m_dial_outcomes.stop();
+    m_arrivals.stop();
+    m_server.stop();
 }
 
 const Address& Service::local_address() const noexcept {

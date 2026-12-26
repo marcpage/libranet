@@ -1,12 +1,10 @@
 #include "Service.hpp"
 
-#include <exception>
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -40,6 +38,7 @@
 #include "types/Converter.hpp"
 #include "web/ConnectionInfo.hpp"
 #include "web/Server.hpp"
+#include "web/ServerThread.hpp"
 #include "web/SiteChecks.hpp"
 
 using api::NodesHandler;
@@ -62,13 +61,11 @@ using msg::IMessage;
 using msg::Message;
 using msg::value_of;
 using net::Address;
-using std::exception;
 using std::invalid_argument;
 using std::make_shared;
 using std::shared_ptr;
 using std::string;
 using std::string_view;
-using std::thread;
 using std::to_string;
 using std::vector;
 using std::filesystem::path;
@@ -89,6 +86,7 @@ using types::signed_path_prefix;
 using types::store_path_prefix;
 using web::ConnectionInfo;
 using web::Server;
+using web::ServerThread;
 using web::SiteChecks;
 
 // The thread keeping the lists takes these events, which stats::Recorder,
@@ -163,7 +161,7 @@ void log_error(const string& text) {
 }
 
 // Registers handler at path with server, with guard in front of it.
-void register_guarded(Server& server, api::SignatureGuard& guard, string_view path,
+void register_guarded(ServerThread& server, api::SignatureGuard& guard, string_view path,
                       const Server::RequestHandler& handler) {
     server.register_handler(path, guard.in_front_of(handler));
 }
@@ -245,15 +243,6 @@ void keep(NodesHandler& nodes_handler, SeekHandler& seek_handler, SearchAnswers&
     }
 }
 
-// Has server serve until it is stopped, logging why when it stops before.
-void serve(Server& server) {
-    try {
-        server.start(Server::default_backlog);
-    } catch (const exception& error) {
-        lErr << "The web server stopped:" << error;
-    }
-}
-
 } // namespace
 
 namespace api {
@@ -281,7 +270,7 @@ Service::Service(const Address& address, const IDataSource::Ptr& store,
     , m_guard(MessageVerifier(make_shared<KnownKeys>(store), settings.window),
               MessageSigner(identity), settings.provisional_trust_attempts)
     , m_signer(identity)
-    , m_server(address, limits_of(settings))
+    , m_server("web server", address, limits_of(settings))
     , m_local_address(m_server.local_address())
     , m_own_endpoints(endpoints_at(m_local_address))
     , m_nodes_handler(identity.id(), m_own_endpoints, settings.list_bytes,
@@ -347,24 +336,15 @@ Service::Service(const Address& address, const IDataSource::Ptr& store,
                             ConnectionInfo& connection) {
         m_application_handler(request, response, connection);
     });
-    m_server_thread = thread([this] {
-        serve(m_server);
-    });
+    m_server.start();
 }
 
 Service::~Service() {
-    // A thread that cannot be stopped would outlive this object, so then
-    // nothing is safe but to end the program, as thread's destructor
-    // would.
-    try {
-        // So that no request is left waiting for content, holding up the
-        // server's end.
-        m_arrivals.stop();
-        m_server.stop();
-        m_server_thread.join();
-    } catch (const exception& error) {
-        lFatal << "Could not stop the web server:" << error.what();
-    }
+    // So that no request is left waiting for content, holding up the server's
+    // end.
+    m_arrivals.stop();
+    // Before any member goes, as its handlers use those made after it.
+    m_server.stop();
 }
 
 const Address& Service::local_address() const noexcept {

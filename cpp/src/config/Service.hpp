@@ -3,7 +3,6 @@
 #include <filesystem>
 #include <optional>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "DialOutcomes.hpp"
@@ -16,7 +15,7 @@
 #include "peer/PeerConnection.hpp"
 #include "storage/Arrivals.hpp"
 #include "storage/IDataSource.hpp"
-#include "web/Server.hpp"
+#include "web/ServerThread.hpp"
 
 namespace config {
 
@@ -68,12 +67,10 @@ private:
     DialOutcomes m_dial_outcomes;
     storage::Arrivals m_arrivals;
     app::Handler m_application_handler;
-    web::Server m_server;
+    web::ServerThread m_server;
     // Mistaken: cppcheck loses the constructors in files `using` the class.
     // cppcheck-suppress uninitMemberVarNoCtor
     net::Address m_local_address; // Where m_server listens
-    // Made last, and so stopped first.
-    std::thread m_server_thread;
 };
 
 } // namespace config
