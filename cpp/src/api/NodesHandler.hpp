@@ -1,10 +1,10 @@
 #pragma once
 
 #include <cstddef>
-#include <mutex>
 #include <string>
 #include <vector>
 
+#include "ServedBody.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "protocol/NodeList.hpp"
@@ -42,8 +42,7 @@ public:
 private:
     std::size_t m_list_bytes;
     std::size_t m_served_bytes;
-    mutable std::mutex m_mutex;
-    std::string m_body; // Guarded by m_mutex
+    ServedBody m_body;
 };
 
 } // namespace api
