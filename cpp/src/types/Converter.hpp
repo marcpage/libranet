@@ -29,6 +29,9 @@ public:
     // In either case. Both throw std::invalid_argument for what is not hex.
     [[nodiscard]] static std::uint64_t hex_digit_value(char hex_digit);
     [[nodiscard]] static std::uint64_t parse_hex(std::string_view hex_text);
+    // What the four hex digits at cursor in text spell. Moves cursor past
+    // them, or throws std::invalid_argument if there are not four.
+    [[nodiscard]] static std::uint32_t next_hex4(std::string_view text, std::size_t& cursor);
     // text without the whitespace around it.
     [[nodiscard]] static std::string_view trimmed(std::string_view text);
     // Whether text is in UTF-8 (RFC 3629).
@@ -167,6 +170,19 @@ inline std::uint64_t Converter::parse_hex(std::string_view hex_text) {
     };
 
     return std::accumulate(hex_text.begin(), hex_text.end(), std::uint64_t{0}, append_digit);
+}
+
+inline std::uint32_t Converter::next_hex4(std::string_view text, std::size_t& cursor) {
+    constexpr std::size_t digit_count = 4;
+    const auto digits = text.substr(std::min(cursor, text.size()), digit_count);
+
+    if (digits.size() != digit_count
+        || digits.find_first_not_of(hex_digits_either_case) != std::string_view::npos) {
+        throw std::invalid_argument("No four hex digits at position " + std::to_string(cursor));
+    }
+
+    cursor += digit_count;
+    return static_cast<std::uint32_t>(parse_hex(digits));
 }
 
 inline std::string_view Converter::trimmed(std::string_view text) {

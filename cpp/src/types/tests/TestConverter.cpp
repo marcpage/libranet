@@ -48,6 +48,20 @@ bool character_refused(std::string_view text, std::size_t cursor = 0) {
     return false;
 }
 
+// Whether Converter::next_hex4() turns down what is at cursor in text as
+// invalid, and leaves cursor where it was.
+bool hex4_refused(std::string_view text, std::size_t cursor = 0) {
+    const auto start = cursor;
+
+    try {
+        (void)Converter::next_hex4(text, cursor);
+    } catch (const std::invalid_argument&) {
+        return start == cursor;
+    }
+
+    return false;
+}
+
 } // namespace
 
 TEST(ConverterTest, LowerCase) {
@@ -212,4 +226,25 @@ TEST(ConverterTest, ParseHexRefusesWhatIsNot) {
 
 TEST(ConverterTest, ParseHexRefusesMoreDigitsThanFit) {
     EXPECT_THROW((void)Converter::parse_hex("10000000000000000"), std::invalid_argument);
+}
+
+TEST(ConverterTest, NextHex4) {
+    constexpr std::string_view text = "20aCFFFF0";
+    std::size_t cursor = 0;
+
+    EXPECT_EQ(Converter::next_hex4(text, cursor), 0x20ACU);
+    EXPECT_EQ(cursor, 4U);
+    EXPECT_EQ(Converter::next_hex4(text, cursor), 0xFFFFU);
+    EXPECT_EQ(cursor, 8U);
+}
+
+TEST(ConverterTest, NextHex4RefusesWhatIsNot) {
+    EXPECT_TRUE(hex4_refused("12G4"));
+    EXPECT_TRUE(hex4_refused("0x12"));
+    EXPECT_TRUE(hex4_refused("12\""));
+    // Too few digits, at the end and past it.
+    EXPECT_TRUE(hex4_refused("20a"));
+    EXPECT_TRUE(hex4_refused("20ac", 1));
+    EXPECT_TRUE(hex4_refused("20ac", 4));
+    EXPECT_TRUE(hex4_refused("20ac", 5));
 }
