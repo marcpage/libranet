@@ -9,8 +9,49 @@
 #include <vector>
 
 #include "http/Headers.hpp"
+#include "http/tests/Fixtures.hpp"
+#include "io/MeteredReader.hpp"
 
+using fixtures::StringReader;
 using http::Headers;
+using io::LimitExceeded;
+
+namespace {
+
+// The headers at the start of text, or nothing if it ends before they do.
+std::optional<Headers> headers_of(const std::string& text) {
+    StringReader reader(text);
+
+    return Headers::read(reader);
+}
+
+// Whether Headers::read() turns down text as invalid.
+bool refused(const std::string& text) {
+    try {
+        (void)headers_of(text);
+    } catch (const std::invalid_argument&) {
+        return true;
+    }
+
+    return false;
+}
+
+// Whether a Content-Length of length is turned down as not a length.
+bool length_refused(const std::string& length) {
+    Headers headers;
+
+    headers.set("Content-Length", length);
+
+    try {
+        (void)headers.body_length(Headers::default_body_bytes);
+    } catch (const std::invalid_argument&) {
+        return true;
+    }
+
+    return false;
+}
+
+} // namespace
 
 // The tests read optionals after ASSERT_TRUE(x.has_value()), which this
 // check does not follow, or with value(), whose exception gtest reports as
@@ -72,45 +113,50 @@ TEST(HeadersTest, EqualityAndSerialization) {
     EXPECT_EQ(serialized, expected);
 }
 
-TEST(HeadersTest, StreamOperatorsAndParsing) {
-    // Valid header block input stream
-    std::istringstream in_stream(
+TEST(HeadersTest, ReadToTheBlankLine) {
+    const auto headers = headers_of(
         "Host: example.com\r\n"
         "User-Agent: CppClient/1.0\r\n"
         "Accept: */*\r\n"
-        "\r\n");
+        "\r\n"
+        "Not: a header");
 
-    Headers parsed_headers;
-    in_stream >> parsed_headers;
+    ASSERT_TRUE(headers.has_value());
+    EXPECT_EQ(headers->size(), 3U);
+    EXPECT_EQ(headers->get("host"), "example.com");
+    EXPECT_EQ(headers->get("user-agent"), "CppClient/1.0");
+    EXPECT_EQ(headers->get("accept"), "*/*");
+}
 
-    EXPECT_FALSE(in_stream.fail());
-    EXPECT_EQ(parsed_headers.size(), 3U);
-    EXPECT_EQ(parsed_headers.get("host"), "example.com");
-    EXPECT_EQ(parsed_headers.get("user-agent"), "CppClient/1.0");
-    EXPECT_EQ(parsed_headers.get("accept"), "*/*");
+TEST(HeadersTest, ReadOfHeadersCutShortIsNothing) {
+    EXPECT_FALSE(headers_of("").has_value());
+    EXPECT_FALSE(headers_of("Host: example.com\r\n").has_value());
+    EXPECT_FALSE(headers_of("Host: example.com\r\n\r").has_value());
 }
 
 TEST(HeadersTest, ContinuationLinesAndEdgeCases) {
     // Test header folding / continuation lines (OBS-fold)
-    std::istringstream folding_stream(
+    const auto folded = headers_of(
         "Subject: This is a long\r\n"
         " continuation line header\r\n"
         "\r\n");
 
-    Headers folded_headers;
-    folding_stream >> folded_headers;
-    EXPECT_FALSE(folding_stream.fail());
-    EXPECT_EQ(folded_headers.get("subject"), "This is a long continuation line header");
+    ASSERT_TRUE(folded.has_value());
+    EXPECT_EQ(folded->get("subject"), "This is a long continuation line header");
 
-    // Malformed header exception: Missing colon
-    std::istringstream missing_colon_stream("MalformedHeaderWithoutColon\r\n\r\n");
-    Headers missing_colon;
-    EXPECT_THROW(missing_colon_stream >> missing_colon, std::runtime_error);
+    // Missing colon
+    EXPECT_TRUE(refused("MalformedHeaderWithoutColon\r\n\r\n"));
 
-    // Malformed header exception: Continuation line without preceding header
-    std::istringstream orphan_stream(" Leading continuation line\r\n\r\n");
-    Headers orphan;
-    EXPECT_THROW(orphan_stream >> orphan, std::runtime_error);
+    // Continuation line without preceding header
+    EXPECT_TRUE(refused(" Leading continuation line\r\n\r\n"));
+}
+
+// A CR ends a line only with the LF after it. One alone could split the line
+// in two where it is written out again (RFC 9112 §2.2).
+TEST(HeadersTest, CarriageReturnWithinALineIsRefused) {
+    EXPECT_TRUE(refused("Host: local\rhost\r\n\r\n"));
+    EXPECT_TRUE(refused("Host: localhost\r\r\n\r\n"));
+    EXPECT_TRUE(refused("Host: localhost\r\n\r\r\n"));
 }
 
 TEST(HeadersTest, HelperUtilities) {
@@ -143,23 +189,17 @@ TEST(HeadersTest, HelperUtilities) {
 TEST(HeadersTest, ContinuationAddsNoSpaces) {
     // A continuation line of only spaces adds nothing, and one onto an empty
     // value adds its text alone, so the value reads back as written.
-    std::istringstream stream(
+    const auto headers = headers_of(
         "Blank: value\r\n"
         "   \r\n"
         "Empty:\r\n"
         " more\r\n"
         "\r\n");
-    Headers headers;
-    stream >> headers;
 
-    EXPECT_FALSE(stream.fail());
-    EXPECT_EQ(headers.get("blank"), "value");
-    EXPECT_EQ(headers.get("empty"), "more");
-
-    std::istringstream written(headers.to_string());
-    Headers reread;
-    written >> reread;
-    EXPECT_EQ(reread, headers);
+    ASSERT_TRUE(headers.has_value());
+    EXPECT_EQ(headers->get("blank"), "value");
+    EXPECT_EQ(headers->get("empty"), "more");
+    EXPECT_EQ(headers_of(headers->to_string()), headers);
 }
 
 // NOLINTEND(bugprone-unchecked-optional-access)
@@ -222,6 +262,40 @@ TEST(HeadersTest, ContinuationOfAMissingHeaderIsRefused) {
 
     EXPECT_THROW((void)Headers::add_header_line(" more", "Host", headers),
                  std::invalid_argument);
+}
+
+TEST(HeadersTest, BodyLengthIsTheContentLength) {
+    constexpr std::size_t most_bytes = 5;
+    Headers headers;
+
+    EXPECT_EQ(headers.body_length(most_bytes), 0U);
+
+    headers.set("Content-Length", "5");
+    EXPECT_EQ(headers.body_length(most_bytes), 5U);
+    EXPECT_THROW((void)headers.body_length(most_bytes - 1), LimitExceeded);
+
+    // Too large to hold, so larger than any limit.
+    headers.set("Content-Length", "99999999999999999999999");
+    EXPECT_THROW((void)headers.body_length(most_bytes), LimitExceeded);
+}
+
+// A length is digits alone (RFC 9110 §8.6), as anything else leaves where
+// the body ends in doubt.
+TEST(HeadersTest, BodyLengthNotDigitsIsRefused) {
+    for (const auto* const length : {"", "five", "-5", "+5", "5 5", "5, 5", "0x5"}) {
+        EXPECT_TRUE(length_refused(length)) << length;
+    }
+}
+
+// Where a body sent in chunks ends is not known, whatever length is given.
+TEST(HeadersTest, BodyLengthWithATransferEncodingIsRefused) {
+    Headers headers;
+
+    headers.set("Transfer-Encoding", "chunked");
+    headers.set("Content-Length", "5");
+
+    EXPECT_THROW((void)headers.body_length(Headers::default_body_bytes),
+                 Headers::TransferEncoded);
 }
 
 // The last field holds the rest of the text, spaces and all.

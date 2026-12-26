@@ -7,7 +7,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -19,6 +18,7 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
+#include "http/tests/Fixtures.hpp"
 #include "identity/KnownKeys.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
@@ -37,6 +37,7 @@
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
+using fixtures::message_of;
 using http::Request;
 using http::Response;
 using identity::KnownKeys;
@@ -97,11 +98,7 @@ std::optional<Request> read_request(ISocket& socket) {
         return std::nullopt;
     }
 
-    std::istringstream sent(text + "\r\n" + Converter::text_of(socket.read_exact(length)));
-    Request request;
-
-    sent >> request;
-    return request;
+    return message_of<Request>(text + "\r\n" + Converter::text_of(socket.read_exact(length)));
 }
 
 // An answer of status with the body, and its length.

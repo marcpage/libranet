@@ -7,7 +7,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -18,6 +17,7 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
+#include "http/tests/Fixtures.hpp"
 #include "identity/KnownKeys.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
@@ -34,6 +34,7 @@
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
+using fixtures::message_of;
 using http::Request;
 using http::Response;
 using identity::KnownKeys;
@@ -113,15 +114,6 @@ std::optional<std::string> read_request(ISocket& socket) {
     }
 
     return text + "\r\n" + Converter::text_of(socket.read_exact(length));
-}
-
-// The request text holds, as sent.
-Request parsed(const std::string& text) {
-    std::istringstream stream(text);
-    Request request;
-
-    stream >> request;
-    return request;
 }
 
 // The request's method and target.
@@ -331,7 +323,7 @@ void StandInNode::_serve(ISocket& connection) {
         connection.set_receive_timeout(patience);
 
         while (const auto text = read_request(connection)) {
-            auto request = parsed(*text);
+            auto request = message_of<Request>(*text);
             const auto reply = _answer(request);
 
             {

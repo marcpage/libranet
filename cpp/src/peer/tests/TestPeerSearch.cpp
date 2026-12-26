@@ -9,7 +9,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -21,6 +20,7 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
+#include "http/tests/Fixtures.hpp"
 #include "identity/KnownKeys.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
@@ -41,6 +41,7 @@
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
+using fixtures::message_of;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
@@ -202,10 +203,8 @@ void StandInPeer::_serve(const Answering& answering, Requests& asked) {
         connection->set_receive_timeout(patience);
 
         while (const auto text = read_request(*connection)) {
-            std::istringstream stream(*text);
-            Request request;
+            const auto request = message_of<Request>(*text);
 
-            stream >> request;
             asked.add(id(), request);
             connection->send_all(answering(request, signer));
         }

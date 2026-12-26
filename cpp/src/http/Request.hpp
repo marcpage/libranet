@@ -1,7 +1,8 @@
 #pragma once
 
 #include <cstddef>
-#include <iostream>
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -9,11 +10,41 @@
 #include <utility>
 
 #include "Headers.hpp"
+#include "io/MeteredReader.hpp"
 
 namespace http {
 
 class Request {
 public:
+    using Limits = Headers::Limits;
+
+    // A request read() turned down.
+    class Refused : public std::invalid_argument {
+    public:
+        enum class Reason : std::uint8_t {
+            LineTooLong,
+            HeadersTooLong,
+            BodyTooLarge,
+            TransferEncoded,
+            Unreadable, // Not HTTP
+        };
+
+        Refused(Reason reason, const std::string& message, Request request);
+
+        [[nodiscard]] Reason reason() const noexcept;
+        // As far as it was read: with no method, unless its line was.
+        [[nodiscard]] const Request& request() const noexcept;
+
+    private:
+        Reason m_reason;
+        std::shared_ptr<const Request> m_request; // Shared, as copying it could throw
+    };
+
+    // The next request sent, or nothing if the input ends before the whole of
+    // it. Throws Refused.
+    [[nodiscard]] static std::optional<Request> read(io::MeteredReader& reader,
+                                                     const Limits& limits);
+
     [[nodiscard]] std::string_view method() const noexcept;
     [[nodiscard]] std::string_view uri() const noexcept;
     // What uri() names, without its query, as sent: not percent-decoded.
@@ -33,8 +64,6 @@ public:
     bool parse_request_line(std::string_view line);
     [[nodiscard]] std::string to_string() const;
 
-    friend std::istream& operator>>(std::istream& in_stream, Request& request);
-
     Request() = default;
 
 private:
@@ -43,7 +72,22 @@ private:
     std::string m_version = "HTTP/1.1";
     Headers m_headers;
     std::string m_body;
+
+    [[nodiscard]] bool _read_line(io::MeteredReader& reader);
 };
+
+inline Request::Refused::Refused(Reason reason, const std::string& message, Request request)
+    : std::invalid_argument(message)
+    , m_reason(reason)
+    , m_request(std::make_shared<const Request>(std::move(request))) {}
+
+inline Request::Refused::Reason Request::Refused::reason() const noexcept {
+    return m_reason;
+}
+
+inline const Request& Request::Refused::request() const noexcept {
+    return *m_request;
+}
 
 inline std::string_view Request::method() const noexcept {
     return m_method;
@@ -137,40 +181,60 @@ inline std::string Request::to_string() const {
     return result;
 }
 
-inline std::istream& operator>>(std::istream& in_stream, Request& request) {
-    std::string raw_line;
+inline std::optional<Request> Request::read(io::MeteredReader& reader, const Limits& limits) {
+    Request request;
+    // Why the request is refused if what is read next is past its limit.
+    auto past_limit = Refused::Reason::LineTooLong;
 
-    if (!std::getline(in_stream, raw_line)
-        || !request.parse_request_line(raw_line)) {
-        in_stream.setstate(std::ios_base::failbit);
-        return in_stream;
-    }
+    reader.reset(limits.head_bytes);
 
-    if (!(in_stream >> request.m_headers)) {
-        return in_stream;
-    }
-
-    const auto content_length = request.m_headers.get("Content-Length");
-
-    if (content_length.has_value()) {
-        std::size_t body_length = 0;
-
-        try {
-            body_length = std::stoull(std::string(content_length.value()));
-        } catch (const std::invalid_argument&) {
-            in_stream.setstate(std::ios_base::failbit);
-            return in_stream;
-        } catch (const std::out_of_range&) {
-            in_stream.setstate(std::ios_base::failbit);
-            return in_stream;
+    try {
+        if (!request._read_line(reader)) {
+            return std::nullopt;
         }
 
-        Headers::read_body(in_stream, body_length, request.m_body);
-    } else {
-        request.m_body.clear();
+        past_limit = Refused::Reason::HeadersTooLong;
+        auto headers = Headers::read(reader);
+
+        if (!headers) {
+            return std::nullopt;
+        }
+
+        request.m_headers = std::move(*headers);
+        past_limit = Refused::Reason::BodyTooLarge;
+        auto body = Headers::read_body(reader, request.m_headers.body_length(limits.body_bytes));
+
+        if (!body) {
+            return std::nullopt;
+        }
+
+        request.m_body = std::move(*body);
+    } catch (const io::LimitExceeded& error) {
+        throw Refused(past_limit, error.what(), request);
+    } catch (const Headers::TransferEncoded& error) {
+        throw Refused(Refused::Reason::TransferEncoded, error.what(), request);
+    } catch (const std::invalid_argument& error) {
+        throw Refused(Refused::Reason::Unreadable, error.what(), request);
     }
 
-    return in_stream;
+    return request;
+}
+
+// Reads the request's line into it. Returns false if the input ends first.
+inline bool Request::_read_line(io::MeteredReader& reader) {
+    const auto line = Headers::read_line(reader);
+
+    if (!line) {
+        return false;
+    }
+
+    if (!parse_request_line(*line)) {
+        // Without the line, as it may hold a bundle's key, which is not to be
+        // logged.
+        throw std::invalid_argument("Not an HTTP request line");
+    }
+
+    return true;
 }
 
 } // namespace http

@@ -5,7 +5,6 @@
 #include <functional>
 #include <memory>
 #include <optional>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -16,6 +15,7 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
+#include "http/tests/Fixtures.hpp"
 #include "identity/KnownKeys.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
@@ -29,6 +29,7 @@
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
+using fixtures::message_of;
 using http::Request;
 using http::Response;
 using identity::KnownKeys;
@@ -255,11 +256,7 @@ protected:
     // Whether the request echoed as answer's body was signed by this node,
     // with its key.
     [[nodiscard]] bool echoes_this_nodes(const Response& answer) const {
-        std::istringstream text{std::string(answer.body())};
-        Request echoed;
-
-        text >> echoed;
-
+        const auto echoed = message_of<Request>(std::string(answer.body()));
         const auto signer = verifier_of(m_store).verify(echoed);
 
         return signer && signer->verified

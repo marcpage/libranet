@@ -2,7 +2,6 @@
 #include <chrono>
 #include <cstdint>
 #include <optional>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -13,10 +12,12 @@
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
 #include "http/StructuredField.hpp"
+#include "http/tests/Fixtures.hpp"
 #include "identity/SignatureBase.hpp"
 
 using crypto::Base64;
 using crypto::ISignKey;
+using fixtures::message_of;
 using http::Request;
 using http::Response;
 using http::StructuredField;
@@ -91,19 +92,11 @@ SignatureBase::Parameters python_parameters() {
 }
 
 Request request_of(std::string_view text) {
-    std::istringstream stream{std::string(text)};
-    Request request;
-
-    stream >> request;
-    return request;
+    return message_of<Request>(std::string(text));
 }
 
 Response response_of(std::string_view text) {
-    std::istringstream stream{std::string(text)};
-    Response response;
-
-    stream >> response;
-    return response;
+    return message_of<Response>(std::string(text));
 }
 
 // The covered components and parameters that a Signature-Input value gives
