@@ -26,7 +26,6 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Received.hpp"
-#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
 using http::Headers;
@@ -42,6 +41,7 @@ using std::invalid_argument;
 using std::map;
 using std::nullopt;
 using std::optional;
+using std::out_of_range;
 using std::scoped_lock;
 using std::set;
 using std::size_t;
@@ -57,7 +57,6 @@ using storage::Identifier;
 using storage::Received;
 using storage::store_received;
 using types::Converter;
-using types::decimal_digits;
 
 namespace {
 
@@ -122,25 +121,22 @@ Fetch::Settings checked(const Fetch::Settings& settings) {
 // for none, or for the HTTP date RFC 9110 §10.2.3 also allows, as the
 // Python node reads it.
 optional<Milliseconds> retry_after_of(const Response& answer) {
-    constexpr uint64_t decimal_base = 10;
     const auto header = answer.headers().get("Retry-After");
     const auto text = header ? Headers::trim_whitespace(*header) : string_view();
 
-    if (text.empty() || string_view::npos != text.find_first_not_of(decimal_digits)) {
-        return nullopt;
-    }
+    try {
+        const auto seconds = Converter::parse_decimal<uint64_t>(text);
 
-    uint64_t seconds = 0;
-
-    for (const char digit : text) {
-        seconds = (seconds * decimal_base) + decimal_digits.find(digit);
-
-        if (seconds >= static_cast<uint64_t>(longest_retry_after.count())) {
-            return longest_retry_after;
+        if (seconds < static_cast<uint64_t>(longest_retry_after.count())) {
+            return std::chrono::seconds(seconds);
         }
+    } catch (const invalid_argument&) {
+        return nullopt;
+    } catch (const out_of_range&) {
+        return longest_retry_after;
     }
 
-    return std::chrono::seconds(seconds);
+    return longest_retry_after;
 }
 
 // The answer of session's node to a request for identifier's content.

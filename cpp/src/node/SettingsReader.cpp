@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "SettingsFile.hpp"
-#include "types/Constants.hpp"
+#include "types/Converter.hpp"
 
 using node::SettingsFile;
 using node::SettingsReader;
@@ -26,7 +26,7 @@ using std::string;
 using std::to_string;
 using std::uintmax_t;
 using std::vector;
-using types::decimal_digits;
+using types::Converter;
 
 namespace node {
 
@@ -113,14 +113,12 @@ optional<uintmax_t> SettingsReader::whole_given(const string& name, uintmax_t le
                                 + " to " + to_string(most) + ", not '" + value + "'");
     };
 
-    if (value.empty() || string::npos != value.find_first_not_of(decimal_digits)) {
-        throw refused();
-    }
-
     uintmax_t number = 0;
 
     try {
-        number = std::stoull(value);
+        number = Converter::parse_decimal<uintmax_t>(value);
+    } catch (const invalid_argument&) {
+        throw refused();
     } catch (const out_of_range&) {
         throw refused();
     }

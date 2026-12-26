@@ -186,24 +186,18 @@ inline bool ByteRange::_is_digits(std::string_view text) {
     return std::string_view::npos == text.find_first_not_of(types::decimal_digits);
 }
 
-// The number digits give, or the largest there is for one larger, which is
-// past the end of any file alike.
+// The number digits give, 0 for none, or the largest there is for one larger,
+// which is past the end of any file alike.
 inline std::uint64_t ByteRange::_number_of(std::string_view digits) {
-    constexpr auto largest = std::numeric_limits<std::uint64_t>::max();
-    constexpr std::uint64_t base = types::decimal_digits.size();
-    std::uint64_t number = 0;
-
-    for (const char digit : digits) {
-        const std::uint64_t value = types::decimal_digits.find(digit);
-
-        if (number > (largest - value) / base) {
-            return largest;
-        }
-
-        number = (number * base) + value;
+    if (digits.empty()) {
+        return 0;
     }
 
-    return number;
+    try {
+        return types::Converter::parse_decimal<std::uint64_t>(digits);
+    } catch (const std::out_of_range&) {
+        return std::numeric_limits<std::uint64_t>::max();
+    }
 }
 
 } // namespace http

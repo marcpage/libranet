@@ -490,6 +490,20 @@ TEST_F(FetchTest, PeerIsLeftUntilItsRetryAfterHasPassed) {
     EXPECT_EQ(third_peer.asked(), 3U);
 }
 
+// A Retry-After too large to count still holds a peer off, and one that is
+// not a number of seconds alone does not.
+TEST_F(FetchTest, RetryAfterIsDigitsAloneHoweverMany) {
+    const StillClock clock;
+    const StandInNode first_peer(looking(MessageSigner(first()), "99999999999999999999999"));
+    const StandInNode second_peer(looking(MessageSigner(second()), "60s"));
+    Connected connected({session_with(first_peer, first()), session_with(second_peer, second())});
+    auto fetch = fetch_from(connected, quick(), clock.function());
+
+    EXPECT_EQ(fetch.fetch(content_id()), Outcome::NotFound);
+    EXPECT_EQ(first_peer.asked(), 1U);
+    EXPECT_EQ(second_peer.asked(), 3U);
+}
+
 TEST_F(FetchTest, SearchThatFoundNothingIsHeldOff) {
     StillClock clock;
     const StandInNode peer(lacking(MessageSigner(first())));

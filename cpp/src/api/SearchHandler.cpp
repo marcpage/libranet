@@ -1,14 +1,11 @@
 #include "SearchHandler.hpp"
 
-#include <charconv>
 #include <cstddef>
-#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
-#include <system_error>
 #include <utility>
 
 #include "http/Problem.hpp"
@@ -23,6 +20,7 @@
 #include "storage/SearchAnswered.hpp"
 #include "storage/SearchAnswers.hpp"
 #include "types/Constants.hpp"
+#include "types/Converter.hpp"
 #include "web/ConnectionInfo.hpp"
 
 using http::Problem;
@@ -30,19 +28,18 @@ using http::Request;
 using http::Response;
 using msg::Channel;
 using protocol::SearchResults;
-using std::errc;
-using std::from_chars;
 using std::invalid_argument;
 using std::nullopt;
 using std::numeric_limits;
 using std::optional;
-using std::ptrdiff_t;
+using std::out_of_range;
 using std::shared_ptr;
 using std::size_t;
 using std::string_view;
 using storage::HashPrefix;
 using storage::SearchAnswered;
 using storage::SearchAnswers;
+using types::Converter;
 using types::search_path_prefix;
 using types::search_relays_header;
 using web::ConnectionInfo;
@@ -99,20 +96,13 @@ size_t relays_of(const Request& request) {
         return 0;
     }
 
-    const auto* const first = said->data();
-    const auto* const last = std::next(first, static_cast<ptrdiff_t>(said->size()));
-    size_t relays = 0;
-    const auto [stop, error] = from_chars(first, last, relays);
-
-    if (stop != last) {
+    try {
+        return Converter::parse_decimal<size_t>(*said);
+    } catch (const invalid_argument&) {
         return 0;
-    }
-
-    if (errc::result_out_of_range == error) {
+    } catch (const out_of_range&) {
         return numeric_limits<size_t>::max();
     }
-
-    return errc() == error ? relays : 0;
 }
 
 // What the body of request, on connection, names, read as a search's answer
