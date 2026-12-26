@@ -751,34 +751,34 @@ before its own, only for the earlier issues it shares a file with, which
 
 | Round | Issue | Change | Where | Waits for |
 | --- | --- | --- | --- | --- |
-| 1 | #1094 | The key file is only ever its owner's | `identity::NodeIdentity` | — |
-| 1 | #1099 | Identifier text read strictly | `storage::Identifier`, `protocol::NodeList`, `protocol::SeekList`, `node::Node`, `identity::MessageVerifier` | — |
+| 1 | #1094 ✅ | The key file is only ever its owner's | `identity::NodeIdentity` | — |
+| 1 | #1099 ✅ | Identifier text read strictly | `storage::Identifier`, `protocol::NodeList`, `protocol::SeekList`, `node::Node`, `identity::MessageVerifier` | — |
 | 1 | #1102 ✅ | `MessageSigner` signs the answer to `HEAD` | `identity::MessageSigner`, `api::Service`, `api::SignatureGuard`, `config::Service` | — |
 | 1 | #1105 | `Request::read()` | `http::Request`, `http::Response`, their fuzzers, `web::Server` | — |
 | 1 | #1106 ✅ | Media types and token characters in `http` | `bundle::Bundle`, `http::MediaTypes`, `http::StructuredField`, `identity::SignatureBase`, `peer::PeerConnection` | — |
 | 1 | #1107 ✅ | Hex and UTF-8 in `Converter` | `types::Converter`, `types::Json`, `bundle::PartPath`, `http::Url` | — |
 | 1 | #1110 ✅ | A class for background jobs | `peer::Connections`, `peer::Seeker`, `eviction::Evictor` | — |
-| 1 | #1114 | Helpers shared across `peer` | 9 files in `peer` | — |
+| 1 | #1114 ✅ | Helpers shared across `peer` | 9 files in `peer` | — |
 | 1 | #1115 ✅ | What `/data/nodes` and `/data/seek` share | `api::NodesHandler`, `api::SeekHandler` | — |
 | 1 | #1117 ✅ | `Statement::run()` and `optional_time()` | `db::Statement`, `stats::ContentUses`, `stats::NodeAddresses`, `stats::Sought` | — |
-| 1 | #1119 | Address lookup and loops in `net` | `net/AddressPosix.cpp`, `net/SocketPosix.cpp` | — |
+| 1 | #1119 ✅ | Address lookup and loops in `net` | `net/AddressPosix.cpp`, `net/SocketPosix.cpp` | — |
 | 1 | #1120 ✅ | One DER reader | `crypto::ISignKey`, `crypto::RsaDer`, a fuzzer | — |
 | 1 | #1125 ✅ | Style documents brought up to date | `cpp/docs/Coding Style.md`, `cpp/docs/Coding Style in Libranet.md` | — |
 | 1 | #1126 ✅ | Test helpers shared | Tests in `peer`, `api`, and others | — |
 | 2 | #1101 | Status, type, and body in one call | `http::Response`, `http::Problem`, 8 handlers in `api`, 3 files in `config`, `web::BundlePaths`, `protocol::SearchResults` | #1102 ✅, #1105, #1115 ✅ |
 | 2 | #1103 | Header-option, case, and path tests shared | `types::Converter`, `http::Headers`, `http::BasicCredentials`, `web::Server`, `config::Guard`, `config::NotOffered`, `api::Service`, `peer::PeerConnection` | #1102 ✅, #1105, #1106 ✅, #1107 ✅ |
-| 2 | #1111 | A map whose entries expire | `peer::DialPlan`, `peer::Fetch`, `peer::PeerSearch`, `eviction::Evictor`, `storage::SearchAnswers` | #1110 ✅, #1114 |
+| 2 | #1111 | A map whose entries expire | `peer::DialPlan`, `peer::Fetch`, `peer::PeerSearch`, `eviction::Evictor`, `storage::SearchAnswers` | #1110 ✅, #1114 ✅ |
 | 2 | #1118 | `ISocket` without `read_line()` and `read_exact()` | `net::ISocket`, tests in `net`, `peer`, `web`, and `io` | #1126's first ✅ |
-| 2 | #1121 | Settings read through one class, `Node.cpp` split | `node::Node`, new files in `node` | #1099 |
-| 3 | #1097 | `Json::find()`, and a parse that gives nothing | `types::Json`, 4 files in `protocol`, `bundle::Bundle`, `node::Node` | #1099, #1101, #1106 ✅, #1107 ✅, #1121 |
-| 3 | #1100 | Requests built by `http::Request` | `http::Request`, 9 files in `peer` | #1103, #1105, #1106 ✅, #1111, #1114 |
+| 2 | #1121 | Settings read through one class, `Node.cpp` split | `node::Node`, new files in `node` | #1099 ✅ |
+| 3 | #1097 | `Json::find()`, and a parse that gives nothing | `types::Json`, 4 files in `protocol`, `bundle::Bundle`, `node::Node` | #1099 ✅, #1101, #1106 ✅, #1107 ✅, #1121 |
+| 3 | #1100 | Requests built by `http::Request` | `http::Request`, 9 files in `peer` | #1103, #1105, #1106 ✅, #1111, #1114 ✅ |
 | 3 | #1112 | A web server on its own thread | A new class in `web`, `api::Service`, `config::Service` | #1101, #1102 ✅, #1103 |
 | 4 | #1095's first | Decimals read strictly, in `Converter` | `types::Converter`, `http::Request`, `http::Response`, `http::Url`, `net::Address` | #1100, #1101, #1103, #1105, #1107 ✅ |
-| 4 | #1098 | `protocol::Body` reads and writes compressed JSON | `protocol::Body`, `NodeList`, `SearchResults`, `SeekList` | #1097, #1099, #1101 |
-| 4 | #1108 | `AsyncChannel` logs its own errors | `msg::AsyncChannel`, its 8 listeners | #1100, #1102 ✅, #1103, #1110 ✅, #1111, #1112, #1114 |
-| 4 | #1113 | Received content stored through one function | `storage`, `peer::Fetch`, `peer::FirstContact`, `api::DataHandler` | #1100, #1101, #1111, #1114 |
-| 5 | #1095's rest | Its other callers | `web::Server`, `node::Node`, `peer::Fetch`, `api::SearchHandler`, `protocol::DialRequest`, `http::ByteRange`, `net/SocketPosix.cpp`, `crypto::Argon2idOpenSsl`, `types::Json` | #1095's first, #1097, #1099, #1100, #1103, #1105, #1107 ✅, #1111, #1113, #1114, #1119, #1121 |
-| 5 | #1096 | `Identifier` and `HashPrefix` compared | `storage::Identifier`, `storage::HashPrefix`, 8 files in `peer`, `api::NodesHandler`, `eviction::Evictor`, `stats::Recorder`, `storage::SearchAnswers`, `storage::MemorySource`, `identity::KnownKeys`, `protocol` | #1097, #1098, #1099, #1100, #1101, #1108, #1110 ✅, #1111, #1113, #1114, #1115 ✅ |
+| 4 | #1098 | `protocol::Body` reads and writes compressed JSON | `protocol::Body`, `NodeList`, `SearchResults`, `SeekList` | #1097, #1099 ✅, #1101 |
+| 4 | #1108 | `AsyncChannel` logs its own errors | `msg::AsyncChannel`, its 8 listeners | #1100, #1102 ✅, #1103, #1110 ✅, #1111, #1112, #1114 ✅ |
+| 4 | #1113 | Received content stored through one function | `storage`, `peer::Fetch`, `peer::FirstContact`, `api::DataHandler` | #1100, #1101, #1111, #1114 ✅ |
+| 5 | #1095's rest | Its other callers | `web::Server`, `node::Node`, `peer::Fetch`, `api::SearchHandler`, `protocol::DialRequest`, `http::ByteRange`, `net/SocketPosix.cpp`, `crypto::Argon2idOpenSsl`, `types::Json` | #1095's first, #1097, #1099 ✅, #1100, #1103, #1105, #1107 ✅, #1111, #1113, #1114 ✅, #1119 ✅, #1121 |
+| 5 | #1096 | `Identifier` and `HashPrefix` compared | `storage::Identifier`, `storage::HashPrefix`, 8 files in `peer`, `api::NodesHandler`, `eviction::Evictor`, `stats::Recorder`, `storage::SearchAnswers`, `storage::MemorySource`, `identity::KnownKeys`, `protocol` | #1097, #1098, #1099 ✅, #1100, #1101, #1108, #1110 ✅, #1111, #1113, #1114 ✅, #1115 ✅ |
 | 6 | #1109 | Messages dispatched by type | `msg`, its 8 listeners, and the files that post, 23 in all | Rounds 1–5 |
 | 7 | #1116 | Settings checked by shared checks | `types`, 19 files in `api`, `eviction`, `peer`, `stats`, and `web` | Rounds 1–6 |
 | 8 | #1104 | HTTP methods and headers named | 32 files in `api`, `app`, `config`, `http`, `peer`, `protocol`, `types`, and `web` | Rounds 1–7 |
