@@ -170,10 +170,8 @@ void register_guarded(Server& server, api::SignatureGuard& guard, string_view pa
 
 // Whether request names /config/api, or what is beneath it.
 bool names_config_api(const Request& request) {
-    const auto path = Url::decode(request.path(), Url::EncodeContext::UriComponent);
-    const string api(config_api_path);
-
-    return path == api || 0 == path.rfind(api + '/', 0);
+    return Url::is_at_or_beneath(
+        Url::decode(request.path(), Url::EncodeContext::UriComponent), config_api_path);
 }
 
 // The host request's Host header names, in lower case, without its port or an

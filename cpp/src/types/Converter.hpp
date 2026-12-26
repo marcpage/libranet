@@ -19,6 +19,8 @@ class Converter {
 public:
     using Bytes = std::vector<std::byte>;
     [[nodiscard]] static std::string lower_case(std::string_view text);
+    [[nodiscard]] static bool equal_ignoring_case(std::string_view left,
+                                                  std::string_view right) noexcept;
     [[nodiscard]] static Bytes bytes_of(std::string_view text);
     [[nodiscard]] static std::string text_of(const Bytes& bytes);
     // In lower case, two digits a byte.
@@ -90,6 +92,14 @@ inline std::string Converter::lower_case(std::string_view text) {
         return static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
     });
     return lower;
+}
+
+inline bool Converter::equal_ignoring_case(std::string_view left,
+                                           std::string_view right) noexcept {
+    return std::equal(left.begin(), left.end(), right.begin(), right.end(),
+                      [](unsigned char left_char, unsigned char right_char) {
+        return std::tolower(left_char) == std::tolower(right_char);
+    });
 }
 
 inline Converter::Bytes Converter::bytes_of(std::string_view text) {

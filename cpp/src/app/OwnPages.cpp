@@ -7,11 +7,13 @@
 
 #include "Registry.hpp"
 #include "http/Request.hpp"
+#include "http/Url.hpp"
 #include "types/Converter.hpp"
 #include "web/RefererPage.hpp"
 
 using app::OwnPages;
 using http::Request;
+using http::Url;
 using std::invalid_argument;
 using std::nullopt;
 using std::optional;
@@ -24,10 +26,8 @@ namespace {
 
 // Whether path, percent-decoded, is /chaos, or beneath it, whatever its case.
 bool is_chaos_page(string_view path) {
-    const auto lower_path = Converter::lower_case(path);
-    const auto chaos_path = "/" + string(OwnPages::chaos_name);
-
-    return lower_path == chaos_path || 0 == lower_path.rfind(chaos_path + '/', 0);
+    return Url::is_at_or_beneath(Converter::lower_case(path),
+                                 "/" + string(OwnPages::chaos_name));
 }
 
 // The refusal of a request that error says is from no application's page.

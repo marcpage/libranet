@@ -75,25 +75,17 @@ constexpr array cross_origin_grants{
     "Access-Control-Allow-Private-Network",
 };
 
-// Whether path, percent-decoded, without a query, is /config/api, or beneath
-// it.
-bool is_beneath_api(const string& path) {
-    const string api(config_api_path);
-
-    return path == api || 0 == path.rfind(api + '/', 0);
-}
-
 // Whether request names /config/api, or what is beneath it.
 bool names_config_api(const Request& request) {
-    return is_beneath_api(Url::decode(request.path(), Url::EncodeContext::UriComponent));
+    return Url::is_at_or_beneath(
+        Url::decode(request.path(), Url::EncodeContext::UriComponent), config_api_path);
 }
 
 // Whether path, percent-decoded, is a page of /config: /config, or a path
 // beneath it outside /config/api (HTTP API §2.5).
-bool is_config_page(const string& path) {
-    const string config(config_path);
-
-    return (path == config || 0 == path.rfind(config + '/', 0)) && !is_beneath_api(path);
+bool is_config_page(string_view path) {
+    return Url::is_at_or_beneath(path, config_path)
+           && !Url::is_at_or_beneath(path, config_api_path);
 }
 
 // Whether request's header name says value, whatever its case and the
