@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <chrono>
+#include <cstddef>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -22,8 +23,8 @@
 #include "net/ISocket.hpp"
 #include "peer/PeerConnection.hpp"
 #include "peer/PeerSession.hpp"
-#include "storage/HashPrefix.hpp"
 #include "peer/tests/Fixtures.hpp"
+#include "storage/HashPrefix.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/tests/Fixtures.hpp"
@@ -183,11 +184,6 @@ Identifier id_of(std::string digits) {
 
     digits.resize(hash_digits, '0');
     return {"sha256", std::move(digits)};
-}
-
-// A verifier of the keys store holds.
-MessageVerifier verifier_of(const IDataSource::Ptr& store) {
-    return {std::make_shared<KnownKeys>(store), {}};
 }
 
 // Each test has this node, the peer it has a session with, and another
