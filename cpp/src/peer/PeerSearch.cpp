@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -34,7 +33,6 @@ using protocol::SearchResults;
 using std::back_inserter;
 using std::copy_if;
 using std::invalid_argument;
-using std::map;
 using std::min;
 using std::nullopt;
 using std::optional;
@@ -52,11 +50,8 @@ using types::search_relays_header;
 
 namespace {
 
-using Clock = PeerSearch::Clock;
 using Milliseconds = PeerSearch::Milliseconds;
 using Sessions = PeerSearch::Sessions;
-// Until when each prefix is held off, by prefix.
-using Held = map<string, Clock::time_point>;
 
 // The fewest passes a search makes, as the Python node allows: each after
 // the first asks every peer again, which may have found more meanwhile.
@@ -78,18 +73,6 @@ PeerSearch::Settings checked(const PeerSearch::Settings& settings) {
     }
 
     return settings;
-}
-
-// Lets go of the prefixes whose hold is over by now, so that held holds
-// only those held lately.
-void let_go(Held& held, Clock::time_point now) {
-    for (auto entry = held.begin(); entry != held.end();) {
-        if (entry->second <= now) {
-            entry = held.erase(entry);
-        } else {
-            ++entry;
-        }
-    }
 }
 
 // The sessions of sessions to ask for prefix, as PeerSession::ranked() ranks
@@ -202,9 +185,7 @@ bool PeerSearch::start(const HashPrefix& prefix, const optional<Asker>& asker) {
     const scoped_lock lock(m_mutex);
     const auto now = m_clock();
 
-    let_go(m_held, now);
-
-    if (0 != m_searches.count(key) || 0 != m_held.count(key)) {
+    if (0 != m_searches.count(key) || m_held.is_held(key, now)) {
         lDebug << "Not searching the peers for" << key << "again so soon";
         return false;
     }
@@ -266,7 +247,7 @@ void PeerSearch::_made(const Pass& pass) {
     }
 
     m_searches.erase(key);
-    m_held.insert_or_assign(key, m_clock() + m_settings.hold);
+    m_held.hold(key, m_clock(), m_settings.hold);
     lDebug << "Searched the peers for" << key;
 }
 

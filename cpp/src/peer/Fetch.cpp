@@ -64,8 +64,6 @@ namespace {
 using Clock = Fetch::Clock;
 using Milliseconds = Fetch::Milliseconds;
 using Session = Fetch::Session;
-// Until when each is held off, by identifier or node id.
-using Until = map<string, Clock::time_point>;
 
 // The longest a peer's Retry-After holds it off: a search is over well
 // within it, and a longer one could overflow a time.
@@ -117,18 +115,6 @@ Fetch::Settings checked(const Fetch::Settings& settings) {
     }
 
     return settings;
-}
-
-// Lets go of those whose hold is over by now, so that until holds only
-// those held lately.
-void let_go(Until& until, Clock::time_point now) {
-    for (auto entry = until.begin(); entry != until.end();) {
-        if (entry->second <= now) {
-            entry = until.erase(entry);
-        } else {
-            ++entry;
-        }
-    }
 }
 
 // How long answer's Retry-After asks it be left, when it gives a number of
@@ -242,8 +228,8 @@ private:
     Fetch::ClockFunction m_clock;
     size_t m_pass{1}; // Counting from 1
     size_t m_asks{0};
-    set<string> m_passed; // This pass's, asked or passed over, by node id
-    Until m_due;          // When each may be asked again, by node id
+    set<string> m_passed;                 // This pass's, asked or passed over, by node id
+    map<string, Clock::time_point> m_due; // When each may be asked again, by node id
 };
 
 Session Search::next_peer(const vector<Session>& peers, Clock::time_point now) {
@@ -338,9 +324,8 @@ Fetch::Outcome Fetch::fetch(const Identifier& identifier) {
 
 bool Fetch::is_held_off(const Identifier& identifier) const {
     const scoped_lock lock(m_mutex);
-    const auto held = m_held.find(identifier.to_string());
 
-    return held != m_held.end() && m_clock() < held->second;
+    return m_held.is_held(identifier.to_string(), m_clock());
 }
 
 void Fetch::stop() {
@@ -363,9 +348,7 @@ optional<Fetch::Outcome> Fetch::_start(const Identifier& identifier) {
         return Outcome::Stopped;
     }
 
-    let_go(m_held, m_clock());
-
-    if (0 != m_held.count(key)) {
+    if (m_held.is_held(key, m_clock())) {
         lDebug << "Not searching for" << key << "yet: the last search found nothing";
         return Outcome::HeldOff;
     }
@@ -431,7 +414,7 @@ void Fetch::_wait_until(Clock::time_point until) {
 void Fetch::_hold_off(const Identifier& identifier) {
     const scoped_lock lock(m_mutex);
 
-    m_held[identifier.to_string()] = m_clock() + m_settings.failed_search_hold;
+    m_held.hold(identifier.to_string(), m_clock(), m_settings.failed_search_hold);
 }
 
 // Lets a new search for identifier start, as this one has ended.
