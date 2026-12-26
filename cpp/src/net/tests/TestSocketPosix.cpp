@@ -109,6 +109,14 @@ TEST(SocketPosixTest, BindAndConnectSayWhyTheyFailed) {
     EXPECT_EQ(connect_failure, std::errc::connection_refused);
 }
 
+// listen() refuses a socket that is connected already.
+TEST(SocketPosixTest, ListenSaysWhyItFailed) {
+    const auto connection = connect_ephemeral();
+    const auto failure = failure_of([&] { connection.client->listen(1); });
+
+    EXPECT_EQ(failure, std::errc::invalid_argument);
+}
+
 TEST(SocketPosixTest, ListenAcceptConnect) {
     auto bound = bind_ephemeral();
     ISocket::Ptr server = std::move(bound.first);

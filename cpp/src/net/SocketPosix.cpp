@@ -66,9 +66,11 @@ size_t countable(size_t size) {
     return std::min(size, static_cast<size_t>(numeric_limits<ssize_t>::max()));
 }
 
-void assert_socket(bool condition, const char* operation, int error = errno) {
+// Reads errno here, not in a default argument, which may be read before the
+// call that condition makes.
+void assert_socket(bool condition, const char* operation) {
     if (!condition) {
-        throw system_error(error, std::generic_category(), operation);
+        throw system_error(errno, std::generic_category(), operation);
     }
 }
 
