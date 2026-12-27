@@ -41,12 +41,6 @@ public:
 private:
     Span m_span;
     std::uint64_t m_file_size{0};
-
-    [[nodiscard]] static std::optional<std::string_view> _only_element(std::string_view list);
-    [[nodiscard]] static std::optional<Span> _span_of(std::string_view range,
-                                                      std::uint64_t file_size);
-    [[nodiscard]] static bool _is_digits(std::string_view text);
-    [[nodiscard]] static std::uint64_t _number_of(std::string_view digits);
 };
 
 } // namespace http

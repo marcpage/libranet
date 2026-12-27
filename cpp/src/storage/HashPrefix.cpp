@@ -25,6 +25,46 @@ using types::Converter;
 using types::hex_digits;
 using types::hex_digits_either_case;
 
+namespace {
+
+constexpr unsigned int top_bit = 0x8U;
+
+// The value of a lower-case hex digit.
+unsigned int value_of(char digit) {
+    return static_cast<unsigned int>(hex_digits.find(digit));
+}
+
+// How many of a digit's four bits are clear, from the top, before the first
+// that is set.
+size_t leading_clear_bits(unsigned int digit) {
+    size_t clear_bits = 0;
+
+    for (unsigned int mask = top_bit;
+         clear_bits < bits_per_hex_digit && 0U == (digit & mask); mask >>= 1U) {
+        ++clear_bits;
+    }
+
+    return clear_bits;
+}
+
+// How many leading bits prefix shares with a hash in lower-case hex: four for
+// each digit before the first that differs, then as many as the two digits
+// there share at the top.
+size_t bits_shared(string_view prefix, string_view hash) {
+    const auto differing = mismatch(prefix.begin(), prefix.end(), hash.begin(), hash.end());
+    const auto digits = static_cast<size_t>(distance(prefix.begin(), differing.first));
+    const auto shared_bits = digits * bits_per_hex_digit;
+
+    if (differing.first == prefix.end() || differing.second == hash.end()) {
+        return shared_bits;
+    }
+
+    return shared_bits
+           + leading_clear_bits(value_of(*differing.first) ^ value_of(*differing.second));
+}
+
+} // namespace
+
 namespace storage {
 
 HashPrefix HashPrefix::parse(string_view text) {
@@ -36,11 +76,11 @@ size_t HashPrefix::bits() const noexcept {
 }
 
 size_t HashPrefix::matching_bits(const Identifier& identifier) const {
-    return _matching_bits(identifier.hash());
+    return bits_shared(m_hex, identifier.hash());
 }
 
 size_t HashPrefix::matching_bits(const HashPrefix& other) const {
-    return _matching_bits(other.m_hex);
+    return bits_shared(m_hex, other.m_hex);
 }
 
 bool HashPrefix::prefers(const Identifier& left, const Identifier& right) const {
@@ -100,40 +140,6 @@ HashPrefix::HashPrefix(string hex)
     }
 
     m_hex = Converter::lower_case(m_hex);
-}
-
-// How many leading bits this shares with a hash in lower-case hex: four for
-// each digit before the first that differs, then as many as the two digits
-// there share at the top.
-size_t HashPrefix::_matching_bits(string_view hash) const {
-    const string_view prefix(m_hex);
-    const auto differing = mismatch(prefix.begin(), prefix.end(), hash.begin(), hash.end());
-    const auto digits = static_cast<size_t>(distance(prefix.begin(), differing.first));
-    const auto shared_bits = digits * bits_per_hex_digit;
-
-    if (differing.first == prefix.end() || differing.second == hash.end()) {
-        return shared_bits;
-    }
-
-    return shared_bits + _leading_clear_bits(_value(*differing.first) ^ _value(*differing.second));
-}
-
-// The value of a lower-case hex digit.
-unsigned int HashPrefix::_value(char digit) {
-    return static_cast<unsigned int>(hex_digits.find(digit));
-}
-
-// How many of a digit's four bits are clear, from the top, before the first
-// that is set.
-size_t HashPrefix::_leading_clear_bits(unsigned int digit) {
-    size_t clear_bits = 0;
-
-    for (unsigned int mask = top_bit;
-         clear_bits < bits_per_hex_digit && 0U == (digit & mask); mask >>= 1U) {
-        ++clear_bits;
-    }
-
-    return clear_bits;
 }
 
 } // namespace storage

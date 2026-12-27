@@ -7,7 +7,6 @@
 #include <iostream>
 #include <map>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -114,57 +113,7 @@ private:
         Array,
         Object>;
 
-    class Parser {
-    public:
-        explicit Parser(std::string_view input) noexcept;
-        Json parse();
-
-    private:
-        // Arrays and objects may hold each other this deep, and no deeper:
-        // each level parsed takes stack, and the input may come from anyone.
-        static constexpr std::size_t max_depth = 128;
-
-        std::string_view m_input;
-        std::size_t m_cursor = 0;
-        std::size_t m_depth = 0;
-
-        void _skip_whitespace() noexcept;
-        [[nodiscard]] char _peek() const noexcept;
-        char _get();
-        bool _consume(char expected) noexcept;
-        bool _skip_digits() noexcept;
-        std::uint32_t _parse_code_point();
-
-        Json _parse_value();
-        Json _parse_null();
-        Json _parse_boolean();
-        Json _parse_number();
-        Json _parse_string_value();
-        std::string _parse_raw_string();
-        Json _parse_array();
-        Json _parse_object();
-    };
-
-    // A character beyond U+FFFF is escaped as two UTF-16 surrogates, a high
-    // one and then a low one, each holding ten bits of what is past
-    // surrogate_pair_base (RFC 8259, section 7).
-    static constexpr std::uint32_t high_surrogate_first = 0xD800;
-    static constexpr std::uint32_t low_surrogate_first = 0xDC00;
-    static constexpr std::uint32_t surrogate_pair_base = 0x10000;
-    static constexpr unsigned int surrogate_bits = 10;
-
     VariantType m_data;
-
-    static bool _is_digit(char character);
-    static void _serialize_array(const Array& elements, std::ostringstream& out_stream,
-                                 int indent, int current_indent);
-    static void _serialize_object(const Object& members, std::ostringstream& out_stream,
-                                  int indent, int current_indent);
-    static void _serialize(const Json& json, std::ostringstream& out_stream,
-                           int indent, int current_indent);
-    static void _escape_string(const std::string& text, std::ostringstream& out_stream);
-    static void _write_real(double value, std::ostringstream& out_stream);
-    static void _append_escape(std::uint32_t code_unit, std::string& text);
 };
 
 Json operator""_json(const char* text, std::size_t length);

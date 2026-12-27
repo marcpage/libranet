@@ -22,6 +22,7 @@ using http::content_encoding_header;
 using http::json_content_type;
 using http::Response;
 using http::ResponseCode;
+using protocol::SearchResults;
 using std::back_inserter;
 using std::invalid_argument;
 using std::next;
@@ -33,45 +34,22 @@ using std::transform;
 using storage::Identifier;
 using types::Json;
 
-namespace protocol {
+namespace {
 
-SearchResults SearchResults::from_body(string_view body,
-                                       size_t decompressed_limit) {
-    return SearchResults(_identifiers(Body::read(body, decompressed_limit, body_kind)));
-}
+using Identifiers = SearchResults::Identifiers;
 
-SearchResults::SearchResults(Identifiers results)
-    : m_results(std::move(results)) {}
-
-const SearchResults::Identifiers& SearchResults::results() const noexcept {
-    return m_results;
-}
-
-Body SearchResults::body() const {
-    return Body::write(body_kind, m_results.size(), [this](size_t count) {
-        return _json_text(count);
-    });
-}
-
-void SearchResults::answer(Response& response) const {
-    auto written = body();
-
-    if (written.compressed) {
-        response.headers().set(content_encoding_header, "deflate");
-    }
-
-    response.answer(ResponseCode::Status::Ok, json_content_type,
-                    std::move(written.text));
-}
+// What Body calls one.
+constexpr string_view body_kind = "search answer";
+constexpr string_view results_member = "results";
 
 // The answer naming the first count of the results, as compact JSON.
-string SearchResults::_json_text(size_t count) const {
-    const auto end = next(m_results.begin(), static_cast<ptrdiff_t>(count));
+string json_text(const Identifiers& results, size_t count) {
+    const auto end = next(results.begin(), static_cast<ptrdiff_t>(count));
     Json::Array entries;
     Json::Object members;
 
     entries.reserve(count);
-    transform(m_results.begin(), end, back_inserter(entries), [](const auto& identifier) {
+    transform(results.begin(), end, back_inserter(entries), [](const auto& identifier) {
         return Json(identifier.to_string());
     });
     members.emplace(results_member, std::move(entries));
@@ -81,7 +59,7 @@ string SearchResults::_json_text(size_t count) const {
 // The identifiers an answer names, in its order, less its entries that name
 // none. Throws std::invalid_argument for a value that is not an object
 // holding a "results" array.
-SearchResults::Identifiers SearchResults::_identifiers(const Json& value) {
+Identifiers identifiers_in(const Json& value) {
     const auto* const results = value.find(results_member);
 
     if (nullptr == results || !results->is_array()) {
@@ -106,6 +84,39 @@ SearchResults::Identifiers SearchResults::_identifiers(const Json& value) {
     }
 
     return identifiers;
+}
+
+} // namespace
+
+namespace protocol {
+
+SearchResults SearchResults::from_body(string_view body,
+                                       size_t decompressed_limit) {
+    return SearchResults(identifiers_in(Body::read(body, decompressed_limit, body_kind)));
+}
+
+SearchResults::SearchResults(Identifiers results)
+    : m_results(std::move(results)) {}
+
+const SearchResults::Identifiers& SearchResults::results() const noexcept {
+    return m_results;
+}
+
+Body SearchResults::body() const {
+    return Body::write(body_kind, m_results.size(), [this](size_t count) {
+        return json_text(m_results, count);
+    });
+}
+
+void SearchResults::answer(Response& response) const {
+    auto written = body();
+
+    if (written.compressed) {
+        response.headers().set(content_encoding_header, "deflate");
+    }
+
+    response.answer(ResponseCode::Status::Ok, json_content_type,
+                    std::move(written.text));
 }
 
 } // namespace protocol

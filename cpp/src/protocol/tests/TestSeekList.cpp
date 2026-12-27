@@ -286,12 +286,6 @@ TEST(SeekListTest, WrittenAsCompactJson) {
     EXPECT_EQ(list.body().text, R"({"data":[)" + quoted(hello_hash) + R"(],"search":["2cf2"]})");
 }
 
-// Mistaken: cppcheck takes the prefixes given to SeekList's constructor for
-// a view the list keeps of them, and so the list made from prefixes(count)
-// for one that outlives them. The constructor takes each vector by value,
-// and the list keeps its own.
-// cppcheck-suppress-begin danglingTemporaryLifetime
-
 // What is written reads back as the same list, in the same order.
 TEST(SeekListTest, WhatIsWrittenReadsBack) {
     constexpr size_t count = 10;
@@ -392,5 +386,3 @@ TEST(SeekListTest, EqualByWhatEachSeeksInOrder) {
     EXPECT_TRUE(list != SeekList({empty, hello}, {prefix}));
     EXPECT_TRUE(list != SeekList({hello, empty}, {}));
 }
-
-// cppcheck-suppress-end danglingTemporaryLifetime

@@ -69,17 +69,6 @@ public:
     OpenSslDer& operator=(const OpenSslDer&) = delete;
     OpenSslDer(OpenSslDer&&) = delete;
     OpenSslDer& operator=(OpenSslDer&&) = delete;
-
-private:
-    // A d2i function, which reads a key from where next points, and moves
-    // next past it. long, as the d2i functions take it:
-    // NOLINTNEXTLINE(google-runtime-int)
-    using KeyReader = EVP_PKEY* (*)(EVP_PKEY** key, const unsigned char** next, long length);
-
-    [[nodiscard]] static OpenSslKey _read_key(const std::vector<std::byte>& der, KeyReader read,
-                                              std::string_view what);
-    // NOLINTNEXTLINE(google-runtime-int)
-    static EVP_PKEY* _d2i_rsa_public_key(EVP_PKEY** key, const unsigned char** next, long length);
 };
 
 // A failed OpenSSL call: what was being done, and the last error OpenSSL
@@ -88,9 +77,6 @@ private:
 class OpenSslError : public std::runtime_error {
 public:
     explicit OpenSslError(std::string_view what);
-
-private:
-    [[nodiscard]] static std::string _describe(std::string_view what);
 };
 
 template<typename Type, void (*free_object)(Type*)>

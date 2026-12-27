@@ -14,16 +14,39 @@
 #include "IEncryptKey.hpp"
 #include "OpenSsl.hpp"
 
+using crypto::IEncryptKey;
 using std::invalid_argument;
 using std::numeric_limits;
 using std::size_t;
 using std::string;
 using std::string_view;
 
+namespace {
+
+using AesMode = IEncryptKey::AesMode;
+
+// AES's key sizes, in bytes.
+constexpr size_t aes_128_key_size = 16;
+constexpr size_t aes_192_key_size = 24;
+constexpr size_t aes_256_key_size = 32;
+
+const EVP_CIPHER* cipher_of(size_t key_size, AesMode mode) {
+    const auto cbc = AesMode::Cbc == mode;
+
+    switch (key_size) {
+        case aes_128_key_size: return cbc ? EVP_aes_128_cbc() : EVP_aes_128_ctr();
+        case aes_192_key_size: return cbc ? EVP_aes_192_cbc() : EVP_aes_192_ctr();
+        case aes_256_key_size: return cbc ? EVP_aes_256_cbc() : EVP_aes_256_ctr();
+        default: throw invalid_argument("Invalid AES key size. Must be 128, 192, or 256 bits");
+    }
+}
+
+} // namespace
+
 namespace crypto {
 
 AesOpenSsl::AesOpenSsl(Data key, AesMode mode, AesPadding padding)
-    : m_key(std::move(key)), m_padding(padding), m_cipher(_cipher(m_key.size(), mode)) {}
+    : m_key(std::move(key)), m_padding(padding), m_cipher(cipher_of(m_key.size(), mode)) {}
 
 // The key is wiped from memory once it is no longer needed.
 AesOpenSsl::~AesOpenSsl() {
@@ -45,17 +68,6 @@ string AesOpenSsl::decrypt(const Data& ciphertext,
     }
 
     return text;
-}
-
-const EVP_CIPHER* AesOpenSsl::_cipher(size_t key_size, AesMode mode) {
-    const auto cbc = AesMode::Cbc == mode;
-
-    switch (key_size) {
-        case aes_128_key_size: return cbc ? EVP_aes_128_cbc() : EVP_aes_128_ctr();
-        case aes_192_key_size: return cbc ? EVP_aes_192_cbc() : EVP_aes_192_ctr();
-        case aes_256_key_size: return cbc ? EVP_aes_256_cbc() : EVP_aes_256_ctr();
-        default: throw invalid_argument("Invalid AES key size. Must be 128, 192, or 256 bits");
-    }
 }
 
 IEncryptKey::Data AesOpenSsl::_process(bool encrypting, const unsigned char* input,

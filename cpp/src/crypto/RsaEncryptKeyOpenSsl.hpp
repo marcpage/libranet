@@ -3,7 +3,6 @@
 #include <string>
 #include <string_view>
 
-#include <openssl/evp.h>
 #include <openssl/types.h>
 
 #include "IEncryptKey.hpp"
@@ -31,13 +30,8 @@ public:
     RsaEncryptKeyOpenSsl& operator=(const RsaEncryptKeyOpenSsl&) = delete;
 
 private:
-    using KeyContext = OpenSslObject<EVP_PKEY_CTX, EVP_PKEY_CTX_free>;
-
     OpenSslKey m_key;
     bool m_has_private;
-
-    [[nodiscard]] KeyContext _make_context() const;
-    static void _use_oaep(EVP_PKEY_CTX* context);
 };
 
 } // namespace crypto

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -11,7 +10,6 @@
 #include "bundle/FileReader.hpp"
 #include "bundle/Layers.hpp"
 #include "bundle/Reader.hpp"
-#include "http/ByteRange.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "storage/Arrivals.hpp"
@@ -87,10 +85,6 @@ private:
     storage::Arrivals* m_arrivals;
     bundle::FileReader::Settings m_parts;
     bundle::Reader m_reader;
-
-    [[nodiscard]] bool _await(const bundle::Reader::Missing& missing, Clock::time_point deadline);
-    [[nodiscard]] std::unique_ptr<bundle::FileReader>
-    _reader_of(const bundle::Bundle::File& file, const std::optional<http::ByteRange>& range) const;
 };
 
 } // namespace web

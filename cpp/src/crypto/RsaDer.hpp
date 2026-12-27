@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <vector>
 
-#include "DerReader.hpp"
 
 namespace crypto {
 
@@ -43,21 +42,6 @@ public:
     RsaDer& operator=(const RsaDer&) = delete;
     RsaDer(RsaDer&&) = delete;
     RsaDer& operator=(RsaDer&&) = delete;
-
-private:
-    // NULL, the parameters of rsaEncryption, as RFC 3279 requires.
-    static constexpr std::array<std::uint8_t, 2> null_parameters{0x05, 0x00};
-    // PKCS #8's version: the INTEGER 0.
-    static constexpr std::array<std::uint8_t, 3> pkcs8_version{0x02, 0x01, 0x00};
-
-    [[nodiscard]] static Data _rsa_algorithm();
-    [[nodiscard]] static Data _element(std::byte tag, const Data& octets);
-    template<std::size_t size>
-    static void _append(Data& der, const std::array<std::uint8_t, size>& bytes);
-    template<std::size_t size>
-    [[nodiscard]] static bool _holds(const Data& der, const DerReader::Element& found,
-                                     const std::array<std::uint8_t, size>& bytes);
-    [[nodiscard]] static Data _contents(const Data& der, std::size_t start, std::size_t end);
 };
 
 } // namespace crypto

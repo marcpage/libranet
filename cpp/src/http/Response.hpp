@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -49,8 +48,6 @@ private:
     ResponseCode m_status{ResponseCode::Status::Ok};
     Headers m_headers;
     std::string m_body;
-
-    [[nodiscard]] std::size_t _body_length(const Limits& limits) const;
 };
 
 } // namespace http

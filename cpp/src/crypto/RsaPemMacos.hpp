@@ -5,8 +5,6 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
-#include <utility>
-#include <vector>
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <Security/Security.h>
@@ -32,14 +30,6 @@ public:
     RsaPemMacos& operator=(const RsaPemMacos&) = delete;
     RsaPemMacos(RsaPemMacos&&) = delete;
     RsaPemMacos& operator=(RsaPemMacos&&) = delete;
-
-private:
-    static std::pair<bool, bool> _validate_and_classify_pem_label(std::string_view label);
-    static std::vector<std::byte> _pkcs1_from(std::string_view label,
-                                              const std::vector<std::byte>& der_bytes);
-    static CFObject<CFDataRef> _create_cf_data(const std::vector<std::byte>& der_bytes);
-    static CFObject<SecKeyRef> _create_sec_key_from_data(CFDataRef data,
-                                                         bool is_private);
 };
 
 } // namespace crypto

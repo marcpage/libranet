@@ -56,6 +56,536 @@ using std::to_chars_result;
 using std::to_string;
 using std::uint32_t;
 using std::visit;
+using types::bits_per_hex_digit;
+using types::Converter;
+using types::hex_digit_mask;
+using types::hex_digits;
+using types::Json;
+
+namespace {
+
+// A character beyond U+FFFF is escaped as two UTF-16 surrogates, a high
+// one and then a low one, each holding ten bits of what is past
+// surrogate_pair_base (RFC 8259, section 7).
+constexpr uint32_t high_surrogate_first = 0xD800;
+constexpr uint32_t low_surrogate_first = 0xDC00;
+constexpr uint32_t surrogate_pair_base = 0x10000;
+constexpr unsigned int surrogate_bits = 10;
+
+bool is_digit(const char character) {
+    return isdigit(static_cast<unsigned char>(character)) != 0;
+}
+
+// Appends code_unit, of UTF-16, to text as a \u escape.
+void append_escape(uint32_t code_unit, std::string& text) {
+    constexpr size_t escape_digits = 4;
+
+    text += "\\u";
+
+    for (size_t digits_left = escape_digits; digits_left > 0; --digits_left) {
+        const size_t shift = (digits_left - 1) * bits_per_hex_digit;
+        text += hex_digits.at((code_unit >> shift) & hex_digit_mask);
+    }
+}
+
+// The fewest digits that read back as the same double, with ".0" when they
+// have no '.' or exponent, so that they read back as a real number rather
+// than as an integer. Throws domain_error for one that is not finite.
+void write_real(double value, ostringstream& out_stream) {
+    if (!isfinite(value)) {
+        throw domain_error("Json: non-finite double values (NaN or Infinity)"
+                           " cannot be serialized to JSON");
+    }
+
+    // A double's shortest text is at most 24 characters.
+    constexpr size_t text_size = 32;
+    std::array<char, text_size> text{};
+    // std::to_chars takes the end of its buffer as a pointer.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    auto* const end = text.data() + text.size();
+    const to_chars_result result = to_chars(text.data(), end, value);
+
+    if (result.ec != errc()) {
+        throw logic_error("Json: a double did not fit its text");
+    }
+
+    const string_view written(
+        text.data(), static_cast<size_t>(distance(text.data(), result.ptr)));
+    out_stream << written;
+
+    if (string_view::npos == written.find_first_of(".e")) {
+        out_stream << ".0";
+    }
+}
+
+void escape_string(const std::string& text, ostringstream& out_stream) {
+    out_stream << '"';
+
+    for (const auto character : text) {
+        switch (character) {
+            case '"': out_stream << "\\\""; break;
+            case '\\': out_stream << "\\\\"; break;
+            case '\b': out_stream << "\\b"; break;
+            case '\f': out_stream << "\\f"; break;
+            case '\n': out_stream << "\\n"; break;
+            case '\r': out_stream << "\\r"; break;
+            case '\t': out_stream << "\\t"; break;
+            default:
+                // Control characters, those below a space, are escaped.
+                constexpr unsigned int first_unescaped = 0x20;
+                const unsigned int code = static_cast<unsigned char>(character);
+
+                if (code < first_unescaped) {
+                    out_stream << "\\u00"
+                               << hex_digits.at((code >> bits_per_hex_digit) & hex_digit_mask)
+                               << hex_digits.at(code & hex_digit_mask);
+                } else {
+                    out_stream << character;
+                }
+
+                break;
+        }
+    }
+
+    out_stream << '"';
+}
+
+void serialize(const Json& json, ostringstream& out_stream, int indent, int current_indent);
+
+void serialize_array(const Json::Array& elements, ostringstream& out_stream, int indent,
+                     int current_indent) {
+    if (elements.empty()) {
+        out_stream << "[]";
+        return;
+    }
+
+    const bool pretty = indent >= 0;
+    const auto current = static_cast<std::string::size_type>(current_indent);
+    const auto indented = current + static_cast<std::string::size_type>(indent);
+    const auto indentation = pretty ? std::string(current, ' ') : std::string();
+    const auto next_indentation = pretty ? std::string(indented, ' ') : std::string();
+    const auto* const newline = pretty ? "\n" : "";
+
+    out_stream << "[" << newline;
+
+    for (size_t index = 0; index < elements.size(); ++index) {
+        out_stream << next_indentation;
+        serialize(elements.at(index), out_stream, indent, current_indent + indent);
+
+        if (index + 1 < elements.size()) {
+            out_stream << ",";
+        }
+
+        out_stream << newline;
+    }
+
+    out_stream << indentation << "]";
+}
+
+void serialize_object(const Json::Object& members, ostringstream& out_stream, int indent,
+                      int current_indent) {
+    if (members.empty()) {
+        out_stream << "{}";
+        return;
+    }
+
+    const bool pretty = indent >= 0;
+    const std::string indentation =
+        pretty ? std::string(static_cast<std::string::size_type>(current_indent), ' ') : "";
+    const std::string next_indentation =
+        pretty ? std::string(static_cast<std::string::size_type>(current_indent + indent), ' ')
+               : "";
+    const std::string newline = pretty ? "\n" : "";
+    const std::string space = pretty ? " " : "";
+
+    out_stream << "{" << newline;
+
+    size_t index = 0;
+
+    for (const auto& [key, value] : members) {
+        out_stream << next_indentation;
+        escape_string(key, out_stream);
+        out_stream << ":" << space;
+        serialize(value, out_stream, indent, current_indent + indent);
+
+        if (++index < members.size()) {
+            out_stream << ",";
+        }
+
+        out_stream << newline;
+    }
+
+    out_stream << indentation << "}";
+}
+
+void serialize(const Json& json, ostringstream& out_stream, int indent, int current_indent) {
+    switch (json.type()) {
+        case Json::Type::Null: out_stream << "null"; break;
+        case Json::Type::Boolean: out_stream << (json.boolean() ? "true" : "false"); break;
+        case Json::Type::Integer: out_stream << json.integer(); break;
+        case Json::Type::Real: write_real(json.real(), out_stream); break;
+        case Json::Type::String: escape_string(json.string(), out_stream); break;
+        case Json::Type::Array:
+            serialize_array(json.array(), out_stream, indent, current_indent);
+            break;
+        case Json::Type::Object:
+            serialize_object(json.object(), out_stream, indent, current_indent);
+            break;
+    }
+}
+
+class Parser {
+public:
+    explicit Parser(string_view input) noexcept;
+    Json parse();
+
+private:
+    // Arrays and objects may hold each other this deep, and no deeper:
+    // each level parsed takes stack, and the input may come from anyone.
+    static constexpr size_t max_depth = 128;
+
+    string_view m_input;
+    size_t m_cursor = 0;
+    size_t m_depth = 0;
+
+    void _skip_whitespace() noexcept;
+    [[nodiscard]] char _peek() const noexcept;
+    char _get();
+    bool _consume(char expected) noexcept;
+    bool _skip_digits() noexcept;
+    uint32_t _parse_code_point();
+
+    Json _parse_value();
+    Json _parse_null();
+    Json _parse_boolean();
+    Json _parse_number();
+    Json _parse_string_value();
+    std::string _parse_raw_string();
+    Json _parse_array();
+    Json _parse_object();
+};
+
+Parser::Parser(string_view input) noexcept
+    : m_input(input) {}
+
+void Parser::_skip_whitespace() noexcept {
+    while (m_cursor < m_input.size()) {
+        // Within bounds, as the loop checks; at() could only end the
+        // program, from a function that cannot throw.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
+        const auto character = m_input[m_cursor];
+
+        if (character != ' '
+            && character != '\t'
+            && character != '\n'
+            && character != '\r') {
+            break;
+        }
+
+        ++m_cursor;
+    }
+}
+
+char Parser::_peek() const noexcept {
+    // Within bounds, as checked; at() could only end the program, from a
+    // function that cannot throw.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
+    return m_cursor < m_input.size() ? m_input[m_cursor] : '\0';
+}
+
+char Parser::_get() {
+    if (m_cursor >= m_input.size()) {
+        throw invalid_argument("Json::parse: unexpected end of input");
+    }
+
+    return m_input.at(m_cursor++);
+}
+
+bool Parser::_consume(char expected) noexcept {
+    if (_peek() == expected) {
+        ++m_cursor;
+        return true;
+    }
+
+    return false;
+}
+
+Json Parser::parse() {
+    _skip_whitespace();
+
+    Json result = _parse_value();
+
+    _skip_whitespace();
+
+    if (m_cursor < m_input.size()) {
+        throw invalid_argument("Json::parse: trailing character at position "
+                               + to_string(m_cursor));
+    }
+
+    return result;
+}
+
+Json Parser::_parse_value() {
+    _skip_whitespace();
+
+    const auto character = _peek();
+
+    switch (character) {
+        case 'n': return _parse_null();
+        case 't':
+        case 'f': return _parse_boolean();
+        case '"': return _parse_string_value();
+        case '[':
+        case '{': {
+            if (m_depth >= max_depth) {
+                throw invalid_argument("Json::parse: arrays and objects nested too deeply");
+            }
+
+            ++m_depth;
+            Json value = '[' == character ? _parse_array() : _parse_object();
+            --m_depth;
+            return value;
+        }
+        case '-': return _parse_number();
+        default:
+            if (is_digit(character)) {
+                return _parse_number();
+            }
+
+            throw invalid_argument(std::string("Json::parse: unexpected character '")
+                                   + character
+                                   + "'");
+    }
+}
+
+Json Parser::_parse_null() {
+    constexpr string_view null_text = "null";
+
+    if (null_text == m_input.substr(m_cursor, null_text.size())) {
+        m_cursor += null_text.size();
+        return Json(nullptr);
+    }
+
+    throw invalid_argument("Json::parse: expected 'null'");
+}
+
+Json Parser::_parse_boolean() {
+    constexpr string_view true_text = "true";
+
+    if (true_text == m_input.substr(m_cursor, true_text.size())) {
+        m_cursor += true_text.size();
+        return Json(true);
+    }
+
+    constexpr string_view false_text = "false";
+
+    if (false_text == m_input.substr(m_cursor, false_text.size())) {
+        m_cursor += false_text.size();
+        return Json(false);
+    }
+
+    throw invalid_argument("Json::parse: expected boolean");
+}
+
+bool Parser::_skip_digits() noexcept {
+    const size_t first = m_cursor;
+
+    while (is_digit(_peek())) {
+        ++m_cursor;
+    }
+
+    return m_cursor > first;
+}
+
+Json Parser::_parse_number() {
+    const size_t start = m_cursor;
+
+    // A number has digits before any '.', after it, and after any exponent
+    // (RFC 8259, section 6).
+    if ('-' == _peek()) {
+        ++m_cursor;
+    }
+
+    if (!_skip_digits()) {
+        throw invalid_argument("Json::parse: a number needs digits");
+    }
+
+    bool is_real_number = false;
+
+    if ('.' == _peek()) {
+        is_real_number = true;
+
+        ++m_cursor;
+
+        if (!_skip_digits()) {
+            throw invalid_argument("Json::parse: a number needs digits after its '.'");
+        }
+    }
+
+    if ('e' == _peek() || 'E' == _peek()) {
+        is_real_number = true;
+        ++m_cursor;
+
+        if ('+' == _peek() || '-' == _peek()) {
+            ++m_cursor;
+        }
+
+        if (!_skip_digits()) {
+            throw invalid_argument("Json::parse: a number needs digits after its exponent");
+        }
+    }
+
+    const std::string number_text(m_input.substr(start, m_cursor - start));
+
+    try {
+        if (is_real_number) {
+            return Json(stod(number_text));
+        }
+
+        return Json(static_cast<int64_t>(stoll(number_text)));
+    } catch (const out_of_range&) {
+        throw invalid_argument("Json::parse: number out of range");
+    }
+}
+
+std::string Parser::_parse_raw_string() {
+    _get(); // consume opening '"'
+
+    std::string result;
+
+    while (m_cursor < m_input.size()) {
+        const char character = _get();
+
+        if ('"' == character) {
+            return result;
+        }
+
+        if ('\\' == character) {
+            const char escape = _get();
+
+            switch (escape) {
+                case '"': result += '"'; break;
+                case '\\': result += '\\'; break;
+                case '/': result += '/'; break;
+                case 'b': result += '\b'; break;
+                case 'f': result += '\f'; break;
+                case 'n': result += '\n'; break;
+                case 'r': result += '\r'; break;
+                case 't': result += '\t'; break;
+                case 'u': result += Converter::utf8_of(_parse_code_point()); break;
+                default:
+                    result += escape;
+                    break;
+            }
+        } else {
+            result += character;
+        }
+    }
+
+    throw invalid_argument("Json::parse: unterminated string");
+}
+
+// The character a \u escape names: four hex digits, or, for one beyond
+// U+FFFF, the two escapes of a UTF-16 surrogate pair (RFC 8259, section 7).
+uint32_t Parser::_parse_code_point() {
+    constexpr uint32_t low_end = 0xE000;
+
+    const uint32_t first = Converter::next_hex4(m_input, m_cursor);
+
+    if (first < high_surrogate_first || first >= low_end) {
+        return first;
+    }
+
+    if (first >= low_surrogate_first || _get() != '\\' || _get() != 'u') {
+        throw invalid_argument("Json::parse: a \\u escape names half a surrogate pair");
+    }
+
+    const uint32_t second = Converter::next_hex4(m_input, m_cursor);
+
+    if (second < low_surrogate_first || second >= low_end) {
+        throw invalid_argument("Json::parse: a \\u escape names half a surrogate pair");
+    }
+
+    return surrogate_pair_base + ((first - high_surrogate_first) << surrogate_bits)
+           + (second - low_surrogate_first);
+}
+
+Json Parser::_parse_string_value() {
+    // Mistaken: the Json keeps the string itself, not a view of it. cppcheck
+    // loses Json's constructors in a file that names it with `using`.
+    // cppcheck-suppress returnDanglingLifetime
+    return Json(_parse_raw_string());
+}
+
+Json Parser::_parse_array() {
+    _get(); // consume '['
+
+    Json::Array elements;
+
+    _skip_whitespace();
+
+    if (_consume(']')) {
+        return Json(elements);
+    }
+
+    while (true) {
+        elements.push_back(_parse_value());
+        _skip_whitespace();
+
+        if (_consume(']')) {
+            break;
+        }
+
+        if (!_consume(',')) {
+            throw invalid_argument("Json::parse: expected ',' or ']' in array");
+        }
+    }
+
+    return Json(elements);
+}
+
+Json Parser::_parse_object() {
+    _get(); // consume '{'
+
+    Json::Object members;
+
+    _skip_whitespace();
+
+    if (_consume('}')) {
+        return Json(members);
+    }
+
+    while (true) {
+        _skip_whitespace();
+
+        if (_peek() != '"') {
+            throw invalid_argument("Json::parse: expected string key in object");
+        }
+
+        const auto key = _parse_raw_string();
+
+        _skip_whitespace();
+
+        if (!_consume(':')) {
+            throw invalid_argument("Json::parse: expected ':' after key in object");
+        }
+
+        members[key] = _parse_value();
+        _skip_whitespace();
+
+        if (_consume('}')) {
+            break;
+        }
+
+        if (!_consume(',')) {
+            throw invalid_argument("Json::parse: expected ',' or '}' in object");
+        }
+    }
+
+    return Json(members);
+}
+
+} // namespace
 
 namespace types {
 
@@ -393,165 +923,10 @@ Json& Json::at(const std::string& key) {
     return member->second;
 }
 
-void Json::_escape_string(const std::string& text, ostringstream& out_stream) {
-    out_stream << '"';
-
-    for (const auto character : text) {
-        switch (character) {
-            case '"': out_stream << "\\\""; break;
-            case '\\': out_stream << "\\\\"; break;
-            case '\b': out_stream << "\\b"; break;
-            case '\f': out_stream << "\\f"; break;
-            case '\n': out_stream << "\\n"; break;
-            case '\r': out_stream << "\\r"; break;
-            case '\t': out_stream << "\\t"; break;
-            default:
-                // Control characters, those below a space, are escaped.
-                constexpr unsigned int first_unescaped = 0x20;
-                const unsigned int code = static_cast<unsigned char>(character);
-
-                if (code < first_unescaped) {
-                    out_stream << "\\u00"
-                               << hex_digits.at((code >> bits_per_hex_digit) & hex_digit_mask)
-                               << hex_digits.at(code & hex_digit_mask);
-                } else {
-                    out_stream << character;
-                }
-
-                break;
-        }
-    }
-
-    out_stream << '"';
-}
-
-void Json::_serialize(const Json& json, ostringstream& out_stream,
-                      int indent, int current_indent) {
-    visit([&out_stream, indent, current_indent](auto&& value) {
-        using Kind = decay_t<decltype(value)>;
-
-        if constexpr (is_same_v<Kind, nullptr_t>) {
-            out_stream << "null";
-        } else if constexpr (is_same_v<Kind, bool>) {
-            out_stream << (value ? "true" : "false");
-        } else if constexpr (is_same_v<Kind, int64_t>) {
-            out_stream << value;
-        } else if constexpr (is_same_v<Kind, double>) {
-            if (!isfinite(value)) {
-                throw domain_error("Json: non-finite double values (NaN or Infinity)"
-                                   " cannot be serialized to JSON");
-            }
-
-            _write_real(value, out_stream);
-        } else if constexpr (is_same_v<Kind, std::string>) {
-            _escape_string(value, out_stream);
-        } else if constexpr (is_same_v<Kind, Array>) {
-            _serialize_array(value, out_stream, indent, current_indent);
-        } else if constexpr (is_same_v<Kind, Object>) {
-            _serialize_object(value, out_stream, indent, current_indent);
-        }
-    }, json.m_data);
-}
-
-// The fewest digits that read back as the same double, with ".0" when they
-// have no '.' or exponent, so that they read back as a real number rather
-// than as an integer.
-void Json::_write_real(double value, ostringstream& out_stream) {
-    // A double's shortest text is at most 24 characters.
-    constexpr size_t text_size = 32;
-    std::array<char, text_size> text{};
-    // std::to_chars takes the end of its buffer as a pointer.
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-    auto* const end = text.data() + text.size();
-    const to_chars_result result = to_chars(text.data(), end, value);
-
-    if (result.ec != errc()) {
-        throw logic_error("Json: a double did not fit its text");
-    }
-
-    const string_view written(
-        text.data(), static_cast<size_t>(distance(text.data(), result.ptr)));
-    out_stream << written;
-
-    if (string_view::npos == written.find_first_of(".e")) {
-        out_stream << ".0";
-    }
-}
-
-bool Json::_is_digit(const char character) {
-    return isdigit(static_cast<unsigned char>(character)) != 0;
-}
-
-void Json::_serialize_array(const Array& elements, ostringstream& out_stream,
-                            int indent, int current_indent) {
-    if (elements.empty()) {
-        out_stream << "[]";
-        return;
-    }
-
-    const bool pretty = indent >= 0;
-    const auto current = static_cast<std::string::size_type>(current_indent);
-    const auto indented = current + static_cast<std::string::size_type>(indent);
-    const auto indentation = pretty ? std::string(current, ' ') : std::string();
-    const auto next_indentation = pretty ? std::string(indented, ' ') : std::string();
-    const auto* const newline = pretty ? "\n" : "";
-
-    out_stream << "[" << newline;
-
-    for (size_t index = 0; index < elements.size(); ++index) {
-        out_stream << next_indentation;
-        _serialize(elements.at(index), out_stream, indent, current_indent + indent);
-
-        if (index + 1 < elements.size()) {
-            out_stream << ",";
-        }
-
-        out_stream << newline;
-    }
-
-    out_stream << indentation << "]";
-}
-
-void Json::_serialize_object(const Object& members, ostringstream& out_stream,
-                             int indent, int current_indent) {
-    if (members.empty()) {
-        out_stream << "{}";
-        return;
-    }
-
-    const bool pretty = indent >= 0;
-    const std::string indentation =
-        pretty ? std::string(static_cast<std::string::size_type>(current_indent), ' ') : "";
-    const std::string next_indentation =
-        pretty ? std::string(static_cast<std::string::size_type>(current_indent + indent), ' ')
-               : "";
-    const std::string newline = pretty ? "\n" : "";
-    const std::string space = pretty ? " " : "";
-
-    out_stream << "{" << newline;
-
-    size_t index = 0;
-
-    for (const auto& [key, value] : members) {
-        out_stream << next_indentation;
-        _escape_string(key, out_stream);
-        out_stream << ":" << space;
-        _serialize(value, out_stream, indent, current_indent + indent);
-
-        if (++index < members.size()) {
-            out_stream << ",";
-        }
-
-        out_stream << newline;
-    }
-
-    out_stream << indentation << "}";
-}
-
 std::string Json::dump(int indent) const {
     ostringstream out_stream;
 
-    _serialize(*this, out_stream, indent, 0);
+    serialize(*this, out_stream, indent, 0);
     return out_stream.str();
 }
 
@@ -575,29 +950,17 @@ std::string Json::dump_ascii(int indent) const {
         if (code_point < first_escaped) {
             ascii += static_cast<char>(code_point);
         } else if (code_point < surrogate_pair_base) {
-            _append_escape(code_point, ascii);
+            append_escape(code_point, ascii);
         } else {
             constexpr uint32_t surrogate_mask = (1U << surrogate_bits) - 1;
             const uint32_t past_base = code_point - surrogate_pair_base;
 
-            _append_escape(high_surrogate_first + (past_base >> surrogate_bits), ascii);
-            _append_escape(low_surrogate_first + (past_base & surrogate_mask), ascii);
+            append_escape(high_surrogate_first + (past_base >> surrogate_bits), ascii);
+            append_escape(low_surrogate_first + (past_base & surrogate_mask), ascii);
         }
     }
 
     return ascii;
-}
-
-// Appends code_unit, of UTF-16, to text as a \u escape.
-void Json::_append_escape(uint32_t code_unit, std::string& text) {
-    constexpr size_t escape_digits = 4;
-
-    text += "\\u";
-
-    for (size_t digits_left = escape_digits; digits_left > 0; --digits_left) {
-        const size_t shift = (digits_left - 1) * bits_per_hex_digit;
-        text += hex_digits.at((code_unit >> shift) & hex_digit_mask);
-    }
 }
 
 Json Json::parse(string_view input) {
@@ -613,323 +976,6 @@ optional<Json> Json::try_parse(string_view input) {
         // Refused: nothing says input is not JSON.
         return nullopt;
     }
-}
-
-Json::Parser::Parser(string_view input) noexcept
-    : m_input(input) {}
-
-void Json::Parser::_skip_whitespace() noexcept {
-    while (m_cursor < m_input.size()) {
-        // Within bounds, as the loop checks; at() could only end the
-        // program, from a function that cannot throw.
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-        const auto character = m_input[m_cursor];
-
-        if (character != ' '
-            && character != '\t'
-            && character != '\n'
-            && character != '\r') {
-            break;
-        }
-
-        ++m_cursor;
-    }
-}
-
-char Json::Parser::_peek() const noexcept {
-    // Within bounds, as checked; at() could only end the program, from a
-    // function that cannot throw.
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-    return m_cursor < m_input.size() ? m_input[m_cursor] : '\0';
-}
-
-char Json::Parser::_get() {
-    if (m_cursor >= m_input.size()) {
-        throw invalid_argument("Json::parse: unexpected end of input");
-    }
-
-    return m_input.at(m_cursor++);
-}
-
-bool Json::Parser::_consume(char expected) noexcept {
-    if (_peek() == expected) {
-        ++m_cursor;
-        return true;
-    }
-
-    return false;
-}
-
-Json Json::Parser::parse() {
-    _skip_whitespace();
-
-    Json result = _parse_value();
-
-    _skip_whitespace();
-
-    if (m_cursor < m_input.size()) {
-        throw invalid_argument("Json::parse: trailing character at position "
-                               + to_string(m_cursor));
-    }
-
-    return result;
-}
-
-Json Json::Parser::_parse_value() {
-    _skip_whitespace();
-
-    const auto character = _peek();
-
-    switch (character) {
-        case 'n': return _parse_null();
-        case 't':
-        case 'f': return _parse_boolean();
-        case '"': return _parse_string_value();
-        case '[':
-        case '{': {
-            if (m_depth >= max_depth) {
-                throw invalid_argument("Json::parse: arrays and objects nested too deeply");
-            }
-
-            ++m_depth;
-            Json value = '[' == character ? _parse_array() : _parse_object();
-            --m_depth;
-            return value;
-        }
-        case '-': return _parse_number();
-        default:
-            if (_is_digit(character)) {
-                return _parse_number();
-            }
-
-            throw invalid_argument(std::string("Json::parse: unexpected character '")
-                                   + character
-                                   + "'");
-    }
-}
-
-Json Json::Parser::_parse_null() {
-    constexpr string_view null_text = "null";
-
-    if (null_text == m_input.substr(m_cursor, null_text.size())) {
-        m_cursor += null_text.size();
-        return Json(nullptr);
-    }
-
-    throw invalid_argument("Json::parse: expected 'null'");
-}
-
-Json Json::Parser::_parse_boolean() {
-    constexpr string_view true_text = "true";
-
-    if (true_text == m_input.substr(m_cursor, true_text.size())) {
-        m_cursor += true_text.size();
-        return Json(true);
-    }
-
-    constexpr string_view false_text = "false";
-
-    if (false_text == m_input.substr(m_cursor, false_text.size())) {
-        m_cursor += false_text.size();
-        return Json(false);
-    }
-
-    throw invalid_argument("Json::parse: expected boolean");
-}
-
-bool Json::Parser::_skip_digits() noexcept {
-    const size_t first = m_cursor;
-
-    while (_is_digit(_peek())) {
-        ++m_cursor;
-    }
-
-    return m_cursor > first;
-}
-
-Json Json::Parser::_parse_number() {
-    const size_t start = m_cursor;
-
-    // A number has digits before any '.', after it, and after any exponent
-    // (RFC 8259, section 6).
-    if ('-' == _peek()) {
-        ++m_cursor;
-    }
-
-    if (!_skip_digits()) {
-        throw invalid_argument("Json::parse: a number needs digits");
-    }
-
-    bool is_real_number = false;
-
-    if ('.' == _peek()) {
-        is_real_number = true;
-
-        ++m_cursor;
-
-        if (!_skip_digits()) {
-            throw invalid_argument("Json::parse: a number needs digits after its '.'");
-        }
-    }
-
-    if ('e' == _peek() || 'E' == _peek()) {
-        is_real_number = true;
-        ++m_cursor;
-
-        if ('+' == _peek() || '-' == _peek()) {
-            ++m_cursor;
-        }
-
-        if (!_skip_digits()) {
-            throw invalid_argument("Json::parse: a number needs digits after its exponent");
-        }
-    }
-
-    const std::string number_text(m_input.substr(start, m_cursor - start));
-
-    try {
-        if (is_real_number) {
-            return Json(stod(number_text));
-        }
-
-        return Json(static_cast<int64_t>(stoll(number_text)));
-    } catch (const out_of_range&) {
-        throw invalid_argument("Json::parse: number out of range");
-    }
-}
-
-std::string Json::Parser::_parse_raw_string() {
-    _get(); // consume opening '"'
-
-    std::string result;
-
-    while (m_cursor < m_input.size()) {
-        const char character = _get();
-
-        if ('"' == character) {
-            return result;
-        }
-
-        if ('\\' == character) {
-            const char escape = _get();
-
-            switch (escape) {
-                case '"': result += '"'; break;
-                case '\\': result += '\\'; break;
-                case '/': result += '/'; break;
-                case 'b': result += '\b'; break;
-                case 'f': result += '\f'; break;
-                case 'n': result += '\n'; break;
-                case 'r': result += '\r'; break;
-                case 't': result += '\t'; break;
-                case 'u': result += Converter::utf8_of(_parse_code_point()); break;
-                default:
-                    result += escape;
-                    break;
-            }
-        } else {
-            result += character;
-        }
-    }
-
-    throw invalid_argument("Json::parse: unterminated string");
-}
-
-// The character a \u escape names: four hex digits, or, for one beyond
-// U+FFFF, the two escapes of a UTF-16 surrogate pair (RFC 8259, section 7).
-uint32_t Json::Parser::_parse_code_point() {
-    constexpr uint32_t low_end = 0xE000;
-
-    const uint32_t first = Converter::next_hex4(m_input, m_cursor);
-
-    if (first < high_surrogate_first || first >= low_end) {
-        return first;
-    }
-
-    if (first >= low_surrogate_first || _get() != '\\' || _get() != 'u') {
-        throw invalid_argument("Json::parse: a \\u escape names half a surrogate pair");
-    }
-
-    const uint32_t second = Converter::next_hex4(m_input, m_cursor);
-
-    if (second < low_surrogate_first || second >= low_end) {
-        throw invalid_argument("Json::parse: a \\u escape names half a surrogate pair");
-    }
-
-    return surrogate_pair_base + ((first - high_surrogate_first) << surrogate_bits)
-           + (second - low_surrogate_first);
-}
-
-Json Json::Parser::_parse_string_value() {
-    return Json(_parse_raw_string());
-}
-
-Json Json::Parser::_parse_array() {
-    _get(); // consume '['
-
-    Array elements;
-
-    _skip_whitespace();
-
-    if (_consume(']')) {
-        return Json(elements);
-    }
-
-    while (true) {
-        elements.push_back(_parse_value());
-        _skip_whitespace();
-
-        if (_consume(']')) {
-            break;
-        }
-
-        if (!_consume(',')) {
-            throw invalid_argument("Json::parse: expected ',' or ']' in array");
-        }
-    }
-
-    return Json(elements);
-}
-
-Json Json::Parser::_parse_object() {
-    _get(); // consume '{'
-
-    Object members;
-
-    _skip_whitespace();
-
-    if (_consume('}')) {
-        return Json(members);
-    }
-
-    while (true) {
-        _skip_whitespace();
-
-        if (_peek() != '"') {
-            throw invalid_argument("Json::parse: expected string key in object");
-        }
-
-        const auto key = _parse_raw_string();
-
-        _skip_whitespace();
-
-        if (!_consume(':')) {
-            throw invalid_argument("Json::parse: expected ':' after key in object");
-        }
-
-        members[key] = _parse_value();
-        _skip_whitespace();
-
-        if (_consume('}')) {
-            break;
-        }
-
-        if (!_consume(',')) {
-            throw invalid_argument("Json::parse: expected ',' or '}' in object");
-        }
-    }
-
-    return Json(members);
 }
 
 bool operator==(const Json& left, const Json& right) {

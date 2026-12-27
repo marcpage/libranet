@@ -10,9 +10,26 @@
 #include "IHasher.hpp"
 #include "OpenSsl.hpp"
 
+using crypto::OpenSslError;
 using std::make_unique;
 using std::size_t;
 using std::string_view;
+
+namespace {
+
+void start(EVP_MD_CTX* context) {
+    if (EVP_DigestInit_ex(context, EVP_sha256(), nullptr) != 1) {
+        throw OpenSslError("Failed to start SHA-256");
+    }
+}
+
+void add(EVP_MD_CTX* context, const unsigned char* bytes, size_t size) {
+    if (EVP_DigestUpdate(context, bytes, size) != 1) {
+        throw OpenSslError("SHA-256 failed");
+    }
+}
+
+} // namespace
 
 namespace crypto {
 
@@ -21,15 +38,15 @@ Sha256OpenSsl::Sha256OpenSsl() : m_context(EVP_MD_CTX_new()) {
         throw OpenSslError("Failed to start SHA-256");
     }
 
-    _start();
+    start(m_context.get());
 }
 
 void Sha256OpenSsl::update(string_view data) {
-    _add(OpenSslBytes::of(data), data.size());
+    add(m_context.get(), OpenSslBytes::of(data), data.size());
 }
 
 void Sha256OpenSsl::update(const Data& data) {
-    _add(OpenSslBytes::of(data), data.size());
+    add(m_context.get(), OpenSslBytes::of(data), data.size());
 }
 
 IHasher::Data Sha256OpenSsl::digest(const Data& data) {
@@ -43,7 +60,7 @@ IHasher::Data Sha256OpenSsl::digest(const Data& data) {
         throw OpenSslError("SHA-256 failed");
     }
 
-    _start();
+    start(m_context.get());
     return result;
 }
 
@@ -66,19 +83,7 @@ IHasher::Ptr Sha256OpenSsl::clone() const {
 }
 
 void Sha256OpenSsl::reset() {
-    _start();
-}
-
-void Sha256OpenSsl::_start() {
-    if (EVP_DigestInit_ex(m_context.get(), EVP_sha256(), nullptr) != 1) {
-        throw OpenSslError("Failed to start SHA-256");
-    }
-}
-
-void Sha256OpenSsl::_add(const unsigned char* bytes, size_t size) {
-    if (EVP_DigestUpdate(m_context.get(), bytes, size) != 1) {
-        throw OpenSslError("SHA-256 failed");
-    }
+    start(m_context.get());
 }
 
 } // namespace crypto

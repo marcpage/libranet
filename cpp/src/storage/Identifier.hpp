@@ -65,10 +65,6 @@ private:
 
     std::string m_algorithm;
     std::string m_hash;
-
-    [[nodiscard]] bool _is_hash_of(const Data& data) const;
-    [[nodiscard]] static std::size_t _sha256_digits();
-    static void _warn_unsupported(const std::string& algorithm);
 };
 
 } // namespace storage

@@ -77,6 +77,14 @@ using web::ConnectionInfo;
 
 namespace {
 
+// What a request asks for.
+struct Target {
+    Reader::Name bundle;
+    string path; // Empty for the bundle's root
+    // When it stops waiting for what is lacked
+    BundlePaths::Clock::time_point deadline;
+};
+
 using Entries = Layers::Entries;
 using Status = ResponseCode::Status;
 
@@ -288,54 +296,10 @@ void answer_listing(const Entries& entries, const string& directory, Response& r
     response.answer(Status::Ok, json_content_type, Json(std::move(body)).dump());
 }
 
-} // namespace
-
-namespace api {
-
-BundleReadHandler::BundleReadHandler(IDataSource::Ptr store, Arrivals& arrivals,
-                                     Reader::Limits limits, const FileReader::Settings& parts)
-    : m_paths(std::move(store), arrivals, limits, parts) {}
-
-void BundleReadHandler::operator()(const Request& request, Response& response,
-                                   ConnectionInfo& connection) {
-    _answer(request, response, connection);
-
-    auto& headers = response.headers();
-
-    // Anyone may name a bundle, and it may hold a page, whose scripts must not
-    // run as the node's own pages' do (HttpApi §12.1).
-    headers.set(content_security_policy_header, "sandbox");
-    headers.set(x_content_type_options_header, "nosniff");
-
-    // What an id names never changes (HttpApi §20).
-    if (!response.code().is_error()) {
-        headers.set(cache_control_header, "public, max-age=31536000, immutable");
-    }
-}
-
-void BundleReadHandler::_answer(const Request& request, Response& response,
-                                ConnectionInfo& connection) {
-    const auto target = _target_of(request, response);
-
-    if (!target) {
-        return;
-    }
-
-    try {
-        const auto contents = m_paths.contents(target->bundle, target->deadline, response);
-
-        if (contents) {
-            _answer_contents(*contents, *target, request, response, connection);
-        }
-    } catch (const BundlePaths::Unusable& error) {
-        answer_unusable(target->bundle, error.what(), response);
-    }
-}
-
 // What request asks for, or none when it names nothing there can be, or may
 // not be asked, having answered why.
-optional<BundleReadHandler::Target> BundleReadHandler::_target_of(const Request& request,
-                                                                  Response& response) const {
+optional<Target> target_of(const BundlePaths& paths, const Request& request,
+                           Response& response) {
     const auto named = request_path(request);
 
     if (!named) {
@@ -361,43 +325,13 @@ optional<BundleReadHandler::Target> BundleReadHandler::_target_of(const Request&
         return nullopt;
     }
 
-    return Target{*std::move(bundle), *std::move(path), m_paths.deadline_from_now()};
-}
-
-void BundleReadHandler::_answer_contents(const Reader::Contents& contents, const Target& target,
-                                         const Request& request, Response& response,
-                                         ConnectionInfo& connection) const {
-    if (const auto* entries = get_if<Entries>(&contents)) {
-        _answer_entry(*entries, target, request, response, connection);
-        return;
-    }
-
-    if (const auto* file = get_if<Bundle::File>(&contents)) {
-        if (target.path.empty()) {
-            m_paths.answer_file(*file, target.path, request, target.deadline, response,
-                                connection);
-        } else {
-            answer_nothing_there(response);
-        }
-
-        return;
-    }
-
-    if (holds_alternative<Bundle::PasswordProtected>(contents)) {
-        Problem(Status::Forbidden, "The bundle is password-protected, and is not read into.")
-            .answer(response);
-        return;
-    }
-
-    throw logic_error("A bundle of no known kind cannot be read into: "
-                      + Reader::identifier_of(target.bundle).to_string());
+    return Target{*std::move(bundle), *std::move(path), paths.deadline_from_now()};
 }
 
 // Answers with what is at the target's path among a directory's entries. What
 // is reached through a symlink is read at its own path alone.
-void BundleReadHandler::_answer_entry(const Entries& entries, const Target& target,
-                                      const Request& request, Response& response,
-                                      ConnectionInfo& connection) const {
+void answer_entry(const BundlePaths& paths, const Entries& entries, const Target& target,
+                  const Request& request, Response& response, ConnectionInfo& connection) {
     const auto place = BundlePaths::place_of(entries, target.path);
 
     if (!place) {
@@ -418,7 +352,80 @@ void BundleReadHandler::_answer_entry(const Entries& entries, const Target& targ
         return;
     }
 
-    m_paths.answer_file(*place->file, place->path, request, target.deadline, response, connection);
+    paths.answer_file(*place->file, place->path, request, target.deadline, response, connection);
+}
+
+void answer_contents(const BundlePaths& paths, const Reader::Contents& contents,
+                     const Target& target, const Request& request, Response& response,
+                     ConnectionInfo& connection) {
+    if (const auto* entries = get_if<Entries>(&contents)) {
+        answer_entry(paths, *entries, target, request, response, connection);
+        return;
+    }
+
+    if (const auto* file = get_if<Bundle::File>(&contents)) {
+        if (target.path.empty()) {
+            paths.answer_file(*file, target.path, request, target.deadline, response,
+                              connection);
+        } else {
+            answer_nothing_there(response);
+        }
+
+        return;
+    }
+
+    if (holds_alternative<Bundle::PasswordProtected>(contents)) {
+        Problem(Status::Forbidden, "The bundle is password-protected, and is not read into.")
+            .answer(response);
+        return;
+    }
+
+    throw logic_error("A bundle of no known kind cannot be read into: "
+                      + Reader::identifier_of(target.bundle).to_string());
+}
+
+void answer_request(BundlePaths& paths, const Request& request, Response& response,
+                    ConnectionInfo& connection) {
+    const auto target = target_of(paths, request, response);
+
+    if (!target) {
+        return;
+    }
+
+    try {
+        const auto contents = paths.contents(target->bundle, target->deadline, response);
+
+        if (contents) {
+            answer_contents(paths, *contents, *target, request, response, connection);
+        }
+    } catch (const BundlePaths::Unusable& error) {
+        answer_unusable(target->bundle, error.what(), response);
+    }
+}
+
+} // namespace
+
+namespace api {
+
+BundleReadHandler::BundleReadHandler(IDataSource::Ptr store, Arrivals& arrivals,
+                                     Reader::Limits limits, const FileReader::Settings& parts)
+    : m_paths(std::move(store), arrivals, limits, parts) {}
+
+void BundleReadHandler::operator()(const Request& request, Response& response,
+                                   ConnectionInfo& connection) {
+    answer_request(m_paths, request, response, connection);
+
+    auto& headers = response.headers();
+
+    // Anyone may name a bundle, and it may hold a page, whose scripts must not
+    // run as the node's own pages' do (HttpApi §12.1).
+    headers.set(content_security_policy_header, "sandbox");
+    headers.set(x_content_type_options_header, "nosniff");
+
+    // What an id names never changes (HttpApi §20).
+    if (!response.code().is_error()) {
+        headers.set(cache_control_header, "public, max-age=31536000, immutable");
+    }
 }
 
 } // namespace api

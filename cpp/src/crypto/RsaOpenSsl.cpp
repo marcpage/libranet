@@ -20,6 +20,8 @@
 #include "RsaPemOpenSsl.hpp"
 #include "RsaSignKeyOpenSsl.hpp"
 
+using crypto::OpenSslError;
+using crypto::OpenSslKey;
 using std::invalid_argument;
 using std::make_unique;
 using std::numeric_limits;
@@ -27,6 +29,19 @@ using std::runtime_error;
 using std::size_t;
 using std::string;
 using std::string_view;
+
+namespace {
+
+// Another reference to the key: OpenSSL frees it once the last one goes.
+OpenSslKey shared(EVP_PKEY* key) {
+    if (EVP_PKEY_up_ref(key) != 1) {
+        throw OpenSslError("Failed to share an RSA key");
+    }
+
+    return OpenSslKey(key);
+}
+
+} // namespace
 
 namespace crypto {
 
@@ -59,11 +74,11 @@ RsaOpenSsl::RsaOpenSsl(OpenSslKey key, bool has_private)
     : m_key(std::move(key)), m_has_private(has_private) {}
 
 ISignKey::Ptr RsaOpenSsl::RsaPssSha256() const {
-    return make_unique<RsaSignKeyOpenSsl>(_shared(), m_has_private);
+    return make_unique<RsaSignKeyOpenSsl>(shared(m_key.get()), m_has_private);
 }
 
 IEncryptKey::Ptr RsaOpenSsl::RsaOaepSha256() const {
-    return make_unique<RsaEncryptKeyOpenSsl>(_shared(), m_has_private);
+    return make_unique<RsaEncryptKeyOpenSsl>(shared(m_key.get()), m_has_private);
 }
 
 string RsaOpenSsl::public_pem() const {
@@ -80,15 +95,6 @@ string RsaOpenSsl::private_pem() const {
 
 string RsaOpenSsl::id() const {
     return "rsa";
-}
-
-// Another reference to the key: OpenSSL frees it once the last one goes.
-OpenSslKey RsaOpenSsl::_shared() const {
-    if (EVP_PKEY_up_ref(m_key.get()) != 1) {
-        throw OpenSslError("Failed to share an RSA key");
-    }
-
-    return OpenSslKey(m_key.get());
 }
 
 } // namespace crypto

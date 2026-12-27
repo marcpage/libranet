@@ -27,10 +27,42 @@ using std::string;
 using std::string_view;
 using std::tie;
 using std::uint64_t;
+using storage::Identifier;
 using types::bits_per_hex_digit;
 using types::Converter;
 using types::hex_digits_either_case;
 using types::Json;
+
+namespace {
+
+// Whether data hashes to identifier. SHA-256 is the only algorithm
+// supported, so an identifier made with no algorithm names no data.
+bool is_hash_of(const Identifier& identifier, const Identifier::Data& data) {
+    return Identifier::of(data) == identifier;
+}
+
+// How many hex digits a SHA-256 hash has: two for each byte of its digest.
+// Found when first asked, so that a hasher is made only once.
+size_t sha256_digits() {
+    constexpr size_t digits_per_byte = 2;
+    static const size_t digits = IHasher::Sha256()->digest_size() * digits_per_byte;
+
+    return digits;
+}
+
+// Warns of the first algorithm refused, from any thread, since content
+// under one the node does not know may mean the node needs updating. Those
+// after it are not logged, so that requests for them cannot fill the log.
+void warn_unsupported(const string& algorithm) {
+    static atomic<bool> warned{false};
+
+    if (!warned.exchange(true)) {
+        lWarn << "The node may need updating: it does not know the hash algorithm" << algorithm
+              << "(only the first unknown algorithm is logged)";
+    }
+}
+
+} // namespace
 
 namespace storage {
 
@@ -70,11 +102,11 @@ optional<Identifier> Identifier::from_json(const Json& value) {
 Identifier::Identifier(string algorithm, string hash)
     : m_algorithm(std::move(algorithm)), m_hash(std::move(hash)) {
     if (!is_supported(m_algorithm)) {
-        _warn_unsupported(m_algorithm);
+        warn_unsupported(m_algorithm);
         throw invalid_argument("Invalid identifier format: unsupported algorithm");
     }
 
-    if (m_hash.size() != _sha256_digits()
+    if (m_hash.size() != sha256_digits()
         || m_hash.find_first_not_of(hex_digits_either_case) != string::npos) {
         throw invalid_argument("Invalid identifier format: hash is not hex digits, as many "
                                "as the algorithm's digest has");
@@ -111,13 +143,13 @@ uint64_t Identifier::leading_bits(size_t bits) const {
 
 optional<Identifier::Data> Identifier::content_of(const Data& body,
                                                   size_t limit) const {
-    if (_is_hash_of(body)) {
+    if (is_hash_of(*this, body)) {
         return body;
     }
 
     auto content = Zlib::decompress(body, limit);
 
-    if (!content || !_is_hash_of(*content)) {
+    if (!content || !is_hash_of(*this, *content)) {
         return nullopt;
     }
 
@@ -126,7 +158,7 @@ optional<Identifier::Data> Identifier::content_of(const Data& body,
 
 // SHA-256 is the only algorithm supported, so its hash is the longest.
 size_t Identifier::longest_hash_digits() {
-    return _sha256_digits();
+    return sha256_digits();
 }
 
 bool Identifier::is_supported(string_view algorithm) noexcept {
@@ -153,33 +185,6 @@ bool operator!=(const Identifier& left, const Identifier& right) noexcept {
 
 bool operator<(const Identifier& left, const Identifier& right) noexcept {
     return tie(left.m_algorithm, left.m_hash) < tie(right.m_algorithm, right.m_hash);
-}
-
-// Whether data hashes to this identifier. SHA-256 is the only algorithm
-// supported, so an identifier made with no algorithm names no data.
-bool Identifier::_is_hash_of(const Data& data) const {
-    return of(data) == *this;
-}
-
-// How many hex digits a SHA-256 hash has: two for each byte of its digest.
-// Found when first asked, so that a hasher is made only once.
-size_t Identifier::_sha256_digits() {
-    constexpr size_t digits_per_byte = 2;
-    static const size_t digits = IHasher::Sha256()->digest_size() * digits_per_byte;
-
-    return digits;
-}
-
-// Warns of the first algorithm refused, from any thread, since content
-// under one the node does not know may mean the node needs updating. Those
-// after it are not logged, so that requests for them cannot fill the log.
-void Identifier::_warn_unsupported(const string& algorithm) {
-    static atomic<bool> warned{false};
-
-    if (!warned.exchange(true)) {
-        lWarn << "The node may need updating: it does not know the hash algorithm" << algorithm
-              << "(only the first unknown algorithm is logged)";
-    }
 }
 
 } // namespace storage

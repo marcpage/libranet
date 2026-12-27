@@ -35,26 +35,21 @@ using std::string;
 using std::transform;
 using std::uint64_t;
 using std::vector;
+using types::Integer;
 
-namespace types {
+namespace {
 
-void Integer::_normalize() {
-    while (!m_magnitude.empty() && 0 == m_magnitude.back()) {
-        m_magnitude.pop_back();
-    }
+using DoubleWord = Integer::DoubleWord;
+using Word = Integer::Word;
 
-    if (m_magnitude.empty()) {
-        m_negative = false; // zero is never negative
-    }
-}
+constexpr auto word_bits = Integer::word_bits;
 
 // The word arithmetic indexes words with operator[], unchecked: each index
 // is bounded by its loop, and the inner loops of multiplication and division
 // would pay for a check on every word. In the tests, the Debug builds'
 // standard library checks and the sanitizers catch an index out of range.
 // NOLINTBEGIN(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-int Integer::_compare_magnitudes(const vector<Word>& left,
-                                 const vector<Word>& right) noexcept {
+int compare_magnitudes(const vector<Word>& left, const vector<Word>& right) noexcept {
     if (left.size() != right.size()) {
         return left.size() < right.size() ? -1 : 1;
     }
@@ -68,8 +63,7 @@ int Integer::_compare_magnitudes(const vector<Word>& left,
     return 0;
 }
 
-void Integer::_add_magnitudes(vector<Word>& left,
-                              const vector<Word>& right) {
+void add_magnitudes(vector<Word>& left, const vector<Word>& right) {
     const auto word_count = max(left.size(), right.size());
 
     left.resize(word_count, 0);
@@ -90,8 +84,7 @@ void Integer::_add_magnitudes(vector<Word>& left,
     }
 }
 
-void Integer::_subtract_magnitudes(vector<Word>& left,
-                                   const vector<Word>& right) {
+void subtract_magnitudes(vector<Word>& left, const vector<Word>& right) {
     Word borrow = 0;
 
     for (size_t word_index = 0; word_index < left.size(); ++word_index) {
@@ -103,9 +96,7 @@ void Integer::_subtract_magnitudes(vector<Word>& left,
     }
 }
 
-vector<Integer::Word>
-Integer::_multiply_magnitudes(const vector<Word>& left,
-                              const vector<Word>& right) {
+vector<Word> multiply_magnitudes(const vector<Word>& left, const vector<Word>& right) {
     if (left.empty() || right.empty()) {
         return {};
     }
@@ -133,7 +124,7 @@ Integer::_multiply_magnitudes(const vector<Word>& left,
     return result;
 }
 
-unsigned int Integer::_normalization_shift(Word high_word) noexcept {
+unsigned int normalization_shift(Word high_word) noexcept {
     unsigned int shift = 0;
 
     while (0 == (high_word & (static_cast<Word>(1) << (word_bits - 1)))) {
@@ -144,11 +135,8 @@ unsigned int Integer::_normalization_shift(Word high_word) noexcept {
     return shift;
 }
 
-Integer::DoubleWord Integer::_calculate_estimated_quotient(
-    const vector<Word>& remainder,
-    size_t divisor_size,
-    size_t quotient_index,
-    Word divisor_high_word) noexcept {
+DoubleWord calculate_estimated_quotient(const vector<Word>& remainder, size_t divisor_size,
+                                        size_t quotient_index, Word divisor_high_word) noexcept {
     DoubleWord estimated_quotient = 0;
 
     if (remainder.size() > divisor_size + quotient_index) {
@@ -168,31 +156,28 @@ Integer::DoubleWord Integer::_calculate_estimated_quotient(
     return estimated_quotient;
 }
 
-void Integer::_execute_long_division_loop(
-    const vector<Word>& normalized_divisor,
-    size_t divisor_size,
-    vector<Word>& quotient,
-    vector<Word>& remainder) {
+void execute_long_division_loop(const vector<Word>& normalized_divisor, size_t divisor_size,
+                                vector<Word>& quotient, vector<Word>& remainder) {
     for (size_t quotient_index = quotient.size(); quotient_index-- > 0;) {
-        auto estimated_quotient = _calculate_estimated_quotient(
+        auto estimated_quotient = calculate_estimated_quotient(
             remainder,
             divisor_size,
             quotient_index,
             normalized_divisor.back());
-        auto product = _multiply_magnitudes(normalized_divisor,
-                                            {static_cast<Word>(estimated_quotient)});
+        auto product = multiply_magnitudes(normalized_divisor,
+                                           {static_cast<Word>(estimated_quotient)});
 
         product.insert(product.begin(), quotient_index, 0);
 
         // Adjust estimated_quotient if the trial product is too large
-        while (_compare_magnitudes(remainder, product) < 0) {
+        while (compare_magnitudes(remainder, product) < 0) {
             --estimated_quotient;
-            product = _multiply_magnitudes(normalized_divisor,
-                                           {static_cast<Word>(estimated_quotient)});
+            product = multiply_magnitudes(normalized_divisor,
+                                          {static_cast<Word>(estimated_quotient)});
             product.insert(product.begin(), quotient_index, 0);
         }
 
-        _subtract_magnitudes(remainder, product);
+        subtract_magnitudes(remainder, product);
 
         while (!remainder.empty() && 0 == remainder.back()) {
             remainder.pop_back();
@@ -202,48 +187,7 @@ void Integer::_execute_long_division_loop(
     }
 }
 
-void Integer::_divide_modulo_magnitudes(const vector<Word>& numerator,
-                                        const vector<Word>& denominator,
-                                        vector<Word>& quotient,
-                                        vector<Word>& remainder) {
-    if (denominator.empty()) {
-        throw domain_error("Integer: division by zero");
-    }
-
-    if (_compare_magnitudes(numerator, denominator) < 0) {
-        quotient.clear();
-        remainder = numerator;
-        return;
-    }
-
-    remainder = numerator;
-    quotient.assign(numerator.size() - denominator.size() + 1, 0);
-
-    const auto divisor_size = denominator.size();
-
-    // 1. Normalize divisor and remainder
-    const auto shift = _normalization_shift(denominator.back());
-    auto normalized_divisor = denominator;
-
-    _shift_left_magnitude(remainder, shift);
-    _shift_left_magnitude(normalized_divisor, shift);
-
-    // 2. Long division digit loop (delegated)
-    _execute_long_division_loop(normalized_divisor, divisor_size, quotient, remainder);
-
-    // 3. Denormalize remainder and clean up trailing zeros
-    _shift_right_magnitude(remainder, shift);
-
-    while (!quotient.empty() && 0 == quotient.back()) {
-        quotient.pop_back();
-    }
-
-    while (!remainder.empty() && 0 == remainder.back()) {
-        remainder.pop_back();
-    }
-}
-
-void Integer::_shift_left_magnitude(vector<Word>& value, unsigned int shift) {
+void shift_left_magnitude(vector<Word>& value, unsigned int shift) {
     if (0 == shift || value.empty()) {
         return;
     }
@@ -271,7 +215,7 @@ void Integer::_shift_left_magnitude(vector<Word>& value, unsigned int shift) {
     }
 }
 
-void Integer::_shift_right_magnitude(vector<Word>& value, unsigned int shift) {
+void shift_right_magnitude(vector<Word>& value, unsigned int shift) {
     if (0 == shift || value.empty()) {
         return;
     }
@@ -303,7 +247,87 @@ void Integer::_shift_right_magnitude(vector<Word>& value, unsigned int shift) {
         value.pop_back();
     }
 }
+
+void divide_modulo_magnitudes(const vector<Word>& numerator, const vector<Word>& denominator,
+                              vector<Word>& quotient, vector<Word>& remainder) {
+    if (denominator.empty()) {
+        throw domain_error("Integer: division by zero");
+    }
+
+    if (compare_magnitudes(numerator, denominator) < 0) {
+        quotient.clear();
+        remainder = numerator;
+        return;
+    }
+
+    remainder = numerator;
+    quotient.assign(numerator.size() - denominator.size() + 1, 0);
+
+    const auto divisor_size = denominator.size();
+
+    // 1. Normalize divisor and remainder
+    const auto shift = normalization_shift(denominator.back());
+    auto normalized_divisor = denominator;
+
+    shift_left_magnitude(remainder, shift);
+    shift_left_magnitude(normalized_divisor, shift);
+
+    // 2. Long division digit loop (delegated)
+    execute_long_division_loop(normalized_divisor, divisor_size, quotient, remainder);
+
+    // 3. Denormalize remainder and clean up trailing zeros
+    shift_right_magnitude(remainder, shift);
+
+    while (!quotient.empty() && 0 == quotient.back()) {
+        quotient.pop_back();
+    }
+
+    while (!remainder.empty() && 0 == remainder.back()) {
+        remainder.pop_back();
+    }
+}
 // NOLINTEND(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
+
+// -x == ~x + 1, where the 1 carries up through each word that was zero.
+void negate_twos_complement(vector<Word>& words) noexcept {
+    bool carry = true;
+
+    for (Word& word : words) {
+        const bool next_carry = carry && 0U == word;
+
+        word = ~word + static_cast<Word>(carry);
+        carry = next_carry;
+    }
+}
+
+// The low word_count words of the two's complement form of magnitude, below
+// zero if negative.
+vector<Word> to_twos_complement(const vector<Word>& magnitude, bool negative,
+                                size_t word_count) {
+    auto words = magnitude;
+
+    words.resize(word_count, 0);
+
+    if (negative) {
+        negate_twos_complement(words);
+    }
+
+    return words;
+}
+
+} // namespace
+
+namespace types {
+
+void Integer::_normalize() {
+    while (!m_magnitude.empty() && 0 == m_magnitude.back()) {
+        m_magnitude.pop_back();
+    }
+
+    if (m_magnitude.empty()) {
+        m_negative = false; // zero is never negative
+    }
+}
 
 Integer::Integer(int64_t value) {
     if (0 == value) {
@@ -436,22 +460,22 @@ Integer& Integer::operator+=(const Integer& right) {
     }
 
     if (m_negative == right.m_negative) {
-        _add_magnitudes(m_magnitude, right.m_magnitude);
+        add_magnitudes(m_magnitude, right.m_magnitude);
     } else {
-        const auto comparison = _compare_magnitudes(m_magnitude, right.m_magnitude);
+        const auto comparison = compare_magnitudes(m_magnitude, right.m_magnitude);
 
         if (0 == comparison) {
             m_magnitude.clear();
             m_negative = false;
         } else if (comparison > 0) {
-            _subtract_magnitudes(m_magnitude, right.m_magnitude);
+            subtract_magnitudes(m_magnitude, right.m_magnitude);
         } else {
             // Assigned, not made as a copy, which GCC 13 mistakes for a read
             // of a null pointer where operator-=() inlines this.
             vector<Word> difference;
 
             difference = right.m_magnitude;
-            _subtract_magnitudes(difference, m_magnitude);
+            subtract_magnitudes(difference, m_magnitude);
             m_magnitude = std::move(difference);
             m_negative = right.m_negative;
         }
@@ -472,7 +496,7 @@ Integer& Integer::operator*=(const Integer& right) {
         return *this;
     }
 
-    m_magnitude = _multiply_magnitudes(m_magnitude, right.m_magnitude);
+    m_magnitude = multiply_magnitudes(m_magnitude, right.m_magnitude);
     m_negative = m_negative != right.m_negative;
     _normalize();
     return *this;
@@ -490,7 +514,7 @@ Integer& Integer::operator/=(const Integer& right) {
     vector<Word> quotient;
     vector<Word> remainder;
 
-    _divide_modulo_magnitudes(m_magnitude, right.m_magnitude, quotient, remainder);
+    divide_modulo_magnitudes(m_magnitude, right.m_magnitude, quotient, remainder);
     m_magnitude = std::move(quotient);
     m_negative = m_negative != right.m_negative;
     _normalize();
@@ -509,7 +533,7 @@ Integer& Integer::operator%=(const Integer& right) {
     vector<Word> quotient;
     vector<Word> remainder;
 
-    _divide_modulo_magnitudes(m_magnitude, right.m_magnitude, quotient, remainder);
+    divide_modulo_magnitudes(m_magnitude, right.m_magnitude, quotient, remainder);
     m_magnitude = std::move(remainder);
     // Remainder keeps the sign of the dividend (C++ toward-zero rule)
     _normalize();
@@ -627,37 +651,13 @@ Integer operator%(Integer left, const Integer& right) {
     return left;
 }
 
-// -x == ~x + 1, where the 1 carries up through each word that was zero.
-void Integer::_negate_twos_complement(vector<Word>& words) noexcept {
-    bool carry = true;
-
-    for (Word& word : words) {
-        const bool next_carry = carry && 0U == word;
-
-        word = ~word + static_cast<Word>(carry);
-        carry = next_carry;
-    }
-}
-
-vector<Integer::Word> Integer::_to_twos_complement(size_t word_count) const {
-    auto words = m_magnitude;
-
-    words.resize(word_count, 0);
-
-    if (m_negative) {
-        _negate_twos_complement(words);
-    }
-
-    return words;
-}
-
 Integer Integer::_from_twos_complement(vector<Word> words) {
     Integer result;
 
     result.m_negative = !words.empty() && (words.back() >> (word_bits - 1U)) != 0U;
 
     if (result.m_negative) {
-        _negate_twos_complement(words);
+        negate_twos_complement(words);
     }
 
     result.m_magnitude = std::move(words);
@@ -673,8 +673,8 @@ Integer Integer::_twos_complement_bitwise(const Integer& left,
                                           const Integer& right,
                                           Operation operation) {
     const auto word_count = max(left.m_magnitude.size(), right.m_magnitude.size()) + 1U;
-    auto words = left._to_twos_complement(word_count);
-    const auto right_words = right._to_twos_complement(word_count);
+    auto words = to_twos_complement(left.m_magnitude, left.m_negative, word_count);
+    const auto right_words = to_twos_complement(right.m_magnitude, right.m_negative, word_count);
 
     transform(words.begin(), words.end(), right_words.begin(), words.begin(), operation);
     return _from_twos_complement(std::move(words));
@@ -777,7 +777,7 @@ bool operator<(const Integer& left, const Integer& right) noexcept {
         return left.m_negative;
     }
 
-    const auto comparison = Integer::_compare_magnitudes(left.m_magnitude, right.m_magnitude);
+    const auto comparison = compare_magnitudes(left.m_magnitude, right.m_magnitude);
 
     return left.m_negative ? (comparison > 0) : (comparison < 0);
 }

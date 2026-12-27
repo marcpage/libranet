@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cctype>
 #include <charconv>
 #include <cstddef>
@@ -54,42 +53,6 @@ public:
     Converter& operator=(const Converter&) = delete;
     Converter(Converter&&) = delete;
     Converter& operator=(Converter&&) = delete;
-
-private:
-    // The bytes a character in UTF-8 may start with, first_low to first_high;
-    // those its second byte may be, second_low to second_high; and how many
-    // bytes it takes. The second bytes leave out a character written longer
-    // than it need be, one past U+10FFFF, and the surrogates UTF-16 takes:
-    // RFC 3629 §4.
-    struct Utf8Start {
-        unsigned char first_low;
-        unsigned char first_high;
-        unsigned char second_low;
-        unsigned char second_high;
-        std::size_t length;
-    };
-
-    static constexpr std::array utf8_starts{
-        Utf8Start{0x00U, 0x7FU, 0x00U, 0x00U, 1},
-        Utf8Start{0xC2U, 0xDFU, 0x80U, 0xBFU, 2},
-        Utf8Start{0xE0U, 0xE0U, 0xA0U, 0xBFU, 3},
-        Utf8Start{0xE1U, 0xECU, 0x80U, 0xBFU, 3},
-        Utf8Start{0xEDU, 0xEDU, 0x80U, 0x9FU, 3},
-        Utf8Start{0xEEU, 0xEFU, 0x80U, 0xBFU, 3},
-        Utf8Start{0xF0U, 0xF0U, 0x90U, 0xBFU, 4},
-        Utf8Start{0xF1U, 0xF3U, 0x80U, 0xBFU, 4},
-        Utf8Start{0xF4U, 0xF4U, 0x80U, 0x8FU, 4},
-    };
-    // What each byte of a character in UTF-8 after its second may be.
-    static constexpr unsigned char utf8_tail_low = 0x80U;
-    static constexpr unsigned char utf8_tail_high = 0xBFU;
-    // The bits of the character that each of those bytes holds.
-    static constexpr std::uint32_t utf8_tail_mask = 0x3FU;
-    static constexpr unsigned int utf8_tail_bits = 6;
-
-    [[nodiscard]] static bool _is_character(std::uint32_t code_point) noexcept;
-    [[nodiscard]] static std::size_t _utf8_length(std::string_view text);
-    [[nodiscard]] static bool _has_rest_of(std::string_view text, const Utf8Start& start);
 };
 
 template<typename Number>

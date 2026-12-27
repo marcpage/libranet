@@ -39,13 +39,6 @@ public:
     DerReader& operator=(const DerReader&) = delete;
     DerReader(DerReader&&) = delete;
     DerReader& operator=(DerReader&&) = delete;
-
-private:
-    // A key's lengths take no more.
-    static constexpr std::size_t most_length_bytes = 4;
-
-    [[nodiscard]] static std::size_t _read_length(const Data& der, std::size_t& offset,
-                                                  std::size_t limit);
 };
 
 } // namespace crypto

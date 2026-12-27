@@ -99,16 +99,7 @@ private:
     Query m_query;
     std::string m_fragment;
 
-    // Each gives its part of url_string, and takes it off, or gives an empty
-    // one when url_string has none.
-    [[nodiscard]] static std::string _take_fragment(std::string_view& url_string);
-    [[nodiscard]] static Query _take_query(std::string_view& url_string);
-    [[nodiscard]] static std::string _take_scheme(std::string_view& url_string);
     [[nodiscard]] bool _read_authority(std::string_view authority);
-    void _append_path(std::string_view relative_path);
-    [[nodiscard]] static std::optional<std::uint16_t> _parse_port(std::string_view text);
-    [[nodiscard]] std::string _written_host() const;
-    [[nodiscard]] static bool _is_hex_digit(char character) noexcept;
 };
 
 } // namespace http

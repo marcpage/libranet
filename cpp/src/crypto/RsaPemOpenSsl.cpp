@@ -13,11 +13,37 @@
 #include "OpenSsl.hpp"
 #include "Pem.hpp"
 
+using crypto::OpenSslDer;
+using crypto::OpenSslKey;
 using std::byte;
 using std::invalid_argument;
 using std::string;
 using std::string_view;
 using std::vector;
+
+namespace {
+
+bool is_private_label(string_view label) {
+    return "PRIVATE KEY" == label || "RSA PRIVATE KEY" == label;
+}
+
+OpenSslKey read_der(const vector<byte>& der, string_view label) {
+    if (is_private_label(label)) {
+        return OpenSslDer::read_private_key(der);
+    }
+
+    if ("PUBLIC KEY" == label) {
+        return OpenSslDer::read_public_key(der);
+    }
+
+    if ("RSA PUBLIC KEY" == label) {
+        return OpenSslDer::read_rsa_public_key(der);
+    }
+
+    throw invalid_argument("Unsupported or unrecognized PEM label: " + string(label));
+}
+
+} // namespace
 
 namespace crypto {
 
@@ -40,34 +66,13 @@ string RsaPemOpenSsl::private_pem(const EVP_PKEY* key) {
 
 RsaPemOpenSsl::KeyPair RsaPemOpenSsl::from_pem(string_view pem) {
     auto [label, der_bytes] = Pem::unwrap(pem);
-    KeyPair pair{_read_der(der_bytes, label), _is_private_label(label)};
+    KeyPair pair{read_der(der_bytes, label), is_private_label(label)};
 
     if (EVP_PKEY_is_a(pair.key.get(), "RSA") != 1) {
         throw invalid_argument("Not an RSA key");
     }
 
     return pair;
-}
-
-bool RsaPemOpenSsl::_is_private_label(string_view label) {
-    return "PRIVATE KEY" == label || "RSA PRIVATE KEY" == label;
-}
-
-OpenSslKey RsaPemOpenSsl::_read_der(const vector<byte>& der,
-                                    string_view label) {
-    if (_is_private_label(label)) {
-        return OpenSslDer::read_private_key(der);
-    }
-
-    if ("PUBLIC KEY" == label) {
-        return OpenSslDer::read_public_key(der);
-    }
-
-    if ("RSA PUBLIC KEY" == label) {
-        return OpenSslDer::read_rsa_public_key(der);
-    }
-
-    throw invalid_argument("Unsupported or unrecognized PEM label: " + string(label));
 }
 
 } // namespace crypto

@@ -18,10 +18,18 @@ using std::size_t;
 using std::string_view;
 using std::transform;
 
+namespace {
+
+void start(CC_SHA256_CTX& context) {
+    CC_SHA256_Init(&context);
+}
+
+} // namespace
+
 namespace crypto {
 
 Sha256Macos::Sha256Macos() {
-    _start();
+    start(m_context);
 }
 
 void Sha256Macos::update(string_view data) {
@@ -41,7 +49,7 @@ IHasher::Data Sha256Macos::digest(const Data& data) {
     Data result(bytes.size());
 
     CC_SHA256_Final(bytes.data(), &m_context);
-    _start();
+    start(m_context);
     transform(bytes.begin(), bytes.end(), result.begin(),
               [](unsigned char byte) { return static_cast<std::byte>(byte); });
     return result;
@@ -63,11 +71,7 @@ IHasher::Ptr Sha256Macos::clone() const {
 }
 
 void Sha256Macos::reset() {
-    _start();
-}
-
-void Sha256Macos::_start() {
-    CC_SHA256_Init(&m_context);
+    start(m_context);
 }
 
 } // namespace crypto

@@ -32,8 +32,6 @@ public:
 
 private:
     CC_SHA256_CTX m_context{};
-
-    void _start();
 };
 
 } // namespace crypto
