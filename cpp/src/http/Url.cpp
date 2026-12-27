@@ -16,6 +16,7 @@
 #include "Query.hpp"
 #include "types/Converter.hpp"
 
+using http::Query;
 using std::hex;
 using std::initializer_list;
 using std::invalid_argument;
@@ -36,6 +37,99 @@ using std::string;
 using std::string_view;
 using std::uint16_t;
 using std::uppercase;
+
+namespace {
+
+// std::isxdigit takes an unsigned char's value.
+bool is_hex_digit(char character) noexcept {
+    return isxdigit(static_cast<unsigned char>(character)) != 0;
+}
+
+// Each of the next three gives its part of url_string, and takes it off, or
+// gives an empty one when url_string has none.
+string take_fragment(string_view& url_string) {
+    const auto fragment_position = url_string.find('#');
+
+    if (string_view::npos == fragment_position) {
+        return {};
+    }
+
+    string fragment(url_string.substr(fragment_position + 1));
+
+    url_string = url_string.substr(0, fragment_position);
+    return fragment;
+}
+
+Query take_query(string_view& url_string) {
+    const auto query_position = url_string.find('?');
+
+    if (string_view::npos == query_position) {
+        return {};
+    }
+
+    // With its '?', which Query::parse drops, so that a query that itself
+    // starts with '?' keeps it.
+    auto query = Query::parse(url_string.substr(query_position));
+
+    url_string = url_string.substr(0, query_position);
+    return query;
+}
+
+string take_scheme(string_view& url_string) {
+    const auto scheme_end = url_string.find("://");
+
+    // A "://" after the first '/' is in the path, and names no scheme.
+    if (string_view::npos == scheme_end || scheme_end > url_string.find('/')) {
+        return {};
+    }
+
+    string scheme(url_string.substr(0, scheme_end));
+
+    url_string.remove_prefix(scheme_end + 3);
+    return scheme;
+}
+
+optional<uint16_t> parse_port(string_view text) {
+    try {
+        return types::Converter::parse_decimal<uint16_t>(text);
+    } catch (const invalid_argument&) {
+        return nullopt; // not a number
+    } catch (const out_of_range&) {
+        return nullopt; // too large for a port
+    }
+}
+
+// The host, with an IPv6 address in brackets.
+string written_host(const string& host) {
+    const bool is_ipv6 = (host.find(':') != string::npos);
+
+    if (is_ipv6 && (host.front() != '[' || host.back() != ']')) {
+        return "[" + host + "]";
+    }
+
+    return host;
+}
+
+// Where relative_path leads from path: a path that starts with '/' replaces
+// path entirely, and any other is resolved against path's directory.
+string resolved_path(string path, string_view relative_path) {
+    if ('/' == relative_path.front()) {
+        return string(relative_path);
+    }
+
+    const auto last_slash = path.rfind('/');
+
+    if (last_slash != string::npos) {
+        path.erase(last_slash + 1); // Retain up to and including the last slash
+    } else {
+        path = "/";
+    }
+
+    path += relative_path;
+    return path;
+}
+
+} // namespace
 
 namespace http {
 
@@ -76,11 +170,6 @@ string Url::encode(string_view value, EncodeContext context) {
     return encode(value, unreserved, space_to_plus);
 }
 
-// std::isxdigit takes an unsigned char's value.
-bool Url::_is_hex_digit(char character) noexcept {
-    return isxdigit(static_cast<unsigned char>(character)) != 0;
-}
-
 string Url::decode(string_view value, bool plus_to_space) {
     string decoded;
     decoded.reserve(value.size());
@@ -92,8 +181,8 @@ string Url::decode(string_view value, bool plus_to_space) {
             decoded += ' ';
             ++character_index;
         } else if ('%' == value.at(character_index) && character_index + 2 < value.size()
-                   && _is_hex_digit(value.at(character_index + 1))
-                   && _is_hex_digit(value.at(character_index + 2))) {
+                   && is_hex_digit(value.at(character_index + 1))
+                   && is_hex_digit(value.at(character_index + 2))) {
             constexpr int hex_base = 16;
             const string escaped_byte(value.substr(character_index + 1, 2));
 
@@ -172,7 +261,7 @@ optional<uint16_t> Url::effective_port() const {
 string Url::host_and_port() const {
     const auto shown_port = effective_port();
 
-    return _written_host() + (shown_port ? ":" + std::to_string(*shown_port) : "");
+    return written_host(m_host) + (shown_port ? ":" + std::to_string(*shown_port) : "");
 }
 
 string Url::path() const {
@@ -273,9 +362,9 @@ optional<Url> Url::parse(string_view url_string) {
 
     Url url;
 
-    url.m_fragment = _take_fragment(url_string);
-    url.m_query = _take_query(url_string);
-    url.m_scheme = _take_scheme(url_string);
+    url.m_fragment = take_fragment(url_string);
+    url.m_query = take_query(url_string);
+    url.m_scheme = take_scheme(url_string);
 
     // Separate Authority from Path
     const auto path_start = url_string.find('/');
@@ -321,7 +410,7 @@ string Url::to_string() const {
         result += '@';
     }
 
-    result += _written_host();
+    result += written_host(m_host);
 
     if (m_port.has_value()) {
         result += ':';
@@ -367,59 +456,6 @@ ostream& operator<<(ostream& out_stream, const Url& url) {
     return out_stream;
 }
 
-// The host, with an IPv6 address in brackets.
-string Url::_written_host() const {
-    const bool is_ipv6 = (m_host.find(':') != string::npos);
-
-    if (is_ipv6 && (m_host.front() != '[' || m_host.back() != ']')) {
-        return "[" + m_host + "]";
-    }
-
-    return m_host;
-}
-
-string Url::_take_fragment(string_view& url_string) {
-    const auto fragment_position = url_string.find('#');
-
-    if (string_view::npos == fragment_position) {
-        return {};
-    }
-
-    string fragment(url_string.substr(fragment_position + 1));
-
-    url_string = url_string.substr(0, fragment_position);
-    return fragment;
-}
-
-Query Url::_take_query(string_view& url_string) {
-    const auto query_position = url_string.find('?');
-
-    if (string_view::npos == query_position) {
-        return {};
-    }
-
-    // With its '?', which Query::parse drops, so that a query that itself
-    // starts with '?' keeps it.
-    auto query = Query::parse(url_string.substr(query_position));
-
-    url_string = url_string.substr(0, query_position);
-    return query;
-}
-
-string Url::_take_scheme(string_view& url_string) {
-    const auto scheme_end = url_string.find("://");
-
-    // A "://" after the first '/' is in the path, and names no scheme.
-    if (string_view::npos == scheme_end || scheme_end > url_string.find('/')) {
-        return {};
-    }
-
-    string scheme(url_string.substr(0, scheme_end));
-
-    url_string.remove_prefix(scheme_end + 3);
-    return scheme;
-}
-
 // Reads the username, password, host, and port. Returns false for a port that
 // is not one. An empty one is none (RFC 3986 §3.2.3).
 bool Url::_read_authority(string_view authority) {
@@ -451,7 +487,7 @@ bool Url::_read_authority(string_view authority) {
         if (string_view::npos == closing_bracket || colon_position > closing_bracket) {
             const auto port_text = authority.substr(colon_position + 1);
 
-            m_port = _parse_port(port_text);
+            m_port = parse_port(port_text);
 
             if (!m_port && !port_text.empty()) {
                 return false;
@@ -488,14 +524,14 @@ void Url::append(string_view relative_url) {
     }
 
     // 2. Extract fragment if present in the relative reference
-    auto relative_fragment = _take_fragment(relative_url);
+    auto relative_fragment = take_fragment(relative_url);
 
     if (!relative_fragment.empty()) {
         m_fragment = std::move(relative_fragment);
     }
 
     // 3. Extract query if present in the relative reference
-    auto relative_query = _take_query(relative_url);
+    auto relative_query = take_query(relative_url);
 
     if (!relative_query.empty()) {
         m_query = std::move(relative_query);
@@ -503,29 +539,8 @@ void Url::append(string_view relative_url) {
 
     // 4. What is left is the path
     if (!relative_url.empty()) {
-        _append_path(relative_url);
+        m_path = resolved_path(m_path, relative_url);
     }
-}
-
-// A path that starts with '/' replaces the path entirely. Any other is
-// resolved against the current path's directory.
-void Url::_append_path(string_view relative_path) {
-    if ('/' == relative_path.front()) {
-        m_path = string(relative_path);
-        return;
-    }
-
-    string new_path = m_path;
-    const auto last_slash = new_path.rfind('/');
-
-    if (last_slash != string::npos) {
-        new_path.erase(last_slash + 1); // Retain up to and including the last slash
-    } else {
-        new_path = "/";
-    }
-
-    new_path += relative_path;
-    m_path = std::move(new_path);
 }
 
 bool operator==(const Url& left, const Url& right) {
@@ -584,16 +599,6 @@ bool operator<(const Url& left, const Url& right) {
     }
 
     return left.m_fragment < right.m_fragment;
-}
-
-optional<uint16_t> Url::_parse_port(string_view text) {
-    try {
-        return types::Converter::parse_decimal<uint16_t>(text);
-    } catch (const invalid_argument&) {
-        return nullopt; // not a number
-    } catch (const out_of_range&) {
-        return nullopt; // too large for a port
-    }
 }
 
 } // namespace http

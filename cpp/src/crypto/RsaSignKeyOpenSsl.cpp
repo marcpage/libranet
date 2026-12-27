@@ -16,11 +16,25 @@
 #include "OpenSsl.hpp"
 #include "RsaPemOpenSsl.hpp"
 
+using crypto::OpenSslError;
 using std::make_unique;
 using std::runtime_error;
 using std::size_t;
 using std::string;
 using std::string_view;
+
+namespace {
+
+// The context belongs to the message context that made it.
+void use_pss(EVP_PKEY_CTX* context) {
+    if (EVP_PKEY_CTX_set_rsa_padding(context, RSA_PKCS1_PSS_PADDING) <= 0
+        || EVP_PKEY_CTX_set_rsa_mgf1_md(context, EVP_sha256()) <= 0
+        || EVP_PKEY_CTX_set_rsa_pss_saltlen(context, RSA_PSS_SALTLEN_DIGEST) <= 0) {
+        throw OpenSslError("Failed to set up RSA PSS");
+    }
+}
+
+} // namespace
 
 namespace crypto {
 
@@ -48,7 +62,7 @@ ISignKey::Data RsaSignKeyOpenSsl::sign(string_view data) const {
         throw OpenSslError("Failed to start signing with an RSA key");
     }
 
-    _use_pss(key_context);
+    use_pss(key_context);
 
     Data signature(static_cast<size_t>(EVP_PKEY_get_size(m_key.get())));
     auto length = signature.size();
@@ -73,7 +87,7 @@ bool RsaSignKeyOpenSsl::verify(string_view data, const Data& signature) const {
         throw OpenSslError("Failed to start verifying with an RSA key");
     }
 
-    _use_pss(key_context);
+    use_pss(key_context);
 
     const auto result = EVP_DigestVerify(context.get(), OpenSslBytes::of(signature),
                                          signature.size(), OpenSslBytes::of(data), data.size());
@@ -101,15 +115,6 @@ string RsaSignKeyOpenSsl::id() const {
 
 bool RsaSignKeyOpenSsl::has_private_key() const noexcept {
     return m_has_private;
-}
-
-// The context belongs to the message context that made it.
-void RsaSignKeyOpenSsl::_use_pss(EVP_PKEY_CTX* context) {
-    if (EVP_PKEY_CTX_set_rsa_padding(context, RSA_PKCS1_PSS_PADDING) <= 0
-        || EVP_PKEY_CTX_set_rsa_mgf1_md(context, EVP_sha256()) <= 0
-        || EVP_PKEY_CTX_set_rsa_pss_saltlen(context, RSA_PSS_SALTLEN_DIGEST) <= 0) {
-        throw OpenSslError("Failed to set up RSA PSS");
-    }
 }
 
 } // namespace crypto

@@ -24,6 +24,9 @@
 #include "Pem.hpp"
 #include "RsaDer.hpp"
 
+using crypto::CFBytes;
+using crypto::CFObject;
+using crypto::RsaDer;
 using std::array;
 using std::byte;
 using std::invalid_argument;
@@ -34,64 +37,9 @@ using std::string;
 using std::string_view;
 using std::vector;
 
-namespace crypto {
+namespace {
 
-string RsaPemMacos::public_pem(SecKeyRef public_key) {
-    if (nullptr == public_key) {
-        throw runtime_error("RSA public key not available");
-    }
-
-    CFObject<CFErrorRef> error;
-    const CFObject<CFDataRef> data(SecKeyCopyExternalRepresentation(public_key, error.put()),
-                                   CFObject<CFDataRef>::Policy::TakeOwnership);
-
-    if (!data) {
-        throw runtime_error("Failed to copy external representation of public key");
-    }
-
-    // Apple gives an RSA key in PKCS #1, which "PUBLIC KEY" does not name.
-    return Pem::wrap("PUBLIC KEY", RsaDer::spki_from_pkcs1(CFBytes::bytes_in(data)));
-}
-
-string RsaPemMacos::private_pem(SecKeyRef private_key) {
-    if (nullptr == private_key) {
-        throw runtime_error("RSA private key not available");
-    }
-
-    CFObject<CFErrorRef> error;
-    const CFObject<CFDataRef> data(SecKeyCopyExternalRepresentation(private_key, error.put()),
-                                   CFObject<CFDataRef>::Policy::TakeOwnership);
-
-    if (!data) {
-        throw runtime_error(
-            "Failed to copy external representation of private key");
-    }
-
-    // Apple gives an RSA key in PKCS #1, which "PRIVATE KEY" does not name.
-    return Pem::wrap("PRIVATE KEY", RsaDer::pkcs8_from_pkcs1(CFBytes::bytes_in(data)));
-}
-
-RsaPemMacos::KeyPair RsaPemMacos::from_pem(string_view pem) {
-    auto [label, der_bytes] = Pem::unwrap(pem);
-    auto [is_private, is_public] = _validate_and_classify_pem_label(label);
-    const auto data = _create_cf_data(_pkcs1_from(label, der_bytes));
-    CFObject<SecKeyRef> created_key = _create_sec_key_from_data(data, is_private);
-    CFObject<SecKeyRef> private_key;
-    CFObject<SecKeyRef> public_key;
-
-    if (is_private) {
-        private_key = std::move(created_key);
-        public_key.reset(SecKeyCopyPublicKey(private_key),
-                         CFObject<SecKeyRef>::Policy::TakeOwnership);
-    } else {
-        public_key = std::move(created_key);
-    }
-
-    return {std::move(private_key), std::move(public_key)};
-}
-
-pair<bool, bool> RsaPemMacos::_validate_and_classify_pem_label(
-    string_view label) {
+pair<bool, bool> validate_and_classify_pem_label(string_view label) {
     const bool is_private = ("PRIVATE KEY" == label || "RSA PRIVATE KEY" == label);
     const bool is_public = ("PUBLIC KEY" == label || "RSA PUBLIC KEY" == label);
 
@@ -106,8 +54,7 @@ pair<bool, bool> RsaPemMacos::_validate_and_classify_pem_label(
 // Apple reads an RSA key only in PKCS #1, which "RSA PUBLIC KEY" and
 // "RSA PRIVATE KEY" name, so it is first taken out of the forms that
 // "PUBLIC KEY" and "PRIVATE KEY" name.
-vector<byte> RsaPemMacos::_pkcs1_from(string_view label,
-                                      const vector<byte>& der_bytes) {
+vector<byte> pkcs1_from(string_view label, const vector<byte>& der_bytes) {
     if ("PUBLIC KEY" == label) {
         return RsaDer::pkcs1_from_spki(der_bytes);
     }
@@ -119,8 +66,7 @@ vector<byte> RsaPemMacos::_pkcs1_from(string_view label,
     return der_bytes;
 }
 
-CFObject<CFDataRef> RsaPemMacos::_create_cf_data(
-    const vector<byte>& der_bytes) {
+CFObject<CFDataRef> create_cf_data(const vector<byte>& der_bytes) {
     auto data = CFBytes::of(der_bytes);
 
     if (!data) {
@@ -130,8 +76,7 @@ CFObject<CFDataRef> RsaPemMacos::_create_cf_data(
     return data;
 }
 
-CFObject<SecKeyRef> RsaPemMacos::_create_sec_key_from_data(CFDataRef data,
-                                                           bool is_private) {
+CFObject<SecKeyRef> create_sec_key_from_data(CFDataRef data, bool is_private) {
     // How much of the error's description is shown, in bytes as UTF-8, with
     // the null that ends it.
     constexpr size_t most_description_bytes = 256;
@@ -177,6 +122,64 @@ CFObject<SecKeyRef> RsaPemMacos::_create_sec_key_from_data(CFDataRef data,
     }
 
     return created_key;
+}
+
+} // namespace
+
+namespace crypto {
+
+string RsaPemMacos::public_pem(SecKeyRef public_key) {
+    if (nullptr == public_key) {
+        throw runtime_error("RSA public key not available");
+    }
+
+    CFObject<CFErrorRef> error;
+    const CFObject<CFDataRef> data(SecKeyCopyExternalRepresentation(public_key, error.put()),
+                                   CFObject<CFDataRef>::Policy::TakeOwnership);
+
+    if (!data) {
+        throw runtime_error("Failed to copy external representation of public key");
+    }
+
+    // Apple gives an RSA key in PKCS #1, which "PUBLIC KEY" does not name.
+    return Pem::wrap("PUBLIC KEY", RsaDer::spki_from_pkcs1(CFBytes::bytes_in(data)));
+}
+
+string RsaPemMacos::private_pem(SecKeyRef private_key) {
+    if (nullptr == private_key) {
+        throw runtime_error("RSA private key not available");
+    }
+
+    CFObject<CFErrorRef> error;
+    const CFObject<CFDataRef> data(SecKeyCopyExternalRepresentation(private_key, error.put()),
+                                   CFObject<CFDataRef>::Policy::TakeOwnership);
+
+    if (!data) {
+        throw runtime_error(
+            "Failed to copy external representation of private key");
+    }
+
+    // Apple gives an RSA key in PKCS #1, which "PRIVATE KEY" does not name.
+    return Pem::wrap("PRIVATE KEY", RsaDer::pkcs8_from_pkcs1(CFBytes::bytes_in(data)));
+}
+
+RsaPemMacos::KeyPair RsaPemMacos::from_pem(string_view pem) {
+    auto [label, der_bytes] = Pem::unwrap(pem);
+    auto [is_private, is_public] = validate_and_classify_pem_label(label);
+    const auto data = create_cf_data(pkcs1_from(label, der_bytes));
+    CFObject<SecKeyRef> created_key = create_sec_key_from_data(data, is_private);
+    CFObject<SecKeyRef> private_key;
+    CFObject<SecKeyRef> public_key;
+
+    if (is_private) {
+        private_key = std::move(created_key);
+        public_key.reset(SecKeyCopyPublicKey(private_key),
+                         CFObject<SecKeyRef>::Policy::TakeOwnership);
+    } else {
+        public_key = std::move(created_key);
+    }
+
+    return {std::move(private_key), std::move(public_key)};
 }
 
 } // namespace crypto

@@ -13,11 +13,21 @@
 
 #include "CFObject.hpp"
 
+using crypto::CFObject;
 using std::byte;
 using std::size_t;
 using std::string;
 using std::string_view;
 using std::vector;
+
+namespace {
+
+CFObject<CFDataRef> copy_of(const UInt8* start, size_t size) {
+    return CFObject<CFDataRef>(CFDataCreate(kCFAllocatorDefault, start, static_cast<CFIndex>(size)),
+                               CFObject<CFDataRef>::Policy::TakeOwnership);
+}
+
+} // namespace
 
 namespace crypto {
 
@@ -26,11 +36,11 @@ namespace crypto {
 // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast)
 // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)
 CFObject<CFDataRef> CFBytes::of(const vector<byte>& bytes) {
-    return _copy(reinterpret_cast<const UInt8*>(bytes.data()), bytes.size());
+    return copy_of(reinterpret_cast<const UInt8*>(bytes.data()), bytes.size());
 }
 
 CFObject<CFDataRef> CFBytes::of(string_view text) {
-    return _copy(reinterpret_cast<const UInt8*>(text.data()), text.size());
+    return copy_of(reinterpret_cast<const UInt8*>(text.data()), text.size());
 }
 
 vector<byte> CFBytes::bytes_in(CFDataRef data) {
@@ -45,11 +55,6 @@ string CFBytes::text_in(CFDataRef data) {
 }
 // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
 // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
-
-CFObject<CFDataRef> CFBytes::_copy(const UInt8* start, size_t size) {
-    return CFObject<CFDataRef>(CFDataCreate(kCFAllocatorDefault, start, static_cast<CFIndex>(size)),
-                               CFObject<CFDataRef>::Policy::TakeOwnership);
-}
 
 } // namespace crypto
 

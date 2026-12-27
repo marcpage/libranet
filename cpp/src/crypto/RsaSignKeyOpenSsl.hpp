@@ -41,8 +41,6 @@ private:
 
     OpenSslKey m_key;
     bool m_has_private;
-
-    static void _use_pss(EVP_PKEY_CTX* context);
 };
 
 } // namespace crypto

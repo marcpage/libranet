@@ -332,6 +332,48 @@ optional<ByteRange> range_of(const Bundle::File& file, const optional<string>& e
     return range;
 }
 
+// Has the node look for each of missing, and waits for them. Whether to look
+// in store again comes back: when they are all there, or it is time to ask
+// for them again, but not past deadline, nor once the node is stopping.
+bool await_all(const IDataSource& store, Arrivals& arrivals,
+               FileReader::Milliseconds retry_after_ms, const Reader::Missing& missing,
+               BundlePaths::Clock::time_point deadline) {
+    const auto ask_again = BundlePaths::Clock::now() + max(retry_after_ms, shortest_retry_ms);
+    const auto until = min(deadline, ask_again);
+
+    for (const auto& identifier : missing) {
+        Channel::post(DataNotFound{identifier});
+    }
+
+    const auto has_come = [&store, &arrivals, until](const Identifier& identifier) {
+        return arrivals.await(identifier, until, [&store, &identifier] {
+            return store.get(identifier).has_value();
+        });
+    };
+    const auto all_came = all_of(missing.begin(), missing.end(), has_come);
+    const auto now = BundlePaths::Clock::now();
+
+    // A wait cut short is one the arrivals were stopped in.
+    return all_came || (now >= until && now < deadline);
+}
+
+// What reads file, or range of it. Throws Unusable for a file it cannot read.
+unique_ptr<FileReader> reader_of(const IDataSource::Ptr& store, Arrivals& arrivals,
+                                 const FileReader::Settings& parts, const Bundle::File& file,
+                                 const optional<ByteRange>& range) {
+    optional<FileReader::Span> span;
+
+    if (range) {
+        span = FileReader::Span{range->start(), range->start() + range->size()};
+    }
+
+    try {
+        return make_unique<FileReader>(file, span, store, arrivals, parts);
+    } catch (const invalid_argument& error) {
+        throw Unusable(error.what());
+    }
+}
+
 } // namespace
 
 namespace web {
@@ -368,7 +410,7 @@ Reader::ContentsPtr BundlePaths::contents(const Reader::Name& bundle, Clock::tim
         auto result = m_reader.read(bundle);
 
         while (const auto* missing = get_if<Reader::Missing>(&result)) {
-            if (!_await(*missing, deadline)) {
+            if (!await_all(*m_store, *m_arrivals, m_parts.retry_after_ms, *missing, deadline)) {
                 Problem::answer_unavailable("The bundle is not all stored here yet; it is being "
                                             "looked for.",
                                             m_parts.retry_after_ms, response);
@@ -397,7 +439,7 @@ void BundlePaths::answer_file(const Bundle::File& file, const string& path,
         return;
     }
 
-    auto reader = _reader_of(file, range);
+    auto reader = reader_of(m_store, *m_arrivals, m_parts, file, range);
 
     // A HEAD sends no part, so it waits for none.
     if (head_method != request.method() && !has_begun(*reader, deadline)) {
@@ -418,45 +460,6 @@ void BundlePaths::answer_file(const Bundle::File& file, const string& path,
     answer_sent(file, path, range, response);
     offer_ranges(file, entity_tag, response);
     connection.send_body(std::move(reader), static_cast<size_t>(*size));
-}
-
-// Has the node look for each of missing, and waits for them. Whether to look
-// in the store again comes back: when they are all there, or it is time to ask
-// for them again, but not past deadline, nor once the node is stopping.
-bool BundlePaths::_await(const Reader::Missing& missing, Clock::time_point deadline) {
-    const auto ask_again = Clock::now() + max(m_parts.retry_after_ms, shortest_retry_ms);
-    const auto until = min(deadline, ask_again);
-
-    for (const auto& identifier : missing) {
-        Channel::post(DataNotFound{identifier});
-    }
-
-    const auto all_came =
-        all_of(missing.begin(), missing.end(), [this, until](const Identifier& identifier) {
-        return m_arrivals->await(identifier, until, [this, &identifier] {
-            return m_store->get(identifier).has_value();
-        });
-    });
-    const auto now = Clock::now();
-
-    // A wait cut short is one the arrivals were stopped in.
-    return all_came || (now >= until && now < deadline);
-}
-
-// What reads file, or range of it. Throws Unusable for a file it cannot read.
-unique_ptr<FileReader> BundlePaths::_reader_of(const Bundle::File& file,
-                                               const optional<ByteRange>& range) const {
-    optional<FileReader::Span> span;
-
-    if (range) {
-        span = FileReader::Span{range->start(), range->start() + range->size()};
-    }
-
-    try {
-        return make_unique<FileReader>(file, span, m_store, *m_arrivals, m_parts);
-    } catch (const invalid_argument& error) {
-        throw Unusable(error.what());
-    }
 }
 
 } // namespace web

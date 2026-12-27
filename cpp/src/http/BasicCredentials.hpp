@@ -39,9 +39,6 @@ private:
 
     std::string m_username;
     std::string m_password;
-
-    [[nodiscard]] static std::optional<std::string> _decode(std::string_view encoded);
-    [[nodiscard]] static std::string_view _checked(std::string_view user_pass);
 };
 
 } // namespace http

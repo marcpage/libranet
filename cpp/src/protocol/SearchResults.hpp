@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstddef>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -9,7 +8,6 @@
 #include "http/Response.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Constants.hpp"
-#include "types/Json.hpp"
 
 namespace protocol {
 
@@ -34,14 +32,7 @@ public:
     void answer(http::Response& response) const;
 
 private:
-    // What Body calls one.
-    static constexpr std::string_view body_kind = "search answer";
-    static constexpr std::string_view results_member = "results";
-
     Identifiers m_results;
-
-    [[nodiscard]] std::string _json_text(std::size_t count) const;
-    [[nodiscard]] static Identifiers _identifiers(const types::Json& value);
 };
 
 } // namespace protocol

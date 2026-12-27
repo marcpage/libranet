@@ -12,6 +12,8 @@
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
+using http::ByteRange;
+using http::Headers;
 using std::invalid_argument;
 using std::min;
 using std::nullopt;
@@ -24,6 +26,89 @@ using std::to_string;
 using std::uint64_t;
 using types::Converter;
 using types::decimal_digits;
+
+namespace {
+
+using Span = ByteRange::Span;
+
+// The one element of a list parted by commas, or none when it has none, or
+// more than one. Empty elements are not counted (RFC 9110 §5.6.1).
+optional<string_view> only_element(string_view list) {
+    optional<string_view> only;
+
+    while (!list.empty()) {
+        const auto comma = min(list.find(','), list.size());
+        const auto element = Headers::trim_whitespace(list.substr(0, comma));
+
+        if (!element.empty()) {
+            if (only) {
+                return nullopt;
+            }
+
+            only = element;
+        }
+
+        list.remove_prefix(min(comma + 1, list.size()));
+    }
+
+    return only;
+}
+
+// Whether text holds nothing but digits, as empty text does.
+bool is_digits(string_view text) {
+    return string_view::npos == text.find_first_not_of(decimal_digits);
+}
+
+// The number digits give, 0 for none, or the largest there is for one larger,
+// which is past the end of any file alike.
+uint64_t number_of(string_view digits) {
+    if (digits.empty()) {
+        return 0;
+    }
+
+    try {
+        return Converter::parse_decimal<uint64_t>(digits);
+    } catch (const out_of_range&) {
+        return numeric_limits<uint64_t>::max();
+    }
+}
+
+// The bytes of a file that range, "a-b", "a-", or "-n", names, or none when
+// it is not one of these, or ends before it starts.
+optional<Span> span_of(string_view range, uint64_t file_size) {
+    const auto dash = range.find('-');
+
+    if (string_view::npos == dash) {
+        return nullopt;
+    }
+
+    const auto first_digits = range.substr(0, dash);
+    const auto last_digits = range.substr(dash + 1);
+
+    if (!is_digits(first_digits) || !is_digits(last_digits)
+        || (first_digits.empty() && last_digits.empty())) {
+        return nullopt;
+    }
+
+    const auto last = number_of(last_digits);
+
+    // The last bytes of the file, or all of a shorter one.
+    if (first_digits.empty()) {
+        return Span{file_size - min(last, file_size), file_size};
+    }
+
+    const auto first = number_of(first_digits);
+
+    if (!last_digits.empty() && last < first) {
+        return nullopt;
+    }
+
+    const auto stop = last_digits.empty() || last >= file_size ? file_size : last + 1;
+
+    return Span{min(first, stop), stop};
+}
+
+} // namespace
 
 namespace http {
 
@@ -39,13 +124,13 @@ optional<ByteRange> ByteRange::parse(string_view text, uint64_t file_size) {
         return nullopt;
     }
 
-    const auto range = _only_element(text.substr(equals + 1));
+    const auto range = only_element(text.substr(equals + 1));
 
     if (!range) {
         return nullopt;
     }
 
-    const auto span = _span_of(*range, file_size);
+    const auto span = span_of(*range, file_size);
 
     if (!span) {
         return nullopt;
@@ -90,84 +175,6 @@ string ByteRange::content_range() const {
 
     return string(unit) + " " + to_string(m_span.start) + "-"
            + to_string(m_span.stop - 1) + whole;
-}
-
-// The one element of a list parted by commas, or none when it has none, or
-// more than one. Empty elements are not counted (RFC 9110 §5.6.1).
-optional<string_view> ByteRange::_only_element(string_view list) {
-    optional<string_view> only;
-
-    while (!list.empty()) {
-        const auto comma = min(list.find(','), list.size());
-        const auto element = Headers::trim_whitespace(list.substr(0, comma));
-
-        if (!element.empty()) {
-            if (only) {
-                return nullopt;
-            }
-
-            only = element;
-        }
-
-        list.remove_prefix(min(comma + 1, list.size()));
-    }
-
-    return only;
-}
-
-// The bytes of a file that range, "a-b", "a-", or "-n", names, or none when
-// it is not one of these, or ends before it starts.
-optional<ByteRange::Span> ByteRange::_span_of(string_view range,
-                                              uint64_t file_size) {
-    const auto dash = range.find('-');
-
-    if (string_view::npos == dash) {
-        return nullopt;
-    }
-
-    const auto first_digits = range.substr(0, dash);
-    const auto last_digits = range.substr(dash + 1);
-
-    if (!_is_digits(first_digits) || !_is_digits(last_digits)
-        || (first_digits.empty() && last_digits.empty())) {
-        return nullopt;
-    }
-
-    const auto last = _number_of(last_digits);
-
-    // The last bytes of the file, or all of a shorter one.
-    if (first_digits.empty()) {
-        return Span{file_size - min(last, file_size), file_size};
-    }
-
-    const auto first = _number_of(first_digits);
-
-    if (!last_digits.empty() && last < first) {
-        return nullopt;
-    }
-
-    const auto stop = last_digits.empty() || last >= file_size ? file_size : last + 1;
-
-    return Span{min(first, stop), stop};
-}
-
-// Whether text holds nothing but digits, as empty text does.
-bool ByteRange::_is_digits(string_view text) {
-    return string_view::npos == text.find_first_not_of(decimal_digits);
-}
-
-// The number digits give, 0 for none, or the largest there is for one larger,
-// which is past the end of any file alike.
-uint64_t ByteRange::_number_of(string_view digits) {
-    if (digits.empty()) {
-        return 0;
-    }
-
-    try {
-        return Converter::parse_decimal<uint64_t>(digits);
-    } catch (const out_of_range&) {
-        return numeric_limits<uint64_t>::max();
-    }
 }
 
 } // namespace http

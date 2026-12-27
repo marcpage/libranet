@@ -14,6 +14,7 @@
 #include "io/MeteredReader.hpp"
 #include "types/Converter.hpp"
 
+using http::Response;
 using io::MeteredReader;
 using std::invalid_argument;
 using std::nullopt;
@@ -24,6 +25,20 @@ using std::string;
 using std::string_view;
 using std::uint16_t;
 using types::Converter;
+
+namespace {
+
+// The length of the body response's headers give, but none for a status that
+// has no body.
+size_t body_length(const Response& response, const Response::Limits& limits) {
+    if (response.code().is_bodiless()) {
+        return 0;
+    }
+
+    return response.headers().body_length(limits.body_bytes);
+}
+
+} // namespace
 
 namespace http {
 
@@ -168,7 +183,7 @@ optional<Response> Response::read(MeteredReader& reader, const Limits& limits) {
 
     response.m_headers = std::move(*headers);
 
-    auto body = Headers::read_body(reader, response._body_length(limits));
+    auto body = Headers::read_body(reader, body_length(response, limits));
 
     if (!body) {
         return nullopt;
@@ -176,16 +191,6 @@ optional<Response> Response::read(MeteredReader& reader, const Limits& limits) {
 
     response.m_body = std::move(*body);
     return response;
-}
-
-// The length of the body the headers give, but none for a status that has no
-// body.
-size_t Response::_body_length(const Limits& limits) const {
-    if (m_status.is_bodiless()) {
-        return 0;
-    }
-
-    return m_headers.body_length(limits.body_bytes);
 }
 
 } // namespace http

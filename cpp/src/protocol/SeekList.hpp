@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstddef>
-#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -9,7 +8,6 @@
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Constants.hpp"
-#include "types/Json.hpp"
 
 namespace protocol {
 
@@ -40,23 +38,8 @@ public:
     SeekList() = default;
 
 private:
-    // What Body calls one.
-    static constexpr std::string_view body_kind = "seek list";
-    static constexpr std::string_view data_key = "data";
-    static constexpr std::string_view search_key = "search";
-
     std::vector<storage::Identifier> m_data;
     std::vector<storage::HashPrefix> m_search;
-
-    template<typename Entry, typename Parse>
-    [[nodiscard]] static std::vector<Entry> _entries(const types::Json& list,
-                                                     std::string_view key, Parse parse);
-    template<typename Entry, typename Parse>
-    [[nodiscard]] static std::optional<Entry> _entry(const types::Json& value, Parse parse);
-    [[nodiscard]] types::Json _json(std::size_t count) const;
-    template<typename Entry>
-    [[nodiscard]] static types::Json::Array _texts(const std::vector<Entry>& entries,
-                                                   std::size_t count);
 };
 
 } // namespace protocol

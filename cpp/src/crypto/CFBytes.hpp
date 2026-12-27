@@ -31,9 +31,6 @@ public:
     CFBytes& operator=(const CFBytes&) = delete;
     CFBytes(CFBytes&&) = delete;
     CFBytes& operator=(CFBytes&&) = delete;
-
-private:
-    [[nodiscard]] static CFObject<CFDataRef> _copy(const UInt8* start, std::size_t size);
 };
 
 } // namespace crypto

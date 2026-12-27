@@ -13,6 +13,7 @@
 #include "Constants.hpp"
 
 using std::accumulate;
+using std::array;
 using std::equal;
 using std::find_if;
 using std::invalid_argument;
@@ -26,6 +27,88 @@ using std::tolower;
 using std::transform;
 using std::uint32_t;
 using std::uint64_t;
+
+namespace {
+
+// The bytes a character in UTF-8 may start with, first_low to first_high;
+// those its second byte may be, second_low to second_high; and how many
+// bytes it takes. The second bytes leave out a character written longer
+// than it need be, one past U+10FFFF, and the surrogates UTF-16 takes:
+// RFC 3629 §4.
+struct Utf8Start {
+    unsigned char first_low;
+    unsigned char first_high;
+    unsigned char second_low;
+    unsigned char second_high;
+    size_t length;
+};
+
+constexpr array utf8_starts{
+    Utf8Start{0x00U, 0x7FU, 0x00U, 0x00U, 1},
+    Utf8Start{0xC2U, 0xDFU, 0x80U, 0xBFU, 2},
+    Utf8Start{0xE0U, 0xE0U, 0xA0U, 0xBFU, 3},
+    Utf8Start{0xE1U, 0xECU, 0x80U, 0xBFU, 3},
+    Utf8Start{0xEDU, 0xEDU, 0x80U, 0x9FU, 3},
+    Utf8Start{0xEEU, 0xEFU, 0x80U, 0xBFU, 3},
+    Utf8Start{0xF0U, 0xF0U, 0x90U, 0xBFU, 4},
+    Utf8Start{0xF1U, 0xF3U, 0x80U, 0xBFU, 4},
+    Utf8Start{0xF4U, 0xF4U, 0x80U, 0x8FU, 4},
+};
+// What each byte of a character in UTF-8 after its second may be.
+constexpr unsigned char utf8_tail_low = 0x80U;
+constexpr unsigned char utf8_tail_high = 0xBFU;
+// The bits of the character that each of those bytes holds.
+constexpr uint32_t utf8_tail_mask = 0x3FU;
+constexpr unsigned int utf8_tail_bits = 6;
+
+// Whether UTF-8 has code_point: it has none past U+10FFFF, and none of the
+// surrogates UTF-16 takes (RFC 3629 §3).
+bool is_character(uint32_t code_point) noexcept {
+    constexpr uint32_t last_code_point = 0x10FFFF;
+    constexpr uint32_t surrogates_begin = 0xD800;
+    constexpr uint32_t surrogates_end = 0xE000;
+
+    return code_point <= last_code_point
+           && (code_point < surrogates_begin || surrogates_end <= code_point);
+}
+
+// Whether text holds the bytes after the first of the character it starts
+// with, which start describes.
+bool has_rest_of(string_view text, const Utf8Start& start) {
+    if (text.size() < start.length) {
+        return false;
+    }
+
+    for (size_t index = 1; index < start.length; ++index) {
+        const auto byte = static_cast<unsigned char>(text.at(index));
+        const auto low = 1 == index ? start.second_low : utf8_tail_low;
+        const auto high = 1 == index ? start.second_high : utf8_tail_high;
+
+        if (byte < low || high < byte) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// How many bytes the character in UTF-8 that text starts with takes, or 0 if
+// it starts with none.
+size_t utf8_length(string_view text) {
+    const auto first = static_cast<unsigned char>(text.at(0));
+    const auto* const start = find_if(
+        utf8_starts.begin(), utf8_starts.end(), [first](const Utf8Start& candidate) {
+        return candidate.first_low <= first && first <= candidate.first_high;
+    });
+
+    if (utf8_starts.end() == start) {
+        return 0;
+    }
+
+    return has_rest_of(text, *start) ? start->length : 0;
+}
+
+} // namespace
 
 namespace types {
 
@@ -149,7 +232,7 @@ string_view Converter::trimmed(string_view text) {
 
 bool Converter::is_utf8(string_view text) {
     while (!text.empty()) {
-        const auto length = _utf8_length(text);
+        const auto length = utf8_length(text);
 
         if (0 == length) {
             return false;
@@ -169,7 +252,7 @@ string Converter::utf8_of(uint32_t code_point) {
     constexpr uint32_t three_byte_lead = 0xE0;
     constexpr uint32_t four_byte_lead = 0xF0;
 
-    if (!_is_character(code_point)) {
+    if (!is_character(code_point)) {
         throw invalid_argument("Not a character: code point " + to_string(code_point));
     }
 
@@ -200,7 +283,7 @@ string Converter::utf8_of(uint32_t code_point) {
 }
 
 uint32_t Converter::next_code_point(string_view text, size_t& cursor) {
-    const auto length = cursor < text.size() ? _utf8_length(text.substr(cursor)) : 0;
+    const auto length = cursor < text.size() ? utf8_length(text.substr(cursor)) : 0;
 
     if (0 == length) {
         throw invalid_argument("No character in UTF-8 at position " + to_string(cursor));
@@ -221,53 +304,6 @@ uint32_t Converter::next_code_point(string_view text, size_t& cursor) {
 
     cursor += length;
     return accumulate(tails.begin(), tails.end(), first, append_tail);
-}
-
-// Whether UTF-8 has code_point: it has none past U+10FFFF, and none of the
-// surrogates UTF-16 takes (RFC 3629 §3).
-bool Converter::_is_character(uint32_t code_point) noexcept {
-    constexpr uint32_t last_code_point = 0x10FFFF;
-    constexpr uint32_t surrogates_begin = 0xD800;
-    constexpr uint32_t surrogates_end = 0xE000;
-
-    return code_point <= last_code_point
-           && (code_point < surrogates_begin || surrogates_end <= code_point);
-}
-
-// How many bytes the character in UTF-8 that text starts with takes, or 0 if
-// it starts with none.
-size_t Converter::_utf8_length(string_view text) {
-    const auto first = static_cast<unsigned char>(text.at(0));
-    const auto* const start = find_if(
-        utf8_starts.begin(), utf8_starts.end(), [first](const Utf8Start& candidate) {
-        return candidate.first_low <= first && first <= candidate.first_high;
-    });
-
-    if (utf8_starts.end() == start) {
-        return 0;
-    }
-
-    return _has_rest_of(text, *start) ? start->length : 0;
-}
-
-// Whether text holds the bytes after the first of the character it starts
-// with, which start describes.
-bool Converter::_has_rest_of(string_view text, const Utf8Start& start) {
-    if (text.size() < start.length) {
-        return false;
-    }
-
-    for (size_t index = 1; index < start.length; ++index) {
-        const auto byte = static_cast<unsigned char>(text.at(index));
-        const auto low = 1 == index ? start.second_low : utf8_tail_low;
-        const auto high = 1 == index ? start.second_high : utf8_tail_high;
-
-        if (byte < low || high < byte) {
-            return false;
-        }
-    }
-
-    return true;
 }
 
 } // namespace types

@@ -1,10 +1,7 @@
 #pragma once
 
-#include <optional>
-#include <string>
 
 #include "bundle/FileReader.hpp"
-#include "bundle/Layers.hpp"
 #include "bundle/Reader.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -41,26 +38,7 @@ public:
     BundleReadHandler& operator=(BundleReadHandler&&) = delete;
 
 private:
-    // What a request asks for.
-    struct Target {
-        bundle::Reader::Name bundle;
-        std::string path; // Empty for the bundle's root
-        // When it stops waiting for what is lacked
-        web::BundlePaths::Clock::time_point deadline;
-    };
-
     web::BundlePaths m_paths;
-
-    void _answer(const http::Request& request, http::Response& response,
-                 web::ConnectionInfo& connection);
-    [[nodiscard]] std::optional<Target> _target_of(const http::Request& request,
-                                                   http::Response& response) const;
-    void _answer_contents(const bundle::Reader::Contents& contents, const Target& target,
-                          const http::Request& request, http::Response& response,
-                          web::ConnectionInfo& connection) const;
-    void _answer_entry(const bundle::Layers::Entries& entries, const Target& target,
-                       const http::Request& request, http::Response& response,
-                       web::ConnectionInfo& connection) const;
 };
 
 } // namespace api

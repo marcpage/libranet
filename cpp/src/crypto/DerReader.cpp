@@ -5,36 +5,20 @@
 
 #include "types/Constants.hpp"
 
+using crypto::DerReader;
 using std::byte;
 using std::invalid_argument;
 using std::size_t;
 using std::to_integer;
 using types::bits_per_byte;
 
-namespace crypto {
+namespace {
 
-DerReader::Element DerReader::read(const Data& der, size_t& offset,
-                                   size_t limit, byte tag) {
-    if (limit > der.size() || offset >= limit || der.at(offset) != tag) {
-        throw invalid_argument("Not the DER element expected");
-    }
-
-    auto start = offset + 1;
-    const auto size = _read_length(der, start, limit);
-
-    if (limit - start < size) {
-        throw invalid_argument("The DER element is cut short");
-    }
-
-    const Element element{offset, start, start + size};
-
-    offset = element.end;
-    return element;
-}
+// A key's lengths take no more.
+constexpr size_t most_length_bytes = 4;
 
 // The length at offset, which must end by limit, and moves offset past it.
-size_t DerReader::_read_length(const Data& der, size_t& offset,
-                               size_t limit) {
+size_t read_length(const DerReader::Data& der, size_t& offset, size_t limit) {
     if (offset >= limit) {
         throw invalid_argument("The DER element is cut short");
     }
@@ -43,11 +27,11 @@ size_t DerReader::_read_length(const Data& der, size_t& offset,
 
     ++offset;
 
-    if (first < long_length) {
+    if (first < DerReader::long_length) {
         return first;
     }
 
-    const auto length_bytes = first - long_length;
+    const auto length_bytes = first - DerReader::long_length;
 
     // 0x80 alone is BER's indefinite length, which DER has not. The length
     // must need every byte given, and the long form at all.
@@ -65,11 +49,34 @@ size_t DerReader::_read_length(const Data& der, size_t& offset,
 
     offset += length_bytes;
 
-    if (length < long_length) {
+    if (length < DerReader::long_length) {
         throw invalid_argument("Not a DER length");
     }
 
     return length;
+}
+
+} // namespace
+
+namespace crypto {
+
+DerReader::Element DerReader::read(const Data& der, size_t& offset,
+                                   size_t limit, byte tag) {
+    if (limit > der.size() || offset >= limit || der.at(offset) != tag) {
+        throw invalid_argument("Not the DER element expected");
+    }
+
+    auto start = offset + 1;
+    const auto size = read_length(der, start, limit);
+
+    if (limit - start < size) {
+        throw invalid_argument("The DER element is cut short");
+    }
+
+    const Element element{offset, start, start + size};
+
+    offset = element.end;
+    return element;
 }
 
 } // namespace crypto

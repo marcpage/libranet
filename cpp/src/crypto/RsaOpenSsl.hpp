@@ -43,8 +43,6 @@ private:
     // Mistaken: cppcheck loses the constructors in files `using` the class.
     // cppcheck-suppress uninitMemberVarNoCtor
     bool m_has_private;
-
-    [[nodiscard]] OpenSslKey _shared() const;
 };
 
 } // namespace crypto

@@ -67,12 +67,6 @@ public:
                                    Response& response);
 
 private:
-    // What HttpApi §17.2 says of a problem type.
-    struct Definition {
-        std::string_view name; // The last segment of its URI
-        std::string_view title;
-    };
-
     static constexpr std::string_view about_blank = "about:blank";
     static constexpr std::string_view type_base = "https://libranet.org/problems/";
 
@@ -81,10 +75,6 @@ private:
     // cppcheck-suppress uninitMemberVarNoCtor
     ResponseCode::Status m_status;
     std::string m_detail;
-
-    [[nodiscard]] static ResponseCode::Status _checked(ResponseCode::Status status);
-    [[nodiscard]] static Type _checked(Type type);
-    [[nodiscard]] static Definition _definition(Type type);
 };
 
 } // namespace http

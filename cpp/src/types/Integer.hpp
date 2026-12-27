@@ -23,7 +23,6 @@ public:
 
     // Integer converts implicitly from the built-in integers, as they convert
     // to each other.
-    // cppcheck-suppress noExplicitConstructor
     // NOLINTNEXTLINE(*-explicit-constructor)
     Integer(std::int64_t value);
     explicit Integer(const std::string& text);
@@ -88,32 +87,6 @@ private:
     std::vector<Word> m_magnitude; // little-endian, no zero padding
 
     void _normalize();
-    static int _compare_magnitudes(const std::vector<Word>& left,
-                                   const std::vector<Word>& right) noexcept;
-    static void _add_magnitudes(std::vector<Word>& left,
-                                const std::vector<Word>& right);
-    static void _subtract_magnitudes(std::vector<Word>& left,
-                                     const std::vector<Word>& right);
-    static std::vector<Word> _multiply_magnitudes(const std::vector<Word>& left,
-                                                  const std::vector<Word>& right);
-    static void _divide_modulo_magnitudes(const std::vector<Word>& numerator,
-                                          const std::vector<Word>& denominator,
-                                          std::vector<Word>& quotient,
-                                          std::vector<Word>& remainder);
-    static void _shift_left_magnitude(std::vector<Word>& value, unsigned int shift);
-    static void _shift_right_magnitude(std::vector<Word>& value, unsigned int shift);
-    static unsigned int _normalization_shift(Word high_word) noexcept;
-    static DoubleWord _calculate_estimated_quotient(
-        const std::vector<Word>& remainder,
-        std::size_t divisor_size,
-        std::size_t quotient_index,
-        Word divisor_high_word) noexcept;
-    static void _execute_long_division_loop(const std::vector<Word>& normalized_divisor,
-                                            std::size_t divisor_size,
-                                            std::vector<Word>& quotient,
-                                            std::vector<Word>& remainder);
-    static void _negate_twos_complement(std::vector<Word>& words) noexcept;
-    [[nodiscard]] std::vector<Word> _to_twos_complement(std::size_t word_count) const;
     static Integer _from_twos_complement(std::vector<Word> words);
     template<typename Operation>
     static Integer _twos_complement_bitwise(const Integer& left,

@@ -38,15 +38,9 @@ public:
     friend bool operator<(const HashPrefix& left, const HashPrefix& right) noexcept;
 
 private:
-    static constexpr unsigned int top_bit = 0x8U;
-
     std::string m_hex;
 
     explicit HashPrefix(std::string hex);
-
-    [[nodiscard]] std::size_t _matching_bits(std::string_view hash) const;
-    [[nodiscard]] static unsigned int _value(char digit);
-    [[nodiscard]] static std::size_t _leading_clear_bits(unsigned int digit);
 };
 
 } // namespace storage

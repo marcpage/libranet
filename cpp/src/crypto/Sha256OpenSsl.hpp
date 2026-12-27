@@ -39,9 +39,6 @@ private:
     static constexpr std::size_t sha256_block_size = 64;
 
     Context m_context;
-
-    void _start();
-    void _add(const unsigned char* bytes, std::size_t size);
 };
 
 } // namespace crypto

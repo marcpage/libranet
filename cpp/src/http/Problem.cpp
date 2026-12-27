@@ -14,6 +14,8 @@
 #include "ResponseCode.hpp"
 #include "types/Json.hpp"
 
+using http::Problem;
+using http::ResponseCode;
 using std::initializer_list;
 using std::invalid_argument;
 using std::optional;
@@ -23,15 +25,68 @@ using std::to_string;
 using std::chrono::milliseconds;
 using types::Json;
 
+namespace {
+
+using Type = Problem::Type;
+
+// What HttpApi §17.2 says of a problem type.
+struct Definition {
+    string_view name; // The last segment of its URI
+    string_view title;
+};
+
+Definition definition_of(Type type) {
+    switch (type) {
+        case Type::InvalidContentAddress:
+            return {"invalid-content-address", "Invalid content address"};
+        case Type::InvalidSearchPrefix: return {"invalid-search-prefix", "Invalid search prefix"};
+        case Type::ContentUnavailable:
+            return {"content-unavailable", "Content temporarily unavailable"};
+        case Type::ContentTooLarge: return {"content-too-large", "Content too large"};
+        case Type::SignatureRequired: return {"signature-required", "Signature required"};
+        case Type::InvalidSignature: return {"invalid-signature", "Invalid signature"};
+        case Type::InvalidList: return {"invalid-list", "Invalid list"};
+        case Type::CredentialRequired: return {"credential-required", "Credential required"};
+        case Type::InvalidRequest: return {"invalid-request", "Invalid request"};
+        case Type::UnusableBundle: return {"unusable-bundle", "Unusable bundle"};
+        case Type::BundleAuthenticationRequired:
+            return {"bundle-authentication-required", "Authentication required"};
+        case Type::SessionRequired: return {"session-required", "Session required"};
+        case Type::InvalidBundleSignature:
+            return {"invalid-bundle-signature", "Invalid bundle signature"};
+        case Type::WrongKey: return {"wrong-key", "Wrong key"};
+    }
+
+    throw invalid_argument("Not a problem type: " + to_string(static_cast<int>(type)));
+}
+
+ResponseCode::Status checked(ResponseCode::Status status) {
+    const ResponseCode code(status);
+
+    if (!code.is_error()) {
+        throw invalid_argument("A problem's status must be an error: "
+                               + to_string(code.code()));
+    }
+
+    return status;
+}
+
+Type checked(Type type) {
+    (void)definition_of(type);
+    return type;
+}
+
+} // namespace
+
 namespace http {
 
 Problem::Problem(ResponseCode::Status status, string detail)
-    : m_status(_checked(status))
+    : m_status(checked(status))
     , m_detail(std::move(detail)) {}
 
 Problem::Problem(Type type, ResponseCode::Status status, string detail)
-    : m_type(_checked(type))
-    , m_status(_checked(status))
+    : m_type(checked(type))
+    , m_status(checked(status))
     , m_detail(std::move(detail)) {}
 
 optional<Problem::Type> Problem::type() const noexcept {
@@ -43,7 +98,7 @@ string Problem::type_uri() const {
         return string(about_blank);
     }
 
-    return string(type_base) + string(_definition(*m_type).name);
+    return string(type_base) + string(definition_of(*m_type).name);
 }
 
 string_view Problem::title() const {
@@ -51,7 +106,7 @@ string_view Problem::title() const {
         return ResponseCode::default_reason_phrase(m_status);
     }
 
-    return _definition(*m_type).title;
+    return definition_of(*m_type).title;
 }
 
 ResponseCode::Status Problem::status() const noexcept {
@@ -86,6 +141,10 @@ void Problem::answer_method_not_allowed(const Request& request,
     const Problem problem(ResponseCode::Status::MethodNotAllowed,
                           string(request.method()) + " is not supported for this resource.");
 
+    // Mistaken: the problem keeps its own copy of the detail, not a view of
+    // the temporary. cppcheck loses Problem's constructors in a file that
+    // names it with `using`.
+    // cppcheck-suppress danglingTemporaryLifetime
     problem.answer(response);
 
     string methods;
@@ -116,47 +175,6 @@ void Problem::answer_unavailable(string detail,
     response.answer(problem.status(), content_type, body.dump());
     response.headers().set(retry_after_header, to_string(seconds));
     response.headers().set(cache_control_header, "no-store");
-}
-
-ResponseCode::Status Problem::_checked(ResponseCode::Status status) {
-    const ResponseCode code(status);
-
-    if (!code.is_error()) {
-        throw invalid_argument("A problem's status must be an error: "
-                               + to_string(code.code()));
-    }
-
-    return status;
-}
-
-Problem::Type Problem::_checked(Type type) {
-    (void)_definition(type);
-    return type;
-}
-
-Problem::Definition Problem::_definition(Type type) {
-    switch (type) {
-        case Type::InvalidContentAddress:
-            return {"invalid-content-address", "Invalid content address"};
-        case Type::InvalidSearchPrefix: return {"invalid-search-prefix", "Invalid search prefix"};
-        case Type::ContentUnavailable:
-            return {"content-unavailable", "Content temporarily unavailable"};
-        case Type::ContentTooLarge: return {"content-too-large", "Content too large"};
-        case Type::SignatureRequired: return {"signature-required", "Signature required"};
-        case Type::InvalidSignature: return {"invalid-signature", "Invalid signature"};
-        case Type::InvalidList: return {"invalid-list", "Invalid list"};
-        case Type::CredentialRequired: return {"credential-required", "Credential required"};
-        case Type::InvalidRequest: return {"invalid-request", "Invalid request"};
-        case Type::UnusableBundle: return {"unusable-bundle", "Unusable bundle"};
-        case Type::BundleAuthenticationRequired:
-            return {"bundle-authentication-required", "Authentication required"};
-        case Type::SessionRequired: return {"session-required", "Session required"};
-        case Type::InvalidBundleSignature:
-            return {"invalid-bundle-signature", "Invalid bundle signature"};
-        case Type::WrongKey: return {"wrong-key", "Wrong key"};
-    }
-
-    throw invalid_argument("Not a problem type: " + to_string(static_cast<int>(type)));
 }
 
 } // namespace http

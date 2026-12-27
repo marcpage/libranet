@@ -23,6 +23,7 @@
 #include "logger/Logger.hpp"
 #include "storage/Arrivals.hpp"
 #include "storage/IDataSource.hpp"
+#include "storage/Identifier.hpp"
 #include "types/Converter.hpp"
 #include "web/BundlePaths.hpp"
 #include "web/ConnectionInfo.hpp"
@@ -52,11 +53,21 @@ using std::string;
 using std::string_view;
 using storage::Arrivals;
 using storage::IDataSource;
+using storage::Identifier;
 using types::Converter;
 using web::BundlePaths;
 using web::ConnectionInfo;
 
 namespace {
+
+// What a request asks for.
+struct Target {
+    Identifier bundle;
+    string root; // The path its application is served at, as "/movie/"
+    string path; // In the bundle, and never empty
+    // When it stops waiting for what is lacked
+    BundlePaths::Clock::time_point deadline;
+};
 
 using Status = ResponseCode::Status;
 
@@ -103,46 +114,26 @@ void answer_unusable(const Request& request, const string& why, Response& respon
     Problem(Problem::Type::UnusableBundle, Status::InternalServerError, why).answer(response);
 }
 
-} // namespace
-
-namespace app {
-
-Handler::Handler(const Registry& registry, IDataSource::Ptr store, Arrivals& arrivals,
-                 Reader::Limits limits, const FileReader::Settings& parts, Serves serves)
-    : m_registry(&registry)
-    , m_paths(std::move(store), arrivals, limits, parts)
-    , m_serves(serves) {}
-
-void Handler::operator()(const Request& request, Response& response, ConnectionInfo& connection) {
-    const auto target = _target_of(request, response);
-
-    if (!target) {
-        return;
-    }
-
-    try {
-        _answer(*target, request, response, connection);
-    } catch (const BundlePaths::Unusable& error) {
-        answer_unusable(request, error.what(), response);
-    }
-}
-
-// Where path, percent-decoded, leads among the applications this serves.
-optional<Registry::Place> Handler::_place_of(string_view path) const {
+// Where path, percent-decoded, leads among the applications of registry that
+// serves says.
+optional<Registry::Place> place_of(const Registry& registry, Handler::Serves serves,
+                                   string_view path) {
     // No application is served at a path that is not UTF-8.
     if (!Converter::is_utf8(path)) {
         return nullopt;
     }
 
-    return Serves::Config == m_serves ? m_registry->config_place_of(path)
-                                      : m_registry->place_of(path);
+    return Handler::Serves::Config == serves ? registry.config_place_of(path)
+                                             : registry.place_of(path);
 }
 
 // The file request asks for, or none when it names none there can be, or may
 // not be asked, having answered why.
-optional<Handler::Target> Handler::_target_of(const Request& request, Response& response) const {
+optional<Target> target_of(const Registry& registry, Handler::Serves serves,
+                           const BundlePaths& paths, const Request& request,
+                           Response& response) {
     const auto path = Url::decode(request.path(), Url::EncodeContext::UriComponent);
-    const auto place = _place_of(path);
+    const auto place = place_of(registry, serves, path);
 
     if (!place) {
         answer_no_file(response);
@@ -173,42 +164,15 @@ optional<Handler::Target> Handler::_target_of(const Request& request, Response& 
         place->application.bundle,
         std::move(root),
         *std::move(entry),
-        m_paths.deadline_from_now(),
+        paths.deadline_from_now(),
     };
-}
-
-void Handler::_answer(const Target& target, const Request& request, Response& response,
-                      ConnectionInfo& connection) {
-    const auto contents = m_paths.contents(target.bundle, target.deadline, response);
-
-    if (!contents) {
-        return;
-    }
-
-    if (const auto* entries = get_if<Layers::Entries>(contents.get())) {
-        _answer_entry(*entries, target, request, response, connection);
-        return;
-    }
-
-    if (holds_alternative<Bundle::File>(*contents)) {
-        // Its one file has no path.
-        answer_no_file(response);
-        return;
-    }
-
-    if (holds_alternative<Bundle::PasswordProtected>(*contents)) {
-        throw BundlePaths::Unusable("The bundle is password-protected");
-    }
-
-    throw logic_error("A bundle of no known kind cannot be served: " + target.bundle.to_string());
 }
 
 // Answers with the file at the target's path among a directory's entries. One
 // reached through a symlink is served at its own path alone, and a directory
 // at its index's.
-void Handler::_answer_entry(const Layers::Entries& entries, const Target& target,
-                            const Request& request, Response& response,
-                            ConnectionInfo& connection) const {
+void answer_entry(const BundlePaths& paths, const Layers::Entries& entries, const Target& target,
+                  const Request& request, Response& response, ConnectionInfo& connection) {
     const auto place = BundlePaths::place_of(entries, target.path);
 
     if (!place) {
@@ -227,7 +191,57 @@ void Handler::_answer_entry(const Layers::Entries& entries, const Target& target
         return;
     }
 
-    m_paths.answer_file(*place->file, place->path, request, target.deadline, response, connection);
+    paths.answer_file(*place->file, place->path, request, target.deadline, response, connection);
+}
+
+void answer_target(BundlePaths& paths, const Target& target, const Request& request,
+                   Response& response, ConnectionInfo& connection) {
+    const auto contents = paths.contents(target.bundle, target.deadline, response);
+
+    if (!contents) {
+        return;
+    }
+
+    if (const auto* entries = get_if<Layers::Entries>(contents.get())) {
+        answer_entry(paths, *entries, target, request, response, connection);
+        return;
+    }
+
+    if (holds_alternative<Bundle::File>(*contents)) {
+        // Its one file has no path.
+        answer_no_file(response);
+        return;
+    }
+
+    if (holds_alternative<Bundle::PasswordProtected>(*contents)) {
+        throw BundlePaths::Unusable("The bundle is password-protected");
+    }
+
+    throw logic_error("A bundle of no known kind cannot be served: " + target.bundle.to_string());
+}
+
+} // namespace
+
+namespace app {
+
+Handler::Handler(const Registry& registry, IDataSource::Ptr store, Arrivals& arrivals,
+                 Reader::Limits limits, const FileReader::Settings& parts, Serves serves)
+    : m_registry(&registry)
+    , m_paths(std::move(store), arrivals, limits, parts)
+    , m_serves(serves) {}
+
+void Handler::operator()(const Request& request, Response& response, ConnectionInfo& connection) {
+    const auto target = target_of(*m_registry, m_serves, m_paths, request, response);
+
+    if (!target) {
+        return;
+    }
+
+    try {
+        answer_target(m_paths, *target, request, response, connection);
+    } catch (const BundlePaths::Unusable& error) {
+        answer_unusable(request, error.what(), response);
+    }
 }
 
 } // namespace app

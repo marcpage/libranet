@@ -22,6 +22,11 @@
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
+using crypto::Argon2idOpenSsl;
+using crypto::Base64;
+using crypto::OpenSslBytes;
+using crypto::OpenSslError;
+using crypto::OpenSslObject;
 using std::array;
 using std::byte;
 using std::invalid_argument;
@@ -35,49 +40,38 @@ using std::uint32_t;
 using types::Converter;
 using types::decimal_digits;
 
-namespace crypto {
+namespace {
 
-Argon2idOpenSsl::Argon2idOpenSsl(
-    uint32_t memory_cost_kib,
-    uint32_t iterations,
-    uint32_t parallelism,
-    size_t salt_length,
-    size_t hash_length)
-    : m_memory_cost_kib(memory_cost_kib)
-    , m_iterations(iterations)
-    , m_parallelism(parallelism)
-    , m_salt_length(salt_length)
-    , m_hash_length(hash_length) {}
+using Data = Argon2idOpenSsl::Data;
 
-string Argon2idOpenSsl::hash_password(string_view password) const {
-    Parameters parameters{m_memory_cost_kib, m_iterations, m_parallelism, Data(m_salt_length)};
+// What a hash is made with, besides the password.
+struct Parameters {
+    uint32_t memory_cost_kib = 0;
+    uint32_t iterations = 0;
+    uint32_t parallelism = 0;
+    Data salt;
+};
 
-    if (RAND_bytes(OpenSslBytes::of(parameters.salt), static_cast<int>(parameters.salt.size()))
-        != 1) {
-        throw OpenSslError("Failed to make a salt for Argon2id");
-    }
+// Read from or written as a PHC string.
+class PhcString {
+public:
+    [[nodiscard]] static optional<PhcString> parse(string_view text);
 
-    auto hash = _derive(password, parameters, m_hash_length);
+    PhcString(Parameters parameters, Data hash);
 
-    return PhcString(std::move(parameters), std::move(hash)).to_string();
-}
+    [[nodiscard]] string to_string() const;
+    [[nodiscard]] bool matches(string_view password) const;
 
-bool Argon2idOpenSsl::verify_password(string_view password,
-                                      string_view hash) const {
-    const auto encoded = PhcString::parse(hash);
+private:
+    // How every PHC string this reads or writes starts: Argon2id, at
+    // version 0x13, the only version OpenSSL's Argon2id makes.
+    static constexpr string_view prefix = "$argon2id$v=19$m=";
 
-    return encoded && encoded->matches(password);
-}
+    Parameters m_parameters;
+    Data m_hash;
+};
 
-Argon2idOpenSsl::Data Argon2idOpenSsl::derive_key(string_view password,
-                                                  const Data& salt) const {
-    return _derive(password, {m_memory_cost_kib, m_iterations, m_parallelism, salt},
-                   m_hash_length);
-}
-
-Argon2idOpenSsl::Data Argon2idOpenSsl::_derive(string_view password,
-                                               const Parameters& parameters,
-                                               size_t hash_length) {
+Data derive(string_view password, const Parameters& parameters, size_t hash_length) {
     const OpenSslObject<EVP_KDF, EVP_KDF_free> kdf(EVP_KDF_fetch(nullptr, "ARGON2ID", nullptr));
 
     if (!kdf) {
@@ -120,59 +114,8 @@ Argon2idOpenSsl::Data Argon2idOpenSsl::_derive(string_view password,
     return derived;
 }
 
-Argon2idOpenSsl::PhcString::PhcString(Parameters parameters, Data hash)
-    : m_parameters(std::move(parameters)), m_hash(std::move(hash)) {}
-
-optional<Argon2idOpenSsl::PhcString>
-Argon2idOpenSsl::PhcString::parse(string_view text) {
-    const auto memory_cost_kib = _read_number(text, prefix);
-    const auto iterations = _read_number(text, ",t=");
-    const auto parallelism = _read_number(text, ",p=");
-
-    if (!memory_cost_kib || !iterations || !parallelism || !_skip(text, "$")) {
-        return nullopt;
-    }
-
-    const auto separator = text.find('$');
-
-    if (string_view::npos == separator) {
-        return nullopt;
-    }
-
-    auto salt = _read_base64(text.substr(0, separator));
-    auto hash = _read_base64(text.substr(separator + 1));
-
-    if (!salt || !hash) {
-        return nullopt;
-    }
-
-    return PhcString({*memory_cost_kib, *iterations, *parallelism, std::move(*salt)},
-                     std::move(*hash));
-}
-
-string Argon2idOpenSsl::PhcString::to_string() const {
-    return string(prefix) + std::to_string(m_parameters.memory_cost_kib)
-           + ",t=" + std::to_string(m_parameters.iterations)
-           + ",p=" + std::to_string(m_parameters.parallelism)
-           + "$" + _base64(m_parameters.salt) + "$" + _base64(m_hash);
-}
-
-// Whether password makes this hash, compared in constant time.
-bool Argon2idOpenSsl::PhcString::matches(string_view password) const {
-    Data computed;
-
-    try {
-        computed = _derive(password, m_parameters, m_hash.size());
-    } catch (const OpenSslError&) {
-        // Costs OpenSSL turns down, such as less memory than the lanes need.
-        return false;
-    }
-
-    return 0 == CRYPTO_memcmp(computed.data(), m_hash.data(), computed.size());
-}
-
 // Moves past expected at the start of text, if it is there.
-bool Argon2idOpenSsl::PhcString::_skip(string_view& text, string_view expected) {
+bool skip(string_view& text, string_view expected) {
     if (text.substr(0, expected.size()) != expected) {
         return false;
     }
@@ -184,9 +127,8 @@ bool Argon2idOpenSsl::PhcString::_skip(string_view& text, string_view expected) 
 // Reads label at the start of text and the decimal digits after it, and moves
 // past them. There must be at least one digit, and the number they make must
 // fit in 32 bits.
-optional<uint32_t>
-Argon2idOpenSsl::PhcString::_read_number(string_view& text, string_view label) {
-    if (!_skip(text, label)) {
+optional<uint32_t> read_number(string_view& text, string_view label) {
+    if (!skip(text, label)) {
         return nullopt;
     }
 
@@ -205,8 +147,7 @@ Argon2idOpenSsl::PhcString::_read_number(string_view& text, string_view label) {
 }
 
 // Base64 without padding, as PHC strings have it.
-optional<Argon2idOpenSsl::Data>
-Argon2idOpenSsl::PhcString::_read_base64(string_view text) {
+optional<Data> read_base64(string_view text) {
     constexpr size_t group_size = 4;
 
     if (text.empty() || text.find('=') != string_view::npos
@@ -225,11 +166,103 @@ Argon2idOpenSsl::PhcString::_read_base64(string_view text) {
     }
 }
 
-string Argon2idOpenSsl::PhcString::_base64(const Data& data) {
+string base64_of(const Data& data) {
     auto text = Base64::encode(data);
 
     text.erase(text.find_last_not_of('=') + 1);
     return text;
+}
+
+PhcString::PhcString(Parameters parameters, Data hash)
+    : m_parameters(std::move(parameters)), m_hash(std::move(hash)) {}
+
+optional<PhcString> PhcString::parse(string_view text) {
+    const auto memory_cost_kib = read_number(text, prefix);
+    const auto iterations = read_number(text, ",t=");
+    const auto parallelism = read_number(text, ",p=");
+
+    if (!memory_cost_kib || !iterations || !parallelism || !skip(text, "$")) {
+        return nullopt;
+    }
+
+    const auto separator = text.find('$');
+
+    if (string_view::npos == separator) {
+        return nullopt;
+    }
+
+    auto salt = read_base64(text.substr(0, separator));
+    auto hash = read_base64(text.substr(separator + 1));
+
+    if (!salt || !hash) {
+        return nullopt;
+    }
+
+    return PhcString({*memory_cost_kib, *iterations, *parallelism, std::move(*salt)},
+                     std::move(*hash));
+}
+
+string PhcString::to_string() const {
+    return string(prefix) + std::to_string(m_parameters.memory_cost_kib)
+           + ",t=" + std::to_string(m_parameters.iterations)
+           + ",p=" + std::to_string(m_parameters.parallelism)
+           + "$" + base64_of(m_parameters.salt) + "$" + base64_of(m_hash);
+}
+
+// Whether password makes this hash, compared in constant time.
+bool PhcString::matches(string_view password) const {
+    Data computed;
+
+    try {
+        computed = derive(password, m_parameters, m_hash.size());
+    } catch (const OpenSslError&) {
+        // Costs OpenSSL turns down, such as less memory than the lanes need.
+        return false;
+    }
+
+    return 0 == CRYPTO_memcmp(computed.data(), m_hash.data(), computed.size());
+}
+
+} // namespace
+
+namespace crypto {
+
+Argon2idOpenSsl::Argon2idOpenSsl(
+    uint32_t memory_cost_kib,
+    uint32_t iterations,
+    uint32_t parallelism,
+    size_t salt_length,
+    size_t hash_length)
+    : m_memory_cost_kib(memory_cost_kib)
+    , m_iterations(iterations)
+    , m_parallelism(parallelism)
+    , m_salt_length(salt_length)
+    , m_hash_length(hash_length) {}
+
+string Argon2idOpenSsl::hash_password(string_view password) const {
+    Parameters parameters{m_memory_cost_kib, m_iterations, m_parallelism, Data(m_salt_length)};
+
+    if (RAND_bytes(OpenSslBytes::of(parameters.salt), static_cast<int>(parameters.salt.size()))
+        != 1) {
+        throw OpenSslError("Failed to make a salt for Argon2id");
+    }
+
+    auto hash = derive(password, parameters, m_hash_length);
+
+    return PhcString(std::move(parameters), std::move(hash)).to_string();
+}
+
+bool Argon2idOpenSsl::verify_password(string_view password,
+                                      string_view hash) const {
+    const auto encoded = PhcString::parse(hash);
+
+    return encoded && encoded->matches(password);
+}
+
+Argon2idOpenSsl::Data Argon2idOpenSsl::derive_key(string_view password,
+                                                  const Data& salt) const {
+    return derive(password, {m_memory_cost_kib, m_iterations, m_parallelism, salt},
+                  m_hash_length);
 }
 
 } // namespace crypto

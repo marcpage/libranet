@@ -13,10 +13,36 @@
 #include "IEncryptKey.hpp"
 #include "OpenSsl.hpp"
 
+using crypto::OpenSslError;
+using crypto::OpenSslObject;
 using std::runtime_error;
 using std::size_t;
 using std::string;
 using std::string_view;
+
+namespace {
+
+using KeyContext = OpenSslObject<EVP_PKEY_CTX, EVP_PKEY_CTX_free>;
+
+KeyContext make_context(EVP_PKEY* key) {
+    KeyContext context(EVP_PKEY_CTX_new_from_pkey(nullptr, key, nullptr));
+
+    if (!context) {
+        throw OpenSslError("Failed to start RSA OAEP");
+    }
+
+    return context;
+}
+
+void use_oaep(EVP_PKEY_CTX* context) {
+    if (EVP_PKEY_CTX_set_rsa_padding(context, RSA_PKCS1_OAEP_PADDING) <= 0
+        || EVP_PKEY_CTX_set_rsa_oaep_md(context, EVP_sha256()) <= 0
+        || EVP_PKEY_CTX_set_rsa_mgf1_md(context, EVP_sha256()) <= 0) {
+        throw OpenSslError("Failed to set up RSA OAEP");
+    }
+}
+
+} // namespace
 
 namespace crypto {
 
@@ -25,13 +51,13 @@ RsaEncryptKeyOpenSsl::RsaEncryptKeyOpenSsl(OpenSslKey key, bool has_private)
 
 IEncryptKey::Data RsaEncryptKeyOpenSsl::encrypt(
     string_view plaintext, [[maybe_unused]] const InitializationVector& vector) const {
-    const auto context = _make_context();
+    const auto context = make_context(m_key.get());
 
     if (EVP_PKEY_encrypt_init(context.get()) <= 0) {
         throw OpenSslError("Failed to start RSA OAEP encryption");
     }
 
-    _use_oaep(context.get());
+    use_oaep(context.get());
 
     size_t length = 0;
 
@@ -59,13 +85,13 @@ string RsaEncryptKeyOpenSsl::decrypt(
         throw runtime_error("RSA private key required for decryption");
     }
 
-    const auto context = _make_context();
+    const auto context = make_context(m_key.get());
 
     if (EVP_PKEY_decrypt_init(context.get()) <= 0) {
         throw OpenSslError("Failed to start RSA OAEP decryption");
     }
 
-    _use_oaep(context.get());
+    use_oaep(context.get());
 
     size_t length = 0;
 
@@ -85,24 +111,6 @@ string RsaEncryptKeyOpenSsl::decrypt(
 
     plaintext.resize(length);
     return plaintext;
-}
-
-RsaEncryptKeyOpenSsl::KeyContext RsaEncryptKeyOpenSsl::_make_context() const {
-    KeyContext context(EVP_PKEY_CTX_new_from_pkey(nullptr, m_key.get(), nullptr));
-
-    if (!context) {
-        throw OpenSslError("Failed to start RSA OAEP");
-    }
-
-    return context;
-}
-
-void RsaEncryptKeyOpenSsl::_use_oaep(EVP_PKEY_CTX* context) {
-    if (EVP_PKEY_CTX_set_rsa_padding(context, RSA_PKCS1_OAEP_PADDING) <= 0
-        || EVP_PKEY_CTX_set_rsa_oaep_md(context, EVP_sha256()) <= 0
-        || EVP_PKEY_CTX_set_rsa_mgf1_md(context, EVP_sha256()) <= 0) {
-        throw OpenSslError("Failed to set up RSA OAEP");
-    }
 }
 
 } // namespace crypto

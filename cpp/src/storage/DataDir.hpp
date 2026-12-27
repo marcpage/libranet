@@ -4,8 +4,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
-#include <string>
-#include <string_view>
 #include <vector>
 
 #include "HashPrefix.hpp"
@@ -41,24 +39,7 @@ public:
     DataDir& operator=(DataDir&&) = delete;
 
 private:
-    struct Held {
-        Identifier identifier;
-        std::uintmax_t size = 0;
-    };
-
-    // How many of a hash's digits name the directory it is kept in.
-    static constexpr std::size_t directory_digits = 3;
-
     std::filesystem::path m_directory;
-
-    [[nodiscard]] std::filesystem::path _path(const Identifier& identifier) const;
-    [[nodiscard]] std::vector<Held> _held(std::string_view digits) const;
-    void _add_held(const std::filesystem::path& directory, const std::string& algorithm,
-                   std::string_view digits, std::vector<Held>& held) const;
-    [[nodiscard]] std::optional<Held> _held_at(const std::string& algorithm,
-                                               const std::filesystem::directory_entry& entry) const;
-    [[nodiscard]] static std::vector<std::filesystem::path>
-    _subdirectories(const std::filesystem::path& directory);
 };
 
 } // namespace storage

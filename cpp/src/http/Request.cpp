@@ -14,6 +14,8 @@
 #include "io/MeteredReader.hpp"
 #include "types/Converter.hpp"
 
+using http::Headers;
+using http::Request;
 using io::LimitExceeded;
 using io::MeteredReader;
 using std::invalid_argument;
@@ -23,6 +25,27 @@ using std::optional;
 using std::string;
 using std::string_view;
 using types::Converter;
+
+namespace {
+
+// Reads the request's line into request. Returns false if the input ends first.
+bool read_request_line(Request& request, MeteredReader& reader) {
+    const auto line = Headers::read_line(reader);
+
+    if (!line) {
+        return false;
+    }
+
+    if (!request.parse_request_line(*line)) {
+        // Without the line, as it may hold a bundle's key, which is not to be
+        // logged.
+        throw invalid_argument("Not an HTTP request line");
+    }
+
+    return true;
+}
+
+} // namespace
 
 namespace http {
 
@@ -182,7 +205,7 @@ optional<Request> Request::read(MeteredReader& reader, const Limits& limits) {
     reader.reset(limits.head_bytes);
 
     try {
-        if (!request._read_line(reader)) {
+        if (!read_request_line(request, reader)) {
             return nullopt;
         }
 
@@ -211,23 +234,6 @@ optional<Request> Request::read(MeteredReader& reader, const Limits& limits) {
     }
 
     return request;
-}
-
-// Reads the request's line into it. Returns false if the input ends first.
-bool Request::_read_line(MeteredReader& reader) {
-    const auto line = Headers::read_line(reader);
-
-    if (!line) {
-        return false;
-    }
-
-    if (!parse_request_line(*line)) {
-        // Without the line, as it may hold a bundle's key, which is not to be
-        // logged.
-        throw invalid_argument("Not an HTTP request line");
-    }
-
-    return true;
 }
 
 } // namespace http

@@ -87,8 +87,6 @@ private:
     std::string m_version = "HTTP/1.1";
     Headers m_headers;
     std::string m_body;
-
-    [[nodiscard]] bool _read_line(io::MeteredReader& reader);
 };
 
 } // namespace http

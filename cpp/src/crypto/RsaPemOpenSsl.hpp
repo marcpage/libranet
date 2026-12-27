@@ -1,9 +1,7 @@
 #pragma once
 
-#include <cstddef>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include <openssl/evp.h>
 #include <openssl/types.h>
@@ -32,11 +30,6 @@ public:
     RsaPemOpenSsl& operator=(const RsaPemOpenSsl&) = delete;
     RsaPemOpenSsl(RsaPemOpenSsl&&) = delete;
     RsaPemOpenSsl& operator=(RsaPemOpenSsl&&) = delete;
-
-private:
-    [[nodiscard]] static bool _is_private_label(std::string_view label);
-    [[nodiscard]] static OpenSslKey _read_der(const std::vector<std::byte>& der,
-                                              std::string_view label);
 };
 
 } // namespace crypto
