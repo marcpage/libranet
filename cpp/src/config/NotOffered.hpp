@@ -13,11 +13,16 @@ namespace config {
 // what the node does not offer yet.
 class NotOffered {
 public:
+    // NOLINTBEGIN(*-non-private-member-variables-in-classes)
     struct Feature {
         std::string_view path;
         std::string_view name; // As the detail names it: "backups"
         bool beneath = false;  // Whether each path beneath path is it too
+
+        // Whether requested is a path of this feature's.
+        [[nodiscard]] bool has(std::string_view requested) const;
     };
+    // NOLINTEND(*-non-private-member-variables-in-classes)
 
     // Each phase that brings one takes it off.
     static constexpr std::array features{

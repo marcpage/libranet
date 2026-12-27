@@ -345,4 +345,33 @@ TEST(RequestTest, ReadPassesOnWhatFailsTheConnection) {
     EXPECT_THROW((void)Request::read(reader, Request::Limits{}), system_error);
 }
 
+TEST(RequestTest, IsAtOrBeneathAPathOnceDecoded) {
+    EXPECT_TRUE(Request::make("GET", "/config/api").is_at_or_beneath("/config/api"));
+    EXPECT_TRUE(Request::make("GET", "/config/%61pi/x?a=b").is_at_or_beneath("/config/api"));
+    EXPECT_FALSE(Request::make("GET", "/config/apis").is_at_or_beneath("/config/api"));
+    EXPECT_FALSE(Request::make("GET", "/config").is_at_or_beneath("/config/api"));
+}
+
+TEST(RequestTest, HostIsTheHostHeadersWithoutItsPort) {
+    Request request;
+
+    EXPECT_EQ(request.host(), "");
+
+    request.headers().set("Host", " Example.COM:8080 ");
+    EXPECT_EQ(request.host(), "example.com");
+
+    request.headers().set("Host", "[::1]:8080");
+    EXPECT_EQ(request.host(), "::1");
+
+    request.headers().set("Host", "[::1");
+    EXPECT_EQ(request.host(), "");
+}
+
+TEST(RequestTest, CarriesJsonWhateverParametersFollow) {
+    EXPECT_TRUE(Request::make("PUT", "/", "1", "application/json").carries_json());
+    EXPECT_TRUE(Request::make("PUT", "/", "1", "Application/JSON ; charset=utf-8").carries_json());
+    EXPECT_FALSE(Request::make("PUT", "/", "1", "application/jsonp").carries_json());
+    EXPECT_FALSE(Request::make("PUT", "/", "1").carries_json());
+}
+
 // NOLINTEND(bugprone-unchecked-optional-access)

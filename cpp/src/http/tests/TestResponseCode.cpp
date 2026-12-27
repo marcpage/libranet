@@ -178,3 +178,12 @@ TEST(ResponseCodeTest, ComparisonsAndOutput) {
     EXPECT_NE(found, Status::Ok);
     EXPECT_EQ(out_stream.str(), "404 Not Found");
 }
+
+TEST(ResponseCodeTest, BodilessCodes) {
+    EXPECT_TRUE(ResponseCode(Status::Continue).is_bodiless());
+    EXPECT_TRUE(ResponseCode(last_informational).is_bodiless());
+    EXPECT_TRUE(ResponseCode(Status::NoContent).is_bodiless());
+    EXPECT_TRUE(ResponseCode(Status::NotModified).is_bodiless());
+    EXPECT_FALSE(ResponseCode(Status::Ok).is_bodiless());
+    EXPECT_FALSE(ResponseCode(Status::NotFound).is_bodiless());
+}

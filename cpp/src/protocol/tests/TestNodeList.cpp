@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <iterator>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -26,6 +27,7 @@ using std::back_inserter;
 using std::invalid_argument;
 using std::make_shared;
 using std::make_unique;
+using std::set;
 using std::shared_ptr;
 using std::size_t;
 using std::sort;
@@ -578,4 +580,58 @@ TEST(NodeListTest, EndpointsResolvedAlikeKeepTheFirst) {
     ASSERT_EQ(received.entries().size(), 1U);
     EXPECT_EQ(received.entries().at(0).endpoint, "http://203.0.113.42:8080");
     EXPECT_EQ(received.entries().at(0).node_id.to_string(), node(1).to_string());
+}
+
+TEST(NodeListTest, EndpointsOfANode) {
+    NodeList list;
+
+    list.add("http://b.example:80", node(1));
+    list.add("http://a.example:80", node(1));
+    list.add("http://c.example:80", node(2));
+
+    EXPECT_EQ(list.endpoints_of(node(1)),
+              (set<string>{"http://a.example:80", "http://b.example:80"}));
+    EXPECT_TRUE(list.endpoints_of(node(3)).empty());
+}
+
+// An endpoint that now names another node is another entry.
+TEST(NodeListTest, WithoutTheEntriesOfAnother) {
+    NodeList before;
+    NodeList after;
+    NodeList added;
+
+    before.add("http://a.example:80", node(1));
+    before.add("http://b.example:80", node(2));
+    after.add("http://c.example:80", node(3));
+    after.add("http://b.example:80", node(3));
+    after.add("http://a.example:80", node(1));
+    added.add("http://c.example:80", node(3));
+    added.add("http://b.example:80", node(3));
+
+    EXPECT_EQ(after.without(before).to_string(), added.to_string());
+    EXPECT_EQ(after.without(NodeList()).to_string(), after.to_string());
+    EXPECT_TRUE(after.without(after).entries().empty());
+}
+
+TEST(NodeListTest, EqualByTheirEntriesInOrder) {
+    NodeList list;
+    NodeList same;
+    NodeList reordered;
+    NodeList renamed;
+
+    list.add("http://a.example:80", node(1));
+    list.add("http://b.example:80", node(2));
+    same.add("http://a.example:80", node(1));
+    same.add("http://b.example:80", node(2));
+    reordered.add("http://b.example:80", node(2));
+    reordered.add("http://a.example:80", node(1));
+    renamed.add("http://a.example:80", node(1));
+    renamed.add("http://b.example:80", node(3));
+
+    EXPECT_TRUE(list == same);
+    EXPECT_FALSE(list != same);
+    EXPECT_TRUE(list != reordered);
+    EXPECT_TRUE(list != renamed);
+    EXPECT_TRUE(list != NodeList());
+    EXPECT_TRUE(list.entries().at(1) != renamed.entries().at(1));
 }

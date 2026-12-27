@@ -286,3 +286,22 @@ TEST_F(ContentUsesTest, TheTableIsNeeded) {
     EXPECT_THROW(elsewhere.record_deleted(content('a')), SqliteError);
     EXPECT_THROW((void)elsewhere.held(), SqliteError);
 }
+
+TEST_F(ContentUsesTest, LastUsedIsTheLaterOfStoredAndRequested) {
+    constexpr auto later = start + 1s;
+    Uses uses;
+
+    EXPECT_FALSE(uses.last_used().has_value());
+
+    uses.last_stored = start;
+    EXPECT_EQ(uses.last_used(), start);
+
+    uses.last_requested = later;
+    EXPECT_EQ(uses.last_used(), later);
+
+    uses.last_stored = later + 1s;
+    EXPECT_EQ(uses.last_used(), later + 1s);
+
+    uses.last_stored.reset();
+    EXPECT_EQ(uses.last_used(), later);
+}

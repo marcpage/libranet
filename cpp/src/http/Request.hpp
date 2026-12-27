@@ -11,7 +11,10 @@
 
 #include "HeaderNames.hpp"
 #include "Headers.hpp"
+#include "MediaTypes.hpp"
+#include "Url.hpp"
 #include "io/MeteredReader.hpp"
+#include "types/Converter.hpp"
 
 namespace http {
 
@@ -54,12 +57,22 @@ public:
     [[nodiscard]] std::string_view uri() const noexcept;
     // What uri() names, without its query, as sent: not percent-decoded.
     [[nodiscard]] std::string_view path() const;
+    // Whether path(), once percent-decoded, is parent, or beneath it, as
+    // Url::is_at_or_beneath() tells.
+    [[nodiscard]] bool is_at_or_beneath(std::string_view parent) const;
     [[nodiscard]] std::string_view version() const noexcept;
     // The method and target, without the version, as a message names the request.
     [[nodiscard]] std::string request_line() const;
 
     [[nodiscard]] const Headers& headers() const noexcept;
     Headers& headers() noexcept;
+    // The host the Host header names, in lower case, without its port or an
+    // IPv6 address's brackets. It is empty when the header names none, as when
+    // it is not there, or its brackets are not closed.
+    [[nodiscard]] std::string host() const;
+    // Whether the Content-Type says the body is JSON, in any case, whatever
+    // parameters follow it, such as a charset.
+    [[nodiscard]] bool carries_json() const;
 
     [[nodiscard]] std::string_view body() const noexcept;
 
@@ -123,6 +136,10 @@ inline std::string_view Request::path() const {
     return uri().substr(0, m_uri.find('?'));
 }
 
+inline bool Request::is_at_or_beneath(std::string_view parent) const {
+    return Url::is_at_or_beneath(Url::decode(path(), Url::EncodeContext::UriComponent), parent);
+}
+
 inline std::string_view Request::version() const noexcept {
     return m_version;
 }
@@ -137,6 +154,26 @@ inline const Headers& Request::headers() const noexcept {
 
 inline Headers& Request::headers() noexcept {
     return m_headers;
+}
+
+inline std::string Request::host() const {
+    const auto authority = types::Converter::lower_case(
+        Headers::trim_whitespace(m_headers.get(host_header, "")));
+
+    if (!authority.empty() && '[' == authority.front()) {
+        const auto closing = authority.find(']');
+
+        return std::string::npos == closing ? std::string() : authority.substr(1, closing - 1);
+    }
+
+    return authority.substr(0, authority.find(':'));
+}
+
+inline bool Request::carries_json() const {
+    const auto field = m_headers.get(content_type_header, "");
+    const auto media_type = types::Converter::trimmed(field.substr(0, field.find(';')));
+
+    return types::Converter::lower_case(media_type) == json_content_type;
 }
 
 inline std::string_view Request::body() const noexcept {

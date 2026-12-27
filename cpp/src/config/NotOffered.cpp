@@ -24,21 +24,20 @@ namespace {
 
 using Status = ResponseCode::Status;
 
-// Whether path is feature's.
-bool has(const NotOffered::Feature& feature, string_view path) {
-    return feature.beneath ? Url::is_at_or_beneath(path, feature.path) : path == feature.path;
-}
-
 } // namespace
 
 namespace config {
+
+bool NotOffered::Feature::has(string_view requested) const {
+    return beneath ? Url::is_at_or_beneath(requested, path) : requested == path;
+}
 
 NotOffered::NotOffered(const Feature& feature) noexcept
     : m_feature(feature) {}
 
 void NotOffered::operator()(const Request& request, Response& response,
                             const ConnectionInfo& /*connection*/) const {
-    if (!has(m_feature, request.path())) {
+    if (!m_feature.has(request.path())) {
         Problem::answer_not_found(response);
         return;
     }

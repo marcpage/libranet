@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "HeaderNames.hpp"
+#include "Tokens.hpp"
 #include "io/IReader.hpp"
 #include "io/MeteredReader.hpp"
 #include "types/Constants.hpp"
@@ -63,6 +64,9 @@ public:
     // Whether the header key, a list set apart by commas, as Connection is,
     // names option, whatever its case.
     [[nodiscard]] bool has_option(std::string_view key, std::string_view option) const;
+    // Whether the header key is value, whatever its case and the whitespace
+    // around it.
+    [[nodiscard]] bool says(std::string_view key, std::string_view value) const;
     void remove(std::string_view key);
     void clear() noexcept;
 
@@ -73,6 +77,9 @@ public:
     // std::invalid_argument for one that is not a length, TransferEncoded, and
     // io::LimitExceeded for more than most_bytes.
     [[nodiscard]] std::size_t body_length(std::size_t most_bytes) const;
+    // Whether each header writes as a line of its own: a name that is a token, a
+    // colon, and a value with no line break in it.
+    [[nodiscard]] bool writes_whole() const;
     [[nodiscard]] std::string to_string() const;
 
     friend bool operator==(const Headers& left, const Headers& right) noexcept;
@@ -152,6 +159,11 @@ inline bool Headers::has_option(std::string_view key, std::string_view option) c
     return false;
 }
 
+inline bool Headers::says(std::string_view key, std::string_view value) const {
+    return has(key)
+           && types::Converter::equal_ignoring_case(trim_whitespace(get(key, "")), value);
+}
+
 inline void Headers::remove(std::string_view key) {
     const auto header = m_headers.find(key);
 
@@ -170,6 +182,13 @@ inline std::size_t Headers::size() const noexcept {
 
 inline bool Headers::empty() const noexcept {
     return m_headers.empty();
+}
+
+inline bool Headers::writes_whole() const {
+    return std::all_of(m_headers.begin(), m_headers.end(), [](const auto& header) {
+        return Tokens::is_token(header.first)
+               && std::string::npos == header.second.find_first_of("\r\n");
+    });
 }
 
 inline std::string Headers::to_string() const {

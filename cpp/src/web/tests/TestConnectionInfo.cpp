@@ -198,3 +198,12 @@ TEST(ConnectionInfoTest, BodyWithoutAReaderIsRefused) {
     EXPECT_THROW(connection.send_body(nullptr, 1), invalid_argument);
     EXPECT_FALSE(connection.take_body().has_value());
 }
+
+TEST(ConnectionInfoTest, SenderIsTheNodeOnceKnown) {
+    auto connection = from_remote();
+
+    EXPECT_EQ(connection.sender(), "192.0.2.1:50000");
+
+    connection.set_node(Identifier::parse(first_node));
+    EXPECT_EQ(connection.sender(), first_node);
+}

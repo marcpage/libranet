@@ -470,4 +470,16 @@ TEST(UrlTest, PortTooLargeToRead) {
     EXPECT_FALSE(Url::parse("http://localhost:99999999999999999999999/").has_value());
 }
 
+// The rest of the URL is left out, as it may not be fit to repeat.
+TEST(UrlTest, HostAndPort) {
+    const auto host_and_port = [](const string& text) {
+        return Url::parse(text).value().host_and_port();
+    };
+
+    EXPECT_EQ(host_and_port("http://me:secret@example.com/a?b=c#d"), "example.com:80");
+    EXPECT_EQ(host_and_port("https://example.com/"), "example.com:443");
+    EXPECT_EQ(host_and_port("http://[::1]:8080/"), "[::1]:8080");
+    EXPECT_EQ(host_and_port("example.com"), "example.com");
+}
+
 // NOLINTEND(bugprone-unchecked-optional-access)

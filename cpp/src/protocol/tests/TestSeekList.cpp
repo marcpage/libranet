@@ -380,4 +380,17 @@ TEST(SeekListTest, WrittenInLessThanOneMebibyte) {
     EXPECT_EQ(texts(reread.data()), texts(list.data()));
 }
 
+TEST(SeekListTest, EqualByWhatEachSeeksInOrder) {
+    const Identifier hello("sha256", hello_hash);
+    const Identifier empty("sha256", empty_hash);
+    const auto prefix = HashPrefix::parse("2cf2");
+    const SeekList list({hello, empty}, {prefix});
+    const SeekList same({hello, empty}, {prefix});
+
+    EXPECT_TRUE(list == same);
+    EXPECT_FALSE(list != same);
+    EXPECT_TRUE(list != SeekList({empty, hello}, {prefix}));
+    EXPECT_TRUE(list != SeekList({hello, empty}, {}));
+}
+
 // cppcheck-suppress-end danglingTemporaryLifetime

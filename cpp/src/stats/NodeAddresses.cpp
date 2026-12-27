@@ -288,4 +288,12 @@ vector<Candidate> NodeAddresses::candidates(const Identifier& own_id) const {
     return found;
 }
 
+bool operator==(const NodeAddresses::Candidate& left, const NodeAddresses::Candidate& right) {
+    return left.node_id == right.node_id && left.endpoints == right.endpoints;
+}
+
+bool operator!=(const NodeAddresses::Candidate& left, const NodeAddresses::Candidate& right) {
+    return !(left == right);
+}
+
 } // namespace stats

@@ -446,3 +446,13 @@ TEST_F(NodeAddressesTest, ARowOfAnUnknownSourceIsRefused) {
 
     EXPECT_THROW((void)addresses().addresses(node('a')), invalid_argument);
 }
+
+TEST_F(NodeAddressesTest, CandidatesEqualByNodeAndEndpointsInOrder) {
+    const Candidate candidate{node('1'), {string(first), string(second)}};
+    const Candidate same{node('1'), {string(first), string(second)}};
+
+    EXPECT_TRUE(candidate == same);
+    EXPECT_FALSE(candidate != same);
+    EXPECT_TRUE(candidate != (Candidate{node('1'), {string(second), string(first)}}));
+    EXPECT_TRUE(candidate != (Candidate{node('2'), candidate.endpoints}));
+}

@@ -36,7 +36,6 @@
 using http::connection_header;
 using http::content_length_header;
 using http::head_method;
-using http::Headers;
 using http::host_header;
 using http::patch_method;
 using http::post_method;
@@ -84,9 +83,6 @@ using Status = ResponseCode::Status;
 
 namespace {
 
-// What ends each line of a request's head (RFC 9112 §2.1).
-constexpr string_view line_end = "\r\n";
-
 // limits, once checked. Throws invalid_argument, naming the setting, for a
 // timeout that is not positive, as the Python node refuses one.
 PeerConnection::Limits checked(const PeerConnection::Limits& limits) {
@@ -102,30 +98,6 @@ bool is_origin_form(string_view target) {
            && all_of(target.begin(), target.end(), [](char character) {
         return '!' <= character && character <= '~';
     });
-}
-
-// Whether each of the headers writes as a line of its own: a name that is a
-// token, a colon, and a value with no line break in it.
-bool writes_whole(const Headers& headers) {
-    const auto text = headers.to_string();
-    string_view rest(text);
-    size_t lines = 0;
-
-    // The last line, which is empty, ends the headers.
-    while (rest.size() > line_end.size()) {
-        const auto end = rest.find(line_end);
-        const auto line = rest.substr(0, end);
-
-        if (string_view::npos == end || !Tokens::is_token(line.substr(0, line.find(':')))
-            || string_view::npos != line.find_first_of("\r\n")) {
-            return false;
-        }
-
-        rest.remove_prefix(end + line_end.size());
-        ++lines;
-    }
-
-    return lines == headers.size();
 }
 
 // Whether a request with the method has a body, even an empty one, whose
@@ -161,7 +133,7 @@ string framed(Request request, const Address& address) {
         headers.set(content_length_header, to_string(request.body().size()));
     }
 
-    if (!writes_whole(headers)) {
+    if (!headers.writes_whole()) {
         throw invalid_argument("A header of the request is not a line of its own");
     }
 

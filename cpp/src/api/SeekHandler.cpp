@@ -27,7 +27,6 @@ using http::seek_path;
 using protocol::SeekList;
 using std::initializer_list;
 using std::size_t;
-using std::string;
 using std::string_view;
 using web::ConnectionInfo;
 
@@ -37,16 +36,6 @@ using Status = ResponseCode::Status;
 
 // The methods /data/seek takes, as Allow names them.
 constexpr initializer_list<string_view> allowed_methods{get_method, post_method};
-
-// The node whose signature the connection carries, or, when it carries
-// none, the address it came from.
-string sender_of(const ConnectionInfo& connection) {
-    if (const auto& node = connection.node()) {
-        return node->to_string();
-    }
-
-    return connection.remote_address().to_string();
-}
 
 // Takes what a peer seeks, which nothing here acts on yet, so that the peer
 // is answered as the specification asks (HttpApi §10.7). The list is
@@ -59,7 +48,7 @@ void answer_post(size_t list_bytes, const Request& request, Response& response,
         return;
     }
 
-    lInfo << sender_of(connection) << "seeks" << list->data().size() << "identifiers and"
+    lInfo << connection.sender() << "seeks" << list->data().size() << "identifiers and"
           << list->search().size() << "prefixes";
     response.set_status_code(Status::Accepted);
 }

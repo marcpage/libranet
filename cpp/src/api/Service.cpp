@@ -22,7 +22,6 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
-#include "http/Url.hpp"
 #include "identity/KnownKeys.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
@@ -37,7 +36,6 @@
 #include "storage/SearchAnswered.hpp"
 #include "storage/SearchAnswers.hpp"
 #include "types/Check.hpp"
-#include "types/Converter.hpp"
 #include "web/ConnectionInfo.hpp"
 #include "web/Server.hpp"
 #include "web/ServerThread.hpp"
@@ -56,8 +54,6 @@ using http::config_api_path;
 using http::config_listen_host;
 using http::config_path;
 using http::get_method;
-using http::Headers;
-using http::host_header;
 using http::location_header;
 using http::nodes_path;
 using http::Problem;
@@ -68,7 +64,6 @@ using http::search_path_prefix;
 using http::seek_path;
 using http::signed_path_prefix;
 using http::store_path_prefix;
-using http::Url;
 using identity::KnownKeys;
 using identity::MessageSigner;
 using identity::MessageVerifier;
@@ -90,7 +85,6 @@ using storage::IDataSource;
 using storage::SearchAnswered;
 using storage::SearchAnswers;
 using types::Check;
-using types::Converter;
 using web::ConnectionInfo;
 using web::Server;
 using web::ServerThread;
@@ -166,32 +160,10 @@ void register_guarded(ServerThread& server, SignatureGuard& guard, string_view p
     server.register_handler(path, guard.in_front_of(handler));
 }
 
-// Whether request names /config/api, or what is beneath it.
-bool names_config_api(const Request& request) {
-    return Url::is_at_or_beneath(
-        Url::decode(request.path(), Url::EncodeContext::UriComponent), config_api_path);
-}
-
-// The host request's Host header names, in lower case, without its port or an
-// IPv6 address's brackets. It is empty when the header names none, as when it
-// is not there, or its brackets are not closed.
-string host_named_by(const Request& request) {
-    const auto authority = Converter::lower_case(
-        Headers::trim_whitespace(request.headers().get(host_header, "")));
-
-    if (!authority.empty() && '[' == authority.front()) {
-        const auto closing = authority.find(']');
-
-        return string::npos == closing ? string() : authority.substr(1, closing - 1);
-    }
-
-    return authority.substr(0, authority.find(':'));
-}
-
 // Where request's target is on config_port, at the host its Host header
 // names, or at the address /config listens at when it names none.
 string config_location(const Request& request, Address::Port config_port) {
-    auto host = host_named_by(request);
+    auto host = request.host();
 
     if (host.empty()) {
         host = config_listen_host;
@@ -218,7 +190,7 @@ void answer_moved_config(Address::Port config_port, const Request& request, Resp
 
     const auto location = config_location(request, config_port);
 
-    if (get_method == request.method() && !names_config_api(request)) {
+    if (get_method == request.method() && !request.is_at_or_beneath(config_api_path)) {
         response.set_status_code(Status::Found);
         response.headers().set(location_header, location);
         return;

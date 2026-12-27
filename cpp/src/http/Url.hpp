@@ -51,6 +51,9 @@ public:
     [[nodiscard]] std::string_view host() const noexcept;
     [[nodiscard]] std::optional<std::uint16_t> port() const noexcept;
     [[nodiscard]] std::optional<std::uint16_t> effective_port() const;
+    // As to_string() writes them, but with the port the scheme implies where
+    // none is given.
+    [[nodiscard]] std::string host_and_port() const;
     [[nodiscard]] std::string path() const;
     [[nodiscard]] std::string fragment() const;
 
@@ -108,6 +111,7 @@ private:
                                                std::string& password, std::string& host,
                                                std::optional<std::uint16_t>& port);
     static std::optional<std::uint16_t> _parse_port(std::string_view text);
+    [[nodiscard]] std::string _written_host() const;
     [[nodiscard]] static bool _is_hex_digit(char character) noexcept;
 };
 
@@ -167,9 +171,9 @@ inline std::string Url::decode(std::string_view value, bool plus_to_space) {
                    && _is_hex_digit(value.at(character_index + 1))
                    && _is_hex_digit(value.at(character_index + 2))) {
             constexpr int hex_base = 16;
-            const std::string hex_digits(value.substr(character_index + 1, 2));
+            const std::string escaped_byte(value.substr(character_index + 1, 2));
 
-            decoded += static_cast<char>(std::stoi(hex_digits, nullptr, hex_base));
+            decoded += static_cast<char>(std::stoi(escaped_byte, nullptr, hex_base));
             character_index += 3;
         } else {
             decoded += value.at(character_index);
@@ -241,6 +245,12 @@ inline std::optional<std::uint16_t> Url::effective_port() const {
     return std::nullopt; // Unknown or empty scheme/port
 }
 
+inline std::string Url::host_and_port() const {
+    const auto shown_port = effective_port();
+
+    return _written_host() + (shown_port ? ":" + std::to_string(*shown_port) : "");
+}
+
 inline std::string Url::path() const {
     return decode(m_path, EncodeContext::UriComponent);
 }
@@ -267,6 +277,8 @@ inline std::optional<std::string> Url::query(std::string_view key) const {
     return decode(value.value(), EncodeContext::FormUrl);
 }
 
+// Mistaken: cppcheck takes Query's set() for std::set in files `using` that.
+// cppcheck-suppress functionConst
 inline void Url::set_query(std::string_view key, std::string_view value) {
     const std::string encoded_key = encode(key, EncodeContext::FormUrl);
     const std::string encoded_value = encode(value, EncodeContext::FormUrl);
@@ -387,13 +399,7 @@ inline std::string Url::to_string() const {
         result += '@';
     }
 
-    const bool is_ipv6 = (m_host.find(':') != std::string::npos);
-
-    if (is_ipv6 && (m_host.front() != '[' || m_host.back() != ']')) {
-        result += "[" + m_host + "]";
-    } else {
-        result += m_host;
-    }
+    result += _written_host();
 
     if (m_port.has_value()) {
         result += ':';
@@ -437,6 +443,17 @@ inline std::istream& operator>>(std::istream& in_stream, Url& url) {
 inline std::ostream& operator<<(std::ostream& out_stream, const Url& url) {
     out_stream << url.to_string();
     return out_stream;
+}
+
+// The host, with an IPv6 address in brackets.
+inline std::string Url::_written_host() const {
+    const bool is_ipv6 = (m_host.find(':') != std::string::npos);
+
+    if (is_ipv6 && (m_host.front() != '[' || m_host.back() != ']')) {
+        return "[" + m_host + "]";
+    }
+
+    return m_host;
 }
 
 inline void Url::_extract_fragment(std::string_view& url_string, std::string& fragment) {
@@ -529,10 +546,10 @@ inline void Url::append(std::string_view relative_url) {
     // 1. If it's an absolute URL (contains a scheme), parse and replace
     // entirely
     if (relative_url.find("://") != std::string_view::npos) {
-        auto parsed = Url::parse(relative_url);
+        auto absolute_url = Url::parse(relative_url);
 
-        if (parsed.has_value()) {
-            *this = std::move(parsed.value());
+        if (absolute_url.has_value()) {
+            *this = std::move(absolute_url.value());
         }
 
         return;

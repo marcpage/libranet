@@ -175,11 +175,6 @@ bool closes(const Received& received, const Response& response, const Connection
            || "HTTP/1.0" == received.request.version();
 }
 
-// Whether an answer with the code has no body (RFC 9110 §6.4.1).
-bool is_bodiless(const ResponseCode& code) {
-    return code.is_informational() || Status::NoContent == code || Status::NotModified == code;
-}
-
 // The length of the body to send: read_body's, or else the response's own.
 size_t body_size(const Response& response, const ReadBody& read_body) {
     return read_body.has_value() ? read_body->length : response.body().size();
@@ -200,7 +195,7 @@ void make_ready(Response& response, ReadBody& read_body, const Received& receive
         headers.set(connection_header, "close");
     }
 
-    if (is_bodiless(response.code())) {
+    if (response.code().is_bodiless()) {
         headers.remove(content_length_header);
         response.set_body("");
         read_body.reset();

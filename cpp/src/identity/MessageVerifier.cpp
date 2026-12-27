@@ -34,7 +34,6 @@ using identity::ContentDigest;
 using identity::KnownKeys;
 using identity::MessageVerifier;
 using identity::SignatureBase;
-using std::any_of;
 using std::find_if;
 using std::get_if;
 using std::int64_t;
@@ -139,17 +138,6 @@ optional<LibranetSignature> libranet_signature(const Headers& headers) {
     return LibranetSignature{signature_params_of(*signature_input), signature_of(*signature)};
 }
 
-// Whether signature_params covers the component named name.
-bool covers(const InnerList& signature_params, string_view name) {
-    const auto& items = signature_params.items;
-
-    return any_of(items.begin(), items.end(), [name](const StructuredField::Item& item) {
-        const auto* const covered = get_if<string>(&item.value);
-
-        return nullptr != covered && name == *covered;
-    });
-}
-
 // The components a signature on message must cover: components, and
 // content-digest when message has a body, or a Content-Digest that says it
 // has none (HttpApi §11).
@@ -167,7 +155,7 @@ vector<string_view> must_cover(const Message& message, vector<string_view> compo
 void check_covers(const InnerList& signature_params, const vector<string_view>& components) {
     const auto missing = find_if(components.begin(), components.end(),
                                  [&signature_params](string_view component) {
-        return !covers(signature_params, component);
+        return !signature_params.has(component);
     });
 
     if (missing != components.end()) {
@@ -175,26 +163,11 @@ void check_covers(const InnerList& signature_params, const vector<string_view>& 
     }
 }
 
-// The value of the parameter named name, if signature_params has it.
-optional<StructuredField::Value> parameter(const InnerList& signature_params, string_view name) {
-    const auto& parameters = signature_params.parameters;
-    const auto found = find_if(parameters.begin(), parameters.end(),
-                               [name](const auto& parameter) {
-        return name == parameter.first;
-    });
-
-    if (found == parameters.end()) {
-        return nullopt;
-    }
-
-    return found->second;
-}
-
 // The time the parameter named name gives, in whole seconds since the UNIX
 // epoch (RFC 9421 §2.3), if signature_params has it. Throws
 // std::invalid_argument for one that is not an integer.
 optional<Moment> time_parameter(const InnerList& signature_params, string_view name) {
-    const auto value = parameter(signature_params, name);
+    const auto value = signature_params.parameter(name);
 
     if (!value) {
         return nullopt;
@@ -213,7 +186,7 @@ optional<Moment> time_parameter(const InnerList& signature_params, string_view n
 // {hash}", and nothing more. Throws std::invalid_argument when it names
 // none, as when its algorithm is not one the node knows, which is warned of.
 Identifier node_id_of(const InnerList& signature_params) {
-    const auto keyid = parameter(signature_params, SignatureBase::keyid_parameter);
+    const auto keyid = signature_params.parameter(SignatureBase::keyid_parameter);
     const auto* const text = keyid ? get_if<string>(&*keyid) : nullptr;
 
     if (nullptr == text) {
@@ -232,7 +205,7 @@ Identifier node_id_of(const InnerList& signature_params) {
 // Throws std::invalid_argument for an alg parameter that names an algorithm
 // other than the one a node's key signs with (RFC 9421 §3.2).
 void check_algorithm(const InnerList& signature_params) {
-    const auto algorithm = parameter(signature_params, alg_parameter);
+    const auto algorithm = signature_params.parameter(alg_parameter);
     const auto* const name = algorithm ? get_if<string>(&*algorithm) : nullptr;
 
     if (algorithm && (nullptr == name || ed25519_algorithm != *name)) {
@@ -280,7 +253,7 @@ void check_fresh(const Claims& claims, Moment now, const Window& window) {
 // and headers give no Content-Digest, or one that is not body's (HttpApi
 // §11.2).
 void check_digest(const InnerList& signature_params, const Headers& headers, string_view body) {
-    if (!covers(signature_params, SignatureBase::digest_component)) {
+    if (!signature_params.has(SignatureBase::digest_component)) {
         return;
     }
 

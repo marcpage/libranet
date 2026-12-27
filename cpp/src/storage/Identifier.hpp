@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -41,6 +42,10 @@ public:
     [[nodiscard]] const std::string& algorithm() const noexcept;
     [[nodiscard]] const std::string& hash() const noexcept;
     [[nodiscard]] std::string to_string() const;
+    // The value of the hash's first bits bits, 1 to 64 of them. Throws
+    // std::invalid_argument for a hash shorter than that, as an identifier made
+    // with no hash has.
+    [[nodiscard]] std::uint64_t leading_bits(std::size_t bits) const;
     // body itself, when it hashes to this identifier, or what it decompresses
     // to, when that does (HighLevelDesign §4.1.1, HttpApi §8). Nothing when it
     // is neither, or decompresses to more than limit bytes. Throws
@@ -134,6 +139,20 @@ inline const std::string& Identifier::hash() const noexcept {
 
 inline std::string Identifier::to_string() const {
     return m_algorithm + "/" + m_hash;
+}
+
+inline std::uint64_t Identifier::leading_bits(std::size_t bits) const {
+    const auto digits = (bits + types::bits_per_hex_digit - 1) / types::bits_per_hex_digit;
+
+    if (m_hash.size() < digits) {
+        throw std::invalid_argument("An identifier's hash is shorter than "
+                                    + std::to_string(bits) + " bits");
+    }
+
+    const auto leading = std::string_view(m_hash).substr(0, digits);
+    const auto value = types::Converter::parse_hex(leading);
+
+    return value >> ((digits * types::bits_per_hex_digit) - bits);
 }
 
 inline std::optional<Identifier::Data> Identifier::content_of(const Data& body,
