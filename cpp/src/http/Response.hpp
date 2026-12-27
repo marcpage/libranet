@@ -210,8 +210,8 @@ inline std::optional<Response> Response::read(io::MeteredReader& reader, const L
 // The length of the body the headers give, but none for a status that has no
 // body.
 inline std::size_t Response::_body_length(const Limits& limits) const {
-    if (m_status.is_informational() || m_status == ResponseCode::Status::NoContent
-        || m_status == ResponseCode::Status::NotModified) {
+    if (m_status.is_informational() || ResponseCode::Status::NoContent == m_status
+        || ResponseCode::Status::NotModified == m_status) {
         return 0;
     }
 

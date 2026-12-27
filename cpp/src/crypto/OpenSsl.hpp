@@ -148,15 +148,15 @@ inline std::vector<std::byte> OpenSslDer::write(const Type* object,
 }
 
 inline OpenSslKey OpenSslDer::read_private_key(const std::vector<std::byte>& der) {
-    return _read_key(der, d2i_AutoPrivateKey, "Not a private key.");
+    return _read_key(der, d2i_AutoPrivateKey, "Not a private key");
 }
 
 inline OpenSslKey OpenSslDer::read_public_key(const std::vector<std::byte>& der) {
-    return _read_key(der, d2i_PUBKEY, "Not a SubjectPublicKeyInfo public key.");
+    return _read_key(der, d2i_PUBKEY, "Not a SubjectPublicKeyInfo public key");
 }
 
 inline OpenSslKey OpenSslDer::read_rsa_public_key(const std::vector<std::byte>& der) {
-    return _read_key(der, _d2i_rsa_public_key, "Not a PKCS #1 public key.");
+    return _read_key(der, _d2i_rsa_public_key, "Not a PKCS #1 public key");
 }
 
 inline OpenSslKey OpenSslDer::_read_key(const std::vector<std::byte>& der, KeyReader read,

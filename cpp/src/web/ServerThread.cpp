@@ -25,7 +25,7 @@ void serve(Server& server, const string& name) {
     try {
         server.start(Server::default_backlog);
     } catch (const exception& error) {
-        lErr << "The " + name + " stopped:" << error;
+        lErr << "The " + name + " stopped:" << error.what();
     }
 }
 

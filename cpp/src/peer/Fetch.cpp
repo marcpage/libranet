@@ -146,7 +146,7 @@ optional<Response> answer_of(PeerSession& session, const Identifier& identifier)
         return std::move(answers.at(0));
     } catch (const PeerSession::Ended& error) {
         lDebug << "Could not ask" << session.address().to_string() << "for"
-               << identifier.to_string() << ":" << error.what();
+               << identifier.to_string() + ":" << error.what();
     }
 
     return nullopt;

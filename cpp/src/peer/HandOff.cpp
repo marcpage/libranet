@@ -54,7 +54,7 @@ bool took(PeerSession& session, const Identifier& identifier, const string& body
                << ": it answered" << code.code();
     } catch (const PeerSession::Ended& error) {
         lDebug << "Could not offer" << identifier.to_string() << "to"
-               << session.address().to_string() << ":" << error.what();
+               << session.address().to_string() + ":" << error.what();
     }
 
     return false;
