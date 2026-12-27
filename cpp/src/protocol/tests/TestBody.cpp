@@ -17,26 +17,35 @@
 using logger::ILogOutput;
 using logger::Logger;
 using protocol::Body;
+using std::invalid_argument;
+using std::make_shared;
+using std::make_unique;
+using std::mt19937;
+using std::shared_ptr;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::vector;
 using storage::Zlib;
 using types::Converter;
 
 namespace {
 
-constexpr std::string_view kind = "test list";
+constexpr string_view kind = "test list";
 
 // Enough for a test's list to decompress to.
-constexpr std::size_t enough = 1'048'576;
+constexpr size_t enough = 1'048'576;
 
 // text as one zlib stream.
-std::string compressed(std::string_view text) {
+string compressed(string_view text) {
     return Converter::text_of(Zlib::compress(Converter::bytes_of(text), Zlib::balance_level));
 }
 
 // What Body::read() says of text it turns down, or nothing when it does not.
-std::string refusal(std::string_view text, std::size_t limit = enough) {
+string refusal(string_view text, size_t limit = enough) {
     try {
         (void)Body::read(text, limit, kind);
-    } catch (const std::invalid_argument& error) {
+    } catch (const invalid_argument& error) {
         return error.what();
     }
 
@@ -45,11 +54,11 @@ std::string refusal(std::string_view text, std::size_t limit = enough) {
 
 // count strings of length lowercase letters, which compress to little less
 // than five bits a letter.
-std::vector<std::string> random_words(std::size_t count, std::size_t length) {
-    constexpr std::string_view letters = "abcdefghijklmnopqrstuvwxyz";
+vector<string> random_words(size_t count, size_t length) {
+    constexpr string_view letters = "abcdefghijklmnopqrstuvwxyz";
     // The same each time, so that a failure can be repeated.
-    std::mt19937 random; // NOLINT(bugprone-random-generator-seed,cert-msc32-c,cert-msc51-cpp)
-    std::vector<std::string> words(count);
+    mt19937 random; // NOLINT(bugprone-random-generator-seed,cert-msc32-c,cert-msc51-cpp)
+    vector<string> words(count);
 
     for (auto& word : words) {
         while (word.size() < length) {
@@ -61,10 +70,10 @@ std::vector<std::string> random_words(std::size_t count, std::size_t length) {
 }
 
 // The JSON array of the first count of words.
-std::string json_of(const std::vector<std::string>& words, std::size_t count) {
-    std::string text = "[";
+string json_of(const vector<string>& words, size_t count) {
+    string text = "[";
 
-    for (std::size_t index = 0; index < count; ++index) {
+    for (size_t index = 0; index < count; ++index) {
         text += (0 == index ? "\"" : ",\"") + words.at(index) + "\"";
     }
 
@@ -72,20 +81,20 @@ std::string json_of(const std::vector<std::string>& words, std::size_t count) {
 }
 
 // words as Body::write() writes them in less than limit bytes.
-Body written(const std::vector<std::string>& words, std::size_t limit) {
-    return Body::write(kind, words.size(), [&words](std::size_t count) {
+Body written(const vector<string>& words, size_t limit) {
+    return Body::write(kind, words.size(), [&words](size_t count) {
         return json_of(words, count);
     }, limit);
 }
 
 // How many entries body names.
-std::size_t count_in(const Body& body) {
+size_t count_in(const Body& body) {
     return Body::read(body.text, enough, kind).size();
 }
 
 // Whether the first count of words fit in less than limit bytes, compressed
 // or not.
-bool fits(const std::vector<std::string>& words, std::size_t count, std::size_t limit) {
+bool fits(const vector<string>& words, size_t count, size_t limit) {
     const auto json = json_of(words, count);
 
     return json.size() < limit || compressed(json).size() < limit;
@@ -95,24 +104,24 @@ bool fits(const std::vector<std::string>& words, std::size_t count, std::size_t 
 // owns it.
 class KeepingOutput : public ILogOutput {
 public:
-    explicit KeepingOutput(std::shared_ptr<std::vector<std::string>> lines)
+    explicit KeepingOutput(shared_ptr<vector<string>> lines)
         : m_lines(std::move(lines)) {}
 
-    void log(std::string_view line) override {
+    void log(string_view line) override {
         m_lines->emplace_back(line);
     }
 
 private:
-    std::shared_ptr<std::vector<std::string>> m_lines;
+    shared_ptr<vector<string>> m_lines;
 };
 
 // What is logged at Debug and above as words are written in less than limit
 // bytes.
-std::vector<std::string> logged_writing(const std::vector<std::string>& words, std::size_t limit) {
-    const auto lines = std::make_shared<std::vector<std::string>>();
+vector<string> logged_writing(const vector<string>& words, size_t limit) {
+    const auto lines = make_shared<vector<string>>();
 
     Logger::remove_all_outputs();
-    Logger::add_output(std::make_unique<KeepingOutput>(lines));
+    Logger::add_output(make_unique<KeepingOutput>(lines));
     Logger::reset_levels(Logger::Level::Debug);
     (void)written(words, limit);
     Logger::remove_all_outputs();
@@ -138,7 +147,7 @@ TEST(BodyTest, ReadsCompressedJson) {
 }
 
 TEST(BodyTest, CompressedPastTheLimitIsRefused) {
-    constexpr std::string_view json = "[1,2]";
+    constexpr string_view json = "[1,2]";
 
     EXPECT_EQ(refusal(compressed(json), json.size()), "");
     EXPECT_EQ(refusal(compressed(json), json.size() - 1),
@@ -158,7 +167,7 @@ TEST(BodyTest, NeitherJsonNorCompressedJsonIsRefused) {
 // MARK: Writing
 
 TEST(BodyTest, CompressedOnlyWhenJsonDoesNotFit) {
-    const std::vector<std::string> alike(100, "aaaa");
+    const vector<string> alike(100, "aaaa");
     const auto json = json_of(alike, alike.size());
 
     const auto as_json = written(alike, json.size() + 1);
@@ -173,7 +182,7 @@ TEST(BodyTest, CompressedOnlyWhenJsonDoesNotFit) {
 TEST(BodyTest, LimitIsOneMebibyteUnlessGiven) {
     const auto words = random_words(3, Body::max_size / 2);
 
-    const auto body = Body::write(kind, words.size(), [&words](std::size_t count) {
+    const auto body = Body::write(kind, words.size(), [&words](size_t count) {
         return json_of(words, count);
     });
 
@@ -183,7 +192,7 @@ TEST(BodyTest, LimitIsOneMebibyteUnlessGiven) {
 }
 
 TEST(BodyTest, AsManyAsFitAreWritten) {
-    constexpr std::size_t limit = 10'000;
+    constexpr size_t limit = 10'000;
     const auto words = random_words(1'000, 40);
 
     const auto body = written(words, limit);
@@ -198,16 +207,16 @@ TEST(BodyTest, AsManyAsFitAreWritten) {
 // Entries that differ in size make a poor guess of where the limit falls,
 // which must neither miss an entry that fits nor take an attempt for each.
 TEST(BodyTest, FewAttemptsAreMadeWhereEntriesDifferInSize) {
-    constexpr std::size_t limit = 20'000;
-    constexpr std::size_t most_attempts = 40;
-    constexpr std::size_t count = 10'000;
-    constexpr std::size_t largest = 500'000;
+    constexpr size_t limit = 20'000;
+    constexpr size_t most_attempts = 40;
+    constexpr size_t count = 10'000;
+    constexpr size_t largest = 500'000;
     auto words = random_words(count, 3);
-    std::size_t attempts = 0;
+    size_t attempts = 0;
 
     words.back() = random_words(1, largest).front();
 
-    const auto body = Body::write(kind, words.size(), [&](std::size_t first) {
+    const auto body = Body::write(kind, words.size(), [&](size_t first) {
         ++attempts;
         return json_of(words, first);
     }, limit);
@@ -217,19 +226,19 @@ TEST(BodyTest, FewAttemptsAreMadeWhereEntriesDifferInSize) {
 }
 
 TEST(BodyTest, NothingFittingIsRefused) {
-    const std::vector<std::string> words{"word"};
+    const vector<string> words{"word"};
 
     EXPECT_EQ(written(words, 3).text, "[]");
-    EXPECT_THROW((void)written(words, 2), std::invalid_argument);
-    EXPECT_THROW((void)written({}, 2), std::invalid_argument);
+    EXPECT_THROW((void)written(words, 2), invalid_argument);
+    EXPECT_THROW((void)written({}, 2), invalid_argument);
 }
 
 TEST(BodyTest, WhatIsLeftOutIsLoggedOnce) {
-    const std::vector<std::string> words{"word", "another"};
+    const vector<string> words{"word", "another"};
 
     const auto lines = logged_writing(words, 3);
 
     ASSERT_EQ(lines.size(), 1U);
-    EXPECT_NE(lines.front().find("first 0 of 2 entries of a test list"), std::string::npos);
+    EXPECT_NE(lines.front().find("first 0 of 2 entries of a test list"), string::npos);
     EXPECT_TRUE(logged_writing(words, enough).empty());
 }

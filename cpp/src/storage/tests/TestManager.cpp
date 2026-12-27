@@ -17,6 +17,10 @@ using fixtures::hello_hash;
 using fixtures::MemorySource;
 using fixtures::ScratchDirectory;
 using fixtures::write_file;
+using std::invalid_argument;
+using std::make_shared;
+using std::nullopt;
+using std::filesystem::create_directories;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::Manager;
@@ -33,13 +37,13 @@ TEST(ManagerTest, PutWithNoSourceIsRefused) {
     const auto manager = Manager::create();
     const Identifier identifier("sha256", hello_hash);
 
-    EXPECT_THROW(manager->put(identifier, Converter::bytes_of(hello)), std::invalid_argument);
+    EXPECT_THROW(manager->put(identifier, Converter::bytes_of(hello)), invalid_argument);
 }
 
 TEST(ManagerTest, PutGoesToTheFirstSourceAdded) {
     const auto manager = Manager::create();
-    const auto first = std::make_shared<MemorySource>();
-    const auto second = std::make_shared<MemorySource>();
+    const auto first = make_shared<MemorySource>();
+    const auto second = make_shared<MemorySource>();
     const Identifier identifier("sha256", hello_hash);
 
     manager->add(first);
@@ -52,8 +56,8 @@ TEST(ManagerTest, PutGoesToTheFirstSourceAdded) {
 
 TEST(ManagerTest, HasAndGetLookInEverySource) {
     const auto manager = Manager::create();
-    const auto first = std::make_shared<MemorySource>();
-    const auto second = std::make_shared<MemorySource>();
+    const auto first = make_shared<MemorySource>();
+    const auto second = make_shared<MemorySource>();
     const Identifier identifier("sha256", hello_hash);
 
     manager->add(first);
@@ -68,10 +72,10 @@ TEST(ManagerTest, DataInNoSourceIsNotThere) {
     const auto manager = Manager::create();
     const Identifier identifier("sha256", hello_hash);
 
-    manager->add(std::make_shared<MemorySource>());
+    manager->add(make_shared<MemorySource>());
 
     EXPECT_FALSE(manager->has(identifier));
-    EXPECT_EQ(manager->get(identifier), std::nullopt);
+    EXPECT_EQ(manager->get(identifier), nullopt);
 }
 
 TEST(ManagerTest, AddDirectoryReadsFromIt) {
@@ -91,7 +95,7 @@ TEST(ManagerTest, ScanAddsEachDirectoryInIt) {
     const auto manager = Manager::create();
     const Identifier identifier("sha256", hello_hash);
 
-    std::filesystem::create_directories(directory.path() / "first");
+    create_directories(directory.path() / "first");
     write_file(directory.path() / "second" / "sha256" / "2cf" / hello_hash, hello);
     write_file(directory.path() / "not-a-directory", hello);
     manager->scan(directory.path());
@@ -107,14 +111,14 @@ TEST(ManagerTest, ScanOfAMissingDirectoryAddsNothing) {
     manager->scan(directory.path() / "missing");
 
     EXPECT_THROW(manager->put(Identifier("sha256", hello_hash), Converter::bytes_of(hello)),
-                 std::invalid_argument);
+                 invalid_argument);
 }
 
 // So that what is removed is not still found in another source.
 TEST(ManagerTest, RemoveTakesFromEverySource) {
     const auto manager = Manager::create();
-    const auto first = std::make_shared<MemorySource>();
-    const auto second = std::make_shared<MemorySource>();
+    const auto first = make_shared<MemorySource>();
+    const auto second = make_shared<MemorySource>();
     const Identifier identifier("sha256", hello_hash);
 
     manager->add(first);
@@ -130,8 +134,8 @@ TEST(ManagerTest, RemoveTakesFromEverySource) {
 // What one source removed is removed, though the sources after it hold none.
 TEST(ManagerTest, RemoveFromOneSourceOfTwo) {
     const auto manager = Manager::create();
-    const auto first = std::make_shared<MemorySource>();
-    const auto second = std::make_shared<MemorySource>();
+    const auto first = make_shared<MemorySource>();
+    const auto second = make_shared<MemorySource>();
     const Identifier identifier("sha256", hello_hash);
 
     manager->add(first);
@@ -151,8 +155,8 @@ TEST(ManagerTest, RemoveFromNoSourceRemovesNothing) {
 // Each source's bodies count, though two hold the same content.
 TEST(ManagerTest, SizeIsWhatEverySourceHolds) {
     const auto manager = Manager::create();
-    const auto first = std::make_shared<MemorySource>();
-    const auto second = std::make_shared<MemorySource>();
+    const auto first = make_shared<MemorySource>();
+    const auto second = make_shared<MemorySource>();
     const Identifier identifier("sha256", hello_hash);
 
     manager->add(first);
@@ -169,8 +173,8 @@ TEST(ManagerTest, SizeOfNoSourceIsNothing) {
 
 TEST(ManagerTest, StartingWithNamesWhatEverySourceHoldsOnce) {
     const auto manager = Manager::create();
-    const auto first = std::make_shared<MemorySource>();
-    const auto second = std::make_shared<MemorySource>();
+    const auto first = make_shared<MemorySource>();
+    const auto second = make_shared<MemorySource>();
     const Identifier hello_identifier("sha256", hello_hash);
     const Identifier empty_identifier("sha256", empty_hash);
 

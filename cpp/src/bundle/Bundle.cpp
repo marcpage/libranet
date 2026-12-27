@@ -20,11 +20,18 @@
 using bundle::Bundle;
 using bundle::EntryPath;
 using http::MediaTypes;
+using std::accumulate;
 using std::invalid_argument;
+using std::min;
 using std::nullopt;
+using std::numeric_limits;
 using std::optional;
+using std::size_t;
 using std::string;
 using std::string_view;
+using std::to_string;
+using std::uint64_t;
+using std::visit;
 using types::Converter;
 using types::Json;
 
@@ -70,12 +77,12 @@ optional<string> optional_text(const Json& object, const string& key) {
     return value->string();
 }
 
-std::uint64_t size_of(const Json& value, const string& name) {
+uint64_t size_of(const Json& value, const string& name) {
     if (!value.is_integer() || value.integer() < 0) {
         throw invalid_argument(name + " must be a non-negative integer");
     }
 
-    return static_cast<std::uint64_t>(value.integer());
+    return static_cast<uint64_t>(value.integer());
 }
 
 // path with its algorithm and hash in lower case (HttpApi §5.4). What follows
@@ -84,7 +91,7 @@ string normalized(const string& path) {
     const auto algorithm_end = path.find('/');
     const auto hash_end = string::npos == algorithm_end ? string::npos
                                                         : path.find('/', algorithm_end + 1);
-    const auto address_size = std::min(hash_end, path.size());
+    const auto address_size = min(hash_end, path.size());
 
     return Converter::lower_case(string_view(path).substr(0, address_size))
            + path.substr(address_size);
@@ -253,25 +260,25 @@ Bundle::Contents read_contents(const Json& value) {
         return read_directory(value);
     }
 
-    return std::visit(
+    return visit(
         [](auto&& entry) -> Bundle::Contents { return std::forward<decltype(entry)>(entry); },
         read_entry(value));
 }
 
 // Throws invalid_argument unless there is a size for each of part_count parts,
 // and they add up to file_size, where it is known.
-void check_sizes(const Bundle::Sizes& sizes, std::size_t part_count,
-                 const optional<std::uint64_t>& file_size) {
+void check_sizes(const Bundle::Sizes& sizes, size_t part_count,
+                 const optional<uint64_t>& file_size) {
     if (sizes.size() != part_count) {
         throw invalid_argument("\"sizes\" must give one size for each of the "
-                               + std::to_string(part_count) + " parts, not "
-                               + std::to_string(sizes.size()));
+                               + to_string(part_count) + " parts, not "
+                               + to_string(sizes.size()));
     }
 
-    std::uint64_t total = 0;
+    uint64_t total = 0;
 
     for (const auto size : sizes) {
-        if (size > std::numeric_limits<std::uint64_t>::max() - total) {
+        if (size > numeric_limits<uint64_t>::max() - total) {
             throw invalid_argument("\"sizes\" add up to more than a file can hold");
         }
 
@@ -279,8 +286,8 @@ void check_sizes(const Bundle::Sizes& sizes, std::size_t part_count,
     }
 
     if (file_size && total != *file_size) {
-        throw invalid_argument("\"sizes\" add up to " + std::to_string(total)
-                               + ", not the file's size, " + std::to_string(*file_size));
+        throw invalid_argument("\"sizes\" add up to " + to_string(total)
+                               + ", not the file's size, " + to_string(*file_size));
     }
 }
 
@@ -316,9 +323,9 @@ const Bundle::Metadata& Bundle::File::metadata() const noexcept {
     return m_metadata;
 }
 
-optional<std::uint64_t> Bundle::File::size() const noexcept {
+optional<uint64_t> Bundle::File::size() const noexcept {
     if (m_sizes) {
-        return std::accumulate(m_sizes->begin(), m_sizes->end(), std::uint64_t{0});
+        return accumulate(m_sizes->begin(), m_sizes->end(), uint64_t{0});
     }
 
     return m_metadata.size;

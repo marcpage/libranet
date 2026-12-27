@@ -10,18 +10,22 @@
 using db::Database;
 using db::SqliteError;
 using fixtures::ScratchDirectory;
+using std::logic_error;
+using std::string;
+using std::string_view;
+using std::filesystem::exists;
 
 namespace {
 
 // A table of names, each held once, made only if it is missing.
-constexpr std::string_view names_schema =
+constexpr string_view names_schema =
     "CREATE TABLE IF NOT EXISTS names (name TEXT PRIMARY KEY)";
 
 // Whether name could be added to the names table in database, as it can be
 // only when the table is there and does not hold name already.
-bool adds(Database& database, std::string_view name) {
+bool adds(Database& database, string_view name) {
     try {
-        database.execute("INSERT INTO names (name) VALUES ('" + std::string(name) + "')");
+        database.execute("INSERT INTO names (name) VALUES ('" + string(name) + "')");
     } catch (const SqliteError&) {
         return false;
     }
@@ -31,7 +35,7 @@ bool adds(Database& database, std::string_view name) {
 
 // What Database::execute() says when it cannot run sql on database, or
 // nothing if it can.
-std::string execute_error(Database& database, std::string_view sql) {
+string execute_error(Database& database, string_view sql) {
     try {
         database.execute(sql);
     } catch (const SqliteError& error) {
@@ -43,7 +47,7 @@ std::string execute_error(Database& database, std::string_view sql) {
 
 // What Database's constructor says when it cannot open the database at
 // path, or nothing if it can.
-std::string open_error(const std::filesystem::path& path) {
+string open_error(const std::filesystem::path& path) {
     try {
         (void)Database(path, names_schema);
     } catch (const SqliteError& error) {
@@ -60,7 +64,7 @@ TEST(DatabaseTest, MakesTheFile) {
 
     (void)Database(directory.database(), names_schema);
 
-    EXPECT_TRUE(std::filesystem::exists(directory.database()));
+    EXPECT_TRUE(exists(directory.database()));
 }
 
 TEST(DatabaseTest, MakesTheTablesOfItsSchema) {
@@ -94,7 +98,7 @@ TEST(DatabaseTest, WritesAheadToALog) {
 
     ASSERT_TRUE(adds(database, "alice"));
 
-    EXPECT_TRUE(std::filesystem::exists(directory.database().string() + "-wal"));
+    EXPECT_TRUE(exists(directory.database().string() + "-wal"));
 }
 
 TEST(DatabaseTest, FileThatCannotBeOpenedSaysWhy) {
@@ -116,7 +120,7 @@ TEST(DatabaseTest, SchemaThatCannotBeRunThrows) {
 
 TEST(DatabaseTest, SchemaIsMadeWholeOrNotAtAll) {
     const ScratchDirectory directory;
-    constexpr std::string_view half_made =
+    constexpr string_view half_made =
         "CREATE TABLE names (name TEXT PRIMARY KEY); CREATE TABLE others (";
 
     EXPECT_THROW(const Database database(directory.database(), half_made), SqliteError);
@@ -178,7 +182,7 @@ TEST(DatabaseTest, TransactionIsCommittedOnce) {
 
     transaction.commit();
 
-    EXPECT_THROW(transaction.commit(), std::logic_error);
+    EXPECT_THROW(transaction.commit(), logic_error);
 }
 
 TEST(DatabaseTest, CommitThatFailsThrows) {

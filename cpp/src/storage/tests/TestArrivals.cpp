@@ -16,14 +16,18 @@
 #include "storage/DataStored.hpp"
 #include "storage/Identifier.hpp"
 
+using fixtures::hello_hash;
+using fixtures::KeepingOutput;
 using logger::Logger;
 using msg::Channel;
+using std::any_of;
 using std::async;
 using std::future;
 using std::future_status;
 using std::launch;
 using std::make_shared;
 using std::make_unique;
+using std::nullopt;
 using std::promise;
 using std::runtime_error;
 using std::string;
@@ -47,7 +51,7 @@ constexpr auto brief = 20ms;
 constexpr auto abc_hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
 Identifier hello() {
-    return {"sha256", fixtures::hello_hash};
+    return {"sha256", hello_hash};
 }
 
 Identifier abc() {
@@ -56,7 +60,7 @@ Identifier abc() {
 
 // What is posted once identifier's content is stored.
 void post_stored(const Identifier& identifier) {
-    Channel::post(DataStored::name, DataStored{identifier, std::nullopt, 1});
+    Channel::post(DataStored::name, DataStored{identifier, nullopt, 1});
 }
 
 // Whether identifier's content arrives, waited for from a thread of its own.
@@ -72,7 +76,7 @@ future<bool> await_on(Arrivals& arrivals, const Identifier& identifier, promise<
 
 // Whether one of lines holds text.
 bool logged(const vector<string>& lines, string_view text) {
-    return std::any_of(lines.begin(), lines.end(), [text](const string& line) {
+    return any_of(lines.begin(), lines.end(), [text](const string& line) {
         return string::npos != line.find(text);
     });
 }
@@ -192,7 +196,7 @@ TEST(ArrivalsTest, MessageOfAnotherTypeIsLogged) {
     const auto lines = make_shared<vector<string>>();
 
     Logger::remove_all_outputs();
-    Logger::add_output(make_unique<fixtures::KeepingOutput>(lines));
+    Logger::add_output(make_unique<KeepingOutput>(lines));
     Logger::reset_levels(Logger::Level::Error);
 
     {

@@ -37,10 +37,14 @@
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
+using fixtures::KeepingOutput;
+using fixtures::MemorySource;
 using fixtures::parsed;
 using fixtures::read_request;
+using fixtures::ScratchDirectory;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using identity::KnownKeys;
 using identity::MessageSigner;
 using identity::MessageVerifier;
@@ -53,21 +57,44 @@ using peer::PeerSession;
 using peer::SeekFulfiller;
 using protocol::SearchResults;
 using protocol::SeekList;
+using std::any_of;
+using std::back_inserter;
+using std::copy_if;
+using std::exception;
+using std::invalid_argument;
+using std::make_shared;
+using std::make_unique;
+using std::mutex;
+using std::nullopt;
+using std::optional;
+using std::scoped_lock;
+using std::shared_ptr;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::system_error;
+using std::thread;
+using std::to_string;
+using std::transform;
+using std::vector;
+using std::chrono::milliseconds;
+using std::chrono::seconds;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::Zlib;
+using testing::Test;
 using types::Converter;
 using namespace std::chrono_literals;
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 namespace {
 
 // How long a node waits, at most, for this node to send something, so that
 // a test fails rather than waits forever when it does not come.
-constexpr auto patience = std::chrono::seconds(10);
+constexpr auto patience = seconds(10);
 
 // How large a list or an answer the tests read may be once decompressed.
-constexpr std::size_t decompressed_limit = 4'194'304;
+constexpr size_t decompressed_limit = 4'194'304;
 
 // The prefix the peers search for, and the leading digits of a hash that
 // matches it and of one that does not. No key the tests make is likely to
@@ -77,38 +104,38 @@ constexpr auto matching_digits = "abcdef";
 constexpr auto other_digits = "123456";
 
 // An answer of status with the body, and its length.
-Response answer(Status status, std::string body = "") {
+Response answer(Status status, string body = "") {
     Response made;
 
     made.set_status_code(status);
-    made.headers().set("Content-Length", std::to_string(body.size()));
+    made.headers().set("Content-Length", to_string(body.size()));
     made.set_body(std::move(body));
     return made;
 }
 
 // The request's method and target.
-std::string line_of(const Request& request) {
-    return std::string(request.method()) + " " + std::string(request.uri());
+string line_of(const Request& request) {
+    return string(request.method()) + " " + string(request.uri());
 }
 
 // The id of content whose hash begins with digits and ends with number,
 // with zeros between. The tests' store need not hold the content a hash is
 // of.
-Identifier id_of(std::string_view digits, int number) {
-    constexpr std::size_t hash_digits = 64;
-    const auto last = std::to_string(number);
-    const std::string zeros(hash_digits - digits.size() - last.size(), '0');
+Identifier id_of(string_view digits, int number) {
+    constexpr size_t hash_digits = 64;
+    const auto last = to_string(number);
+    const string zeros(hash_digits - digits.size() - last.size(), '0');
 
-    return {"sha256", std::string(digits) + zeros + last};
+    return {"sha256", string(digits) + zeros + last};
 }
 
 // The identifiers named in the body of a post naming what matches a search.
-std::vector<std::string> named_in(const Request& post) {
+vector<string> named_in(const Request& post) {
     const auto results = SearchResults::from_body(post.body(), decompressed_limit).results();
-    std::vector<std::string> named;
+    vector<string> named;
 
-    std::transform(results.begin(), results.end(), std::back_inserter(named),
-                   [](const Identifier& identifier) { return identifier.to_string(); });
+    transform(results.begin(), results.end(), back_inserter(named),
+              [](const Identifier& identifier) { return identifier.to_string(); });
     return named;
 }
 
@@ -119,7 +146,7 @@ std::vector<std::string> named_in(const Request& post) {
 // signer, unless there is none. It keeps each request it is sent.
 class StandInNode {
 public:
-    explicit StandInNode(std::optional<MessageSigner> signer);
+    explicit StandInNode(optional<MessageSigner> signer);
     ~StandInNode();
 
     [[nodiscard]] Address address() const;
@@ -130,11 +157,11 @@ public:
     // It answers a get of its seek list with status, and no list, from now.
     void answers_seek_with(Status status);
     // The method and target of each request it has been sent, in order.
-    [[nodiscard]] std::vector<std::string> asked() const;
+    [[nodiscard]] vector<string> asked() const;
     // The requests it has been sent, in order.
-    [[nodiscard]] std::vector<Request> requests() const;
+    [[nodiscard]] vector<Request> requests() const;
     // Those it has been sent of method.
-    [[nodiscard]] std::vector<Request> requests_of(std::string_view method) const;
+    [[nodiscard]] vector<Request> requests_of(string_view method) const;
 
     StandInNode(const StandInNode&) = delete;
     StandInNode& operator=(const StandInNode&) = delete;
@@ -143,21 +170,21 @@ public:
 
 private:
     ISocket::Ptr m_listener;
-    std::optional<MessageSigner> m_signer;
-    mutable std::mutex m_mutex;
-    Response m_seek_answer;          // Guarded by m_mutex
-    std::vector<Request> m_requests; // Guarded by m_mutex
-    std::thread m_thread;
+    optional<MessageSigner> m_signer;
+    mutable mutex m_mutex;
+    Response m_seek_answer;     // Guarded by m_mutex
+    vector<Request> m_requests; // Guarded by m_mutex
+    thread m_thread;
 
     [[nodiscard]] Response _answer_to(Request request);
 };
 
-StandInNode::StandInNode(std::optional<MessageSigner> signer)
+StandInNode::StandInNode(optional<MessageSigner> signer)
     : m_listener(ISocket::bind(Address("127.0.0.1", 0)))
     , m_signer(std::move(signer))
     , m_seek_answer(answer(Status::Ok, SeekList().body().text)) {
     m_listener->listen(1);
-    m_thread = std::thread([this] {
+    m_thread = thread([this] {
         try {
             const auto connection = m_listener->accept();
 
@@ -169,8 +196,8 @@ StandInNode::StandInNode(std::optional<MessageSigner> signer)
             // This node may end the connection while answers are on their
             // way, as a session does once one fails its check.
             // NOLINTNEXTLINE(bugprone-empty-catch)
-        } catch (const std::system_error&) {
-        } catch (const std::exception& error) {
+        } catch (const system_error&) {
+        } catch (const exception& error) {
             ADD_FAILURE() << "The node failed to answer: " << error.what();
         }
     });
@@ -185,50 +212,50 @@ Address StandInNode::address() const {
 }
 
 void StandInNode::seeks(const SeekList& list) {
-    const std::scoped_lock lock(m_mutex);
+    const scoped_lock lock(m_mutex);
 
     m_seek_answer = answer(Status::Ok, list.body().text);
 }
 
 void StandInNode::seeks_compressed(const SeekList& list) {
     const auto compressed = Zlib::compress(Converter::bytes_of(list.body().text), Zlib::max_level);
-    const std::scoped_lock lock(m_mutex);
+    const scoped_lock lock(m_mutex);
 
     m_seek_answer = answer(Status::Ok, Converter::text_of(compressed));
 }
 
 void StandInNode::answers_seek_with(Status status) {
-    const std::scoped_lock lock(m_mutex);
+    const scoped_lock lock(m_mutex);
 
     m_seek_answer = answer(status);
 }
 
-std::vector<std::string> StandInNode::asked() const {
+vector<string> StandInNode::asked() const {
     const auto sent = requests();
-    std::vector<std::string> lines;
+    vector<string> lines;
 
-    std::transform(sent.begin(), sent.end(), std::back_inserter(lines), &line_of);
+    transform(sent.begin(), sent.end(), back_inserter(lines), &line_of);
     return lines;
 }
 
-std::vector<Request> StandInNode::requests() const {
-    const std::scoped_lock lock(m_mutex);
+vector<Request> StandInNode::requests() const {
+    const scoped_lock lock(m_mutex);
 
     return m_requests;
 }
 
-std::vector<Request> StandInNode::requests_of(std::string_view method) const {
+vector<Request> StandInNode::requests_of(string_view method) const {
     const auto sent = requests();
-    std::vector<Request> found;
+    vector<Request> found;
 
-    std::copy_if(sent.begin(), sent.end(), std::back_inserter(found),
-                 [method](const Request& request) { return request.method() == method; });
+    copy_if(sent.begin(), sent.end(), back_inserter(found),
+            [method](const Request& request) { return request.method() == method; });
     return found;
 }
 
 // The answer to request, which is kept, signed unless there is no signer.
 Response StandInNode::_answer_to(Request request) {
-    const std::scoped_lock lock(m_mutex);
+    const scoped_lock lock(m_mutex);
     const auto& method = request.method();
     auto given = answer(Status::NotFound);
 
@@ -252,18 +279,18 @@ Response StandInNode::_answer_to(Request request) {
 // with a key of its own, and a store that holds their keys and the content
 // this node holds. Time passes only when a test says, and what is logged is
 // kept.
-class SeekFulfillerTest : public testing::Test {
+class SeekFulfillerTest : public Test {
 protected:
     SeekFulfillerTest()
-        : m_store(std::make_shared<fixtures::MemorySource>())
+        : m_store(make_shared<MemorySource>())
         , m_this_node(m_directory.path() / "this-node.pem", *m_store)
         , m_first(m_directory.path() / "first.pem", *m_store)
         , m_second(m_directory.path() / "second.pem", *m_store)
-        , m_lines(std::make_shared<std::vector<std::string>>()) {}
+        , m_lines(make_shared<vector<string>>()) {}
 
     void SetUp() override {
         Logger::remove_all_outputs();
-        Logger::add_output(std::make_unique<fixtures::KeepingOutput>(m_lines));
+        Logger::add_output(make_unique<KeepingOutput>(m_lines));
         Logger::reset_levels(Logger::Level::Info);
     }
 
@@ -272,17 +299,17 @@ protected:
     }
 
     // A fulfiller of what this node holds, with settings, at the tests' time.
-    [[nodiscard]] std::shared_ptr<SeekFulfiller>
+    [[nodiscard]] shared_ptr<SeekFulfiller>
     fulfiller(const SeekFulfiller::Settings& settings = {}) const {
-        return std::make_shared<SeekFulfiller>(m_store, settings, [this] { return m_now; });
+        return make_shared<SeekFulfiller>(m_store, settings, [this] { return m_now; });
     }
 
     // A session with the first peer, or the second, at address.
-    [[nodiscard]] std::shared_ptr<PeerSession> first_at(const Address& address) const {
+    [[nodiscard]] shared_ptr<PeerSession> first_at(const Address& address) const {
         return _session_with(m_first.id(), address);
     }
 
-    [[nodiscard]] std::shared_ptr<PeerSession> second_at(const Address& address) const {
+    [[nodiscard]] shared_ptr<PeerSession> second_at(const Address& address) const {
         return _session_with(m_second.id(), address);
     }
 
@@ -295,52 +322,52 @@ protected:
     }
 
     // This node holds body, as the content identifier names.
-    void hold(const Identifier& identifier, std::string_view body = "content") const {
+    void hold(const Identifier& identifier, string_view body = "content") const {
         m_store->put(identifier, Converter::bytes_of(body));
     }
 
     // Whether request was signed by this node, with its key.
     [[nodiscard]] bool signed_by_this_node(const Request& request) const {
         const auto signer =
-            MessageVerifier(std::make_shared<KnownKeys>(m_store), {}).verify(request);
+            MessageVerifier(make_shared<KnownKeys>(m_store), {}).verify(request);
 
         return signer && signer->verified
                && signer->node_id == m_this_node.id();
     }
 
-    void advance(std::chrono::milliseconds elapsed) {
+    void advance(milliseconds elapsed) {
         m_now += elapsed;
     }
 
     // Whether a line was logged that holds text.
-    [[nodiscard]] bool logged(std::string_view text) const {
-        return std::any_of(m_lines->begin(), m_lines->end(), [text](const std::string& line) {
-            return std::string::npos != line.find(text);
+    [[nodiscard]] bool logged(string_view text) const {
+        return any_of(m_lines->begin(), m_lines->end(), [text](const string& line) {
+            return string::npos != line.find(text);
         });
     }
 
 private:
-    fixtures::ScratchDirectory m_directory;
-    std::shared_ptr<fixtures::MemorySource> m_store;
+    ScratchDirectory m_directory;
+    shared_ptr<MemorySource> m_store;
     NodeIdentity m_this_node;
     NodeIdentity m_first;
     NodeIdentity m_second;
-    std::shared_ptr<std::vector<std::string>> m_lines;
+    shared_ptr<vector<string>> m_lines;
     SeekFulfiller::Clock::time_point m_now;
 
-    [[nodiscard]] std::shared_ptr<PeerSession> _session_with(const Identifier& node_id,
-                                                             const Address& address) const {
-        return std::make_shared<PeerSession>(
-            std::make_unique<PeerConnection>(address, PeerConnection::Limits{}), node_id,
-            MessageSigner(m_this_node), MessageVerifier(std::make_shared<KnownKeys>(m_store), {}));
+    [[nodiscard]] shared_ptr<PeerSession> _session_with(const Identifier& node_id,
+                                                        const Address& address) const {
+        return make_shared<PeerSession>(
+            make_unique<PeerConnection>(address, PeerConnection::Limits{}), node_id,
+            MessageSigner(m_this_node), MessageVerifier(make_shared<KnownKeys>(m_store), {}));
     }
 };
 
 // The data entries of a seek list, and its search entries.
-SeekList seeking(std::vector<Identifier> data, const std::vector<std::string>& search = {}) {
-    std::vector<HashPrefix> prefixes;
+SeekList seeking(vector<Identifier> data, const vector<string>& search = {}) {
+    vector<HashPrefix> prefixes;
 
-    std::transform(search.begin(), search.end(), std::back_inserter(prefixes), &HashPrefix::parse);
+    transform(search.begin(), search.end(), back_inserter(prefixes), &HashPrefix::parse);
     return {std::move(data), std::move(prefixes)};
 }
 
@@ -386,7 +413,7 @@ TEST_F(SeekFulfillerTest, EntryListedTwiceIsPutOnce) {
 // Each run holds no more than one, and every one is put.
 TEST_F(SeekFulfillerTest, EachHeldIsPutWhateverThePipelineDepth) {
     SeekFulfiller::Settings settings;
-    std::vector<Identifier> held;
+    vector<Identifier> held;
 
     settings.pipeline_depth = 1;
 
@@ -424,7 +451,7 @@ TEST_F(SeekFulfillerTest, SearchEntryIsAnsweredWithWhatMatchesBestFirst) {
     EXPECT_EQ(posts.at(0).headers().get("Content-Type"), "application/json");
     EXPECT_TRUE(signed_by_this_node(posts.at(0)));
     EXPECT_EQ(named_in(posts.at(0)),
-              (std::vector<std::string>{closer.to_string(), close.to_string()}));
+              (vector<string>{closer.to_string(), close.to_string()}));
 }
 
 TEST_F(SeekFulfillerTest, SearchEntryNothingMatchesIsPostedNothing) {
@@ -460,8 +487,8 @@ TEST_F(SeekFulfillerTest, EachMatchIsNamedOnceWhileTheEntryIsListed) {
     const auto posts = node.requests_of("POST");
 
     ASSERT_EQ(posts.size(), 2U);
-    EXPECT_EQ(named_in(posts.at(0)), std::vector<std::string>{earlier.to_string()});
-    EXPECT_EQ(named_in(posts.at(1)), std::vector<std::string>{later.to_string()});
+    EXPECT_EQ(named_in(posts.at(0)), vector<string>{earlier.to_string()});
+    EXPECT_EQ(named_in(posts.at(1)), vector<string>{later.to_string()});
 }
 
 TEST_F(SeekFulfillerTest, EntryListedAgainIsNamedAgain) {
@@ -483,7 +510,7 @@ TEST_F(SeekFulfillerTest, EntryListedAgainIsNamedAgain) {
     const auto posts = node.requests_of("POST");
 
     ASSERT_EQ(posts.size(), 2U);
-    EXPECT_EQ(named_in(posts.at(1)), std::vector<std::string>{held.to_string()});
+    EXPECT_EQ(named_in(posts.at(1)), vector<string>{held.to_string()});
 }
 
 // The peer seeks what was just put to it by its id, and by a prefix it
@@ -504,7 +531,7 @@ TEST_F(SeekFulfillerTest, WhatWasPushedIsNotNamed) {
 
     EXPECT_EQ(node.requests_of("PUT").size(), 1U);
     ASSERT_EQ(posts.size(), 1U);
-    EXPECT_EQ(named_in(posts.at(0)), std::vector<std::string>{other.to_string()});
+    EXPECT_EQ(named_in(posts.at(0)), vector<string>{other.to_string()});
 }
 
 // The peer still lists what was put to it, as it has not derived its list
@@ -521,8 +548,8 @@ TEST_F(SeekFulfillerTest, WhatWasPushedIsNotPushedAgain) {
     fulfilling->fulfill(*session, list);
     advance(SeekFulfiller::Settings::default_refresh);
     EXPECT_EQ(fulfilling->refresh({session}), 1U);
-    EXPECT_EQ(node.asked(), (std::vector<std::string>{"PUT /data/" + held.to_string(),
-                                                      "GET /data/seek"}));
+    EXPECT_EQ(node.asked(), (vector<string>{"PUT /data/" + held.to_string(),
+                                            "GET /data/seek"}));
 }
 
 // A new connection to the node is a new first contact, and what was put and
@@ -554,7 +581,7 @@ TEST_F(SeekFulfillerTest, ListIsReadAgainOnlyOnceDue) {
     advance(1ms);
     EXPECT_EQ(fulfilling->refresh({session}), 1U);
     EXPECT_EQ(fulfilling->refresh({session}), 0U);
-    EXPECT_EQ(node.asked(), std::vector<std::string>{"GET /data/seek"});
+    EXPECT_EQ(node.asked(), vector<string>{"GET /data/seek"});
 }
 
 // A session whose list was not read at first contact is read at once.
@@ -567,8 +594,8 @@ TEST_F(SeekFulfillerTest, ListNeverReadIsReadAtOnce) {
     node.seeks(seeking({held}));
 
     EXPECT_EQ(fulfiller()->refresh({session}), 1U);
-    EXPECT_EQ(node.asked(), (std::vector<std::string>{"GET /data/seek",
-                                                      "PUT /data/" + held.to_string()}));
+    EXPECT_EQ(node.asked(), (vector<string>{"GET /data/seek",
+                                            "PUT /data/" + held.to_string()}));
 }
 
 TEST_F(SeekFulfillerTest, EachPeersListIsRead) {
@@ -645,14 +672,14 @@ TEST_F(SeekFulfillerTest, ListThatCannotBeReadIsNotCounted) {
     node.answers_seek_with(Status::Ok);
 
     EXPECT_EQ(fulfiller()->refresh({session}), 0U);
-    EXPECT_EQ(node.asked(), std::vector<std::string>{"GET /data/seek"});
+    EXPECT_EQ(node.asked(), vector<string>{"GET /data/seek"});
     EXPECT_TRUE(session->is_open());
 }
 
 // A list sent compressed is read only if it decompresses to no more than
 // the fulfiller takes.
 TEST_F(SeekFulfillerTest, ListTooLargeOnceDecompressedIsNotCounted) {
-    constexpr std::size_t list_bytes = 16;
+    constexpr size_t list_bytes = 16;
     const auto held = id_of(other_digits, 1);
     StandInNode node(first_signer());
     const auto session = first_at(node.address());
@@ -664,8 +691,8 @@ TEST_F(SeekFulfillerTest, ListTooLargeOnceDecompressedIsNotCounted) {
 
     EXPECT_EQ(fulfiller(settings)->refresh({session}), 0U);
     EXPECT_EQ(fulfiller()->refresh({session}), 1U);
-    EXPECT_EQ(node.asked(), (std::vector<std::string>{"GET /data/seek", "GET /data/seek",
-                                                      "PUT /data/" + held.to_string()}));
+    EXPECT_EQ(node.asked(), (vector<string>{"GET /data/seek", "GET /data/seek",
+                                            "PUT /data/" + held.to_string()}));
 }
 
 TEST_F(SeekFulfillerTest, SeekListInAnAnswerIsGiven) {
@@ -696,7 +723,7 @@ TEST_F(SeekFulfillerTest, AnswerWithNoSeekListThatCanBeReadGivesNone) {
 // The answer is not signed, so the session ends, and the read is logged as
 // having failed.
 TEST_F(SeekFulfillerTest, ReadThatFailsIsLoggedAndNotCounted) {
-    const StandInNode node(std::nullopt);
+    const StandInNode node(nullopt);
     const auto session = first_at(node.address());
 
     EXPECT_EQ(fulfiller()->refresh({session}), 0U);
@@ -706,7 +733,7 @@ TEST_F(SeekFulfillerTest, ReadThatFailsIsLoggedAndNotCounted) {
 
 TEST_F(SeekFulfillerTest, FulfillThrowsWhatTheSessionThrows) {
     const auto held = id_of(other_digits, 1);
-    const StandInNode node(std::nullopt);
+    const StandInNode node(nullopt);
     const auto session = first_at(node.address());
 
     hold(held);
@@ -723,7 +750,7 @@ TEST_F(SeekFulfillerTest, PipelineDepthIsGiven) {
 }
 
 TEST_F(SeekFulfillerTest, ListBytesIsGiven) {
-    constexpr std::size_t list_bytes = 1'000;
+    constexpr size_t list_bytes = 1'000;
     SeekFulfiller::Settings settings;
 
     settings.list_bytes = list_bytes;
@@ -738,15 +765,15 @@ TEST_F(SeekFulfillerTest, SettingsThatCannotBeWorkedWithAreRefused) {
     no_refresh.refresh = 0ms;
     no_depth.pipeline_depth = 0;
 
-    EXPECT_THROW((void)fulfiller(no_refresh), std::invalid_argument);
-    EXPECT_THROW((void)fulfiller(no_depth), std::invalid_argument);
+    EXPECT_THROW((void)fulfiller(no_refresh), invalid_argument);
+    EXPECT_THROW((void)fulfiller(no_depth), invalid_argument);
 }
 
 TEST_F(SeekFulfillerTest, NeedsAStore) {
-    EXPECT_THROW((void)SeekFulfiller(nullptr, {}), std::invalid_argument);
+    EXPECT_THROW((void)SeekFulfiller(nullptr, {}), invalid_argument);
 }
 
 TEST_F(SeekFulfillerTest, NeedsTheTime) {
-    EXPECT_THROW((void)SeekFulfiller(std::make_shared<fixtures::MemorySource>(), {}, nullptr),
-                 std::invalid_argument);
+    EXPECT_THROW((void)SeekFulfiller(make_shared<MemorySource>(), {}, nullptr),
+                 invalid_argument);
 }

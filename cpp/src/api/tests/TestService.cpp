@@ -38,6 +38,10 @@ using api::Service;
 using app::Registry;
 using fixtures::answer_to;
 using fixtures::connect_when_listening;
+using fixtures::hello;
+using fixtures::hello_hash;
+using fixtures::MemorySource;
+using fixtures::ScratchDirectory;
 using http::Url;
 using identity::NodeIdentity;
 using logger::ILogOutput;
@@ -46,10 +50,32 @@ using msg::Channel;
 using net::Address;
 using protocol::NodeList;
 using protocol::SeekList;
+using stats::Recorder;
+using std::any_of;
+using std::invalid_argument;
+using std::make_shared;
+using std::make_unique;
+using std::mutex;
+using std::pair;
+using std::scoped_lock;
+using std::shared_ptr;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::system_error;
+using std::to_string;
+using std::uint16_t;
+using std::unique_ptr;
+using std::vector;
+using std::chrono::milliseconds;
+using std::chrono::seconds;
+using std::chrono::steady_clock;
+using std::this_thread::sleep_for;
 using storage::DataNotFound;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::SearchAnswered;
+using testing::Test;
 using types::Converter;
 
 // The tests only take this, which the service posts from another file, so
@@ -59,19 +85,19 @@ template class msg::Message<DataNotFound>;
 
 namespace {
 
-using NodesUpdated = stats::Recorder::NodesUpdated;
-using SeekUpdated = stats::Recorder::SeekUpdated;
+using NodesUpdated = Recorder::NodesUpdated;
+using SeekUpdated = Recorder::SeekUpdated;
 using Settings = Service::Settings;
 
 // How long to wait, at most, for the service to serve a list posted, and how
 // long between tries. The service takes each list on a thread of its own.
-constexpr auto wait_timeout = std::chrono::seconds(30);
-constexpr auto retry_interval = std::chrono::milliseconds(5);
+constexpr auto wait_timeout = seconds(30);
+constexpr auto retry_interval = milliseconds(5);
 
 // A node whose endpoint the node list may name: an address set aside for
 // documentation (RFC 5737), and the SHA-256 of nothing as its id.
-constexpr std::string_view peer_endpoint = "http://192.0.2.7:8080";
-constexpr std::string_view peer_hash =
+constexpr string_view peer_endpoint = "http://192.0.2.7:8080";
+constexpr string_view peer_hash =
     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
 // The loopback address, at a port the system picks.
@@ -80,25 +106,25 @@ Address loopback() {
 }
 
 Identifier hello_id() {
-    return {"sha256", fixtures::hello_hash};
+    return {"sha256", hello_hash};
 }
 
 // How many hex digits a SHA-256 hash has.
-constexpr std::size_t hash_digits = 64;
+constexpr size_t hash_digits = 64;
 
 // The prefix of hello's hash that the tests search for.
-constexpr std::string_view hello_prefix = "2cf24d";
+constexpr string_view hello_prefix = "2cf24d";
 
 // Content the store does not hold, whose hash begins as hello's does, so
 // that a search for hello's prefix finds it once a peer names it.
 Identifier near_hello_id() {
     return {"sha256",
-            std::string(hello_prefix) + std::string(hash_digits - hello_prefix.size(), 'a')};
+            string(hello_prefix) + string(hash_digits - hello_prefix.size(), 'a')};
 }
 
 // Content the store does not hold, far from hello.
 Identifier unheld_id() {
-    return {"sha256", std::string(hash_digits, 'f')};
+    return {"sha256", string(hash_digits, 'f')};
 }
 
 // The applications whose pages the service answers.
@@ -110,66 +136,66 @@ const Registry& registry() {
 
 // A request for target, by method, unsigned, with body, on a connection
 // the service closes once it answers.
-std::string request_of(std::string_view method, std::string_view target,
-                       std::string_view body = "") {
-    return std::string(method) + " " + std::string(target)
-           + " HTTP/1.1\r\nConnection: close\r\nContent-Length: " + std::to_string(body.size())
-           + "\r\n\r\n" + std::string(body);
+string request_of(string_view method, string_view target,
+                  string_view body = "") {
+    return string(method) + " " + string(target)
+           + " HTTP/1.1\r\nConnection: close\r\nContent-Length: " + to_string(body.size())
+           + "\r\n\r\n" + string(body);
 }
 
-std::string get(std::string_view target) {
+string get(string_view target) {
     return request_of("GET", target);
 }
 
 // A request for target, by method, unsigned and with no body, carrying
 // headers, each ending in CRLF, on a connection the service closes once it
 // answers.
-std::string request_with(std::string_view method, std::string_view target,
-                         std::string_view headers) {
-    return std::string(method) + " " + std::string(target) + " HTTP/1.1\r\n"
-           + std::string(headers) + "Connection: close\r\nContent-Length: 0\r\n\r\n";
+string request_with(string_view method, string_view target,
+                    string_view headers) {
+    return string(method) + " " + string(target) + " HTTP/1.1\r\n"
+           + string(headers) + "Connection: close\r\nContent-Length: 0\r\n\r\n";
 }
 
 // A PUT of body to a value movie's store keeps, from its page at host,
 // unsigned, on a connection the service closes once it answers.
-std::string store_put(std::string_view host, std::string_view body) {
-    return "PUT /data/store/movie/last HTTP/1.1\r\nHost: " + std::string(host)
-           + "\r\nReferer: http://" + std::string(host)
+string store_put(string_view host, string_view body) {
+    return "PUT /data/store/movie/last HTTP/1.1\r\nHost: " + string(host)
+           + "\r\nReferer: http://" + string(host)
            + "/movie/\r\nContent-Type: application/json\r\nConnection: close\r\n"
              "Content-Length: "
-           + std::to_string(body.size()) + "\r\n\r\n" + std::string(body);
+           + to_string(body.size()) + "\r\n\r\n" + string(body);
 }
 
 // The port the tests tell the service /config is served on.
-constexpr std::uint16_t config_port = 8'180;
+constexpr uint16_t config_port = 8'180;
 
 // Whether answer carries the header name, with value.
-bool has_header(const std::string& answer, std::string_view name, std::string_view value) {
-    return std::string::npos
-           != answer.find("\r\n" + std::string(name) + ": " + std::string(value) + "\r\n");
+bool has_header(const string& answer, string_view name, string_view value) {
+    return string::npos
+           != answer.find("\r\n" + string(name) + ": " + string(value) + "\r\n");
 }
 
 // The body of answer, after its head.
-std::string body_of(const std::string& answer) {
+string body_of(const string& answer) {
     const auto end_of_head = answer.find("\r\n\r\n");
 
-    return std::string::npos == end_of_head ? "" : answer.substr(end_of_head + 4);
+    return string::npos == end_of_head ? "" : answer.substr(end_of_head + 4);
 }
 
 // Whether answer's status line is HTTP/1.1 and status.
-bool has_status(const std::string& answer, std::string_view status) {
-    return 0 == answer.rfind("HTTP/1.1 " + std::string(status) + "\r\n", 0);
+bool has_status(const string& answer, string_view status) {
+    return 0 == answer.rfind("HTTP/1.1 " + string(status) + "\r\n", 0);
 }
 
 // The body the service at address serves at target, once it is expected,
 // or the last it served, if it is not by the time the wait ends.
-std::string served_eventually(const Address& address, std::string_view target,
-                              const std::string& expected) {
-    const auto deadline = std::chrono::steady_clock::now() + wait_timeout;
+string served_eventually(const Address& address, string_view target,
+                         const string& expected) {
+    const auto deadline = steady_clock::now() + wait_timeout;
     auto body = body_of(answer_to(address, get(target)));
 
-    while (body != expected && std::chrono::steady_clock::now() < deadline) {
-        std::this_thread::sleep_for(retry_interval);
+    while (body != expected && steady_clock::now() < deadline) {
+        sleep_for(retry_interval);
         body = body_of(answer_to(address, get(target)));
     }
 
@@ -177,7 +203,7 @@ std::string served_eventually(const Address& address, std::string_view target,
 }
 
 // Puts text in store, under its id.
-Identifier put_text(const fixtures::MemorySource& store, std::string_view text) {
+Identifier put_text(const MemorySource& store, string_view text) {
     auto identifier = Identifier::of(Converter::bytes_of(text));
 
     store.put(identifier, Converter::bytes_of(text));
@@ -185,18 +211,18 @@ Identifier put_text(const fixtures::MemorySource& store, std::string_view text) 
 }
 
 // Puts a bundle in store of one file, holding text, at path.
-Identifier put_file(const fixtures::MemorySource& store, const std::string& path,
-                    std::string_view text) {
+Identifier put_file(const MemorySource& store, const string& path,
+                    string_view text) {
     return put_text(store, R"({"contents": {")" + path + R"(": {"contents": [")"
                                + put_text(store, text).to_string() + R"("], "sizes": [)"
-                               + std::to_string(text.size()) + "]}}}");
+                               + to_string(text.size()) + "]}}}");
 }
 
 // The ids of what the node was asked to look for, as not_found heard them.
-std::vector<std::string> asked_for(Channel& not_found) {
-    std::vector<std::string> identifiers;
+vector<string> asked_for(Channel& not_found) {
+    vector<string> identifiers;
 
-    while (const auto lacked = not_found.next<DataNotFound>(std::chrono::milliseconds::zero())) {
+    while (const auto lacked = not_found.next<DataNotFound>(milliseconds::zero())) {
         identifiers.push_back(lacked->identifier.to_string());
     }
 
@@ -205,38 +231,38 @@ std::vector<std::string> asked_for(Channel& not_found) {
 
 // The lines the log writes, from any thread.
 struct KeptLines {
-    std::mutex lock;
-    std::vector<std::string> lines;
+    mutex lock;
+    vector<string> lines;
 };
 
 // Keeps each line it is given, behind a lock, as the service logs from a
 // thread of its own.
 class LockedOutput : public ILogOutput {
 public:
-    explicit LockedOutput(std::shared_ptr<KeptLines> kept)
+    explicit LockedOutput(shared_ptr<KeptLines> kept)
         : m_kept(std::move(kept)) {}
 
-    void log(std::string_view line) override {
-        const std::scoped_lock guard(m_kept->lock);
+    void log(string_view line) override {
+        const scoped_lock guard(m_kept->lock);
 
         m_kept->lines.emplace_back(line);
     }
 
 private:
-    std::shared_ptr<KeptLines> m_kept;
+    shared_ptr<KeptLines> m_kept;
 };
 
 // Each test has a service, listening on the loopback address, serving a
 // store that holds hello, and the node's key, as the node's identity puts
 // it there. It keeps what the service logs.
-class ServiceTest : public testing::Test {
+class ServiceTest : public Test {
 protected:
     void SetUp() override {
         Logger::remove_all_outputs();
-        Logger::add_output(std::make_unique<LockedOutput>(m_kept));
-        m_store->put(hello_id(), Converter::bytes_of(fixtures::hello));
-        m_service = std::make_unique<Service>(loopback(), m_store, m_identity, registry(),
-                                              m_directory.path(), Settings{});
+        Logger::add_output(make_unique<LockedOutput>(m_kept));
+        m_store->put(hello_id(), Converter::bytes_of(hello));
+        m_service = make_unique<Service>(loopback(), m_store, m_identity, registry(),
+                                         m_directory.path(), Settings{});
     }
 
     void TearDown() override {
@@ -249,7 +275,7 @@ protected:
     }
 
     // Stores text before anything is asked of the service.
-    [[nodiscard]] Identifier put(std::string_view text) const {
+    [[nodiscard]] Identifier put(string_view text) const {
         return put_text(*m_store, text);
     }
 
@@ -259,28 +285,28 @@ protected:
 
     // The node list the service names itself in, until it is given another.
     [[nodiscard]] NodeList own_list() const {
-        return {own_id(), {"http://localhost:" + std::to_string(address().port())}};
+        return {own_id(), {"http://localhost:" + to_string(address().port())}};
     }
 
     // Whether the service signed answer as the node.
-    [[nodiscard]] bool is_signed_by_node(const std::string& answer) const {
-        return std::string::npos != answer.find(";keyid=\"" + own_id().to_string() + "\"");
+    [[nodiscard]] bool is_signed_by_node(const string& answer) const {
+        return string::npos != answer.find(";keyid=\"" + own_id().to_string() + "\"");
     }
 
     // Whether a line the log wrote holds text.
-    [[nodiscard]] bool logged(std::string_view text) const {
-        const std::scoped_lock guard(m_kept->lock);
+    [[nodiscard]] bool logged(string_view text) const {
+        const scoped_lock guard(m_kept->lock);
 
-        return std::any_of(m_kept->lines.begin(), m_kept->lines.end(),
-                           [text](const std::string& line) {
-            return std::string::npos != line.find(text);
+        return any_of(m_kept->lines.begin(), m_kept->lines.end(),
+                      [text](const string& line) {
+            return string::npos != line.find(text);
         });
     }
 
     // Each line the log wrote, one after another.
-    [[nodiscard]] std::string log_text() const {
-        const std::scoped_lock guard(m_kept->lock);
-        std::string text;
+    [[nodiscard]] string log_text() const {
+        const scoped_lock guard(m_kept->lock);
+        string text;
 
         for (const auto& line : m_kept->lines) {
             text += line + "\n";
@@ -298,11 +324,11 @@ protected:
     }
 
 private:
-    fixtures::ScratchDirectory m_directory;
-    std::shared_ptr<fixtures::MemorySource> m_store = std::make_shared<fixtures::MemorySource>();
+    ScratchDirectory m_directory;
+    shared_ptr<MemorySource> m_store = make_shared<MemorySource>();
     NodeIdentity m_identity{m_directory.path() / "node-key.pem", *m_store};
-    std::shared_ptr<KeptLines> m_kept = std::make_shared<KeptLines>();
-    std::unique_ptr<Service> m_service;
+    shared_ptr<KeptLines> m_kept = make_shared<KeptLines>();
+    unique_ptr<Service> m_service;
 };
 
 } // namespace
@@ -317,7 +343,7 @@ TEST_F(ServiceTest, ServesWhatTheStoreHolds) {
 
     EXPECT_TRUE(has_status(answer, "200 OK")) << answer;
     EXPECT_TRUE(is_signed_by_node(answer)) << answer;
-    EXPECT_EQ(body_of(answer), fixtures::hello);
+    EXPECT_EQ(body_of(answer), hello);
 }
 
 // Until it is given a node list, it names the node alone, at localhost, the
@@ -328,19 +354,19 @@ TEST_F(ServiceTest, ServesItsOwnEndpointAsItsNodeList) {
     EXPECT_TRUE(has_status(answer, "200 OK")) << answer;
     EXPECT_TRUE(is_signed_by_node(answer)) << answer;
     EXPECT_EQ(body_of(answer), "{\"nodes\":{\"http://localhost:"
-                                   + std::to_string(address().port()) + "\":\""
+                                   + to_string(address().port()) + "\":\""
                                    + own_id().to_string() + "\"}}");
 }
 
 TEST_F(ServiceTest, NamesItsOwnEndpoints) {
     EXPECT_EQ(service().own_endpoints(),
-              std::vector<std::string>{"http://localhost:" + std::to_string(address().port())});
+              vector<string>{"http://localhost:" + to_string(address().port())});
 }
 
 TEST_F(ServiceTest, ServesEachNodeListPosted) {
     auto nodes = own_list();
 
-    nodes.add(std::string(peer_endpoint), Identifier("sha256", std::string(peer_hash)));
+    nodes.add(string(peer_endpoint), Identifier("sha256", string(peer_hash)));
     Channel::post(NodesUpdated::name, NodesUpdated{nodes, NodeList()});
 
     EXPECT_EQ(served_eventually(address(), "/data/nodes", nodes.to_string()), nodes.to_string());
@@ -360,9 +386,9 @@ TEST_F(ServiceTest, ServesAnEmptySeekListUntilOneIsPosted) {
 }
 
 TEST_F(ServiceTest, ServesEachSeekListPosted) {
-    const std::string hello_sought = R"({"data":["sha256/2cf24dba5fb0a30e26e83b2ac5b9e29e1b161)"
-                                     R"(e5c1fa7425e73043362938b9824"],"search":["2cf2"]})";
-    const std::string nothing_sought = R"({"data":[],"search":[]})";
+    const string hello_sought = R"({"data":["sha256/2cf24dba5fb0a30e26e83b2ac5b9e29e1b161)"
+                                R"(e5c1fa7425e73043362938b9824"],"search":["2cf2"]})";
+    const string nothing_sought = R"({"data":[],"search":[]})";
 
     Channel::post(SeekUpdated::name,
                   SeekUpdated{SeekList({hello_id()}, {HashPrefix::parse("2cf2")})});
@@ -390,7 +416,7 @@ TEST_F(ServiceTest, ChecksSignedContentTheStoreHolds) {
 
     EXPECT_TRUE(has_status(answer, "400 Bad Request")) << answer;
     EXPECT_TRUE(is_signed_by_node(answer)) << answer;
-    EXPECT_NE(std::string::npos, body_of(answer).find("unusable-bundle")) << answer;
+    EXPECT_NE(string::npos, body_of(answer).find("unusable-bundle")) << answer;
 }
 
 // The tests' connections come from the loopback address (HttpApi §2.4).
@@ -439,10 +465,10 @@ TEST_F(ServiceTest, KeepsAnApplicationsValuesForItsPages) {
 
 // Its limit, and the hosts a page may change it at.
 TEST_F(ServiceTest, KeepsApplicationsValuesAsItsSettingsSay) {
-    const fixtures::ScratchDirectory directory;
-    const auto store = std::make_shared<fixtures::MemorySource>();
+    const ScratchDirectory directory;
+    const auto store = make_shared<MemorySource>();
     const NodeIdentity identity(directory.path() / "node-key.pem", *store);
-    const std::string small = R"({"application":"movie","values":{"last":1}})";
+    const string small = R"({"application":"movie","values":{"last":1}})";
     Settings settings;
 
     settings.application_store_bytes = small.size();
@@ -473,7 +499,7 @@ TEST_F(ServiceTest, AddsWhatPeersNameToItsSearches) {
     Channel::post(SearchAnswered::name,
                   SearchAnswered{
                       HashPrefix::parse("2cf24d"),
-                      Identifier("sha256", std::string(peer_hash)),
+                      Identifier("sha256", string(peer_hash)),
                       {near_hello_id()},
                   });
 
@@ -483,10 +509,10 @@ TEST_F(ServiceTest, AddsWhatPeersNameToItsSearches) {
 // A client asking for content the node will look for is told to retry after
 // network.retry_after_seconds (HttpApi §5.2).
 TEST_F(ServiceTest, TellsClientsToRetryAfterItsSetting) {
-    const fixtures::ScratchDirectory directory;
-    const auto store = std::make_shared<fixtures::MemorySource>();
+    const ScratchDirectory directory;
+    const auto store = make_shared<MemorySource>();
     const NodeIdentity identity(directory.path() / "node-key.pem", *store);
-    constexpr auto retry_after = std::chrono::seconds(7);
+    constexpr auto retry_after = seconds(7);
     Settings settings;
 
     settings.retry_after = retry_after;
@@ -498,20 +524,20 @@ TEST_F(ServiceTest, TellsClientsToRetryAfterItsSetting) {
             answer_to(looking.local_address(), get(path + unheld_id().to_string()));
 
         EXPECT_TRUE(has_status(answer, "503 Service Unavailable")) << answer;
-        EXPECT_NE(std::string::npos, answer.find("Retry-After: 7\r\n")) << answer;
+        EXPECT_NE(string::npos, answer.find("Retry-After: 7\r\n")) << answer;
     }
 }
 
 // A body larger than storage.max_object_bytes is refused unread, before it
 // reaches a handler (HttpApi §7.1).
 TEST_F(ServiceTest, RefusesBodiesLargerThanItsSetting) {
-    const fixtures::ScratchDirectory directory;
-    const auto store = std::make_shared<fixtures::MemorySource>();
+    const ScratchDirectory directory;
+    const auto store = make_shared<MemorySource>();
     const NodeIdentity identity(directory.path() / "node-key.pem", *store);
-    const auto hello_put = request_of("PUT", "/data/" + hello_id().to_string(), fixtures::hello);
+    const auto hello_put = request_of("PUT", "/data/" + hello_id().to_string(), hello);
     Settings settings;
 
-    settings.object_bytes = std::string_view(fixtures::hello).size() - 1;
+    settings.object_bytes = string_view(hello).size() - 1;
 
     const Service cramped(loopback(), store, identity, registry(), directory.path(), settings);
     const auto refused = answer_to(cramped.local_address(), hello_put);
@@ -522,8 +548,8 @@ TEST_F(ServiceTest, RefusesBodiesLargerThanItsSetting) {
 
 // Content whose search is held off is not looked for (HttpApi §5.3).
 TEST_F(ServiceTest, AnswersNotFoundWhileTheSearchIsHeldOff) {
-    const fixtures::ScratchDirectory directory;
-    const auto store = std::make_shared<fixtures::MemorySource>();
+    const ScratchDirectory directory;
+    const auto store = make_shared<MemorySource>();
     const NodeIdentity identity(directory.path() / "node-key.pem", *store);
     Settings settings;
 
@@ -541,12 +567,12 @@ TEST_F(ServiceTest, AnswersNotFoundWhileTheSearchIsHeldOff) {
 // The guard stands in front of every handler, so an unsigned upload to any
 // of them is refused (HandshakeProtocol §2.1).
 TEST_F(ServiceTest, RefusesUnsignedUploadsToEachHandler) {
-    const std::vector<std::string> uploads = {
-        request_of("PUT", "/data/" + hello_id().to_string(), fixtures::hello),
+    const vector<string> uploads = {
+        request_of("PUT", "/data/" + hello_id().to_string(), hello),
         request_of("POST", "/data/nodes", own_list().to_string()),
         request_of("POST", "/data/seek", R"({"data":[],"search":[]})"),
         request_of("POST", "/data/search/2cf2", R"({"results":[]})"),
-        request_of("PUT", "/movie/index.html", fixtures::hello),
+        request_of("PUT", "/movie/index.html", hello),
     };
 
     for (const auto& upload : uploads) {
@@ -563,7 +589,7 @@ TEST_F(ServiceTest, ServesNothingBeneathConfigUntilToldItsPort) {
         const auto answer = answer_to(address(), get(target));
 
         EXPECT_TRUE(has_status(answer, "404 Not Found")) << target << answer;
-        EXPECT_NE(std::string::npos, body_of(answer).find("No resource exists at this path."))
+        EXPECT_NE(string::npos, body_of(answer).find("No resource exists at this path."))
             << target << answer;
     }
 }
@@ -572,7 +598,7 @@ TEST_F(ServiceTest, ServesNothingBeneathConfigUntilToldItsPort) {
 // /config's port, at the host the request named, or at the address /config
 // listens at when it names none (HttpApi §2.3).
 TEST_F(ServiceTest, SendsAConfigPageToConfigsPortAtTheHostNamed) {
-    const std::vector<std::pair<std::string, std::string>> hosts = {
+    const vector<pair<string, string>> hosts = {
         {"Host: localhost:8080\r\n", "http://localhost:8180"},
         {"Host: 127.0.0.1:8080\r\n", "http://127.0.0.1:8180"},
         {"Host: LocalHost\r\n", "http://localhost:8180"},
@@ -589,14 +615,14 @@ TEST_F(ServiceTest, SendsAConfigPageToConfigsPortAtTheHostNamed) {
         EXPECT_TRUE(has_status(answer, "302 Found")) << host << answer;
         EXPECT_TRUE(has_header(answer, "Location", origin + "/config/")) << host << answer;
         EXPECT_TRUE(is_signed_by_node(answer)) << host << answer;
-        EXPECT_EQ(std::string::npos, answer.find("WWW-Authenticate")) << host << answer;
+        EXPECT_EQ(string::npos, answer.find("WWW-Authenticate")) << host << answer;
     }
 }
 
 // Each page of /config is sent to the same path on /config's port, its query
 // kept.
 TEST_F(ServiceTest, SendsEachConfigPageToItsPathOnConfigsPort) {
-    const std::vector<std::string> targets = {
+    const vector<string> targets = {
         "/config",
         "/config/",
         "/config/index.html",
@@ -620,7 +646,7 @@ TEST_F(ServiceTest, SendsEachConfigPageToItsPathOnConfigsPort) {
 // where /config is, whatever credential or signature it carries, or none
 // (HttpApi §2.3).
 TEST_F(ServiceTest, AnswersAnythingElseBeneathConfigWithWhereItIs) {
-    const std::vector<std::pair<std::string, std::string>> requests = {
+    const vector<pair<string, string>> requests = {
         {"GET", "/config/api"},
         {"GET", "/config/api/"},
         {"GET", "/config/api/node"},
@@ -641,12 +667,12 @@ TEST_F(ServiceTest, AnswersAnythingElseBeneathConfigWithWhereItIs) {
                                     "Authorization: Basic YWRtaW46c2VjcmV0\r\n"));
 
         EXPECT_TRUE(has_status(answer, "404 Not Found")) << method << target << answer;
-        EXPECT_NE(std::string::npos,
+        EXPECT_NE(string::npos,
                   body_of(answer).find("/config is served on port 8180, at http://localhost:8180"
                                        + target))
             << method << target << answer;
         EXPECT_TRUE(is_signed_by_node(answer)) << method << target << answer;
-        EXPECT_EQ(std::string::npos, answer.find("WWW-Authenticate")) << answer;
+        EXPECT_EQ(string::npos, answer.find("WWW-Authenticate")) << answer;
     }
 }
 
@@ -671,13 +697,13 @@ TEST_F(ServiceTest, ServesOtherPathsAsBeforeOnceToldConfigsPort) {
     EXPECT_TRUE(has_status(nodes, "200 OK")) << nodes;
     EXPECT_EQ(body_of(nodes), own_list().to_string());
     EXPECT_TRUE(has_status(configuration, "404 Not Found")) << configuration;
-    EXPECT_NE(std::string::npos,
+    EXPECT_NE(string::npos,
               body_of(configuration).find("No application has a file at this path."))
         << configuration;
 }
 
 TEST_F(ServiceTest, RefusesAConfigPortOfZero) {
-    EXPECT_THROW(service().set_config_port(0), std::invalid_argument);
+    EXPECT_THROW(service().set_config_port(0), invalid_argument);
 }
 
 // What is posted under a list's name that is not one is logged, and the
@@ -685,9 +711,9 @@ TEST_F(ServiceTest, RefusesAConfigPortOfZero) {
 TEST_F(ServiceTest, LogsWhatIsNotAList) {
     auto nodes = own_list();
 
-    nodes.add(std::string(peer_endpoint), Identifier("sha256", std::string(peer_hash)));
+    nodes.add(string(peer_endpoint), Identifier("sha256", string(peer_hash)));
     Logger::reset_levels(Logger::Level::Warning);
-    Channel::post(NodesUpdated::name, std::string("not a list"));
+    Channel::post(NodesUpdated::name, string("not a list"));
     Channel::post(NodesUpdated::name, NodesUpdated{nodes, NodeList()});
 
     EXPECT_EQ(served_eventually(address(), "/data/nodes", nodes.to_string()), nodes.to_string());
@@ -697,16 +723,16 @@ TEST_F(ServiceTest, LogsWhatIsNotAList) {
 // A client that connects and sends nothing does not keep the service from
 // stopping.
 TEST_F(ServiceTest, StopsWithinFiveSecondsWithAClientConnected) {
-    constexpr auto most = std::chrono::seconds(5);
+    constexpr auto most = seconds(5);
     const auto client = connect_when_listening(address());
 
     client->send_all("GET /data/");
 
-    const auto stopping = std::chrono::steady_clock::now();
+    const auto stopping = steady_clock::now();
 
     stop();
 
-    EXPECT_LT(std::chrono::steady_clock::now() - stopping, most);
+    EXPECT_LT(steady_clock::now() - stopping, most);
 }
 
 TEST_F(ServiceTest, ServesAFileOfABundle) {
@@ -721,7 +747,7 @@ TEST_F(ServiceTest, ServesAFileOfABundle) {
     EXPECT_TRUE(has_header(answer, "Content-Type", "text/plain")) << answer;
     EXPECT_TRUE(has_header(answer, "Content-Security-Policy", "sandbox")) << answer;
     EXPECT_TRUE(is_signed_by_node(answer)) << answer;
-    EXPECT_EQ(body_of(answer), fixtures::hello);
+    EXPECT_EQ(body_of(answer), hello);
 }
 
 TEST_F(ServiceTest, ListsItsApplicationsToItsOwnPages) {
@@ -741,25 +767,25 @@ TEST_F(ServiceTest, ListsItsApplicationsToItsOwnPages) {
 // A request that waits for a bundle the store lacks, as it does for up to 10
 // seconds, does not keep the service from stopping.
 TEST_F(ServiceTest, StopsWithinFiveSecondsWithARequestWaitingForABundle) {
-    constexpr auto most = std::chrono::seconds(5);
+    constexpr auto most = seconds(5);
     Channel not_found(DataNotFound::name);
     const auto client = connect_when_listening(address());
 
     client->send_all(get("/data/" + unheld_id().to_string() + "/"));
     ASSERT_TRUE(not_found.next<DataNotFound>(wait_timeout).has_value());
 
-    const auto stopping = std::chrono::steady_clock::now();
+    const auto stopping = steady_clock::now();
 
     stop();
 
-    EXPECT_LT(std::chrono::steady_clock::now() - stopping, most);
+    EXPECT_LT(steady_clock::now() - stopping, most);
 }
 
 // An application is served at its name, whatever its case, and the root
 // application at each path that names no other (HttpApi §13).
 TEST_F(ServiceTest, ServesApplicationsAtTheirPaths) {
-    const fixtures::ScratchDirectory directory;
-    const auto store = std::make_shared<fixtures::MemorySource>();
+    const ScratchDirectory directory;
+    const auto store = make_shared<MemorySource>();
     const NodeIdentity identity(directory.path() / "node-key.pem", *store);
     const Registry applications({
         {"/", put_file(*store, "index.html", "the root")},
@@ -775,7 +801,7 @@ TEST_F(ServiceTest, ServesApplicationsAtTheirPaths) {
 
     EXPECT_TRUE(has_status(root, "200 OK")) << root;
     EXPECT_TRUE(has_header(root, "Content-Type", "text/html")) << root;
-    EXPECT_NE(std::string::npos, root.find(";keyid=\"" + identity.id().to_string() + "\""))
+    EXPECT_NE(string::npos, root.find(";keyid=\"" + identity.id().to_string() + "\""))
         << root;
     EXPECT_EQ(body_of(root), "the root");
     EXPECT_TRUE(has_status(movie, "200 OK")) << movie;
@@ -788,8 +814,8 @@ TEST_F(ServiceTest, ServesApplicationsAtTheirPaths) {
 // Whatever the root application holds beneath a reserved name, however the
 // name is spelled (HttpApi §2, §14).
 TEST_F(ServiceTest, ServesNoApplicationBeneathAReservedName) {
-    const fixtures::ScratchDirectory directory;
-    const auto store = std::make_shared<fixtures::MemorySource>();
+    const ScratchDirectory directory;
+    const auto store = make_shared<MemorySource>();
     const NodeIdentity identity(directory.path() / "node-key.pem", *store);
 
     for (const auto* const path : {
@@ -805,7 +831,7 @@ TEST_F(ServiceTest, ServesNoApplicationBeneathAReservedName) {
         const Registry applications({{"/", put_file(*store, file, "the root's")}});
         const Service service(loopback(), store, identity, applications, directory.path(),
                               Settings{});
-        const auto answer = answer_to(service.local_address(), get("/" + std::string(path)));
+        const auto answer = answer_to(service.local_address(), get("/" + string(path)));
 
         EXPECT_TRUE(has_status(answer, "404 Not Found")) << path << answer;
     }
@@ -815,13 +841,13 @@ TEST_F(ServiceTest, ServesNoApplicationBeneathAReservedName) {
 // lacks no longer than its settings say, and asks for no more of a file's
 // parts than they do.
 TEST_F(ServiceTest, ReadsBundlesAsItsSettingsSay) {
-    constexpr auto most = std::chrono::seconds(5);
-    const fixtures::ScratchDirectory directory;
-    const auto store = std::make_shared<fixtures::MemorySource>();
+    constexpr auto most = seconds(5);
+    const ScratchDirectory directory;
+    const auto store = make_shared<MemorySource>();
     const NodeIdentity identity(directory.path() / "node-key.pem", *store);
-    const auto first = "sha256/" + std::string(hash_digits, '1');
-    const auto second = "sha256/" + std::string(hash_digits, '2');
-    const auto third = "sha256/" + std::string(hash_digits, '3');
+    const auto first = "sha256/" + string(hash_digits, '1');
+    const auto second = "sha256/" + string(hash_digits, '2');
+    const auto third = "sha256/" + string(hash_digits, '3');
     const auto bundle = put_text(*store, R"({"contents": {"index.html": {"contents": [")" + first
                                              + R"(", ")" + second + R"(", ")" + third
                                              + R"("], "sizes": [1, 1, 1]}}})");
@@ -834,20 +860,20 @@ TEST_F(ServiceTest, ReadsBundlesAsItsSettingsSay) {
     const Service service(loopback(), store, identity, applications, directory.path(), settings);
 
     for (const auto& target :
-         {std::string("/movie/"), "/data/" + bundle.to_string() + "/index.html"}) {
+         {string("/movie/"), "/data/" + bundle.to_string() + "/index.html"}) {
         Channel not_found(DataNotFound::name);
-        const auto asked = std::chrono::steady_clock::now();
+        const auto asked = steady_clock::now();
         const auto answer = answer_to(service.local_address(), get(target));
 
-        EXPECT_LT(std::chrono::steady_clock::now() - asked, most) << target;
+        EXPECT_LT(steady_clock::now() - asked, most) << target;
         EXPECT_TRUE(has_status(answer, "503 Service Unavailable")) << target << answer;
-        EXPECT_EQ(asked_for(not_found), (std::vector<std::string>{first, second})) << target;
+        EXPECT_EQ(asked_for(not_found), (vector<string>{first, second})) << target;
     }
 }
 
 TEST_F(ServiceTest, RefusesToKeepNoBundlesInMemory) {
-    const fixtures::ScratchDirectory directory;
-    const auto store = std::make_shared<fixtures::MemorySource>();
+    const ScratchDirectory directory;
+    const auto store = make_shared<MemorySource>();
     const NodeIdentity identity(directory.path() / "node-key.pem", *store);
     Settings settings;
 
@@ -855,12 +881,12 @@ TEST_F(ServiceTest, RefusesToKeepNoBundlesInMemory) {
 
     EXPECT_THROW(const Service refused(loopback(), store, identity, registry(), directory.path(),
                                        settings),
-                 std::invalid_argument);
+                 invalid_argument);
 }
 
 TEST_F(ServiceTest, RefusesASearchCacheTtlOfZero) {
-    const fixtures::ScratchDirectory directory;
-    const auto store = std::make_shared<fixtures::MemorySource>();
+    const ScratchDirectory directory;
+    const auto store = make_shared<MemorySource>();
     const NodeIdentity identity(directory.path() / "node-key.pem", *store);
     Settings settings;
 
@@ -868,12 +894,12 @@ TEST_F(ServiceTest, RefusesASearchCacheTtlOfZero) {
 
     EXPECT_THROW(const Service refused(loopback(), store, identity, registry(), directory.path(),
                                        settings),
-                 std::invalid_argument);
+                 invalid_argument);
 }
 
 TEST_F(ServiceTest, RefusesTooFewProvisionalTrustAttempts) {
-    const fixtures::ScratchDirectory directory;
-    const auto store = std::make_shared<fixtures::MemorySource>();
+    const ScratchDirectory directory;
+    const auto store = make_shared<MemorySource>();
     const NodeIdentity identity(directory.path() / "node-key.pem", *store);
     Settings settings;
 
@@ -881,19 +907,19 @@ TEST_F(ServiceTest, RefusesTooFewProvisionalTrustAttempts) {
 
     EXPECT_THROW(const Service refused(loopback(), store, identity, registry(), directory.path(),
                                        settings),
-                 std::invalid_argument);
+                 invalid_argument);
 }
 
 // Another service cannot listen where one listens. Linux lets two sockets
 // bind one port, as SO_REUSEADDR asks, until one listens.
 TEST_F(ServiceTest, RefusesAnAddressInUse) {
-    const fixtures::ScratchDirectory directory;
-    const auto store = std::make_shared<fixtures::MemorySource>();
+    const ScratchDirectory directory;
+    const auto store = make_shared<MemorySource>();
     const NodeIdentity identity(directory.path() / "node-key.pem", *store);
 
     (void)connect_when_listening(address());
 
     EXPECT_THROW(const Service second(address(), store, identity, registry(), directory.path(),
                                       Settings{}),
-                 std::system_error);
+                 system_error);
 }

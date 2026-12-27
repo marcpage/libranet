@@ -31,11 +31,35 @@ using eviction::Evictor;
 using fixtures::MemorySource;
 using fixtures::ScratchDirectory;
 using msg::Channel;
+using std::atomic;
+using std::back_inserter;
+using std::condition_variable;
+using std::int64_t;
+using std::invalid_argument;
+using std::make_shared;
+using std::make_unique;
+using std::mutex;
+using std::nullopt;
+using std::optional;
+using std::runtime_error;
+using std::scoped_lock;
+using std::shared_ptr;
+using std::size_t;
+using std::sort;
+using std::string;
+using std::transform;
+using std::uintmax_t;
+using std::unique_lock;
+using std::unique_ptr;
+using std::vector;
+using std::chrono::milliseconds;
+using std::filesystem::filesystem_error;
 using storage::DataDeleted;
 using storage::DataStored;
 using storage::HashPrefix;
 using storage::IDataSource;
 using storage::Identifier;
+using testing::Test;
 using types::Converter;
 using types::Megabyte;
 using namespace std::chrono_literals;
@@ -54,7 +78,7 @@ using CandidatesRequested = Evictor::CandidatesRequested;
 using HandedOff = Evictor::HandedOff;
 using Held = Evictor::Held;
 using Settings = Evictor::Settings;
-using Texts = std::vector<std::string>;
+using Texts = vector<string>;
 
 // How long a test waits for what the evictor posts. A wait ends as soon as
 // it is posted, so only a failing test waits this long; it is generous
@@ -72,12 +96,12 @@ constexpr auto candidates_timeout = 20s;
 
 // The most the content held may take. One hand-off at a time aims 1 MiB
 // short of it.
-constexpr std::uintmax_t limit = 4 * Megabyte;
+constexpr uintmax_t limit = 4 * Megabyte;
 
 // How large the content the tests store is, as stored: with 1 MiB of
 // headroom, three is as much as may be held, and one more is 1 MiB over.
-constexpr std::size_t mebibyte = Megabyte;
-constexpr std::size_t three_mebibytes = 3 * Megabyte;
+constexpr size_t mebibyte = Megabyte;
+constexpr size_t three_mebibytes = 3 * Megabyte;
 
 // When the tests' clock starts.
 constexpr auto start = Evictor::Clock::time_point(1'000'000s);
@@ -85,7 +109,7 @@ constexpr auto start = Evictor::Clock::time_point(1'000'000s);
 // The id of a node, or the identifier of content, whose hash is digit, over
 // and over.
 Identifier named(char digit) {
-    return {"sha256", std::string(Identifier::longest_hash_digits(), digit)};
+    return {"sha256", string(Identifier::longest_hash_digits(), digit)};
 }
 
 // This node's id.
@@ -94,20 +118,20 @@ Identifier own_id() {
 }
 
 // The text of each of identifiers, in order.
-Texts texts_of(const std::vector<Identifier>& identifiers) {
+Texts texts_of(const vector<Identifier>& identifiers) {
     Texts texts;
 
-    std::transform(identifiers.begin(), identifiers.end(), std::back_inserter(texts),
-                   [](const Identifier& identifier) { return identifier.to_string(); });
+    transform(identifiers.begin(), identifiers.end(), back_inserter(texts),
+              [](const Identifier& identifier) { return identifier.to_string(); });
     return texts;
 }
 
 // The text of the identifier of each digit, in order.
-Texts texts_of(const std::string& digits) {
+Texts texts_of(const string& digits) {
     Texts texts;
 
-    std::transform(digits.begin(), digits.end(), std::back_inserter(texts),
-                   [](char digit) { return named(digit).to_string(); });
+    transform(digits.begin(), digits.end(), back_inserter(texts),
+              [](char digit) { return named(digit).to_string(); });
     return texts;
 }
 
@@ -129,49 +153,49 @@ Settings test_settings() {
 class SharedSource : public IDataSource {
 public:
     [[nodiscard]] bool has(const Identifier& identifier) const override;
-    [[nodiscard]] std::optional<Data> get(const Identifier& identifier) const override;
+    [[nodiscard]] optional<Data> get(const Identifier& identifier) const override;
     void put(const Identifier& identifier, const Data& body) const override;
     [[nodiscard]] bool remove(const Identifier& identifier) const override;
-    [[nodiscard]] std::uintmax_t size() const override;
+    [[nodiscard]] uintmax_t size() const override;
     [[nodiscard]] Identifiers starting_with(const HashPrefix& prefix) const override;
 
 private:
-    mutable std::mutex m_mutex;
+    mutable mutex m_mutex;
     MemorySource m_source; // Guarded by m_mutex
 };
 
 bool SharedSource::has(const Identifier& identifier) const {
-    const std::scoped_lock lock(m_mutex);
+    const scoped_lock lock(m_mutex);
 
     return m_source.has(identifier);
 }
 
-std::optional<IDataSource::Data> SharedSource::get(const Identifier& identifier) const {
-    const std::scoped_lock lock(m_mutex);
+optional<IDataSource::Data> SharedSource::get(const Identifier& identifier) const {
+    const scoped_lock lock(m_mutex);
 
     return m_source.get(identifier);
 }
 
 void SharedSource::put(const Identifier& identifier, const Data& body) const {
-    const std::scoped_lock lock(m_mutex);
+    const scoped_lock lock(m_mutex);
 
     m_source.put(identifier, body);
 }
 
 bool SharedSource::remove(const Identifier& identifier) const {
-    const std::scoped_lock lock(m_mutex);
+    const scoped_lock lock(m_mutex);
 
     return m_source.remove(identifier);
 }
 
-std::uintmax_t SharedSource::size() const {
-    const std::scoped_lock lock(m_mutex);
+uintmax_t SharedSource::size() const {
+    const scoped_lock lock(m_mutex);
 
     return m_source.size();
 }
 
 IDataSource::Identifiers SharedSource::starting_with(const HashPrefix& prefix) const {
-    const std::scoped_lock lock(m_mutex);
+    const scoped_lock lock(m_mutex);
 
     return m_source.starting_with(prefix);
 }
@@ -183,8 +207,8 @@ class StandInPeers {
 public:
     // What the evictor is given, which uses this, so this must outlive it.
     [[nodiscard]] Evictor::Peers for_evictor();
-    void set_taker(std::optional<Identifier> new_taker);
-    void set_connected(std::vector<Identifier> new_connected);
+    void set_taker(optional<Identifier> new_taker);
+    void set_connected(vector<Identifier> new_connected);
     // Has each hand-off throw.
     void fail();
     // Has each hand-off wait, until let_go().
@@ -192,58 +216,58 @@ public:
     void let_go();
     // What was offered, sorted, once count were, or as many as were in
     // time. Hand-offs under way at once are offered in any order.
-    [[nodiscard]] Texts offered(std::size_t count = 0);
+    [[nodiscard]] Texts offered(size_t count = 0);
 
 private:
-    std::mutex m_mutex;
-    std::condition_variable m_changed;
-    std::optional<Identifier> m_taker;   // Guarded by m_mutex
-    std::vector<Identifier> m_connected; // Guarded by m_mutex
-    bool m_failing = false;              // Guarded by m_mutex
-    bool m_holding = false;              // Guarded by m_mutex
-    Texts m_offered;                     // Guarded by m_mutex
+    mutex m_mutex;
+    condition_variable m_changed;
+    optional<Identifier> m_taker;   // Guarded by m_mutex
+    vector<Identifier> m_connected; // Guarded by m_mutex
+    bool m_failing = false;         // Guarded by m_mutex
+    bool m_holding = false;         // Guarded by m_mutex
+    Texts m_offered;                // Guarded by m_mutex
 
-    [[nodiscard]] std::optional<Identifier> _hand_off(const Identifier& identifier);
+    [[nodiscard]] optional<Identifier> _hand_off(const Identifier& identifier);
 };
 
 Evictor::Peers StandInPeers::for_evictor() {
     return {
         [this](const Identifier& identifier) { return _hand_off(identifier); },
         [this] {
-        const std::scoped_lock lock(m_mutex);
+        const scoped_lock lock(m_mutex);
 
         return m_connected;
     },
     };
 }
 
-void StandInPeers::set_taker(std::optional<Identifier> new_taker) {
-    const std::scoped_lock lock(m_mutex);
+void StandInPeers::set_taker(optional<Identifier> new_taker) {
+    const scoped_lock lock(m_mutex);
 
     m_taker = std::move(new_taker);
 }
 
-void StandInPeers::set_connected(std::vector<Identifier> new_connected) {
-    const std::scoped_lock lock(m_mutex);
+void StandInPeers::set_connected(vector<Identifier> new_connected) {
+    const scoped_lock lock(m_mutex);
 
     m_connected = std::move(new_connected);
 }
 
 void StandInPeers::fail() {
-    const std::scoped_lock lock(m_mutex);
+    const scoped_lock lock(m_mutex);
 
     m_failing = true;
 }
 
 void StandInPeers::hold() {
-    const std::scoped_lock lock(m_mutex);
+    const scoped_lock lock(m_mutex);
 
     m_holding = true;
 }
 
 void StandInPeers::let_go() {
     {
-        const std::scoped_lock lock(m_mutex);
+        const scoped_lock lock(m_mutex);
 
         m_holding = false;
     }
@@ -251,27 +275,27 @@ void StandInPeers::let_go() {
     m_changed.notify_all();
 }
 
-Texts StandInPeers::offered(std::size_t count) {
-    std::unique_lock lock(m_mutex);
+Texts StandInPeers::offered(size_t count) {
+    unique_lock lock(m_mutex);
 
     (void)m_changed.wait_for(lock, post_timeout,
                              [this, count] { return m_offered.size() >= count; });
 
     auto offered = m_offered;
 
-    std::sort(offered.begin(), offered.end());
+    sort(offered.begin(), offered.end());
     return offered;
 }
 
-std::optional<Identifier> StandInPeers::_hand_off(const Identifier& identifier) {
-    std::unique_lock lock(m_mutex);
+optional<Identifier> StandInPeers::_hand_off(const Identifier& identifier) {
+    unique_lock lock(m_mutex);
 
     m_offered.push_back(identifier.to_string());
     m_changed.notify_all();
     m_changed.wait(lock, [this] { return !m_holding; });
 
     if (m_failing) {
-        throw std::runtime_error("The peers could not be asked");
+        throw runtime_error("The peers could not be asked");
     }
 
     return m_taker;
@@ -280,7 +304,7 @@ std::optional<Identifier> StandInPeers::_hand_off(const Identifier& identifier) 
 // An evictor of the test's settings, with a store, peers, free space, and a
 // clock of the test's own, and channels that take what it posts, made
 // before it so that they take all of it.
-class EvictorTest : public testing::Test {
+class EvictorTest : public Test {
 protected:
     void TearDown() override;
     // Starts the evictor, with settings.
@@ -289,15 +313,15 @@ protected:
     void hold(char digit);
     // Puts the content of digit in the store, and posts it as stored,
     // taking size bytes.
-    void store(char digit, std::size_t size);
+    void store(char digit, size_t size);
     // Starts the evictor with settings, holding the content of a, 3 MiB,
     // which it counts as it starts; then stores the content of b, 1 MiB,
     // which is 1 MiB over what the test settings hold, with the headroom.
     void go_over(const Settings& settings = test_settings());
     // Answers with objects, as stats::Recorder would, each put in the store.
-    void answer(const std::vector<Held>& objects) const;
+    void answer(const vector<Held>& objects) const;
     // Moves the clock on, which the evictor's thread reads.
-    void advance(std::chrono::milliseconds duration) noexcept;
+    void advance(milliseconds duration) noexcept;
     // The next request, hand-off, or deletion posted. Throws
     // std::runtime_error if none is posted in time.
     [[nodiscard]] CandidatesRequested next_request();
@@ -309,17 +333,17 @@ protected:
     // The store, the peers, and the bytes free, that the evictor is given.
     [[nodiscard]] SharedSource& store() noexcept;
     [[nodiscard]] StandInPeers& stand_in() noexcept;
-    void set_free_bytes(std::uintmax_t new_free_bytes) noexcept;
+    void set_free_bytes(uintmax_t new_free_bytes) noexcept;
 
 private:
-    std::shared_ptr<SharedSource> m_store = std::make_shared<SharedSource>();
+    shared_ptr<SharedSource> m_store = make_shared<SharedSource>();
     StandInPeers m_peers;
-    std::atomic<std::uintmax_t> m_free_bytes{0};
+    atomic<uintmax_t> m_free_bytes{0};
     Channel m_requests{CandidatesRequested::name};
     Channel m_handed_off{HandedOff::name};
     Channel m_deleted{DataDeleted::name};
-    std::atomic<std::int64_t> m_elapsed_milliseconds{0};
-    std::unique_ptr<Evictor> m_evictor;
+    atomic<int64_t> m_elapsed_milliseconds{0};
+    unique_ptr<Evictor> m_evictor;
 };
 
 // The hand-offs under way end before the evictor waits for them.
@@ -329,18 +353,18 @@ void EvictorTest::TearDown() {
 }
 
 void EvictorTest::start_evicting(const Settings& settings) {
-    m_evictor = std::make_unique<Evictor>(
+    m_evictor = make_unique<Evictor>(
         own_id(), m_store, m_peers.for_evictor(), [this] { return m_free_bytes.load(); }, settings,
-        [this] { return start + std::chrono::milliseconds(m_elapsed_milliseconds); });
+        [this] { return start + milliseconds(m_elapsed_milliseconds); });
 }
 
 void EvictorTest::hold(char digit) {
-    m_store->put(named(digit), Converter::bytes_of(std::string(1, digit)));
+    m_store->put(named(digit), Converter::bytes_of(string(1, digit)));
 }
 
-void EvictorTest::store(char digit, std::size_t size) {
+void EvictorTest::store(char digit, size_t size) {
     hold(digit);
-    Channel::post(DataStored::name, DataStored{named(digit), std::nullopt, size});
+    Channel::post(DataStored::name, DataStored{named(digit), nullopt, size});
 }
 
 void EvictorTest::go_over(const Settings& settings) {
@@ -349,7 +373,7 @@ void EvictorTest::go_over(const Settings& settings) {
     store('b', mebibyte);
 }
 
-void EvictorTest::answer(const std::vector<Held>& objects) const {
+void EvictorTest::answer(const vector<Held>& objects) const {
     for (const auto& object : objects) {
         m_store->put(object.identifier, Converter::bytes_of("content"));
     }
@@ -357,7 +381,7 @@ void EvictorTest::answer(const std::vector<Held>& objects) const {
     Channel::post(Candidates::name, Candidates{objects});
 }
 
-void EvictorTest::advance(std::chrono::milliseconds duration) noexcept {
+void EvictorTest::advance(milliseconds duration) noexcept {
     m_elapsed_milliseconds += duration.count();
 }
 
@@ -365,7 +389,7 @@ CandidatesRequested EvictorTest::next_request() {
     auto posted = m_requests.next<CandidatesRequested>(post_timeout);
 
     if (!posted) {
-        throw std::runtime_error("No request was posted");
+        throw runtime_error("No request was posted");
     }
 
     return std::move(*posted);
@@ -375,7 +399,7 @@ HandedOff EvictorTest::next_handed_off() {
     auto posted = m_handed_off.next<HandedOff>(post_timeout);
 
     if (!posted) {
-        throw std::runtime_error("No hand-off ended");
+        throw runtime_error("No hand-off ended");
     }
 
     return std::move(*posted);
@@ -385,7 +409,7 @@ DataDeleted EvictorTest::next_deleted() {
     auto posted = m_deleted.next<DataDeleted>(post_timeout);
 
     if (!posted) {
-        throw std::runtime_error("Nothing was deleted");
+        throw runtime_error("Nothing was deleted");
     }
 
     return std::move(*posted);
@@ -407,22 +431,22 @@ StandInPeers& EvictorTest::stand_in() noexcept {
     return m_peers;
 }
 
-void EvictorTest::set_free_bytes(std::uintmax_t new_free_bytes) noexcept {
+void EvictorTest::set_free_bytes(uintmax_t new_free_bytes) noexcept {
     m_free_bytes = new_free_bytes;
 }
 
 // Whether an Evictor refuses settings, or what it is given, as invalid.
-bool refused(const Settings& settings, IDataSource::Ptr store = std::make_shared<SharedSource>(),
+bool refused(const Settings& settings, IDataSource::Ptr store = make_shared<SharedSource>(),
              Evictor::Peers peers = {
-                 [](const Identifier&) { return std::nullopt; },
-                 [] { return std::vector<Identifier>(); },
+                 [](const Identifier&) { return nullopt; },
+                 [] { return vector<Identifier>(); },
              },
-             Evictor::FreeSpace free_space = [] { return std::uintmax_t{0}; },
+             Evictor::FreeSpace free_space = [] { return uintmax_t{0}; },
              Evictor::ClockFunction clock = &Evictor::Clock::now) {
     try {
         (void)Evictor(own_id(), std::move(store), std::move(peers), std::move(free_space),
                       settings, std::move(clock));
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -449,11 +473,11 @@ TEST_F(EvictorTest, OverItsLimitItAsksForWhatToLetGoOfFirst) {
 }
 
 TEST_F(EvictorTest, TooLittleFreeSpaceIsLetGoOfToo) {
-    constexpr std::uintmax_t min_free_bytes = 10 * Megabyte;
-    constexpr std::uintmax_t free_bytes = 8 * Megabyte;
+    constexpr uintmax_t min_free_bytes = 10 * Megabyte;
+    constexpr uintmax_t free_bytes = 8 * Megabyte;
     auto settings = test_settings();
 
-    settings.max_storage_bytes = std::nullopt;
+    settings.max_storage_bytes = nullopt;
     settings.min_free_bytes = min_free_bytes;
     set_free_bytes(free_bytes);
     start_evicting(settings);
@@ -615,7 +639,7 @@ TEST_F(EvictorTest, AKeyConnectedMeanwhileIsNotDeleted) {
 // With two at once, 2 MiB of headroom: 5 MiB held is 3 MiB over, which
 // three of the objects listed free.
 TEST_F(EvictorTest, NoMoreAreHandedOffAtOnceThanMayBeNorMoreThanAreNeeded) {
-    constexpr std::size_t five_mebibytes = 5 * Megabyte;
+    constexpr size_t five_mebibytes = 5 * Megabyte;
     auto settings = test_settings();
 
     settings.max_hand_offs = 2;
@@ -694,7 +718,7 @@ TEST_F(EvictorTest, WhatIsNoLongerHeldIsPostedAsDeleted) {
 
 TEST_F(EvictorTest, AnEventOfAnotherKindUnderItsNamesIsLetGo) {
     start_evicting();
-    Channel::post(DataStored::name, std::string("not content stored"));
+    Channel::post(DataStored::name, string("not content stored"));
     store('a', three_mebibytes);
     store('b', mebibyte);
 
@@ -716,16 +740,16 @@ TEST(EvictorSettingsTest, WhatItCannotUseIsRefused) {
 }
 
 TEST(EvictorSettingsTest, WhatItIsGivenMustBeThere) {
-    const auto none = [](const Identifier&) { return std::optional<Identifier>(); };
-    const auto nobody = [] { return std::vector<Identifier>(); };
+    const auto none = [](const Identifier&) { return optional<Identifier>(); };
+    const auto nobody = [] { return vector<Identifier>(); };
 
     EXPECT_TRUE(refused(test_settings(), nullptr));
-    EXPECT_TRUE(refused(test_settings(), std::make_shared<SharedSource>(), {nullptr, nobody}));
-    EXPECT_TRUE(refused(test_settings(), std::make_shared<SharedSource>(), {none, nullptr}));
+    EXPECT_TRUE(refused(test_settings(), make_shared<SharedSource>(), {nullptr, nobody}));
+    EXPECT_TRUE(refused(test_settings(), make_shared<SharedSource>(), {none, nullptr}));
     EXPECT_TRUE(
-        refused(test_settings(), std::make_shared<SharedSource>(), {none, nobody}, nullptr));
-    EXPECT_TRUE(refused(test_settings(), std::make_shared<SharedSource>(), {none, nobody},
-                        [] { return std::uintmax_t{0}; }, nullptr));
+        refused(test_settings(), make_shared<SharedSource>(), {none, nobody}, nullptr));
+    EXPECT_TRUE(refused(test_settings(), make_shared<SharedSource>(), {none, nobody},
+                        [] { return uintmax_t{0}; }, nullptr));
 }
 
 TEST(EvictorFreeSpaceTest, IsWhatTheFileSystemHasFree) {
@@ -734,16 +758,16 @@ TEST(EvictorFreeSpaceTest, IsWhatTheFileSystemHasFree) {
 
     EXPECT_GT(free_space(), 0U);
     EXPECT_THROW((void)Evictor::free_space_in(directory.path() / "missing")(),
-                 std::filesystem::filesystem_error);
+                 filesystem_error);
 }
 
 TEST(EvictorEventTest, EachEventSaysWhatItHolds) {
-    constexpr std::uintmax_t bytes = 5;
+    constexpr uintmax_t bytes = 5;
 
-    EXPECT_EQ(std::string(CandidatesRequested{bytes, {named('a')}}), "5 bytes, 1 left out");
-    EXPECT_EQ(std::string(Candidates{{{named('a'), 1}, {named('b'), 2}}}), "2 objects");
-    EXPECT_EQ(std::string(HandedOff{{named('a'), 1}, named('9')}),
+    EXPECT_EQ(string(CandidatesRequested{bytes, {named('a')}}), "5 bytes, 1 left out");
+    EXPECT_EQ(string(Candidates{{{named('a'), 1}, {named('b'), 2}}}), "2 objects");
+    EXPECT_EQ(string(HandedOff{{named('a'), 1}, named('9')}),
               named('a').to_string() + " taken by " + named('9').to_string());
-    EXPECT_EQ(std::string(HandedOff{{named('a'), 1}, std::nullopt}),
+    EXPECT_EQ(string(HandedOff{{named('a'), 1}, nullopt}),
               named('a').to_string() + " taken by no peer");
 }

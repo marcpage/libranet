@@ -18,18 +18,23 @@ using db::SqliteError;
 using db::Statement;
 using fixtures::texts_of;
 using stats::Sought;
+using std::invalid_argument;
+using std::string;
+using std::string_view;
+using std::vector;
 using storage::HashPrefix;
 using storage::Identifier;
+using testing::Test;
 using namespace std::chrono_literals;
 
 namespace {
 
 using Clock = Sought::Clock;
-using Texts = std::vector<std::string>;
+using Texts = vector<string>;
 
 // SQLite keeps a database of this name in memory, for as long as it is
 // open.
-constexpr std::string_view in_memory = ":memory:";
+constexpr string_view in_memory = ":memory:";
 
 // When the tests' clock starts, in whole seconds, as the table keeps times
 // to the millisecond.
@@ -40,11 +45,11 @@ constexpr auto entry_ttl = 10s;
 
 // The content whose hash is digit, over and over.
 Identifier content(char digit) {
-    return {"sha256", std::string(Identifier::longest_hash_digits(), digit)};
+    return {"sha256", string(Identifier::longest_hash_digits(), digit)};
 }
 
 // The prefix of text.
-HashPrefix prefix(std::string_view text) {
+HashPrefix prefix(string_view text) {
     return HashPrefix::parse(text);
 }
 
@@ -53,7 +58,7 @@ bool refused(Database& database, Sought::Milliseconds ttl,
              const Sought::ClockFunction& clock = &Clock::now) {
     try {
         (void)Sought(database, ttl, clock);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -62,7 +67,7 @@ bool refused(Database& database, Sought::Milliseconds ttl,
 
 // What is sought, in a database in memory, with a clock that stands still
 // until a test moves it on.
-class SoughtTest : public testing::Test {
+class SoughtTest : public Test {
 protected:
     SoughtTest();
 
@@ -276,12 +281,12 @@ TEST_F(SoughtTest, ARowThatIsNoIdentifierIsRefused) {
     (void)sought().seek(content('a'));
     database().execute("UPDATE sought SET value = 'sha256/not-a-hash'");
 
-    EXPECT_THROW((void)sought().seek_list(), std::invalid_argument);
+    EXPECT_THROW((void)sought().seek_list(), invalid_argument);
 }
 
 TEST_F(SoughtTest, ARowThatIsNoPrefixIsRefused) {
     (void)sought().seek(prefix("0123"));
     database().execute("UPDATE sought SET value = 'not hex'");
 
-    EXPECT_THROW((void)sought().seek_list(), std::invalid_argument);
+    EXPECT_THROW((void)sought().seek_list(), invalid_argument);
 }

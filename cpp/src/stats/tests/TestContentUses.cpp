@@ -16,7 +16,18 @@
 using db::Database;
 using db::SqliteError;
 using stats::ContentUses;
+using std::back_inserter;
+using std::invalid_argument;
+using std::logic_error;
+using std::size_t;
+using std::sort;
+using std::string;
+using std::string_view;
+using std::to_string;
+using std::transform;
+using std::vector;
 using storage::Identifier;
+using testing::Test;
 using namespace std::chrono_literals;
 
 namespace {
@@ -26,7 +37,7 @@ using Uses = ContentUses::Uses;
 
 // SQLite keeps a database of this name in memory, for as long as it is
 // open.
-constexpr std::string_view in_memory = ":memory:";
+constexpr string_view in_memory = ":memory:";
 
 // When the tests' clock starts, in whole seconds, as the table keeps times
 // to the millisecond.
@@ -36,19 +47,19 @@ constexpr auto start = Clock::time_point(1'700'000'000s);
 constexpr auto between_milliseconds = 1'500us;
 
 // Sizes of content as stored.
-constexpr std::size_t small = 5;
-constexpr std::size_t large = 1'048'576;
+constexpr size_t small = 5;
+constexpr size_t large = 1'048'576;
 
 // The identifier of content whose hash is digit, over and over.
 Identifier content(char digit) {
-    return {"sha256", std::string(Identifier::longest_hash_digits(), digit)};
+    return {"sha256", string(Identifier::longest_hash_digits(), digit)};
 }
 
 // Whether ContentUses refuses clock as invalid.
 bool refused(Database& database, const ContentUses::ClockFunction& clock) {
     try {
         (void)ContentUses(database, clock);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -57,7 +68,7 @@ bool refused(Database& database, const ContentUses::ClockFunction& clock) {
 
 // The uses, in a database in memory, with a clock that stands still until a
 // test moves it on.
-class ContentUsesTest : public testing::Test {
+class ContentUsesTest : public Test {
 protected:
     ContentUsesTest();
 
@@ -68,7 +79,7 @@ protected:
     // What is known of the content of digit, which must be something.
     [[nodiscard]] Uses uses_of(char digit) const;
     // The identifier and size of each object held, sorted.
-    [[nodiscard]] std::vector<std::string> held() const;
+    [[nodiscard]] vector<string> held() const;
 
 private:
     Database m_database;
@@ -96,21 +107,21 @@ Uses ContentUsesTest::uses_of(char digit) const {
     auto found = m_content_uses.uses(content(digit));
 
     if (!found) {
-        throw std::logic_error(std::string("Nothing is known of the content of ") + digit);
+        throw logic_error(string("Nothing is known of the content of ") + digit);
     }
 
     return *found;
 }
 
-std::vector<std::string> ContentUsesTest::held() const {
+vector<string> ContentUsesTest::held() const {
     const auto objects = m_content_uses.held();
-    std::vector<std::string> held;
+    vector<string> held;
 
-    std::transform(objects.begin(), objects.end(), std::back_inserter(held),
-                   [](const ContentUses::Held& object) {
-        return object.identifier.to_string() + " " + std::to_string(object.uses.size.value_or(0));
+    transform(objects.begin(), objects.end(), back_inserter(held),
+              [](const ContentUses::Held& object) {
+        return object.identifier.to_string() + " " + to_string(object.uses.size.value_or(0));
     });
-    std::sort(held.begin(), held.end());
+    sort(held.begin(), held.end());
     return held;
 }
 
@@ -203,7 +214,7 @@ TEST_F(ContentUsesTest, ContentStoredAgainOnceDeletedIsHeldAgain) {
     content_uses().record_deleted(content('a'));
     content_uses().record_stored(content('a'), large);
 
-    EXPECT_EQ(held(), std::vector<std::string>{content('a').to_string() + " 1048576"});
+    EXPECT_EQ(held(), vector<string>{content('a').to_string() + " 1048576"});
 }
 
 TEST_F(ContentUsesTest, OnlyWhatIsHeldIsListedAsHeld) {
@@ -214,8 +225,8 @@ TEST_F(ContentUsesTest, OnlyWhatIsHeldIsListedAsHeld) {
     content_uses().record_deleted(content('d'));
     content_uses().record_deleted(content('e'));
 
-    EXPECT_EQ(held(), (std::vector<std::string>{content('a').to_string() + " 5",
-                                                content('b').to_string() + " 1048576"}));
+    EXPECT_EQ(held(), (vector<string>{content('a').to_string() + " 5",
+                                      content('b').to_string() + " 1048576"}));
     EXPECT_FALSE(content_uses().uses(content('e')).has_value());
 }
 
@@ -252,7 +263,7 @@ TEST_F(ContentUsesTest, TimesAreKeptToTheMillisecond) {
 
 // An identifier in upper case is the same content (HttpApi §5.4).
 TEST_F(ContentUsesTest, AnIdentifierInUpperCaseIsTheSameContent) {
-    const Identifier upper("sha256", std::string(Identifier::longest_hash_digits(), 'A'));
+    const Identifier upper("sha256", string(Identifier::longest_hash_digits(), 'A'));
 
     content_uses().record_requested(upper);
     content_uses().record_requested(content('a'));

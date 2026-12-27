@@ -6,6 +6,9 @@
 #include "crypto/IPasswordHasher.hpp"
 
 using crypto::IPasswordHasher;
+using fixtures::bytes;
+using std::runtime_error;
+using std::string;
 
 namespace {
 
@@ -51,8 +54,8 @@ constexpr auto quick_key_length = 16U;
 TEST(IPasswordHasherTest, Argon2idHashingAndVerification) {
     const auto hasher = IPasswordHasher::Argon2id(memory_cost_kib, iterations, parallelism,
                                                   salt_length, hash_length);
-    const std::string password = "SecurePassword123!";
-    const std::string hash = hasher->hash_password(password);
+    const string password = "SecurePassword123!";
+    const string hash = hasher->hash_password(password);
 
     EXPECT_EQ(hash.rfind("$argon2id$v=19$m=65536,t=3,p=4$", 0), 0U);
     EXPECT_TRUE(hasher->verify_password(password, hash));
@@ -62,9 +65,9 @@ TEST(IPasswordHasherTest, Argon2idHashingAndVerification) {
 TEST(IPasswordHasherTest, UniqueSalts) {
     const auto hasher = IPasswordHasher::Argon2id(quick_memory_cost_kib, quick_iterations, 1,
                                                   salt_length, hash_length);
-    const std::string password = "SamePassword";
-    const std::string hash1 = hasher->hash_password(password);
-    const std::string hash2 = hasher->hash_password(password);
+    const string password = "SamePassword";
+    const string hash1 = hasher->hash_password(password);
+    const string hash2 = hasher->hash_password(password);
 
     // Hashes must be unique due to cryptographically secure random salting
     // Mistaken: each hash_password() call makes a salt of its own.
@@ -77,7 +80,7 @@ TEST(IPasswordHasherTest, UniqueSalts) {
 TEST(IPasswordHasherTest, EmptyPassword) {
     const auto hasher = IPasswordHasher::Argon2id(quick_memory_cost_kib, quick_iterations, 1,
                                                   salt_length, hash_length);
-    const std::string hash = hasher->hash_password("");
+    const string hash = hasher->hash_password("");
 
     EXPECT_TRUE(hasher->verify_password("", hash));
     EXPECT_FALSE(hasher->verify_password("x", hash));
@@ -96,12 +99,12 @@ TEST(IPasswordHasherTest, VerifiesPythonHashes) {
 TEST(IPasswordHasherTest, RejectsMalformedHashes) {
     const auto hasher = IPasswordHasher::Argon2id(quick_memory_cost_kib, quick_iterations, 1,
                                                   salt_length, hash_length);
-    const std::string password = "correct horse battery staple";
-    const std::string hash_part = "$SYFVykzo0sOjFqvKEFZvJm01d6wXaLUqr9xT8/1ONqE";
+    const string password = "correct horse battery staple";
+    const string hash_part = "$SYFVykzo0sOjFqvKEFZvJm01d6wXaLUqr9xT8/1ONqE";
 
-    for (const std::string& malformed : {
-             std::string(),
-             std::string("not a hash"),
+    for (const string& malformed : {
+             string(),
+             string("not a hash"),
              // Another variant, or another version.
              "$argon2i$v=19$m=1024,t=2,p=4$bGlicmFuZXQtc2FsdC0xNg" + hash_part,
              "$argon2id$v=16$m=1024,t=2,p=4$bGlicmFuZXQtc2FsdC0xNg" + hash_part,
@@ -115,8 +118,8 @@ TEST(IPasswordHasherTest, RejectsMalformedHashes) {
              // Less memory than 4 lanes need, which OpenSSL turns down.
              "$argon2id$v=19$m=8,t=2,p=4$bGlicmFuZXQtc2FsdC0xNg" + hash_part,
              // No hash, padding, or a character outside Base64.
-             std::string("$argon2id$v=19$m=1024,t=2,p=4$bGlicmFuZXQtc2FsdC0xNg"),
-             std::string("$argon2id$v=19$m=1024,t=2,p=4$bGlicmFuZXQtc2FsdC0xNg$"),
+             string("$argon2id$v=19$m=1024,t=2,p=4$bGlicmFuZXQtc2FsdC0xNg"),
+             string("$argon2id$v=19$m=1024,t=2,p=4$bGlicmFuZXQtc2FsdC0xNg$"),
              "$argon2id$v=19$m=1024,t=2,p=4$bGlicmFuZXQtc2FsdC0xNg==" + hash_part,
              "$argon2id$v=19$m=1024,t=2,p=4$bGlicmFuZXQtc2FsdC0x!g" + hash_part,
              // A Base64 length no bytes encode to.
@@ -131,17 +134,17 @@ TEST(IPasswordHasherTest, DerivesPythonKeys) {
                                                   salt_length, hash_length);
     const auto quick = IPasswordHasher::Argon2id(quick_memory_cost_kib, quick_iterations, 1,
                                                  salt_length, quick_key_length);
-    const std::string password = "correct horse battery staple";
-    const auto salt = fixtures::bytes(alice_salt);
+    const string password = "correct horse battery staple";
+    const auto salt = bytes(alice_salt);
 
-    EXPECT_EQ(hasher->derive_key(password, salt), fixtures::bytes(python_bundle_key));
-    EXPECT_EQ(quick->derive_key(password, salt), fixtures::bytes(python_quick_key));
+    EXPECT_EQ(hasher->derive_key(password, salt), bytes(python_bundle_key));
+    EXPECT_EQ(quick->derive_key(password, salt), bytes(python_quick_key));
 }
 
 TEST(IPasswordHasherTest, DerivedKeyDependsOnPasswordAndSalt) {
     const auto hasher = IPasswordHasher::Argon2id(quick_memory_cost_kib, quick_iterations, 1,
                                                   salt_length, quick_key_length);
-    const auto salt = fixtures::bytes(alice_salt);
+    const auto salt = bytes(alice_salt);
     auto other_salt = salt;
 
     other_salt.pop_back();
@@ -157,6 +160,6 @@ TEST(IPasswordHasherTest, RefusesShortSaltForKey) {
                                                   salt_length, hash_length);
 
     // Argon2 takes no salt under 8 bytes.
-    EXPECT_THROW((void)hasher->derive_key("password", fixtures::bytes("00010203040506")),
-                 std::runtime_error);
+    EXPECT_THROW((void)hasher->derive_key("password", bytes("00010203040506")),
+                 runtime_error);
 }

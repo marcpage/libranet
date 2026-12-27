@@ -33,39 +33,50 @@ using http::Request;
 using logger::ILogOutput;
 using logger::Logger;
 using protocol::SeekList;
+using std::cerr;
+using std::make_shared;
+using std::make_unique;
+using std::shared_ptr;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::thread;
+using std::vector;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::Zlib;
+using testing::ExitedWithCode;
 using types::Converter;
+using types::max_decompressed_list_size;
 using web::ConnectionInfo;
 
 namespace {
 
 // The SHA-256 digest of "hello", as `shasum -a 256` gives it.
-constexpr std::string_view hello_hash =
+constexpr string_view hello_hash =
     "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 
 // The id of a node, the identifier of its public key (HttpApi §11.2): here
 // the SHA-256 of "abc" (FIPS 180-2 B.1).
-constexpr std::string_view node_hash =
+constexpr string_view node_hash =
     "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
 // A list that seeks hello, by identifier and by the prefix of its hash, as
 // it is posted.
-constexpr std::string_view hello_list_text =
+constexpr string_view hello_list_text =
     R"({"data": ["sha256/2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"],)"
     R"( "search": ["2cf2"]})";
 
 // A list that seeks hello, by identifier and by the prefix of its hash.
 SeekList hello_list() {
-    return {{Identifier("sha256", std::string(hello_hash))}, {HashPrefix::parse("2cf2")}};
+    return {{Identifier("sha256", string(hello_hash))}, {HashPrefix::parse("2cf2")}};
 }
 
-Request get(std::string uri = "/data/seek") {
+Request get(string uri = "/data/seek") {
     return request_of("GET", std::move(uri));
 }
 
-Request post(std::string body) {
+Request post(string body) {
     return request_of("POST", "/data/seek", std::move(body));
 }
 
@@ -73,29 +84,29 @@ Request post(std::string body) {
 ConnectionInfo signed_connection() {
     auto connection = unsigned_connection();
 
-    connection.set_node(Identifier("sha256", std::string(node_hash)));
+    connection.set_node(Identifier("sha256", string(node_hash)));
     return connection;
 }
 
 // The body handler answers a GET of /data/seek with.
-std::string served(const SeekHandler& handler) {
-    return std::string(answer(handler, get()).body());
+string served(const SeekHandler& handler) {
+    return string(answer(handler, get()).body());
 }
 
 // Keeps each line it is given, where a test can read them while the Logger
 // owns it.
 class KeepingOutput : public ILogOutput {
 public:
-    explicit KeepingOutput(std::shared_ptr<std::vector<std::string>> lines)
+    explicit KeepingOutput(shared_ptr<vector<string>> lines)
         : m_lines(std::move(lines)) {
     }
 
-    void log(std::string_view line) override {
+    void log(string_view line) override {
         m_lines->emplace_back(line);
     }
 
 private:
-    std::shared_ptr<std::vector<std::string>> m_lines;
+    shared_ptr<vector<string>> m_lines;
 };
 
 // Posts hello's list on a signed connection, writes what was logged at Info
@@ -103,16 +114,16 @@ private:
 // logged as its status.
 [[noreturn]] void post_and_exit() {
     const SeekHandler handler;
-    const auto lines = std::make_shared<std::vector<std::string>>();
+    const auto lines = make_shared<vector<string>>();
 
     Logger::remove_all_outputs();
-    Logger::add_output(std::make_unique<KeepingOutput>(lines));
+    Logger::add_output(make_unique<KeepingOutput>(lines));
     Logger::reset_levels(Logger::Level::Info);
-    (void)answer(handler, post(std::string(hello_list_text)), signed_connection());
+    (void)answer(handler, post(string(hello_list_text)), signed_connection());
     Logger::remove_all_outputs();
 
     for (const auto& line : *lines) {
-        std::cerr << line << '\n';
+        cerr << line << '\n';
     }
 
     std::_Exit(static_cast<int>(lines->size()));
@@ -144,8 +155,8 @@ TEST(SeekHandlerTest, ListSetIsServed) {
 
 // The list served is sent in fewer bytes than the handler is told.
 TEST(SeekHandlerTest, ListSetIsServedWithinTheBytesItIsGiven) {
-    constexpr std::size_t served_bytes = 32;
-    SeekHandler cramped(types::max_decompressed_list_size, served_bytes);
+    constexpr size_t served_bytes = 32;
+    SeekHandler cramped(max_decompressed_list_size, served_bytes);
     SeekHandler roomy;
 
     cramped.set_list(hello_list());
@@ -166,8 +177,8 @@ TEST(SeekHandlerTest, QueryIsTaken) {
 TEST(SeekHandlerTest, PostedListIsAccepted) {
     const SeekHandler handler;
 
-    const auto from_node = answer(handler, post(std::string(hello_list_text)), signed_connection());
-    const auto unsigned_post = answer(handler, post(std::string(hello_list_text)));
+    const auto from_node = answer(handler, post(string(hello_list_text)), signed_connection());
+    const auto unsigned_post = answer(handler, post(string(hello_list_text)));
 
     EXPECT_EQ(from_node.status_code(), 202);
     EXPECT_TRUE(from_node.body().empty());
@@ -187,8 +198,8 @@ TEST(SeekHandlerTest, CompressedPostedListIsAccepted) {
 TEST(SeekHandlerDeathTest, PostedListIsLogged) {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
 
-    EXPECT_EXIT(post_and_exit(), testing::ExitedWithCode(1),
-                "sha256/" + std::string(node_hash) + " seeks 1 identifiers and 1 prefixes");
+    EXPECT_EXIT(post_and_exit(), ExitedWithCode(1),
+                "sha256/" + string(node_hash) + " seeks 1 identifiers and 1 prefixes");
 }
 
 // What is not a seek list is refused as one (HttpApi §10.5).
@@ -209,7 +220,7 @@ TEST(SeekHandlerTest, PostThatIsNotAListIsBadRequest) {
 // decompressed is refused, as the protocol sets no limit of its own. One
 // sent as it is is held to none.
 TEST(SeekHandlerTest, ListTooLargeOnceDecompressedIsBadRequest) {
-    constexpr std::size_t list_bytes = 16;
+    constexpr size_t list_bytes = 16;
     const SeekHandler handler(list_bytes);
     const auto compressed =
         Converter::text_of(Zlib::compress(Converter::bytes_of(hello_list_text), Zlib::max_level));
@@ -218,7 +229,7 @@ TEST(SeekHandlerTest, ListTooLargeOnceDecompressedIsBadRequest) {
 
     EXPECT_EQ(response.status_code(), 400);
     EXPECT_EQ(problem_type(response), "https://libranet.org/problems/invalid-list");
-    EXPECT_EQ(status_of(handler, post(std::string(hello_list_text))), 202);
+    EXPECT_EQ(status_of(handler, post(string(hello_list_text))), 202);
 }
 
 // A method /data/seek does not take is 405, naming those it does
@@ -250,7 +261,7 @@ TEST(SeekHandlerTest, ListIsSetWhileServed) {
     SeekHandler handler;
     const auto empty = served(handler);
     const auto hello = hello_list().body().text;
-    std::thread setter([&] {
+    thread setter([&] {
         for (auto round = 0; round < rounds; ++round) {
             handler.set_list(hello_list());
         }

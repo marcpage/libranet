@@ -25,6 +25,7 @@ using msg::value_of;
 using peer::Fetch;
 using peer::PeerSearch;
 using peer::Seeker;
+using stats::Recorder;
 using std::exception;
 using std::find;
 using std::nullopt;
@@ -33,7 +34,7 @@ using std::scoped_lock;
 using storage::DataNotFound;
 using storage::Identifier;
 using types::Check;
-using SearchRequested = stats::Recorder::SearchRequested;
+using SearchRequested = Recorder::SearchRequested;
 
 // The thread takes these events, which api::DataHandler and
 // api::SearchHandler post from other files, so nothing here would make

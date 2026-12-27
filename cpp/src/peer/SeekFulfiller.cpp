@@ -44,12 +44,16 @@ using http::post_method;
 using http::put_method;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using http::search_path_prefix;
 using http::seek_path;
 using peer::data_path;
 using peer::PeerSession;
+using peer::SeekFulfiller;
 using protocol::SearchResults;
 using protocol::SeekList;
+using std::back_inserter;
+using std::copy_if;
 using std::exception;
 using std::invalid_argument;
 using std::map;
@@ -60,6 +64,7 @@ using std::set;
 using std::shared_ptr;
 using std::size_t;
 using std::string;
+using std::transform;
 using std::vector;
 using storage::HashPrefix;
 using storage::IDataSource;
@@ -67,7 +72,7 @@ using storage::Identifier;
 using storage::SearchAnswers;
 using types::Check;
 using types::Converter;
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 namespace {
 
@@ -75,7 +80,7 @@ using Matches = map<string, vector<Identifier>>; // By prefix
 
 // settings, once each is known to be one that can be worked with. Throws
 // invalid_argument, naming the setting, for one that cannot.
-peer::SeekFulfiller::Settings checked(const peer::SeekFulfiller::Settings& settings) {
+SeekFulfiller::Settings checked(const SeekFulfiller::Settings& settings) {
     (void)Check::positive(settings.refresh, "peers.seek_refresh_seconds");
     (void)Check::positive(settings.pipeline_depth, "peers.pipeline_depth");
     return settings;
@@ -331,8 +336,8 @@ void SeekFulfiller::_name(PeerSession& session, const vector<HashPrefix>& search
         vector<Request> posts;
 
         posts.reserve(run.size());
-        std::transform(run.begin(), run.end(), std::back_inserter(posts),
-                       [&unnamed](const string& prefix) {
+        transform(run.begin(), run.end(), back_inserter(posts),
+                  [&unnamed](const string& prefix) {
             return post_of(prefix, unnamed.at(prefix));
         });
 
@@ -397,8 +402,8 @@ SeekFulfiller::Matches SeekFulfiller::_unnamed(const string& node_id, const Matc
             listed = before->second;
         }
 
-        std::copy_if(matching.begin(), matching.end(), std::back_inserter(fresh),
-                     [&listed](const Identifier& identifier) {
+        copy_if(matching.begin(), matching.end(), back_inserter(fresh),
+                [&listed](const Identifier& identifier) {
             return listed.insert(identifier.to_string()).second;
         });
     }

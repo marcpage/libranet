@@ -26,7 +26,10 @@
 
 using io::FileReader;
 using node::SettingsFile;
+using std::back_inserter;
 using std::domain_error;
+using std::get;
+using std::get_if;
 using std::invalid_argument;
 using std::map;
 using std::out_of_range;
@@ -35,6 +38,8 @@ using std::set;
 using std::size_t;
 using std::string;
 using std::string_view;
+using std::to_string;
+using std::transform;
 using std::vector;
 using std::filesystem::path;
 using types::Converter;
@@ -130,7 +135,7 @@ Value value_of(const YAML::Node& setting, const string& name) {
 
 // How many values a setting gives: one, or each in its list.
 size_t count_of(const Value& value) {
-    const auto* list = std::get_if<List>(&value);
+    const auto* list = get_if<List>(&value);
 
     return nullptr == list ? 1 : list->size();
 }
@@ -139,14 +144,14 @@ size_t count_of(const Value& value) {
 // value: CodeQL reads the code without yaml-cpp's headers, and takes a
 // declaration whose first parameter starts with YAML:: for a variable.
 void write_value(const Value& value, YAML::Emitter& out) {
-    if (const auto* text = std::get_if<string>(&value); nullptr != text) {
+    if (const auto* text = get_if<string>(&value); nullptr != text) {
         out << *text;
         return;
     }
 
     out << YAML::BeginSeq;
 
-    for (const auto& item : std::get<List>(value)) {
+    for (const auto& item : get<List>(value)) {
         out << item;
     }
 
@@ -199,7 +204,7 @@ void SectionReader::_add(const string& name, const YAML::Node& setting) {
 
     if (m_values > SettingsFile::max_values) {
         throw invalid_argument("Settings must hold no more than "
-                               + std::to_string(SettingsFile::max_values) + " values");
+                               + to_string(SettingsFile::max_values) + " values");
     }
 }
 
@@ -257,8 +262,8 @@ vector<string> SettingsFile::names() const {
     vector<string> result;
 
     result.reserve(m_settings.size());
-    std::transform(m_settings.begin(), m_settings.end(), std::back_inserter(result),
-                   [](const auto& setting) { return setting.first; });
+    transform(m_settings.begin(), m_settings.end(), back_inserter(result),
+              [](const auto& setting) { return setting.first; });
     return result;
 }
 
@@ -267,7 +272,7 @@ bool SettingsFile::has(const string& name) const {
 }
 
 const string& SettingsFile::value(const string& name) const {
-    const auto* text = std::get_if<string>(&setting_at(m_settings, name));
+    const auto* text = get_if<string>(&setting_at(m_settings, name));
 
     if (nullptr == text) {
         throw domain_error("Setting is a list, not a value: " + name);
@@ -277,7 +282,7 @@ const string& SettingsFile::value(const string& name) const {
 }
 
 const SettingsFile::List& SettingsFile::list(const string& name) const {
-    const auto* list = std::get_if<List>(&setting_at(m_settings, name));
+    const auto* list = get_if<List>(&setting_at(m_settings, name));
 
     if (nullptr == list) {
         throw domain_error("Setting is a value, not a list: " + name);

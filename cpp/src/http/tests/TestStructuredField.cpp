@@ -11,6 +11,14 @@
 #include "types/Converter.hpp"
 
 using http::StructuredField;
+using std::byte;
+using std::get;
+using std::int64_t;
+using std::invalid_argument;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::to_string;
 using types::Converter;
 
 namespace {
@@ -23,10 +31,10 @@ using Parameters = StructuredField::Parameters;
 using Token = StructuredField::Token;
 
 // Whether StructuredField::parse() turns down text as invalid.
-bool refused(std::string_view text) {
+bool refused(string_view text) {
     try {
         (void)StructuredField::parse(text);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -34,12 +42,12 @@ bool refused(std::string_view text) {
 }
 
 // Whether StructuredField::set() turns down key naming value.
-bool refused_to_set(std::string key, Member value) {
+bool refused_to_set(string key, Member value) {
     try {
         StructuredField field;
 
         field.set(std::move(key), std::move(value));
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -47,28 +55,28 @@ bool refused_to_set(std::string key, Member value) {
 }
 
 // What StructuredField::parse() reads from text, written back out.
-std::string rewritten(std::string_view text) {
+string rewritten(string_view text) {
     return StructuredField::parse(text).to_string();
 }
 
 // count keys, from k0 on, each after separator.
-std::string keys(std::size_t count, std::string_view separator) {
-    std::string text;
+string keys(size_t count, string_view separator) {
+    string text;
 
-    for (std::size_t index = 0; index < count; ++index) {
+    for (size_t index = 0; index < count; ++index) {
         text += separator;
-        text += "k" + std::to_string(index);
+        text += "k" + to_string(index);
     }
 
     return text;
 }
 
 // count parameters, from k0 on, each true.
-Parameters parameters(std::size_t count) {
+Parameters parameters(size_t count) {
     Parameters result;
 
-    for (std::size_t index = 0; index < count; ++index) {
-        result.emplace_back("k" + std::to_string(index), true);
+    for (size_t index = 0; index < count; ++index) {
+        result.emplace_back("k" + to_string(index), true);
     }
 
     return result;
@@ -76,7 +84,7 @@ Parameters parameters(std::size_t count) {
 
 // A string item, with no parameters, as an inner list of a Signature-Input
 // names a component.
-Item component(std::string name) {
+Item component(string name) {
     return Item{std::move(name), {}};
 }
 
@@ -85,13 +93,13 @@ Item component(std::string name) {
 // RFC 9651 §3.2's example.
 TEST(StructuredFieldTest, ReadsADictionary) {
     // "Æbletærte", in UTF-8.
-    constexpr std::string_view aebletaerte = "\xC3\x86\x62let\xC3\xA6rte";
+    constexpr string_view aebletaerte = "\xC3\x86\x62let\xC3\xA6rte";
     const auto field = StructuredField::parse(R"(en="Applepie", da=:w4ZibGV0w6ZydGU=:)");
 
     ASSERT_EQ(field.members().size(), 2U);
     EXPECT_EQ(field.members().at(0).first, "en");
     EXPECT_EQ(field.members().at(1).first, "da");
-    EXPECT_EQ(field.member("en"), Member(Item{std::string("Applepie"), {}}));
+    EXPECT_EQ(field.member("en"), Member(Item{string("Applepie"), {}}));
     EXPECT_EQ(field.member("da"), Member(Item{Converter::bytes_of(aebletaerte), {}}));
     EXPECT_EQ(field.to_string(), R"(en="Applepie", da=:w4ZibGV0w6ZydGU=:)");
 }
@@ -109,38 +117,38 @@ TEST(StructuredFieldTest, AKeyOrParameterAloneIsTrue) {
 // RFC 9651 §3.2's example.
 TEST(StructuredFieldTest, ReadsInnerListsAndParameters) {
     const auto field = StructuredField::parse("a=(1 2), b=3, c=4;aa=bb, d=(5 6);valid");
-    const Item five{std::int64_t{5}, {}};
-    const Item six{std::int64_t{6}, {}};
+    const Item five{int64_t{5}, {}};
+    const Item six{int64_t{6}, {}};
 
-    EXPECT_EQ(field.member("c"), Member(Item{std::int64_t{4}, {{"aa", Token{"bb"}}}}));
+    EXPECT_EQ(field.member("c"), Member(Item{int64_t{4}, {{"aa", Token{"bb"}}}}));
     EXPECT_EQ(field.member("d"), Member(InnerList{{five, six}, {{"valid", true}}}));
     EXPECT_EQ(field.to_string(), "a=(1 2), b=3, c=4;aa=bb, d=(5 6);valid");
 }
 
 // RFC 9421 §4.1's example.
 TEST(StructuredFieldTest, ReadsASignatureInput) {
-    const std::string text = R"(sig1=("@method" "@authority" "@path" "content-digest")"
-                             R"( "content-length" "content-type"))"
-                             R"(;created=1618884473;keyid="test-key-rsa-pss")";
+    const string text = R"(sig1=("@method" "@authority" "@path" "content-digest")"
+                        R"( "content-length" "content-type"))"
+                        R"(;created=1618884473;keyid="test-key-rsa-pss")";
 
     const auto field = StructuredField::parse(text);
-    const auto& list = std::get<InnerList>(field.members().at(0).second);
+    const auto& list = get<InnerList>(field.members().at(0).second);
 
     EXPECT_EQ(field.members().at(0).first, "sig1");
     ASSERT_EQ(list.items.size(), 6U);
     EXPECT_EQ(list.items.at(0), component("@method"));
     EXPECT_EQ(list.items.at(5), component("content-type"));
-    EXPECT_EQ(list.parameters, (Parameters{{"created", std::int64_t{1'618'884'473}},
-                                           {"keyid", std::string("test-key-rsa-pss")}}));
+    EXPECT_EQ(list.parameters, (Parameters{{"created", int64_t{1'618'884'473}},
+                                           {"keyid", string("test-key-rsa-pss")}}));
     EXPECT_EQ(field.to_string(), text);
 }
 
 // As HttpApi §11 has a node sign a request with a body.
 TEST(StructuredFieldTest, WritesASignatureInput) {
-    constexpr std::int64_t created = 1'757'080'000;
+    constexpr int64_t created = 1'757'080'000;
     const InnerList signature_input{
         {component("@method"), component("@path"), component("content-digest")},
-        {{"created", created}, {"keyid", std::string("sha256/def567")}},
+        {{"created", created}, {"keyid", string("sha256/def567")}},
     };
     StructuredField field;
 
@@ -152,15 +160,15 @@ TEST(StructuredFieldTest, WritesASignatureInput) {
 
 // RFC 9530 §2's example, the SHA-256 of {"hello": "world"}.
 TEST(StructuredFieldTest, ReadsAContentDigest) {
-    constexpr std::string_view text = "sha-256=:X48E9qOokqqrvdts8nOJRJN3OWDUoyWxBf7kbu9DBPE=:";
+    constexpr string_view text = "sha-256=:X48E9qOokqqrvdts8nOJRJN3OWDUoyWxBf7kbu9DBPE=:";
 
     const auto field = StructuredField::parse(text);
-    const auto& digest = std::get<Item>(field.members().at(0).second);
+    const auto& digest = get<Item>(field.members().at(0).second);
 
     EXPECT_EQ(field.members().at(0).first, "sha-256");
-    ASSERT_EQ(std::get<Bytes>(digest.value).size(), 32U);
-    EXPECT_EQ(std::get<Bytes>(digest.value).at(0), std::byte{0x5F});
-    EXPECT_EQ(std::get<Bytes>(digest.value).at(31), std::byte{0xF1});
+    ASSERT_EQ(get<Bytes>(digest.value).size(), 32U);
+    EXPECT_EQ(get<Bytes>(digest.value).at(0), byte{0x5F});
+    EXPECT_EQ(get<Bytes>(digest.value).at(31), byte{0xF1});
     EXPECT_EQ(field.to_string(), text);
 }
 
@@ -184,8 +192,8 @@ TEST(StructuredFieldTest, ReadsAByteSequenceWithoutPadding) {
 TEST(StructuredFieldTest, ReadsStringsWithTheirEscapes) {
     const auto field = StructuredField::parse(R"(a="say \"hi\" \\ bye", b="")");
 
-    EXPECT_EQ(field.member("a"), Member(Item{std::string(R"(say "hi" \ bye)"), {}}));
-    EXPECT_EQ(field.member("b"), Member(Item{std::string(), {}}));
+    EXPECT_EQ(field.member("a"), Member(Item{string(R"(say "hi" \ bye)"), {}}));
+    EXPECT_EQ(field.member("b"), Member(Item{string(), {}}));
     EXPECT_EQ(field.to_string(), R"(a="say \"hi\" \\ bye", b="")");
 }
 
@@ -257,7 +265,7 @@ TEST(StructuredFieldTest, TextThatIsNotADictionaryIsRefused) {
     EXPECT_TRUE(refused("a=1;"));
     EXPECT_TRUE(refused("a=1;B=2"));
     EXPECT_TRUE(refused("a=\xC3\xA9"));
-    EXPECT_TRUE(refused(std::string("a=1\0", 4)));
+    EXPECT_TRUE(refused(string("a=1\0", 4)));
 }
 
 TEST(StructuredFieldTest, ItemsThatCannotBeReadAreRefused) {
@@ -286,9 +294,9 @@ TEST(StructuredFieldTest, ItemsThatCannotBeReadAreRefused) {
 // RFC 9651 asks a parser to take at least 1024 members, 256 items in an
 // inner list, and 256 parameters (§3.2, §3.1.1, §3.1.2).
 TEST(StructuredFieldTest, HoldsWhatRfc9651AsksAParserToTake) {
-    constexpr std::size_t members = 1'024;
-    constexpr std::size_t items = 256;
-    constexpr std::size_t parameter_count = 256;
+    constexpr size_t members = 1'024;
+    constexpr size_t items = 256;
+    constexpr size_t parameter_count = 256;
 
     EXPECT_EQ(StructuredField::parse(keys(members, ",").substr(1)).members().size(), members);
     EXPECT_TRUE(refused(keys(members + 1, ",").substr(1)));
@@ -311,12 +319,12 @@ TEST(StructuredFieldTest, KeysThatCannotBeWrittenAreRefused) {
 }
 
 TEST(StructuredFieldTest, ValuesThatCannotBeWrittenAreRefused) {
-    constexpr std::int64_t too_large = 1'000'000'000'000'000;
+    constexpr int64_t too_large = 1'000'000'000'000'000;
 
     EXPECT_TRUE(refused_to_set("a", Item{too_large, {}}));
     EXPECT_TRUE(refused_to_set("a", Item{-too_large, {}}));
-    EXPECT_TRUE(refused_to_set("a", Item{std::string("line\n"), {}}));
-    EXPECT_TRUE(refused_to_set("a", Item{std::string("\xC3\xA9"), {}}));
+    EXPECT_TRUE(refused_to_set("a", Item{string("line\n"), {}}));
+    EXPECT_TRUE(refused_to_set("a", Item{string("\xC3\xA9"), {}}));
     EXPECT_TRUE(refused_to_set("a", Item{Token{""}, {}}));
     EXPECT_TRUE(refused_to_set("a", Item{Token{"1a"}, {}}));
     EXPECT_TRUE(refused_to_set("a", Item{Token{"a b"}, {}}));

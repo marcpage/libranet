@@ -43,11 +43,15 @@
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
+using fixtures::hello_hash;
+using fixtures::MemorySource;
 using fixtures::parsed;
 using fixtures::read_request;
+using fixtures::ScratchDirectory;
 using fixtures::verifier_of;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using identity::MessageSigner;
 using identity::MessageVerifier;
 using identity::NodeIdentity;
@@ -60,17 +64,40 @@ using peer::PeerSession;
 using peer::SeekFulfiller;
 using protocol::NodeList;
 using protocol::SeekList;
+using stats::NodeAddresses;
 using stats::Recorder;
+using std::back_inserter;
+using std::count;
+using std::exception;
+using std::find_if;
+using std::invalid_argument;
+using std::make_shared;
+using std::make_unique;
+using std::map;
+using std::mutex;
+using std::nullopt;
+using std::optional;
+using std::scoped_lock;
+using std::shared_ptr;
+using std::size_t;
+using std::string;
+using std::system_error;
+using std::thread;
+using std::to_string;
+using std::transform;
+using std::vector;
+using std::chrono::seconds;
 using storage::DataStored;
 using storage::HashPrefix;
 using storage::IDataSource;
 using storage::Identifier;
 using storage::Zlib;
+using testing::Test;
 using types::Converter;
 using namespace std::chrono_literals;
 using NodesReceived = Recorder::NodesReceived;
-using Source = stats::NodeAddresses::Source;
-using Status = http::ResponseCode::Status;
+using Source = NodeAddresses::Source;
+using Status = ResponseCode::Status;
 
 // The tests take NodesReceived and DataStored, which first contact posts from
 // another file, so nothing here would make their messages' virtual
@@ -82,7 +109,7 @@ namespace {
 
 // How long a node waits, at most, for this node to send something, so that
 // a test fails rather than waits forever when it does not come.
-constexpr auto patience = std::chrono::seconds(10);
+constexpr auto patience = seconds(10);
 
 // The endpoints this node names itself at, and the peer at, in their lists.
 constexpr auto own_endpoint = "http://198.51.100.1:4300";
@@ -94,19 +121,19 @@ constexpr auto peer_resolved = "http://127.0.0.1:4300";
 
 // How a node answers each request, by its method and target: with the
 // answer given, as it is. One for a request named nowhere here is 404.
-using Answers = std::map<std::string, Response>;
+using Answers = map<string, Response>;
 
 // The request's method and target, as Answers names a request.
-std::string line_of(const Request& request) {
-    return std::string(request.method()) + " " + std::string(request.uri());
+string line_of(const Request& request) {
+    return string(request.method()) + " " + string(request.uri());
 }
 
 // An answer of status with the body, and its length.
-Response answer(Status status, std::string body = "") {
+Response answer(Status status, string body = "") {
     Response made;
 
     made.set_status_code(status);
-    made.headers().set("Content-Length", std::to_string(body.size()));
+    made.headers().set("Content-Length", to_string(body.size()));
     made.set_body(std::move(body));
     return made;
 }
@@ -118,7 +145,7 @@ Response signed_by(const MessageSigner& signer, Response unsigned_answer) {
 }
 
 // Where the content identifier names is.
-std::string data_path(const Identifier& identifier) {
+string data_path(const Identifier& identifier) {
     return "/data/" + identifier.to_string();
 }
 
@@ -132,9 +159,9 @@ public:
 
     [[nodiscard]] Address address() const;
     // The requests it was sent, in the order they came.
-    [[nodiscard]] std::vector<Request> requests() const;
+    [[nodiscard]] vector<Request> requests() const;
     // The method and target of each request it was sent, in order.
-    [[nodiscard]] std::vector<std::string> asked() const;
+    [[nodiscard]] vector<string> asked() const;
 
     StandInNode(const StandInNode&) = delete;
     StandInNode& operator=(const StandInNode&) = delete;
@@ -143,15 +170,15 @@ public:
 
 private:
     ISocket::Ptr m_listener;
-    mutable std::mutex m_mutex;
-    std::vector<Request> m_requests; // Guarded by m_mutex
-    std::thread m_thread;
+    mutable mutex m_mutex;
+    vector<Request> m_requests; // Guarded by m_mutex
+    thread m_thread;
 };
 
 StandInNode::StandInNode(Answers answers)
     : m_listener(ISocket::bind(Address("127.0.0.1", 0))) {
     m_listener->listen(1);
-    m_thread = std::thread([this, answers = std::move(answers)] {
+    m_thread = thread([this, answers = std::move(answers)] {
         try {
             const auto connection = m_listener->accept();
 
@@ -162,7 +189,7 @@ StandInNode::StandInNode(Answers answers)
                 const auto found = answers.find(line_of(request));
 
                 {
-                    const std::scoped_lock lock(m_mutex);
+                    const scoped_lock lock(m_mutex);
 
                     m_requests.push_back(std::move(request));
                 }
@@ -173,8 +200,8 @@ StandInNode::StandInNode(Answers answers)
             // This node ends the connection while answers may be on their
             // way, as it does once one fails its check.
             // NOLINTNEXTLINE(bugprone-empty-catch)
-        } catch (const std::system_error&) {
-        } catch (const std::exception& error) {
+        } catch (const system_error&) {
+        } catch (const exception& error) {
             ADD_FAILURE() << "The node failed to answer: " << error.what();
         }
     });
@@ -188,28 +215,28 @@ Address StandInNode::address() const {
     return m_listener->local_address();
 }
 
-std::vector<Request> StandInNode::requests() const {
-    const std::scoped_lock lock(m_mutex);
+vector<Request> StandInNode::requests() const {
+    const scoped_lock lock(m_mutex);
 
     return m_requests;
 }
 
-std::vector<std::string> StandInNode::asked() const {
+vector<string> StandInNode::asked() const {
     const auto sent = requests();
-    std::vector<std::string> lines;
+    vector<string> lines;
 
-    std::transform(sent.begin(), sent.end(), std::back_inserter(lines), &line_of);
+    transform(sent.begin(), sent.end(), back_inserter(lines), &line_of);
     return lines;
 }
 
 // Each test has this node, with a store that holds its key and another
 // node's, and the peer it makes first contact with, whose key is in a store
 // of the peer's own.
-class FirstContactTest : public testing::Test {
+class FirstContactTest : public Test {
 protected:
     FirstContactTest()
-        : m_store(std::make_shared<fixtures::MemorySource>())
-        , m_peer_store(std::make_shared<fixtures::MemorySource>())
+        : m_store(make_shared<MemorySource>())
+        , m_peer_store(make_shared<MemorySource>())
         , m_this_node(m_directory.path() / "this-node.pem", *m_store)
         , m_peer(m_directory.path() / "peer.pem", *m_peer_store)
         , m_other(m_directory.path() / "other.pem", *m_store) {}
@@ -223,15 +250,15 @@ protected:
                                          fulfiller(settings));
 
         return first_contact.make(
-            std::make_unique<PeerConnection>(address, PeerConnection::Limits{}), own_list(),
+            make_unique<PeerConnection>(address, PeerConnection::Limits{}), own_list(),
             own_seek);
     }
 
     // A fulfiller of what peers seek from this node's store, with settings,
     // by default those the Python node's are.
-    [[nodiscard]] std::shared_ptr<SeekFulfiller> fulfiller(
+    [[nodiscard]] shared_ptr<SeekFulfiller> fulfiller(
         const SeekFulfiller::Settings& settings = {}) const {
-        return std::make_shared<SeekFulfiller>(m_store, settings);
+        return make_shared<SeekFulfiller>(m_store, settings);
     }
 
     // How the peer answers, each answer signed by it: it takes this node's
@@ -266,19 +293,19 @@ protected:
     // What the peer seeks: "hello", and what begins with abcdef, which no
     // key the tests make is likely to: one in 2^24 shares as many bits.
     [[nodiscard]] static SeekList peer_seek() {
-        return {{Identifier("sha256", fixtures::hello_hash)}, {HashPrefix::parse("abcdef")}};
+        return {{Identifier("sha256", hello_hash)}, {HashPrefix::parse("abcdef")}};
     }
 
-    [[nodiscard]] static std::string peer_seek_text() {
+    [[nodiscard]] static string peer_seek_text() {
         return peer_seek().body().text;
     }
 
     // The request putting this node's key, and the one getting the peer's.
-    [[nodiscard]] std::string put_line() const {
+    [[nodiscard]] string put_line() const {
         return "PUT " + data_path(m_this_node.id());
     }
 
-    [[nodiscard]] std::string key_line() const {
+    [[nodiscard]] string key_line() const {
         return "GET " + data_path(m_peer.id());
     }
 
@@ -320,23 +347,23 @@ protected:
     }
 
 private:
-    fixtures::ScratchDirectory m_directory;
-    std::shared_ptr<fixtures::MemorySource> m_store;
-    std::shared_ptr<fixtures::MemorySource> m_peer_store;
+    ScratchDirectory m_directory;
+    shared_ptr<MemorySource> m_store;
+    shared_ptr<MemorySource> m_peer_store;
     NodeIdentity m_this_node;
     NodeIdentity m_peer;
     NodeIdentity m_other;
 };
 
 // The request of the peer's requests whose method and target are line.
-std::optional<Request> request_named(const StandInNode& node, const std::string& line) {
+optional<Request> request_named(const StandInNode& node, const string& line) {
     const auto sent = node.requests();
-    const auto found = std::find_if(sent.begin(), sent.end(), [&line](const Request& request) {
+    const auto found = find_if(sent.begin(), sent.end(), [&line](const Request& request) {
         return line_of(request) == line;
     });
 
     if (sent.end() == found) {
-        return std::nullopt;
+        return nullopt;
     }
 
     return *found;
@@ -352,8 +379,8 @@ TEST_F(FirstContactTest, KeyNotHeldIsFetchedAndKept) {
     const auto contact = contact_at(node.address());
     const auto posted = stored.next<DataStored>(0ms);
 
-    EXPECT_EQ(node.asked(), (std::vector<std::string>{put_line(), key_line(), "POST /data/nodes",
-                                                      "GET /data/seek", "GET /data/nodes"}));
+    EXPECT_EQ(node.asked(), (vector<string>{put_line(), key_line(), "POST /data/nodes",
+                                            "GET /data/seek", "GET /data/nodes"}));
     EXPECT_EQ(contact.session.node_id().to_string(), peer().id().to_string());
     EXPECT_TRUE(contact.session.is_open());
     EXPECT_EQ(store()->get(peer().id()), Converter::bytes_of(peer().public_pem()));
@@ -371,8 +398,8 @@ TEST_F(FirstContactTest, KeyHeldIsNotFetched) {
     const StandInNode node(peer_answers());
     const auto contact = contact_at(node.address());
 
-    EXPECT_EQ(node.asked(), (std::vector<std::string>{put_line(), "POST /data/nodes",
-                                                      "GET /data/seek", "GET /data/nodes"}));
+    EXPECT_EQ(node.asked(), (vector<string>{put_line(), "POST /data/nodes",
+                                            "GET /data/seek", "GET /data/nodes"}));
     EXPECT_EQ(contact.session.node_id().to_string(), peer().id().to_string());
     EXPECT_TRUE(contact.session.is_open());
     EXPECT_FALSE(stored.next<DataStored>(0ms).has_value());
@@ -481,18 +508,18 @@ TEST_F(FirstContactTest, PeersNodeListIsPosted) {
 
     ASSERT_TRUE(posted.has_value());
 
-    std::map<std::string, std::string> nodes;
+    map<string, string> nodes;
 
     for (const auto& entry : posted->nodes.entries()) {
         nodes[entry.endpoint] = entry.node_id.to_string();
     }
 
-    EXPECT_EQ(nodes, (std::map<std::string, std::string>{
+    EXPECT_EQ(nodes, (map<string, string>{
                          {peer_resolved, peer().id().to_string()},
                          {peer_loopback, peer().id().to_string()},
                          {other_endpoint, other().id().to_string()},
                      }));
-    EXPECT_EQ(posted->sources, (std::map<std::string, Source>{
+    EXPECT_EQ(posted->sources, (map<string, Source>{
                                    {peer_resolved, Source::Observed},
                                    {peer_loopback, Source::Advertised},
                                }));
@@ -503,7 +530,7 @@ TEST_F(FirstContactTest, PeersNodeListIsPosted) {
 TEST_F(FirstContactTest, HeldContentThePeerSeeksIsPut) {
     hold_peer_key();
 
-    const Identifier hello("sha256", fixtures::hello_hash);
+    const Identifier hello("sha256", hello_hash);
     auto answers = peer_answers();
 
     store()->put(hello, Converter::bytes_of(fixtures::hello));
@@ -514,8 +541,8 @@ TEST_F(FirstContactTest, HeldContentThePeerSeeksIsPut) {
     const auto put = request_named(node, "PUT " + data_path(hello));
 
     EXPECT_EQ(node.asked(),
-              (std::vector<std::string>{put_line(), "POST /data/nodes", "GET /data/seek",
-                                        "GET /data/nodes", "PUT " + data_path(hello)}));
+              (vector<string>{put_line(), "POST /data/nodes", "GET /data/seek",
+                              "GET /data/nodes", "PUT " + data_path(hello)}));
     ASSERT_TRUE(put.has_value());
     EXPECT_EQ(put->body(), fixtures::hello);
     EXPECT_TRUE(contact.session.is_open());
@@ -558,8 +585,8 @@ TEST_F(FirstContactTest, ContentThisNodeHoldsIsNotAskedFor) {
     const StandInNode node(peer_answers());
     const auto contact = contact_at(node.address(), SeekList({world}, {}));
 
-    EXPECT_EQ(node.asked(), (std::vector<std::string>{put_line(), "POST /data/nodes",
-                                                      "GET /data/seek", "GET /data/nodes"}));
+    EXPECT_EQ(node.asked(), (vector<string>{put_line(), "POST /data/nodes",
+                                            "GET /data/seek", "GET /data/nodes"}));
 }
 
 // The peer sends one thing that is not what was asked for, and does not
@@ -599,12 +626,12 @@ TEST_F(FirstContactTest, ContentTooLargeOnceDecompressedIsNotKept) {
     answers["GET " + data_path(identifier)] =
         signed_by(peer_signer(), answer(Status::Ok, compressed));
 
-    const auto contact_taking = [this, &answers, &identifier](std::size_t content_bytes) {
+    const auto contact_taking = [this, &answers, &identifier](size_t content_bytes) {
         const StandInNode node(answers);
         const FirstContact first_contact(this_node(), store(), verifier(), fulfiller(),
                                          content_bytes);
         const auto contact = first_contact.make(
-            std::make_unique<PeerConnection>(node.address(), PeerConnection::Limits{}),
+            make_unique<PeerConnection>(node.address(), PeerConnection::Limits{}),
             own_list(), SeekList({identifier}, {}));
 
         EXPECT_EQ(node.asked().back(), "GET " + data_path(identifier));
@@ -623,7 +650,7 @@ TEST_F(FirstContactTest, ContentTooLargeOnceDecompressedIsNotKept) {
 TEST_F(FirstContactTest, PeerTurningThisNodeAwayWhileFulfilledIsTold) {
     hold_peer_key();
 
-    const Identifier hello("sha256", fixtures::hello_hash);
+    const Identifier hello("sha256", hello_hash);
     const auto world = Identifier::of(Converter::bytes_of("world"));
     const auto there = Identifier::of(Converter::bytes_of("there"));
     const SeekList sought({hello, world}, {});
@@ -645,7 +672,7 @@ TEST_F(FirstContactTest, PeerTurningThisNodeAwayWhileFulfilledIsTold) {
 
     EXPECT_TRUE(contact.session.was_turned_away());
     EXPECT_FALSE(contact.session.is_open());
-    EXPECT_EQ(std::count(asked.begin(), asked.end(), "GET " + data_path(there)), 0);
+    EXPECT_EQ(count(asked.begin(), asked.end(), "GET " + data_path(there)), 0);
     EXPECT_FALSE(store()->has(there));
 }
 
@@ -654,7 +681,7 @@ TEST_F(FirstContactTest, PeerTurningThisNodeAwayWhileFulfilledIsTold) {
 TEST_F(FirstContactTest, UnsignedAnswerTurningThisNodeAwayWhileFulfilledIsRefused) {
     hold_peer_key();
 
-    const Identifier hello("sha256", fixtures::hello_hash);
+    const Identifier hello("sha256", hello_hash);
     auto answers = peer_answers();
     auto closing = answer(Status::Created);
 
@@ -700,8 +727,8 @@ TEST_F(FirstContactTest, ListsThatCannotBeReadAreNone) {
 // Lists sent compressed are read only if they decompress to no more than
 // the fulfiller takes.
 TEST_F(FirstContactTest, ListsTooLargeOnceDecompressedAreNone) {
-    constexpr std::size_t list_bytes = 16;
-    const auto compressed = [](const std::string& text) {
+    constexpr size_t list_bytes = 16;
+    const auto compressed = [](const string& text) {
         return Converter::text_of(Zlib::compress(Converter::bytes_of(text), Zlib::max_level));
     };
     auto answers = peer_answers();
@@ -747,7 +774,7 @@ TEST_F(FirstContactTest, UnsignedFirstAnswerIsRefused) {
     const StandInNode node(std::move(answers));
 
     EXPECT_THROW((void)contact_at(node.address()), PeerSession::Unauthenticated);
-    EXPECT_EQ(node.asked(), std::vector<std::string>{put_line()});
+    EXPECT_EQ(node.asked(), vector<string>{put_line()});
 }
 
 TEST_F(FirstContactTest, FirstAnswerWhoseSignatureFailsIsRefused) {
@@ -760,7 +787,7 @@ TEST_F(FirstContactTest, FirstAnswerWhoseSignatureFailsIsRefused) {
     const StandInNode node(std::move(answers));
 
     EXPECT_THROW((void)contact_at(node.address()), PeerSession::Unauthenticated);
-    EXPECT_EQ(node.asked(), std::vector<std::string>{put_line()});
+    EXPECT_EQ(node.asked(), vector<string>{put_line()});
 }
 
 TEST_F(FirstContactTest, KeyNotSentIsRefused) {
@@ -804,11 +831,11 @@ TEST_F(FirstContactTest, KeyBroughtUnderAnotherSignatureIsRefused) {
 
 TEST_F(FirstContactTest, NeedsAStoreAFulfillerAndAConnection) {
     EXPECT_THROW((void)FirstContact(this_node(), nullptr, verifier(), fulfiller()),
-                 std::invalid_argument);
+                 invalid_argument);
     EXPECT_THROW((void)FirstContact(this_node(), store(), verifier(), nullptr),
-                 std::invalid_argument);
+                 invalid_argument);
 
     const FirstContact first_contact(this_node(), store(), verifier(), fulfiller());
 
-    EXPECT_THROW((void)first_contact.make(nullptr, own_list(), {}), std::invalid_argument);
+    EXPECT_THROW((void)first_contact.make(nullptr, own_list(), {}), invalid_argument);
 }

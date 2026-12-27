@@ -10,9 +10,11 @@
 #include "logger/Logger.hpp"
 
 using msg::Jobs;
+using std::async;
 using std::exception;
 using std::future;
 using std::future_status;
+using std::launch;
 using std::list;
 using std::scoped_lock;
 using std::terminate;
@@ -54,7 +56,7 @@ void Jobs::start(Job job) {
         return future_status::ready == started.wait_for(milliseconds::zero());
     });
     m_started.push_back(
-        std::async(std::launch::async, [job = std::move(job)] { run(job); }));
+        async(launch::async, [job = std::move(job)] { run(job); }));
 }
 
 void Jobs::stop() {

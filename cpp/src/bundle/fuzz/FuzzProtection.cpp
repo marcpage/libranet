@@ -22,45 +22,57 @@
 
 using bundle::Protection;
 using crypto::IEncryptKey;
+using crypto::IHasher;
+using std::abort;
+using std::cerr;
+using std::copy_n;
+using std::invalid_argument;
+using std::nullopt;
+using std::optional;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::uint8_t;
 using storage::Zlib;
 using types::Converter;
+using types::Megabyte;
 
 namespace {
 
-constexpr std::string_view password = "password";
+constexpr string_view password = "password";
 
 // The one scheme opened, since the other takes too long to try many inputs.
-constexpr std::string_view scheme = "PW-SHA256-AES256-CBC";
+constexpr string_view scheme = "PW-SHA256-AES256-CBC";
 
 // Far more than the fuzzer's inputs, of a few KiB, hold.
-constexpr std::size_t limit = 1 * types::Megabyte;
+constexpr size_t limit = 1 * Megabyte;
 
 // Nothing when what is stored as data is turned down.
-std::optional<std::string> opened(const std::string& data) {
+optional<string> opened(const string& data) {
     try {
         return Protection::parse(data).open({"", password}, limit);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         // Not protected by the password, as nearly no input is.
-        return std::nullopt;
+        return nullopt;
     }
 }
 
-void check_parse(const std::string& input) {
+void check_parse(const string& input) {
     try {
         (void)Protection::parse(input);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         // Not password-protected, as nearly no input is.
         return;
     }
 }
 
 // Encrypts input as it is, so that what it decrypts to is the fuzzer's.
-void check_open(const std::string& input) {
-    const auto hash = crypto::IHasher::Sha256()->digest(Converter::bytes_of(password));
+void check_open(const string& input) {
+    const auto hash = IHasher::Sha256()->digest(Converter::bytes_of(password));
     const auto key =
         IEncryptKey::Aes(hash, IEncryptKey::AesMode::Cbc, IEncryptKey::AesPadding::Pkcs7);
     const auto ciphertext = Converter::text_of(key->encrypt(input, {}));
-    const auto content = opened(ciphertext + '\0' + std::string(scheme));
+    const auto content = opened(ciphertext + '\0' + string(scheme));
 
     if (!content || input == *content) {
         return;
@@ -69,25 +81,25 @@ void check_open(const std::string& input) {
     const auto decompressed = Zlib::decompress(Converter::bytes_of(input), limit);
 
     if (!decompressed || Converter::text_of(*decompressed) != *content) {
-        std::cerr << "Protection gave what was not protected\n";
-        std::abort();
+        cerr << "Protection gave what was not protected\n";
+        abort();
     }
 }
 
 } // namespace
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    std::string input(size, '\0');
-    std::copy_n(data, size, input.begin());
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    string input(size, '\0');
+    copy_n(data, size, input.begin());
 
     // The input is tried as what is stored, as a ciphertext, as what follows
     // the scheme in a descriptor, and as what is encrypted, since it seldom
     // makes up all of them at once.
-    const std::string block(16, 'a');
+    const string block(16, 'a');
 
     check_parse(input);
-    (void)opened(input + '\0' + std::string(scheme));
-    (void)opened(block + '\0' + std::string(scheme) + input);
+    (void)opened(input + '\0' + string(scheme));
+    (void)opened(block + '\0' + string(scheme) + input);
     check_open(input);
     return 0;
 }

@@ -15,12 +15,16 @@
 using logger::DefaultFormatter;
 using std::exception;
 using std::ostringstream;
+using std::put_time;
 using std::runtime_error;
+using std::setfill;
+using std::setw;
 using std::size_t;
 using std::string;
 using std::string_view;
 using std::time_t;
 using std::tm;
+using std::chrono::duration_cast;
 using std::chrono::milliseconds;
 using std::chrono::seconds;
 using std::chrono::system_clock;
@@ -47,17 +51,17 @@ string timestamp(DefaultFormatter::Location location) {
     const auto now = system_clock::now();
     const auto time = calendar_time(system_clock::to_time_t(now), location);
     const auto past_second =
-        std::chrono::duration_cast<milliseconds>(now.time_since_epoch() % seconds(1));
+        duration_cast<milliseconds>(now.time_since_epoch() % seconds(1));
     ostringstream text;
 
-    text << std::put_time(&time, "%Y-%m-%d %H:%M:%S") << '.' << std::setfill('0') << std::setw(3)
+    text << put_time(&time, "%Y-%m-%d %H:%M:%S") << '.' << setfill('0') << setw(3)
          << past_second.count();
 
     if (DefaultFormatter::Location::Local == location) {
-        text << std::put_time(&time, " %z");
+        text << put_time(&time, " %z");
     }
 
-    text << std::put_time(&time, " (%a)");
+    text << put_time(&time, " (%a)");
     return text.str();
 }
 

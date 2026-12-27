@@ -7,6 +7,8 @@
 
 using api::ServedBody;
 using http::Response;
+using std::string;
+using std::thread;
 
 namespace {
 
@@ -43,10 +45,10 @@ TEST(ServedBodyTest, TextSetReplacesTheOneBefore) {
 TEST(ServedBodyTest, TextIsSetWhileAnswered) {
     constexpr auto rounds = 1'000;
     constexpr auto length = 1'000;
-    const std::string ones(length, '1');
-    const std::string twos(length, '2');
+    const string ones(length, '1');
+    const string twos(length, '2');
     ServedBody body(ones);
-    std::thread setter([&] {
+    thread setter([&] {
         for (auto round = 0; round < rounds; ++round) {
             body.set_text(0 == round % 2 ? twos : ones);
         }

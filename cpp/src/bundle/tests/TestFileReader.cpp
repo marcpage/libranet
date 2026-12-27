@@ -30,11 +30,21 @@
 using bundle::Bundle;
 using bundle::FileReader;
 using bundle::PartPath;
+using fixtures::ScratchDirectory;
 using msg::Channel;
+using std::async;
+using std::back_inserter;
+using std::byte;
+using std::invalid_argument;
+using std::launch;
 using std::nullopt;
 using std::optional;
+using std::runtime_error;
+using std::size_t;
 using std::string;
 using std::string_view;
+using std::transform;
+using std::uint64_t;
 using std::vector;
 using storage::Arrivals;
 using storage::DataDir;
@@ -44,6 +54,7 @@ using storage::DataStored;
 using storage::IDataSource;
 using storage::Identifier;
 using storage::Zlib;
+using testing::Test;
 using types::Converter;
 using namespace std::chrono_literals;
 
@@ -85,12 +96,12 @@ Identifier id_of(string_view text) {
 
 // The bytes that lowercase hex names.
 IDataSource::Data bytes(string_view hex) {
-    constexpr std::size_t digits_per_byte = 2;
+    constexpr size_t digits_per_byte = 2;
     IDataSource::Data data;
 
-    for (std::size_t start = 0; start < hex.size(); start += digits_per_byte) {
+    for (size_t start = 0; start < hex.size(); start += digits_per_byte) {
         data.push_back(
-            static_cast<std::byte>(Converter::parse_hex(hex.substr(start, digits_per_byte))));
+            static_cast<byte>(Converter::parse_hex(hex.substr(start, digits_per_byte))));
     }
 
     return data;
@@ -100,8 +111,8 @@ IDataSource::Data bytes(string_view hex) {
 Bundle::CasPaths paths_of(const vector<string_view>& parts) {
     Bundle::CasPaths paths;
 
-    std::transform(parts.begin(), parts.end(), std::back_inserter(paths),
-                   [](string_view part) { return id_of(part).to_string(); });
+    transform(parts.begin(), parts.end(), back_inserter(paths),
+              [](string_view part) { return id_of(part).to_string(); });
     return paths;
 }
 
@@ -132,7 +143,7 @@ Settings impatient() {
 }
 
 // What reader reads, size bytes at a time, until it ends.
-string text_of(FileReader& reader, std::size_t size = 4) {
+string text_of(FileReader& reader, size_t size = 4) {
     IDataSource::Data piece(size);
     string text;
 
@@ -156,12 +167,12 @@ Failure failure_of(FileReader& reader) {
     string text;
 
     try {
-        std::byte single{};
+        byte single{};
 
         while (reader.read_some(&single, 1)) {
             text.push_back(static_cast<char>(single));
         }
-    } catch (const std::runtime_error& error) {
+    } catch (const runtime_error& error) {
         return {error.what(), text};
     }
 
@@ -182,7 +193,7 @@ vector<string> posted(Channel& channel) {
 
 // A store of the test's own, and what wakes the readers waiting on it. What is
 // stored in it may be from any thread.
-class BundleFileReaderTest : public testing::Test {
+class BundleFileReaderTest : public Test {
 protected:
     void store(string_view part) const {
         m_store->put(id_of(part), Converter::bytes_of(part));
@@ -209,7 +220,7 @@ protected:
                                  const Settings& settings = impatient()) {
         try {
             const FileReader made(file, span, m_store, m_arrivals, settings);
-        } catch (const std::invalid_argument& error) {
+        } catch (const invalid_argument& error) {
             return error.what();
         }
 
@@ -230,7 +241,7 @@ protected:
     }
 
 private:
-    fixtures::ScratchDirectory m_directory;
+    ScratchDirectory m_directory;
     IDataSource::Ptr m_store = DataDir::create(m_directory.path());
     Arrivals m_arrivals;
 };
@@ -252,7 +263,7 @@ TEST_F(BundleFileReaderTest, ReadsTheWholeFile) {
 
 TEST_F(BundleFileReaderTest, ReadingNoBytesReadsNoPart) {
     auto reader = reader_of(file_of({first}));
-    std::byte unread{};
+    byte unread{};
 
     EXPECT_EQ(reader.read_some(&unread, 0), 0U);
 }
@@ -264,7 +275,7 @@ TEST_F(BundleFileReaderTest, EachSpanIsTheBytesItNames) {
 
     const auto file = file_of({first, second, third});
 
-    for (std::uint64_t start = 0; start <= whole.size(); ++start) {
+    for (uint64_t start = 0; start <= whole.size(); ++start) {
         for (auto stop = start; stop <= whole.size(); ++stop) {
             auto reader = reader_of(file, Span{start, stop});
 
@@ -363,7 +374,7 @@ TEST_F(BundleFileReaderTest, SettingsAndStoreAreChecked) {
     EXPECT_TRUE(refused(file, nullopt, no_wait));
     EXPECT_TRUE(refused(file, nullopt, no_retry));
     EXPECT_THROW(FileReader(file, nullopt, nullptr, arrivals(), impatient()),
-                 std::invalid_argument);
+                 invalid_argument);
 }
 
 TEST_F(BundleFileReaderTest, PartThatDoesNotMatchItsAddressIsNotRead) {
@@ -490,7 +501,7 @@ TEST_F(BundleFileReaderTest, PartIsReadAsItArrives) {
     store(first);
 
     auto reader = reader_of(file_of({first, second}), settings);
-    auto text = std::async(std::launch::async, [&reader] { return text_of(reader); });
+    auto text = async(launch::async, [&reader] { return text_of(reader); });
 
     // Received only once it is asked for, as from a peer.
     const auto asked = lacked.next<DataNotFound>(patience);
@@ -510,7 +521,7 @@ TEST_F(BundleFileReaderTest, PartStillLackedIsAskedForAgain) {
 
     auto reader = reader_of(file_of({first}), settings);
     const auto start = Clock::now();
-    auto text = std::async(std::launch::async, [&reader] { return text_of(reader); });
+    auto text = async(launch::async, [&reader] { return text_of(reader); });
     const auto asked = lacked.next<DataNotFound>(patience);
     const auto asked_again = lacked.next<DataNotFound>(patience);
 

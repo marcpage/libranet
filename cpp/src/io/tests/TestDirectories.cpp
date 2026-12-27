@@ -8,6 +8,7 @@
 #include "io/Directories.hpp"
 
 using io::Directories;
+using std::getenv;
 using std::nullopt;
 using std::optional;
 using std::string;
@@ -39,7 +40,7 @@ private:
 ScopedVariable::ScopedVariable(string name, const optional<string>& value)
     : m_name(std::move(name)) {
     // NOLINTNEXTLINE(concurrency-mt-unsafe)
-    if (const char* const previous = std::getenv(m_name.c_str()); nullptr != previous) {
+    if (const char* const previous = getenv(m_name.c_str()); nullptr != previous) {
         m_previous = previous;
     }
 

@@ -20,9 +20,24 @@
 #include "types/Converter.hpp"
 
 using crypto::ISignKey;
+using crypto::Pem;
 using identity::KnownKeys;
+using std::byte;
+using std::invalid_argument;
+using std::make_shared;
+using std::map;
+using std::nullopt;
+using std::optional;
+using std::size_t;
+using std::stoul;
+using std::string;
+using std::string_view;
+using std::uintmax_t;
+using std::vector;
+using storage::HashPrefix;
 using storage::IDataSource;
 using storage::Identifier;
+using storage::Zlib;
 using types::Converter;
 
 namespace {
@@ -60,11 +75,11 @@ public:
         return m_data.find(identifier.to_string()) != m_data.end();
     }
 
-    [[nodiscard]] std::optional<Data> get(const Identifier& identifier) const override {
+    [[nodiscard]] optional<Data> get(const Identifier& identifier) const override {
         const auto found = m_data.find(identifier.to_string());
 
         if (found == m_data.end()) {
-            return std::nullopt;
+            return nullopt;
         }
 
         return found->second;
@@ -78,35 +93,35 @@ public:
         return m_data.erase(identifier.to_string()) > 0;
     }
 
-    [[nodiscard]] std::uintmax_t size() const override {
+    [[nodiscard]] uintmax_t size() const override {
         return m_data.size();
     }
 
     [[nodiscard]] Identifiers starting_with(
-        [[maybe_unused]] const storage::HashPrefix& prefix) const override {
+        [[maybe_unused]] const HashPrefix& prefix) const override {
         return {};
     }
 
 private:
-    mutable std::map<std::string, Data> m_data;
+    mutable map<string, Data> m_data;
 };
 
 // The bytes hex names, two digits a byte.
-IDataSource::Data bytes_of_hex(std::string_view hex) {
+IDataSource::Data bytes_of_hex(string_view hex) {
     constexpr auto hex_base = 16;
     IDataSource::Data bytes;
 
-    for (std::size_t index = 0; index < hex.size(); index += 2) {
-        const auto digits = std::string(hex.substr(index, 2));
+    for (size_t index = 0; index < hex.size(); index += 2) {
+        const auto digits = string(hex.substr(index, 2));
 
-        bytes.push_back(static_cast<std::byte>(std::stoul(digits, nullptr, hex_base)));
+        bytes.push_back(static_cast<byte>(stoul(digits, nullptr, hex_base)));
     }
 
     return bytes;
 }
 
 // Stores text in store as content, under its identifier, which comes back.
-Identifier store_content(const IDataSource& store, std::string_view text) {
+Identifier store_content(const IDataSource& store, string_view text) {
     const auto content = Converter::bytes_of(text);
     const auto node_id = Identifier::of(content);
 
@@ -116,10 +131,10 @@ Identifier store_content(const IDataSource& store, std::string_view text) {
 
 // What KnownKeys::key() says is wrong with what the store holds for node_id;
 // empty if it reads a key.
-std::string refusal(KnownKeys& keys, const Identifier& node_id) {
+string refusal(KnownKeys& keys, const Identifier& node_id) {
     try {
         (void)keys.key(node_id);
-    } catch (const std::invalid_argument& error) {
+    } catch (const invalid_argument& error) {
         return error.what();
     }
 
@@ -127,8 +142,8 @@ std::string refusal(KnownKeys& keys, const Identifier& node_id) {
 }
 
 // Whether message names what it says, as part of it.
-bool says(const std::string& message, std::string_view part) {
-    return message.find(part) != std::string::npos;
+bool says(const string& message, string_view part) {
+    return message.find(part) != string::npos;
 }
 
 } // namespace
@@ -141,7 +156,7 @@ bool says(const std::string& message, std::string_view part) {
 // is read, and checks the signatures its private key made. Its id, the
 // SHA-256 of the PEM, is as `shasum -a 256` gives it.
 TEST(KnownKeysTest, KeyPublishedAsPythonDoesIsRead) {
-    const auto store = std::make_shared<MemorySource>();
+    const auto store = make_shared<MemorySource>();
     const auto node_id = store_content(*store, rfc_8032_public_pem);
     KnownKeys keys(store);
     const auto key = keys.key(node_id);
@@ -157,7 +172,7 @@ TEST(KnownKeysTest, KeyPublishedAsPythonDoesIsRead) {
 
 TEST(KnownKeysTest, KeyOfANewNodeChecksItsSignatures) {
     const auto signer = ISignKey::Ed25519();
-    const auto store = std::make_shared<MemorySource>();
+    const auto store = make_shared<MemorySource>();
     const auto node_id = store_content(*store, signer->public_pem());
     KnownKeys keys(store);
     const auto key = keys.key(node_id);
@@ -169,12 +184,12 @@ TEST(KnownKeysTest, KeyOfANewNodeChecksItsSignatures) {
 
 // A key may be held compressed, as any content may (HttpApi §8, §11.2).
 TEST(KnownKeysTest, CompressedKeyIsRead) {
-    const auto store = std::make_shared<MemorySource>();
+    const auto store = make_shared<MemorySource>();
     const auto content = Converter::bytes_of(rfc_8032_public_pem);
     const auto node_id = Identifier::of(content);
     KnownKeys keys(store);
 
-    store->put(node_id, storage::Zlib::compress(content, storage::Zlib::max_level));
+    store->put(node_id, Zlib::compress(content, Zlib::max_level));
 
     const auto key = keys.key(node_id);
 
@@ -183,7 +198,7 @@ TEST(KnownKeysTest, CompressedKeyIsRead) {
 }
 
 TEST(KnownKeysTest, KeyNotHeldIsNothing) {
-    const auto store = std::make_shared<MemorySource>();
+    const auto store = make_shared<MemorySource>();
     KnownKeys keys(store);
     const auto node_id = Identifier::of(Converter::bytes_of(rfc_8032_public_pem));
 
@@ -197,7 +212,7 @@ TEST(KnownKeysTest, KeyNotHeldIsNothing) {
 // A key once read is kept, and not read from the store again: every caller
 // has the same one, though the store no longer holds it.
 TEST(KnownKeysTest, KeyIsKeptOnceRead) {
-    const auto store = std::make_shared<MemorySource>();
+    const auto store = make_shared<MemorySource>();
     const auto node_id = store_content(*store, rfc_8032_public_pem);
     KnownKeys keys(store);
     const auto first = keys.key(node_id);
@@ -212,7 +227,7 @@ TEST(KnownKeysTest, KeyIsKeptOnceRead) {
 }
 
 TEST(KnownKeysTest, BodyThatDoesNotHashToTheIdIsRefused) {
-    const auto store = std::make_shared<MemorySource>();
+    const auto store = make_shared<MemorySource>();
     const auto node_id = Identifier::of(Converter::bytes_of(rfc_8032_public_pem));
     KnownKeys keys(store);
 
@@ -226,7 +241,7 @@ TEST(KnownKeysTest, BodyThatDoesNotHashToTheIdIsRefused) {
 
 // What is refused is not kept: once the store holds the key, it is read.
 TEST(KnownKeysTest, RefusalIsNotKept) {
-    const auto store = std::make_shared<MemorySource>();
+    const auto store = make_shared<MemorySource>();
     const auto content = Converter::bytes_of(rfc_8032_public_pem);
     const auto node_id = Identifier::of(content);
     KnownKeys keys(store);
@@ -239,7 +254,7 @@ TEST(KnownKeysTest, RefusalIsNotKept) {
 }
 
 TEST(KnownKeysTest, ContentThatIsNoKeyIsRefused) {
-    const auto store = std::make_shared<MemorySource>();
+    const auto store = make_shared<MemorySource>();
     KnownKeys keys(store);
 
     EXPECT_FALSE(refusal(keys, store_content(*store, "hello")).empty());
@@ -249,14 +264,14 @@ TEST(KnownKeysTest, ContentThatIsNoKeyIsRefused) {
 }
 
 TEST(KnownKeysTest, KeyOfAnotherAlgorithmIsRefused) {
-    const auto store = std::make_shared<MemorySource>();
+    const auto store = make_shared<MemorySource>();
     KnownKeys keys(store);
 
     EXPECT_FALSE(refusal(keys, store_content(*store, x25519_public_pem)).empty());
 }
 
 TEST(KnownKeysTest, PrivateKeyIsRefused) {
-    const auto store = std::make_shared<MemorySource>();
+    const auto store = make_shared<MemorySource>();
     KnownKeys keys(store);
     const auto node_id = store_content(*store, ISignKey::Ed25519()->private_pem());
 
@@ -265,30 +280,30 @@ TEST(KnownKeysTest, PrivateKeyIsRefused) {
 
 // Anyone can sign for a key of small order (HttpApi §11.2).
 TEST(KnownKeysTest, KeyOfSmallOrderIsRefused) {
-    const auto store = std::make_shared<MemorySource>();
+    const auto store = make_shared<MemorySource>();
     KnownKeys keys(store);
-    const auto pem = crypto::Pem::wrap("PUBLIC KEY", bytes_of_hex(small_order_der));
+    const auto pem = Pem::wrap("PUBLIC KEY", bytes_of_hex(small_order_der));
 
     EXPECT_TRUE(says(refusal(keys, store_content(*store, pem)), "small order"));
 }
 
 TEST(KnownKeysTest, NoStoreIsRefused) {
-    EXPECT_THROW((void)KnownKeys(nullptr), std::invalid_argument);
+    EXPECT_THROW((void)KnownKeys(nullptr), invalid_argument);
 }
 
 // Several threads asking for one key at once, which ThreadSanitizer checks,
 // all have the same one.
 TEST(KnownKeysTest, ThreadsAskingAtOnceShareOneKey) {
-    constexpr std::size_t thread_count = 8;
-    const auto store = std::make_shared<MemorySource>();
+    constexpr size_t thread_count = 8;
+    const auto store = make_shared<MemorySource>();
     const auto node_id = store_content(*store, rfc_8032_public_pem);
     KnownKeys keys(store);
-    std::vector<KnownKeys::Key> found(thread_count);
-    std::vector<std::thread> threads;
+    vector<KnownKeys::Key> found(thread_count);
+    vector<std::thread> threads;
 
     threads.reserve(thread_count);
 
-    for (std::size_t index = 0; index < thread_count; ++index) {
+    for (size_t index = 0; index < thread_count; ++index) {
         threads.emplace_back([&, index] { found.at(index) = keys.key(node_id).value_or(nullptr); });
     }
 

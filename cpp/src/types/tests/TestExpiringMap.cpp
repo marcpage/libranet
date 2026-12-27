@@ -5,12 +5,14 @@
 
 #include "types/ExpiringMap.hpp"
 
+using std::string;
+using std::vector;
 using namespace std::chrono_literals;
 
 namespace {
 
-using ExpiringMap = types::ExpiringMap<std::string>;
-using Keys = std::vector<std::string>;
+using ExpiringMap = types::ExpiringMap<string>;
+using Keys = vector<string>;
 
 // When each test starts.
 constexpr ExpiringMap::Clock::time_point start{1h};

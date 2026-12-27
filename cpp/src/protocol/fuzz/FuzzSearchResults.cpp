@@ -17,19 +17,30 @@
 #include "types/Constants.hpp"
 
 using protocol::SearchResults;
+using std::abort;
+using std::cerr;
+using std::copy_n;
+using std::equal;
+using std::invalid_argument;
+using std::nullopt;
+using std::optional;
+using std::size_t;
+using std::string;
+using std::uint8_t;
+using types::Megabyte;
 
 namespace {
 
 // Far more than what the fuzzer's inputs, of a few KiB, hold, but little
 // enough that a body that expands far does not take its memory.
-constexpr std::size_t decompressed_limit = 1 * types::Megabyte;
+constexpr size_t decompressed_limit = 1 * Megabyte;
 
 // The answer body is, or nothing when from_body() turns it down.
-std::optional<SearchResults> parsed(const std::string& body) {
+optional<SearchResults> parsed(const string& body) {
     try {
         return SearchResults::from_body(body, decompressed_limit);
-    } catch (const std::invalid_argument&) {
-        return std::nullopt;
+    } catch (const invalid_argument&) {
+        return nullopt;
     }
 }
 
@@ -44,14 +55,14 @@ bool names_results_of(const SearchResults& reread, const SearchResults& read,
         return false;
     }
 
-    return std::equal(named.begin(), named.end(), found.begin());
+    return equal(named.begin(), named.end(), found.begin());
 }
 
 } // namespace
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    std::string input(size, '\0');
-    std::copy_n(data, size, input.begin());
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    string input(size, '\0');
+    copy_n(data, size, input.begin());
     const auto read = parsed(input);
 
     if (!read) {
@@ -62,8 +73,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const auto reread = SearchResults::from_body(body.text, decompressed_limit);
 
     if (!names_results_of(reread, *read, body.compressed) || reread.body().text != body.text) {
-        std::cerr << "SearchResults did not read back what it wrote: " << body.text << '\n';
-        std::abort();
+        cerr << "SearchResults did not read back what it wrote: " << body.text << '\n';
+        abort();
     }
 
     return 0;

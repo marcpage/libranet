@@ -20,6 +20,7 @@ using std::cerr;
 using std::cout;
 using std::exception;
 using std::invalid_argument;
+using std::next;
 using std::nullopt;
 using std::optional;
 using std::size_t;
@@ -138,7 +139,7 @@ int run(const vector<string_view>& arguments) {
 // cppcheck-suppress constParameter
 int main(int argc, char* argv[]) {
     try {
-        return run(vector<string_view>(std::next(argv), std::next(argv, argc)));
+        return run(vector<string_view>(next(argv), next(argv, argc)));
     } catch (const exception& error) {
         cerr << "libranet: " << error.what() << '\n';
         return failed;

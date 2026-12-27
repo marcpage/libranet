@@ -17,6 +17,16 @@
 #include "storage/SearchAnswers.hpp"
 
 using namespace std::chrono_literals;
+using std::back_inserter;
+using std::copy_if;
+using std::invalid_argument;
+using std::ostringstream;
+using std::setfill;
+using std::setw;
+using std::size_t;
+using std::string;
+using std::transform;
+using std::vector;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::SearchAnswers;
@@ -25,34 +35,34 @@ namespace {
 
 // storage.search_min_bits and storage.search_cache_ttl_seconds, as the
 // Python node has them by default.
-constexpr std::size_t min_bits = 24;
+constexpr size_t min_bits = 24;
 constexpr auto ttl = 5min;
 
 // The SHA-256 hash that starts with digits, and is zeros after them.
-std::string hash_of(const std::string& digits) {
-    return digits + std::string(Identifier::longest_hash_digits() - digits.size(), '0');
+string hash_of(const string& digits) {
+    return digits + string(Identifier::longest_hash_digits() - digits.size(), '0');
 }
 
 // The identifier of the SHA-256 hash that starts with digits, and is zeros
 // after them.
-Identifier identifier_of(const std::string& digits) {
+Identifier identifier_of(const string& digits) {
     return {"sha256", hash_of(digits)};
 }
 
 // value in hex, as many digits as width, with zeros before it.
-std::string hex(std::size_t value, int width) {
-    std::ostringstream text;
+string hex(size_t value, int width) {
+    ostringstream text;
 
-    text << std::hex << std::setw(width) << std::setfill('0') << value;
+    text << std::hex << setw(width) << setfill('0') << value;
     return text.str();
 }
 
 // The hash of each of identifiers, in order.
-std::vector<std::string> hashes(const std::vector<Identifier>& identifiers) {
-    std::vector<std::string> found(identifiers.size());
+vector<string> hashes(const vector<Identifier>& identifiers) {
+    vector<string> found(identifiers.size());
 
-    std::transform(identifiers.begin(), identifiers.end(), found.begin(),
-                   [](const Identifier& identifier) { return identifier.hash(); });
+    transform(identifiers.begin(), identifiers.end(), found.begin(),
+              [](const Identifier& identifier) { return identifier.hash(); });
     return found;
 }
 
@@ -60,20 +70,20 @@ std::vector<std::string> hashes(const std::vector<Identifier>& identifiers) {
 // it. It remembers which prefixes it was asked for.
 class Store {
 public:
-    explicit Store(std::vector<Identifier> held = {});
+    explicit Store(vector<Identifier> held = {});
 
     void put(Identifier identifier);
     [[nodiscard]] SearchAnswers::Held lister();
-    [[nodiscard]] const std::vector<std::string>& asked() const noexcept;
+    [[nodiscard]] const vector<string>& asked() const noexcept;
 
 private:
-    std::vector<Identifier> m_held;
-    std::vector<std::string> m_asked;
+    vector<Identifier> m_held;
+    vector<string> m_asked;
 
-    [[nodiscard]] std::vector<Identifier> _begins_with(const HashPrefix& prefix);
+    [[nodiscard]] vector<Identifier> _begins_with(const HashPrefix& prefix);
 };
 
-Store::Store(std::vector<Identifier> held)
+Store::Store(vector<Identifier> held)
     : m_held(std::move(held)) {}
 
 void Store::put(Identifier identifier) {
@@ -84,16 +94,16 @@ SearchAnswers::Held Store::lister() {
     return [this](const HashPrefix& prefix) { return _begins_with(prefix); };
 }
 
-const std::vector<std::string>& Store::asked() const noexcept {
+const vector<string>& Store::asked() const noexcept {
     return m_asked;
 }
 
-std::vector<Identifier> Store::_begins_with(const HashPrefix& prefix) {
-    std::vector<Identifier> found;
+vector<Identifier> Store::_begins_with(const HashPrefix& prefix) {
+    vector<Identifier> found;
 
     m_asked.push_back(prefix.to_string());
-    std::copy_if(m_held.begin(), m_held.end(), std::back_inserter(found),
-                 [&prefix](const Identifier& identifier) {
+    copy_if(m_held.begin(), m_held.end(), back_inserter(found),
+            [&prefix](const Identifier& identifier) {
         return 0 == identifier.hash().rfind(prefix.to_string(), 0);
     });
     return found;
@@ -118,7 +128,7 @@ void StoppedClock::advance(SearchAnswers::Clock::duration duration) {
 }
 
 // The answers to searches of store, at the time clock says.
-SearchAnswers answers_of(Store& store, const StoppedClock& clock, std::size_t bits = min_bits) {
+SearchAnswers answers_of(Store& store, const StoppedClock& clock, size_t bits = min_bits) {
     return {store.lister(), bits, ttl, clock.function()};
 }
 
@@ -127,7 +137,7 @@ bool refused(const SearchAnswers::Held& held, SearchAnswers::Milliseconds keep_f
              const SearchAnswers::ClockFunction& clock) {
     try {
         (void)SearchAnswers(held, min_bits, keep_for, clock);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -139,7 +149,7 @@ bool refused(const SearchAnswers::Held& held, SearchAnswers::Milliseconds keep_f
 // What shares the fewest bits that match comes last, and what shares fewer
 // is left out (HttpApi §6).
 TEST(SearchAnswersTest, HeldMatchesBestFirst) {
-    constexpr std::size_t twelve_bits = 12;
+    constexpr size_t twelve_bits = 12;
     Store store({
         identifier_of("abc1ff"),
         identifier_of("abd"),
@@ -153,21 +163,21 @@ TEST(SearchAnswersTest, HeldMatchesBestFirst) {
     const auto found = answers.answer(HashPrefix::parse("abc123"));
 
     EXPECT_EQ(hashes(found),
-              (std::vector<std::string>{hash_of("abc123"), hash_of("abc124"), hash_of("abc1ff")}));
+              (vector<string>{hash_of("abc123"), hash_of("abc124"), hash_of("abc1ff")}));
 }
 
 // A match need not share a whole digit more: abc3 shares 14 bits with
 // abc1, abc4 only 13.
 TEST(SearchAnswersTest, MinBitsNeedNotFillADigit) {
-    constexpr std::size_t fourteen_bits = 14;
+    constexpr size_t fourteen_bits = 14;
     Store store({identifier_of("abc4"), identifier_of("abc3"), identifier_of("abc123")});
     const StoppedClock clock;
     auto answers = answers_of(store, clock, fourteen_bits);
 
     const auto found = answers.answer(HashPrefix::parse("abc123"));
 
-    EXPECT_EQ(hashes(found), (std::vector<std::string>{hash_of("abc123"), hash_of("abc3")}));
-    EXPECT_EQ(store.asked(), (std::vector<std::string>{"abc"}));
+    EXPECT_EQ(hashes(found), (vector<string>{hash_of("abc123"), hash_of("abc3")}));
+    EXPECT_EQ(store.asked(), (vector<string>{"abc"}));
 }
 
 // A prefix of fewer bits than a match must share is matched by all of it,
@@ -184,8 +194,8 @@ TEST(SearchAnswersTest, ShorterPrefixMatchesAllOfIt) {
 
     const auto found = answers.answer(HashPrefix::parse("ab"));
 
-    EXPECT_EQ(hashes(found), (std::vector<std::string>{hash_of("ab"), hash_of("ab12")}));
-    EXPECT_EQ(store.asked(), (std::vector<std::string>{"ab"}));
+    EXPECT_EQ(hashes(found), (vector<string>{hash_of("ab"), hash_of("ab12")}));
+    EXPECT_EQ(store.asked(), (vector<string>{"ab"}));
 }
 
 // abcdee shares 23 bits with abcdef, one too few.
@@ -197,14 +207,14 @@ TEST(SearchAnswersTest, NothingNearEnoughIsAnEmptyAnswer) {
     const auto found = answers.answer(HashPrefix::parse(hash_of("abcdef")));
 
     EXPECT_TRUE(found.empty());
-    EXPECT_EQ(store.asked(), (std::vector<std::string>{"abcdef"}));
+    EXPECT_EQ(store.asked(), (vector<string>{"abcdef"}));
 }
 
 // When a match must share less than a digit, the store is asked for each
 // first digit that shares it: those of 8, 1000, that share two bits are
 // 10xx.
 TEST(SearchAnswersTest, LessThanADigitScansEachDigitThatMatches) {
-    constexpr std::size_t two_bits = 2;
+    constexpr size_t two_bits = 2;
     Store none_store;
     Store two_store;
     const StoppedClock clock;
@@ -214,10 +224,10 @@ TEST(SearchAnswersTest, LessThanADigitScansEachDigitThatMatches) {
     (void)none.answer(HashPrefix::parse("8"));
     (void)two.answer(HashPrefix::parse("8"));
 
-    EXPECT_EQ(none_store.asked(), (std::vector<std::string>{"0", "1", "2", "3", "4", "5", "6", "7",
-                                                            "8", "9", "a", "b", "c", "d", "e",
-                                                            "f"}));
-    EXPECT_EQ(two_store.asked(), (std::vector<std::string>{"8", "9", "a", "b"}));
+    EXPECT_EQ(none_store.asked(), (vector<string>{"0", "1", "2", "3", "4", "5", "6", "7",
+                                                  "8", "9", "a", "b", "c", "d", "e",
+                                                  "f"}));
+    EXPECT_EQ(two_store.asked(), (vector<string>{"8", "9", "a", "b"}));
 }
 
 // Content stored after an answer was made is not listed until the answer
@@ -235,9 +245,9 @@ TEST(SearchAnswersTest, KeptUntilUnchangedForTtl) {
     clock.advance(1ms);
     const auto made_again = answers.answer(prefix);
 
-    EXPECT_EQ(hashes(kept), (std::vector<std::string>{hash_of("abcdef")}));
+    EXPECT_EQ(hashes(kept), (vector<string>{hash_of("abcdef")}));
     EXPECT_EQ(hashes(made_again),
-              (std::vector<std::string>{hash_of("abcdef"), hash_of("abcdef1")}));
+              (vector<string>{hash_of("abcdef"), hash_of("abcdef1")}));
     EXPECT_EQ(store.asked().size(), 2U);
 }
 
@@ -255,8 +265,8 @@ TEST(SearchAnswersTest, EachPrefixIsKeptForItsOwnTtl) {
     (void)answers.answer(first);
     const auto kept = answers.answer(second);
 
-    EXPECT_EQ(hashes(kept), (std::vector<std::string>{hash_of("123456")}));
-    EXPECT_EQ(store.asked(), (std::vector<std::string>{"abcdef", "123456", "abcdef"}));
+    EXPECT_EQ(hashes(kept), (vector<string>{hash_of("123456")}));
+    EXPECT_EQ(store.asked(), (vector<string>{"abcdef", "123456", "abcdef"}));
 }
 
 // What a peer names is ranked with what is held, and what does not match,
@@ -272,7 +282,7 @@ TEST(SearchAnswersTest, WhatPeersNameIsAdded) {
                 {identifier_of("abcde0"), identifier_of("abcdef8"), identifier_of("abcdef")});
     const auto found = answers.answer(prefix);
 
-    EXPECT_EQ(hashes(found), (std::vector<std::string>{hash_of("abcdef8"), hash_of("abcdef")}));
+    EXPECT_EQ(hashes(found), (vector<string>{hash_of("abcdef8"), hash_of("abcdef")}));
     EXPECT_EQ(store.asked().size(), 1U);
 }
 
@@ -285,7 +295,7 @@ TEST(SearchAnswersTest, AddingToNoAnswerMakesOne) {
     answers.add(prefix, {identifier_of("abcdef8")});
     const auto found = answers.answer(prefix);
 
-    EXPECT_EQ(hashes(found), (std::vector<std::string>{hash_of("abcdef"), hash_of("abcdef8")}));
+    EXPECT_EQ(hashes(found), (vector<string>{hash_of("abcdef"), hash_of("abcdef8")}));
     EXPECT_EQ(store.asked().size(), 1U);
 }
 
@@ -304,8 +314,8 @@ TEST(SearchAnswersTest, AddingMoreKeepsItLonger) {
     clock.advance(1ms);
     const auto made_again = answers.answer(prefix);
 
-    EXPECT_EQ(hashes(kept), (std::vector<std::string>{hash_of("abcdef"), hash_of("abcdef8")}));
-    EXPECT_EQ(hashes(made_again), (std::vector<std::string>{hash_of("abcdef")}));
+    EXPECT_EQ(hashes(kept), (vector<string>{hash_of("abcdef"), hash_of("abcdef8")}));
+    EXPECT_EQ(hashes(made_again), (vector<string>{hash_of("abcdef")}));
     EXPECT_EQ(store.asked().size(), 2U);
 }
 
@@ -332,9 +342,9 @@ TEST(SearchAnswersTest, KeepsNoMoreThanItsMost) {
     const StoppedClock clock;
     auto answers = answers_of(store, clock);
     const auto prefix = HashPrefix::parse("0");
-    std::vector<Identifier> named;
+    vector<Identifier> named;
 
-    for (std::size_t index = 0; index <= SearchAnswers::max_identifiers; ++index) {
+    for (size_t index = 0; index <= SearchAnswers::max_identifiers; ++index) {
         named.push_back(identifier_of("0" + hex(index, digits)));
     }
 
@@ -349,19 +359,19 @@ TEST(SearchAnswersTest, KeepsNoMoreThanItsMost) {
 // Several threads searching and adding at once, which ThreadSanitizer
 // checks, lose nothing any of them added.
 TEST(SearchAnswersTest, SearchesFromManyThreads) {
-    constexpr std::size_t thread_count = 4;
-    constexpr std::size_t adds_per_thread = 50;
+    constexpr size_t thread_count = 4;
+    constexpr size_t adds_per_thread = 50;
     constexpr int digits = 4;
-    SearchAnswers answers([](const HashPrefix&) { return std::vector<Identifier>(); }, min_bits,
+    SearchAnswers answers([](const HashPrefix&) { return vector<Identifier>(); }, min_bits,
                           ttl);
     const auto prefix = HashPrefix::parse("abcdef");
-    std::vector<std::thread> threads;
+    vector<std::thread> threads;
 
     threads.reserve(thread_count);
 
-    for (std::size_t thread_index = 0; thread_index < thread_count; ++thread_index) {
+    for (size_t thread_index = 0; thread_index < thread_count; ++thread_index) {
         threads.emplace_back([&, thread_index] {
-            for (std::size_t index = 0; index < adds_per_thread; ++index) {
+            for (size_t index = 0; index < adds_per_thread; ++index) {
                 const auto added = (thread_index * adds_per_thread) + index;
 
                 answers.add(prefix, {identifier_of("abcdef" + hex(added, digits))});
@@ -378,7 +388,7 @@ TEST(SearchAnswersTest, SearchesFromManyThreads) {
 }
 
 TEST(SearchAnswersTest, MissingFunctionsOrNoTtlAreRefused) {
-    const SearchAnswers::Held held = [](const HashPrefix&) { return std::vector<Identifier>(); };
+    const SearchAnswers::Held held = [](const HashPrefix&) { return vector<Identifier>(); };
     const SearchAnswers::ClockFunction clock = SearchAnswers::Clock::now;
 
     EXPECT_TRUE(refused(SearchAnswers::Held(), ttl, clock));

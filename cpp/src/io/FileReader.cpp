@@ -23,6 +23,7 @@ using std::runtime_error;
 using std::size_t;
 using std::streamsize;
 using std::string;
+using std::filesystem::is_directory;
 using std::filesystem::path;
 using types::piece_size;
 
@@ -50,7 +51,7 @@ FileReader::FileReader(path file)
 
     // One that cannot be looked at cannot be opened either, which is found
     // below.
-    if (std::filesystem::is_directory(m_file, error)) {
+    if (is_directory(m_file, error)) {
         throw runtime_error("Cannot read a directory as a file: " + m_file.string());
     }
 

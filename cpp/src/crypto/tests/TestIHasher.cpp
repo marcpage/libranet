@@ -6,6 +6,9 @@
 #include "crypto/IHasher.hpp"
 
 using crypto::IHasher;
+using std::byte;
+using testing::TestWithParam;
+using testing::Values;
 
 namespace {
 
@@ -29,7 +32,7 @@ IHasher::Ptr make_open_ssl() {
 
 // Each test runs on what IHasher::Sha256() makes: Apple's on macOS, and
 // OpenSSL's elsewhere. On macOS, each runs on OpenSSL's as well.
-class IHasherTest : public testing::TestWithParam<MakeHasher> {};
+class IHasherTest : public TestWithParam<MakeHasher> {};
 
 } // namespace
 
@@ -43,7 +46,7 @@ TEST_P(IHasherTest, Metadata) {
 TEST_P(IHasherTest, OneShotAndHexDigest) {
     const auto hasher = GetParam()();
 
-    EXPECT_EQ(hasher->hex_digest(IHasher::Data{std::byte{'a'}, std::byte{'b'}, std::byte{'c'}}),
+    EXPECT_EQ(hasher->hex_digest(IHasher::Data{byte{'a'}, byte{'b'}, byte{'c'}}),
               abc_digest);
 }
 
@@ -58,7 +61,7 @@ TEST_P(IHasherTest, StreamingUpdates) {
     const auto hasher = GetParam()();
 
     hasher->update("abcd");
-    hasher->update(IHasher::Data{std::byte{'e'}, std::byte{'f'}});
+    hasher->update(IHasher::Data{byte{'e'}, byte{'f'}});
 
     // Hash of "abcdef" (hex_digest finalizes and resets)
     EXPECT_EQ(hasher->hex_digest(),
@@ -106,7 +109,7 @@ TEST_P(IHasherTest, Clone) {
               "12998c017066eb0d2a70b94e6ed3192985855ce390f321bbdb832022888bd251");
 }
 
-INSTANTIATE_TEST_SUITE_P(Factory, IHasherTest, testing::Values(&IHasher::Sha256));
+INSTANTIATE_TEST_SUITE_P(Factory, IHasherTest, Values(&IHasher::Sha256));
 #if __APPLE__
-INSTANTIATE_TEST_SUITE_P(OpenSsl, IHasherTest, testing::Values(&make_open_ssl));
+INSTANTIATE_TEST_SUITE_P(OpenSsl, IHasherTest, Values(&make_open_ssl));
 #endif

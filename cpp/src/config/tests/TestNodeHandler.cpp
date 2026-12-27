@@ -18,6 +18,7 @@ using fixtures::request_of;
 using http::Request;
 using http::Response;
 using net::Address;
+using std::invalid_argument;
 using std::string;
 using std::string_view;
 using std::vector;
@@ -142,5 +143,5 @@ TEST(ConfigNodeHandlerTest, ServesNothingBeneathIt) {
 
 TEST(ConfigNodeHandlerTest, RefusesANodeNamedAtNoEndpoint) {
     EXPECT_THROW(const NodeHandler refused(own_id(), main_address(), vector<string>{}),
-                 std::invalid_argument);
+                 invalid_argument);
 }

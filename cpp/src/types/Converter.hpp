@@ -121,6 +121,8 @@ inline Converter::Bytes Converter::bytes_of(std::string_view text) {
     return bytes;
 }
 
+// Mistaken: cppcheck loses a name that a file is also `using`.
+// cppcheck-suppress funcArgNamesDifferentUnnamed
 inline std::string Converter::text_of(const Converter::Bytes& bytes) {
     std::string text(bytes.size(), '\0');
 
@@ -129,6 +131,8 @@ inline std::string Converter::text_of(const Converter::Bytes& bytes) {
     return text;
 }
 
+// Mistaken: cppcheck loses a name that a file is also `using`.
+// cppcheck-suppress funcArgNamesDifferentUnnamed
 inline std::string Converter::hex_of(const Converter::Bytes& bytes) {
     std::string hex;
 

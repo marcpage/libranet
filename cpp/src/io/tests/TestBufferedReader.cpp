@@ -15,6 +15,16 @@
 
 using io::BufferedReader;
 using io::IReader;
+using std::array;
+using std::byte;
+using std::invalid_argument;
+using std::make_unique;
+using std::min;
+using std::nullopt;
+using std::optional;
+using std::size_t;
+using std::string;
+using std::transform;
 using types::Converter;
 
 namespace {
@@ -25,38 +35,38 @@ class StringReader final : public IReader {
 public:
     static constexpr auto chunk_size = 64;
 
-    explicit StringReader(std::string data, std::size_t max_chunk = chunk_size)
+    explicit StringReader(string data, size_t max_chunk = chunk_size)
         : m_data(std::move(data))
         , m_max_chunk(max_chunk) {}
 
-    [[nodiscard]] std::size_t reads() const noexcept {
+    [[nodiscard]] size_t reads() const noexcept {
         return m_reads;
     }
 
-    [[nodiscard]] std::optional<std::size_t> read_some(std::byte* data,
-                                                       std::size_t size) override {
+    [[nodiscard]] optional<size_t> read_some(byte* data,
+                                             size_t size) override {
         ++m_reads;
 
         if (m_position >= m_data.size()) {
-            return std::nullopt;
+            return nullopt;
         }
 
-        const auto count = std::min({size, m_max_chunk, m_data.size() - m_position});
-        const auto first = m_data.begin() + static_cast<std::string::difference_type>(m_position);
+        const auto count = min({size, m_max_chunk, m_data.size() - m_position});
+        const auto first = m_data.begin() + static_cast<string::difference_type>(m_position);
 
-        std::transform(first, first + static_cast<std::string::difference_type>(count), data,
-                       [](char single_byte) {
-            return static_cast<std::byte>(single_byte);
+        transform(first, first + static_cast<string::difference_type>(count), data,
+                  [](char single_byte) {
+            return static_cast<byte>(single_byte);
         });
         m_position += count;
         return count;
     }
 
 private:
-    std::string m_data;
-    std::size_t m_max_chunk;
-    std::size_t m_position{0};
-    std::size_t m_reads{0};
+    string m_data;
+    size_t m_max_chunk;
+    size_t m_position{0};
+    size_t m_reads{0};
 };
 
 } // namespace
@@ -64,8 +74,8 @@ private:
 TEST(BufferedReaderTest, RejectsNullUpstreamOrZeroBufferSize) {
     constexpr auto buffer_size = 16;
 
-    EXPECT_THROW(BufferedReader(nullptr, buffer_size), std::invalid_argument);
-    EXPECT_THROW(BufferedReader(std::make_unique<StringReader>("abc"), 0), std::invalid_argument);
+    EXPECT_THROW(BufferedReader(nullptr, buffer_size), invalid_argument);
+    EXPECT_THROW(BufferedReader(make_unique<StringReader>("abc"), 0), invalid_argument);
 }
 
 TEST(BufferedReaderTest, BuffersUpstreamReadsAndTracksBufferedBytes) {
@@ -73,7 +83,7 @@ TEST(BufferedReaderTest, BuffersUpstreamReadsAndTracksBufferedBytes) {
     constexpr auto buffer_size = 16;
     constexpr auto first_size = 5;
     constexpr auto second_size = 6;
-    auto upstream = std::make_unique<StringReader>("hello world", chunk_size);
+    auto upstream = make_unique<StringReader>("hello world", chunk_size);
     const auto* raw_upstream = upstream.get();
     BufferedReader reader(std::move(upstream), buffer_size);
 
@@ -85,7 +95,7 @@ TEST(BufferedReaderTest, BuffersUpstreamReadsAndTracksBufferedBytes) {
 }
 
 TEST(BufferedReaderTest, ReadUntilAcrossBufferRefills) {
-    BufferedReader reader(std::make_unique<StringReader>("one|two|three", 4), 4);
+    BufferedReader reader(make_unique<StringReader>("one|two|three", 4), 4);
 
     EXPECT_EQ(reader.read_until('|'), "one|");
     EXPECT_EQ(reader.read_until('|'), "two|");
@@ -94,7 +104,7 @@ TEST(BufferedReaderTest, ReadUntilAcrossBufferRefills) {
 
 TEST(BufferedReaderTest, ReadLineHandlesCrLfAndEof) {
     constexpr auto chunk_size = 8;
-    BufferedReader reader(std::make_unique<StringReader>("line1\r\nline2\nfinal", chunk_size),
+    BufferedReader reader(make_unique<StringReader>("line1\r\nline2\nfinal", chunk_size),
                           chunk_size);
 
     EXPECT_EQ(reader.read_line(IReader::EolAction::MayHaveEol), "line1");
@@ -106,7 +116,7 @@ TEST(BufferedReaderTest, ReadLineHandlesCrLfAndEof) {
 // A line the input ends in, before its \n, is not a line when one must end.
 TEST(BufferedReaderTest, ReadLineThatMustEndRefusesTheLastUnended) {
     constexpr auto chunk_size = 8;
-    BufferedReader reader(std::make_unique<StringReader>("line1\r\nfinal", chunk_size),
+    BufferedReader reader(make_unique<StringReader>("line1\r\nfinal", chunk_size),
                           chunk_size);
 
     EXPECT_EQ(reader.read_line(IReader::EolAction::MustHaveEol), "line1");
@@ -119,7 +129,7 @@ TEST(BufferedReaderTest, ReadLineThatMustEndRefusesTheLastUnended) {
 TEST(BufferedReaderTest, ReadAsLargeAsTheBufferIsNotBuffered) {
     constexpr auto buffer_size = 4;
     constexpr auto size = 6;
-    auto upstream = std::make_unique<StringReader>("abcdefgh");
+    auto upstream = make_unique<StringReader>("abcdefgh");
     const auto* raw_upstream = upstream.get();
     BufferedReader reader(std::move(upstream), buffer_size);
 
@@ -130,8 +140,8 @@ TEST(BufferedReaderTest, ReadAsLargeAsTheBufferIsNotBuffered) {
 
 TEST(BufferedReaderTest, ReadAtTheEndGivesNothing) {
     constexpr auto buffer_size = 8;
-    BufferedReader reader(std::make_unique<StringReader>("ab"), buffer_size);
-    std::array<std::byte, 4> data{};
+    BufferedReader reader(make_unique<StringReader>("ab"), buffer_size);
+    array<byte, 4> data{};
 
     EXPECT_EQ(reader.read_some(data.data(), 0), 0U);
     EXPECT_EQ(reader.read_some(data.data(), data.size()), 2U);

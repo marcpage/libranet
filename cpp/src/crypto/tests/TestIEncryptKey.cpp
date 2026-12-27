@@ -9,9 +9,16 @@
 #include "types/Converter.hpp"
 
 using crypto::IEncryptKey;
+using std::byte;
+using std::fill;
+using std::invalid_argument;
+using std::runtime_error;
+using std::string;
+using testing::TestWithParam;
+using testing::Values;
 using types::Converter;
-using AesMode = crypto::IEncryptKey::AesMode;
-using AesPadding = crypto::IEncryptKey::AesPadding;
+using AesMode = IEncryptKey::AesMode;
+using AesPadding = IEncryptKey::AesPadding;
 
 namespace {
 
@@ -58,27 +65,27 @@ IEncryptKey::Ptr make_open_ssl(const IEncryptKey::Data& key, AesMode mode, AesPa
 
 // Each test runs on what IEncryptKey::Aes() makes: Apple's on macOS, and
 // OpenSSL's elsewhere. On macOS, each runs on OpenSSL's as well.
-class IEncryptKeyTest : public testing::TestWithParam<MakeAes> {};
+class IEncryptKeyTest : public TestWithParam<MakeAes> {};
 
 } // namespace
 
 TEST_P(IEncryptKeyTest, AesKeyValidation) {
-    const IEncryptKey::Data valid_key_128(aes_128_key_size, std::byte{0x01});
-    const IEncryptKey::Data valid_key_192(aes_192_key_size, std::byte{0x02});
-    const IEncryptKey::Data valid_key_256(aes_256_key_size, std::byte{0x03});
-    const IEncryptKey::Data invalid_key(invalid_key_size, std::byte{0x00});
+    const IEncryptKey::Data valid_key_128(aes_128_key_size, byte{0x01});
+    const IEncryptKey::Data valid_key_192(aes_192_key_size, byte{0x02});
+    const IEncryptKey::Data valid_key_256(aes_256_key_size, byte{0x03});
+    const IEncryptKey::Data invalid_key(invalid_key_size, byte{0x00});
     const auto make = GetParam();
 
     EXPECT_NO_THROW((void)make(valid_key_128, AesMode::Cbc, AesPadding::Pkcs7));
     EXPECT_NO_THROW((void)make(valid_key_192, AesMode::Ctr, AesPadding::None));
     EXPECT_NO_THROW((void)make(valid_key_256, AesMode::Cbc, AesPadding::Pkcs7));
     EXPECT_THROW((void)make(invalid_key, AesMode::Cbc, AesPadding::Pkcs7),
-                 std::invalid_argument);
+                 invalid_argument);
 }
 
 TEST_P(IEncryptKeyTest, AesCbcPkcs7Roundtrip) {
-    const IEncryptKey::Data key(aes_256_key_size, std::byte{0x42});
-    const IEncryptKey::InitializationVector initialization_vector(aes_block_size, std::byte{0x13});
+    const IEncryptKey::Data key(aes_256_key_size, byte{0x42});
+    const IEncryptKey::InitializationVector initialization_vector(aes_block_size, byte{0x13});
     const auto aes = GetParam()(key, AesMode::Cbc, AesPadding::Pkcs7);
     const auto ciphertext = aes->encrypt(cbc_plaintext, initialization_vector);
 
@@ -87,7 +94,7 @@ TEST_P(IEncryptKeyTest, AesCbcPkcs7Roundtrip) {
 }
 
 TEST_P(IEncryptKeyTest, AesCbcEmptyIvIsZeros) {
-    const IEncryptKey::Data key(aes_256_key_size, std::byte{0x42});
+    const IEncryptKey::Data key(aes_256_key_size, byte{0x42});
     const auto aes = GetParam()(key, AesMode::Cbc, AesPadding::Pkcs7);
     const auto ciphertext = aes->encrypt(cbc_plaintext, {});
 
@@ -96,8 +103,8 @@ TEST_P(IEncryptKeyTest, AesCbcEmptyIvIsZeros) {
 }
 
 TEST_P(IEncryptKeyTest, AesCbcWithoutPadding) {
-    const IEncryptKey::Data key(aes_128_key_size, std::byte{0x01});
-    const IEncryptKey::InitializationVector initialization_vector(aes_block_size, std::byte{0x02});
+    const IEncryptKey::Data key(aes_128_key_size, byte{0x01});
+    const IEncryptKey::InitializationVector initialization_vector(aes_block_size, byte{0x02});
     const auto aes = GetParam()(key, AesMode::Cbc, AesPadding::None);
     const auto ciphertext = aes->encrypt(cbc_unpadded_plaintext, initialization_vector);
 
@@ -105,16 +112,16 @@ TEST_P(IEncryptKeyTest, AesCbcWithoutPadding) {
     EXPECT_EQ(aes->decrypt(ciphertext, initialization_vector), cbc_unpadded_plaintext);
     // Without padding, CBC takes only whole blocks.
     EXPECT_THROW((void)aes->encrypt("Not a whole block", initialization_vector),
-                 std::runtime_error);
+                 runtime_error);
 }
 
 TEST_P(IEncryptKeyTest, AesCbcBadPadding) {
     // These 16 bytes decrypt to a block whose last byte, 0x42, is no padding.
-    const IEncryptKey::Data key(aes_256_key_size, std::byte{0x42});
-    const IEncryptKey::Data ciphertext(aes_block_size, std::byte{0x00});
+    const IEncryptKey::Data key(aes_256_key_size, byte{0x42});
+    const IEncryptKey::Data ciphertext(aes_block_size, byte{0x00});
     const auto aes = GetParam()(key, AesMode::Cbc, AesPadding::Pkcs7);
 
-    EXPECT_THROW((void)aes->decrypt(ciphertext, {}), std::runtime_error);
+    EXPECT_THROW((void)aes->decrypt(ciphertext, {}), runtime_error);
 }
 
 // Each EXPECT_THROW counts toward the complexity, as branches would.
@@ -122,27 +129,27 @@ TEST_P(IEncryptKeyTest, AesCbcBadPadding) {
 TEST_P(IEncryptKeyTest, AesCbcPaddingChecked) {
     // Blocks encrypted without padding, then decrypted with it: only those
     // that end in n bytes of n, for n from 1 to 16, are padded plaintext.
-    const IEncryptKey::Data key(aes_256_key_size, std::byte{0x42});
+    const IEncryptKey::Data key(aes_256_key_size, byte{0x42});
     const auto unpadded = GetParam()(key, AesMode::Cbc, AesPadding::None);
     const auto padded = GetParam()(key, AesMode::Cbc, AesPadding::Pkcs7);
-    const auto decrypt = [&](const std::string& block) {
+    const auto decrypt = [&](const string& block) {
         return padded->decrypt(unpadded->encrypt(block, {}), {});
     };
 
-    EXPECT_EQ(decrypt(std::string("fourteen bytes") + "\x02\x02"), "fourteen bytes");
-    EXPECT_EQ(decrypt(std::string(aes_block_size, '\x10')), "");
-    EXPECT_THROW((void)decrypt(std::string("fourteen bytes") + "\x01\x02"),
-                 std::runtime_error);
-    EXPECT_THROW((void)decrypt(std::string("fifteen bytes..") + '\0'),
-                 std::runtime_error);
-    EXPECT_THROW((void)decrypt(std::string("fifteen bytes..") + "\x11"),
-                 std::runtime_error);
+    EXPECT_EQ(decrypt(string("fourteen bytes") + "\x02\x02"), "fourteen bytes");
+    EXPECT_EQ(decrypt(string(aes_block_size, '\x10')), "");
+    EXPECT_THROW((void)decrypt(string("fourteen bytes") + "\x01\x02"),
+                 runtime_error);
+    EXPECT_THROW((void)decrypt(string("fifteen bytes..") + '\0'),
+                 runtime_error);
+    EXPECT_THROW((void)decrypt(string("fifteen bytes..") + "\x11"),
+                 runtime_error);
 }
 // NOLINTEND(readability-function-cognitive-complexity)
 
 TEST_P(IEncryptKeyTest, AesCtrNoPaddingRoundtrip) {
-    const IEncryptKey::Data key(aes_128_key_size, std::byte{0x77});
-    const IEncryptKey::InitializationVector initialization_vector(aes_block_size, std::byte{0x55});
+    const IEncryptKey::Data key(aes_128_key_size, byte{0x77});
+    const IEncryptKey::InitializationVector initialization_vector(aes_block_size, byte{0x55});
     const auto aes = GetParam()(key, AesMode::Ctr, AesPadding::None);
     const auto ciphertext = aes->encrypt(ctr_plaintext, initialization_vector);
 
@@ -153,8 +160,8 @@ TEST_P(IEncryptKeyTest, AesCtrNoPaddingRoundtrip) {
 TEST_P(IEncryptKeyTest, AesCtrCounterWraps) {
     // The counter starts at its highest value, so the second block's wraps
     // around to zero, carrying through all 16 bytes.
-    const IEncryptKey::Data key(aes_192_key_size, std::byte{0x02});
-    const IEncryptKey::InitializationVector initialization_vector(aes_block_size, std::byte{0xFF});
+    const IEncryptKey::Data key(aes_192_key_size, byte{0x02});
+    const IEncryptKey::InitializationVector initialization_vector(aes_block_size, byte{0xFF});
     const auto aes = GetParam()(key, AesMode::Ctr, AesPadding::None);
     const auto ciphertext = aes->encrypt(ctr_wrapping_plaintext, initialization_vector);
 
@@ -167,13 +174,13 @@ TEST_P(IEncryptKeyTest, AesCtrCarriesIntoHighHalf) {
     // high 8 at 1, so the second block's counter is 2 in the high 8 bytes
     // and 0 in the low.
     constexpr auto high_half_end = 7;
-    constexpr auto highest_byte = std::byte{0xFF};
-    const IEncryptKey::Data key(aes_256_key_size, std::byte{0x03});
+    constexpr auto highest_byte = byte{0xFF};
+    const IEncryptKey::Data key(aes_256_key_size, byte{0x03});
     IEncryptKey::InitializationVector initialization_vector(aes_block_size, highest_byte);
 
-    std::fill(initialization_vector.begin(), initialization_vector.begin() + high_half_end,
-              std::byte{0x00});
-    initialization_vector.at(high_half_end) = std::byte{0x01};
+    fill(initialization_vector.begin(), initialization_vector.begin() + high_half_end,
+         byte{0x00});
+    initialization_vector.at(high_half_end) = byte{0x01};
 
     const auto aes = GetParam()(key, AesMode::Ctr, AesPadding::None);
     const auto ciphertext = aes->encrypt(ctr_carrying_plaintext, initialization_vector);
@@ -183,13 +190,13 @@ TEST_P(IEncryptKeyTest, AesCtrCarriesIntoHighHalf) {
 }
 
 TEST_P(IEncryptKeyTest, AesCbcEmptyCiphertext) {
-    const IEncryptKey::Data key(aes_256_key_size, std::byte{0x42});
+    const IEncryptKey::Data key(aes_256_key_size, byte{0x42});
     const auto aes = GetParam()(key, AesMode::Cbc, AesPadding::Pkcs7);
 
-    EXPECT_THROW((void)aes->decrypt({}, {}), std::runtime_error);
+    EXPECT_THROW((void)aes->decrypt({}, {}), runtime_error);
 }
 
-INSTANTIATE_TEST_SUITE_P(Factory, IEncryptKeyTest, testing::Values(&IEncryptKey::Aes));
+INSTANTIATE_TEST_SUITE_P(Factory, IEncryptKeyTest, Values(&IEncryptKey::Aes));
 #if __APPLE__
-INSTANTIATE_TEST_SUITE_P(OpenSsl, IEncryptKeyTest, testing::Values(&make_open_ssl));
+INSTANTIATE_TEST_SUITE_P(OpenSsl, IEncryptKeyTest, Values(&make_open_ssl));
 #endif

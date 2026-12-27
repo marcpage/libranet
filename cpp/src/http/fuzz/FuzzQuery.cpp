@@ -11,18 +11,26 @@
 
 #include "http/Query.hpp"
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    std::string input(size, '\0');
-    std::copy_n(data, size, input.begin());
+using http::Query;
+using std::abort;
+using std::cerr;
+using std::copy_n;
+using std::size_t;
+using std::string;
+using std::uint8_t;
+
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    string input(size, '\0');
+    copy_n(data, size, input.begin());
 
     // Read back as a URL carries it, after its '?', which Query::parse
     // drops: a query that itself starts with '?' keeps it that way.
-    const std::string text = http::Query::parse(input).to_string();
-    const std::string rewritten = http::Query::parse("?" + text).to_string();
+    const string text = Query::parse(input).to_string();
+    const string rewritten = Query::parse("?" + text).to_string();
 
     if (rewritten != text) {
-        std::cerr << "Query did not read back what it wrote: " << text << '\n';
-        std::abort();
+        cerr << "Query did not read back what it wrote: " << text << '\n';
+        abort();
     }
 
     return 0;

@@ -10,7 +10,11 @@
 using fixtures::read_file;
 using fixtures::ScratchFile;
 using logger::StreamOutput;
+using std::fclose;
+using std::fflush;
 using std::FILE;
+using std::fopen;
+using std::fputs;
 using std::system_error;
 using std::unique_ptr;
 
@@ -21,7 +25,7 @@ struct StreamCloser {
     void operator()(FILE* stream) const noexcept {
         // This is the deleter of the unique_ptr that owns the stream.
         // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-        (void)std::fclose(stream);
+        (void)fclose(stream);
     }
 };
 
@@ -31,7 +35,7 @@ using Stream = unique_ptr<FILE, StreamCloser>;
 Stream open_stream(const ScratchFile& file, const char* mode) {
     // The stream goes straight into a unique_ptr, which closes it.
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    return Stream(std::fopen(file.path().c_str(), mode));
+    return Stream(fopen(file.path().c_str(), mode));
 }
 
 } // namespace
@@ -59,8 +63,8 @@ TEST(StreamOutputTest, StreamLeftOpenCanStillBeWritten) {
         output.log("from the output\n");
     }
 
-    EXPECT_NE(std::fputs("after it\n", stream.get()), EOF);
-    EXPECT_EQ(std::fflush(stream.get()), 0);
+    EXPECT_NE(fputs("after it\n", stream.get()), EOF);
+    EXPECT_EQ(fflush(stream.get()), 0);
     EXPECT_EQ(read_file(file.path()), "from the output\nafter it\n");
 }
 

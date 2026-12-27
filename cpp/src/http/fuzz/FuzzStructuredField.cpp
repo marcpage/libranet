@@ -13,23 +13,32 @@
 
 #include "http/StructuredField.hpp"
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    std::string input(size, '\0');
-    std::copy_n(data, size, input.begin());
-    http::StructuredField field;
+using http::StructuredField;
+using std::abort;
+using std::cerr;
+using std::copy_n;
+using std::invalid_argument;
+using std::size_t;
+using std::string;
+using std::uint8_t;
+
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    string input(size, '\0');
+    copy_n(data, size, input.begin());
+    StructuredField field;
 
     try {
-        field = http::StructuredField::parse(input);
-    } catch (const std::invalid_argument&) {
+        field = StructuredField::parse(input);
+    } catch (const invalid_argument&) {
         return 0;
     }
 
-    const std::string text = field.to_string();
-    const auto reread = http::StructuredField::parse(text);
+    const string text = field.to_string();
+    const auto reread = StructuredField::parse(text);
 
     if (reread != field || reread.to_string() != text) {
-        std::cerr << "StructuredField did not read back what it wrote: " << text << '\n';
-        std::abort();
+        cerr << "StructuredField did not read back what it wrote: " << text << '\n';
+        abort();
     }
 
     return 0;

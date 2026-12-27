@@ -5,25 +5,27 @@
 #include "net/IpAddress.hpp"
 
 using net::IpAddress;
+using std::string;
+using std::string_view;
 
 namespace {
 
 // The address text names, written back; empty when it names none.
-std::string reread(std::string_view text) {
+string reread(string_view text) {
     const auto address = IpAddress::parse(text);
 
     return address ? address->to_string() : "";
 }
 
 // The address text names, as a URL's host; empty when it names none.
-std::string url_host(std::string_view text) {
+string url_host(string_view text) {
     const auto address = IpAddress::parse(text);
 
     return address ? address->url_host() : "";
 }
 
 // Whether text names a loopback address.
-bool is_loopback(std::string_view text) {
+bool is_loopback(string_view text) {
     const auto address = IpAddress::parse(text);
 
     return address && address->is_loopback();
@@ -31,7 +33,7 @@ bool is_loopback(std::string_view text) {
 
 // Whether left and right name addresses that are equal; false when either
 // names none.
-bool equal(std::string_view left, std::string_view right) {
+bool equal(string_view left, string_view right) {
     const auto left_address = IpAddress::parse(left);
     const auto right_address = IpAddress::parse(right);
 
@@ -40,7 +42,7 @@ bool equal(std::string_view left, std::string_view right) {
 
 // Whether left and right name addresses that are not equal; false when either
 // names none.
-bool not_equal(std::string_view left, std::string_view right) {
+bool not_equal(string_view left, string_view right) {
     const auto left_address = IpAddress::parse(left);
     const auto right_address = IpAddress::parse(right);
 
@@ -81,8 +83,8 @@ TEST(IpAddressTest, TextThatNamesNoAddressIsRefused) {
     EXPECT_EQ(reread("[::1]"), "");
     EXPECT_EQ(reread("::1::2"), "");
     EXPECT_EQ(reread("fe80::1%eth0"), "");
-    EXPECT_EQ(reread(std::string("1.2.3.4\0", 8)), "");
-    EXPECT_EQ(reread(std::string("::1\0x", 5)), "");
+    EXPECT_EQ(reread(string("1.2.3.4\0", 8)), "");
+    EXPECT_EQ(reread(string("::1\0x", 5)), "");
 }
 
 TEST(IpAddressTest, LoopbackAddresses) {

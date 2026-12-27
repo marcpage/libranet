@@ -4,6 +4,7 @@
 #include "storage/DataNotFound.hpp"
 #include "storage/Identifier.hpp"
 
+using std::string;
 using storage::DataNotFound;
 using storage::Identifier;
 
@@ -17,7 +18,7 @@ constexpr auto hello_hash = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e730
 TEST(DataNotFoundTest, SaysWhat) {
     const DataNotFound not_found{Identifier("sha256", hello_hash)};
 
-    EXPECT_EQ(std::string(not_found),
+    EXPECT_EQ(string(not_found),
               "sha256/2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
-    EXPECT_EQ(std::string(DataNotFound::name), "data.not_found");
+    EXPECT_EQ(string(DataNotFound::name), "data.not_found");
 }

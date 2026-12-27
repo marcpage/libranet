@@ -20,6 +20,7 @@ using app::OwnPages;
 using app::Registry;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using net::Address;
 using std::string;
 using std::string_view;
@@ -30,7 +31,7 @@ using web::ConnectionInfo;
 
 namespace {
 
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 constexpr string_view client_uri = "/data/client";
 constexpr string_view movie_page = "http://node.example:8080/movie/";

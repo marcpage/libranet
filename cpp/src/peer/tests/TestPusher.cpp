@@ -42,10 +42,13 @@
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
+using fixtures::MemorySource;
 using fixtures::parsed;
 using fixtures::read_request;
+using fixtures::ScratchDirectory;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using identity::KnownKeys;
 using identity::MessageSigner;
 using identity::MessageVerifier;
@@ -56,20 +59,51 @@ using net::ISocket;
 using peer::PeerConnection;
 using peer::PeerSession;
 using peer::Pusher;
+using std::condition_variable;
+using std::exception;
+using std::function;
+using std::future_status;
+using std::invalid_argument;
+using std::ios;
+using std::logic_error;
+using std::make_shared;
+using std::make_unique;
+using std::mutex;
+using std::none_of;
+using std::nullopt;
+using std::ofstream;
+using std::optional;
+using std::promise;
+using std::scoped_lock;
+using std::shared_future;
+using std::shared_ptr;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::system_error;
+using std::thread;
+using std::to_string;
+using std::unique_lock;
+using std::vector;
+using std::chrono::seconds;
+using std::filesystem::path;
+using std::filesystem::permissions;
+using std::filesystem::perms;
 using storage::DataStored;
 using storage::HashPrefix;
 using storage::IDataSource;
 using storage::Identifier;
+using testing::Test;
 using types::Converter;
 
 namespace {
 
 using Session = Pusher::Session;
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 // How long a test waits, at most, for another thread, so that it fails
 // rather than waits forever when what it waits for does not come.
-constexpr auto patience = std::chrono::seconds(10);
+constexpr auto patience = seconds(10);
 
 // The keys of the three peers, made with `openssl genpkey -algorithm
 // ed25519`. Their node ids, the SHA-256 of their public keys as `openssl
@@ -79,38 +113,38 @@ constexpr auto patience = std::chrono::seconds(10);
 // peer best, as one in four does. With keys made at random, two peers' ids
 // could share so many leading bits that no content tried matched either
 // best.
-constexpr std::string_view first_pem =
+constexpr string_view first_pem =
     "-----BEGIN PRIVATE KEY-----\n"
     "MC4CAQAwBQYDK2VwBCIEILrc9dtW7pZvMWyaROswUsaaOn/FxZjsCwikcmcD/pSo\n"
     "-----END PRIVATE KEY-----\n";
-constexpr std::string_view second_pem =
+constexpr string_view second_pem =
     "-----BEGIN PRIVATE KEY-----\n"
     "MC4CAQAwBQYDK2VwBCIEIDQrEYl4SAVcLTo8qf7LxpPOO9it45DdY16R7EKlE+3p\n"
     "-----END PRIVATE KEY-----\n";
-constexpr std::string_view third_pem =
+constexpr string_view third_pem =
     "-----BEGIN PRIVATE KEY-----\n"
     "MC4CAQAwBQYDK2VwBCIEIOX0LKZ3Nmt+z2VEnxLvSZWKXXuvkWUc9lFDNBGbHU30\n"
     "-----END PRIVATE KEY-----\n";
 
 // The key file at file, holding pem, which only its owner may read, as a
 // node's key file is.
-std::filesystem::path key_file(const std::filesystem::path& file, std::string_view pem) {
+path key_file(const path& file, string_view pem) {
     {
-        std::ofstream stream(file, std::ios::binary | std::ios::trunc);
+        ofstream stream(file, ios::binary | ios::trunc);
 
         stream << pem;
     }
 
-    std::filesystem::permissions(file, std::filesystem::perms::owner_read
-                                           | std::filesystem::perms::owner_write);
+    permissions(file, perms::owner_read
+                          | perms::owner_write);
     return file;
 }
 
 // What a node does once a run of requests has come, before it answers them.
-using Answering = std::function<void()>;
+using Answering = function<void()>;
 
 // The text of an answer of status, signed by signer.
-std::string answer_of(const MessageSigner& signer, Status status) {
+string answer_of(const MessageSigner& signer, Status status) {
     Response answer;
 
     answer.set_status_code(status);
@@ -126,16 +160,16 @@ std::string answer_of(const MessageSigner& signer, Status status) {
 // It keeps each request it is sent.
 class StandInNode {
 public:
-    StandInNode(const MessageSigner& signer, Status status, std::vector<std::size_t> runs = {},
+    StandInNode(const MessageSigner& signer, Status status, vector<size_t> runs = {},
                 Answering answering = nullptr);
     ~StandInNode();
 
     [[nodiscard]] Address address() const;
     // The requests it has been sent, the first first.
-    [[nodiscard]] std::vector<Request> requests() const;
+    [[nodiscard]] vector<Request> requests() const;
     // Whether it has been sent count requests, waiting for them at most
     // patience.
-    [[nodiscard]] bool is_asked(std::size_t count) const;
+    [[nodiscard]] bool is_asked(size_t count) const;
 
     StandInNode(const StandInNode&) = delete;
     StandInNode& operator=(const StandInNode&) = delete;
@@ -144,27 +178,27 @@ public:
 
 private:
     ISocket::Ptr m_listener;
-    std::string m_answer;
-    std::vector<std::size_t> m_runs;
+    string m_answer;
+    vector<size_t> m_runs;
     Answering m_answering;
-    mutable std::mutex m_mutex;
-    mutable std::condition_variable m_asked_more;
-    std::vector<Request> m_requests; // Guarded by m_mutex
-    std::thread m_thread;
+    mutable mutex m_mutex;
+    mutable condition_variable m_asked_more;
+    vector<Request> m_requests; // Guarded by m_mutex
+    thread m_thread;
 
     void _answer_all();
-    [[nodiscard]] bool _answer_run(ISocket& connection, std::size_t length);
+    [[nodiscard]] bool _answer_run(ISocket& connection, size_t length);
     void _keep(Request request);
 };
 
 StandInNode::StandInNode(const MessageSigner& signer, Status status,
-                         std::vector<std::size_t> runs, Answering answering)
+                         vector<size_t> runs, Answering answering)
     : m_listener(ISocket::bind(Address("127.0.0.1", 0)))
     , m_answer(answer_of(signer, status))
     , m_runs(std::move(runs))
     , m_answering(std::move(answering)) {
     m_listener->listen(1);
-    m_thread = std::thread([this] { _answer_all(); });
+    m_thread = thread([this] { _answer_all(); });
 }
 
 StandInNode::~StandInNode() {
@@ -175,14 +209,14 @@ Address StandInNode::address() const {
     return m_listener->local_address();
 }
 
-std::vector<Request> StandInNode::requests() const {
-    const std::scoped_lock lock(m_mutex);
+vector<Request> StandInNode::requests() const {
+    const scoped_lock lock(m_mutex);
 
     return m_requests;
 }
 
-bool StandInNode::is_asked(std::size_t count) const {
-    std::unique_lock lock(m_mutex);
+bool StandInNode::is_asked(size_t count) const {
+    unique_lock lock(m_mutex);
 
     const auto has_all = [this, count] { return m_requests.size() >= count; };
 
@@ -192,7 +226,7 @@ bool StandInNode::is_asked(std::size_t count) const {
 void StandInNode::_answer_all() {
     try {
         const auto connection = m_listener->accept();
-        std::size_t run = 0;
+        size_t run = 0;
 
         connection->set_receive_timeout(patience);
 
@@ -202,16 +236,16 @@ void StandInNode::_answer_all() {
         // The node pushing may end the connection while answers are on their
         // way, as a session does once one fails its check.
         // NOLINTNEXTLINE(bugprone-empty-catch)
-    } catch (const std::system_error&) {
-    } catch (const std::exception& error) {
+    } catch (const system_error&) {
+    } catch (const exception& error) {
         ADD_FAILURE() << "The node failed to answer: " << error.what();
     }
 }
 
 // Reads length requests from connection, and then answers each. Whether
 // they all came before the connection closed.
-bool StandInNode::_answer_run(ISocket& connection, std::size_t length) {
-    for (std::size_t read = 0; read < length; ++read) {
+bool StandInNode::_answer_run(ISocket& connection, size_t length) {
+    for (size_t read = 0; read < length; ++read) {
         const auto text = read_request(connection);
 
         if (!text) {
@@ -225,7 +259,7 @@ bool StandInNode::_answer_run(ISocket& connection, std::size_t length) {
         m_answering();
     }
 
-    for (std::size_t answered = 0; answered < length; ++answered) {
+    for (size_t answered = 0; answered < length; ++answered) {
         connection.send_all(m_answer);
     }
 
@@ -234,7 +268,7 @@ bool StandInNode::_answer_run(ISocket& connection, std::size_t length) {
 
 void StandInNode::_keep(Request request) {
     {
-        const std::scoped_lock lock(m_mutex);
+        const scoped_lock lock(m_mutex);
 
         m_requests.push_back(std::move(request));
     }
@@ -243,30 +277,30 @@ void StandInNode::_keep(Request request) {
 }
 
 // Waits for released to be set.
-Answering waiting_for(std::shared_future<void> released) {
+Answering waiting_for(shared_future<void> released) {
     return [released = std::move(released)] {
-        EXPECT_EQ(released.wait_for(patience), std::future_status::ready);
+        EXPECT_EQ(released.wait_for(patience), future_status::ready);
     };
 }
 
 // The sessions a test has connected.
 class Connected {
 public:
-    explicit Connected(std::vector<Session> sessions = {});
+    explicit Connected(vector<Session> sessions = {});
 
     [[nodiscard]] Pusher::Peers peers();
 
 private:
-    std::mutex m_mutex;
-    std::vector<Session> m_sessions; // Guarded by m_mutex
+    mutex m_mutex;
+    vector<Session> m_sessions; // Guarded by m_mutex
 };
 
-Connected::Connected(std::vector<Session> sessions)
+Connected::Connected(vector<Session> sessions)
     : m_sessions(std::move(sessions)) {}
 
 Pusher::Peers Connected::peers() {
     return [this] {
-        const std::scoped_lock lock(m_mutex);
+        const scoped_lock lock(m_mutex);
 
         return m_sessions;
     };
@@ -275,12 +309,12 @@ Pusher::Peers Connected::peers() {
 // The new content identifier names, as it is posted: from node, if given,
 // or from a client that is no node.
 DataStored stored(const Identifier& identifier,
-                  const std::optional<Identifier>& node = std::nullopt) {
+                  const optional<Identifier>& node = nullopt) {
     return {identifier, node, 0};
 }
 
 // Whether request puts identifier's content, body, as it is stored.
-bool puts(const Request& request, const Identifier& identifier, const std::string& body) {
+bool puts(const Request& request, const Identifier& identifier, const string& body) {
     return request.method() == "PUT" && request.uri() == "/data/" + identifier.to_string()
            && request.headers().get("Content-Type") == "application/octet-stream"
            && request.body() == body;
@@ -289,11 +323,11 @@ bool puts(const Request& request, const Identifier& identifier, const std::strin
 // Each test has this node and three peers, each with a key of its own, the
 // peers' those above, a store that holds their public keys, and a store of
 // what this node holds, which holds nothing to start with.
-class PusherTest : public testing::Test {
+class PusherTest : public Test {
 protected:
     PusherTest()
-        : m_keys(std::make_shared<fixtures::MemorySource>())
-        , m_store(std::make_shared<fixtures::MemorySource>())
+        : m_keys(make_shared<MemorySource>())
+        , m_store(make_shared<MemorySource>())
         , m_this_node(m_directory.path() / "this-node.pem", *m_keys)
         , m_first(key_file(m_directory.path() / "first.pem", first_pem), *m_keys)
         , m_second(key_file(m_directory.path() / "second.pem", second_pem), *m_keys)
@@ -301,14 +335,14 @@ protected:
 
     // A session with peer, at node's address.
     [[nodiscard]] Session session_with(const StandInNode& node, const NodeIdentity& peer) const {
-        return std::make_shared<PeerSession>(
-            std::make_unique<PeerConnection>(node.address(), PeerConnection::Limits{}), peer.id(),
-            MessageSigner(m_this_node), MessageVerifier(std::make_shared<KnownKeys>(m_keys), {}));
+        return make_shared<PeerSession>(
+            make_unique<PeerConnection>(node.address(), PeerConnection::Limits{}), peer.id(),
+            MessageSigner(m_this_node), MessageVerifier(make_shared<KnownKeys>(m_keys), {}));
     }
 
     // A pusher to the peers connected gives, of what store() holds.
     [[nodiscard]] Pusher pusher_to(Connected& connected,
-                                   std::size_t run_length = Pusher::default_run_length) const {
+                                   size_t run_length = Pusher::default_run_length) const {
         return {m_store, connected.peers(), run_length};
     }
 
@@ -316,10 +350,10 @@ protected:
     // peer's node id than with any other peer's, made from the next of
     // "Content 0", "Content 1", and so on, that is.
     [[nodiscard]] Identifier content_for(const NodeIdentity& peer) {
-        constexpr std::size_t most_tries = 1'000;
+        constexpr size_t most_tries = 1'000;
 
-        for (std::size_t tries = 0; tries < most_tries; ++tries) {
-            const auto body = Converter::bytes_of("Content " + std::to_string(m_made++));
+        for (size_t tries = 0; tries < most_tries; ++tries) {
+            const auto body = Converter::bytes_of("Content " + to_string(m_made++));
             const auto identifier = Identifier::of(body);
 
             if (_is_best_for(peer, identifier)) {
@@ -328,14 +362,14 @@ protected:
             }
         }
 
-        throw std::logic_error("No content matches the peer best");
+        throw logic_error("No content matches the peer best");
     }
 
     // count pieces of new content, as content_for() makes each, in the
     // order made.
-    [[nodiscard]] std::vector<Identifier> contents_for(const NodeIdentity& peer,
-                                                       std::size_t count) {
-        std::vector<Identifier> contents;
+    [[nodiscard]] vector<Identifier> contents_for(const NodeIdentity& peer,
+                                                  size_t count) {
+        vector<Identifier> contents;
 
         while (contents.size() < count) {
             contents.push_back(content_for(peer));
@@ -345,10 +379,10 @@ protected:
     }
 
     // The text of what store() holds under identifier, or nothing.
-    [[nodiscard]] std::string held(const Identifier& identifier) const {
+    [[nodiscard]] string held(const Identifier& identifier) const {
         const auto body = m_store->get(identifier);
 
-        return body ? Converter::text_of(*body) : std::string();
+        return body ? Converter::text_of(*body) : string();
     }
 
     // Lets go of identifier's content, as eviction would.
@@ -382,14 +416,14 @@ protected:
     }
 
 private:
-    fixtures::ScratchDirectory m_directory;
-    std::shared_ptr<fixtures::MemorySource> m_keys;
-    std::shared_ptr<fixtures::MemorySource> m_store;
+    ScratchDirectory m_directory;
+    shared_ptr<MemorySource> m_keys;
+    shared_ptr<MemorySource> m_store;
     NodeIdentity m_this_node;
     NodeIdentity m_first;
     NodeIdentity m_second;
     NodeIdentity m_third;
-    std::size_t m_made{0};
+    size_t m_made{0};
 
     // Whether identifier's hash shares more leading bits with peer's node id
     // than with any other peer's.
@@ -400,7 +434,7 @@ private:
         const auto best = bits(peer);
         const auto peers = {&m_first, &m_second, &m_third};
 
-        return std::none_of(peers.begin(), peers.end(), [&](const NodeIdentity* other) {
+        return none_of(peers.begin(), peers.end(), [&](const NodeIdentity* other) {
             return other != &peer && bits(*other) >= best;
         });
     }
@@ -408,10 +442,10 @@ private:
 
 // Whether making a pusher of store, peers, and run_length is refused.
 bool refused(const IDataSource::Ptr& store, const Pusher::Peers& peers,
-             std::size_t run_length) {
+             size_t run_length) {
     try {
         const Pusher pusher(store, peers, run_length);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -482,13 +516,13 @@ TEST_F(PusherTest, ContentBoundForOnePeerGoesInOneRun) {
 
     ASSERT_EQ(requests.size(), 3U);
 
-    for (std::size_t index = 0; index < contents.size(); ++index) {
+    for (size_t index = 0; index < contents.size(); ++index) {
         EXPECT_TRUE(puts(requests.at(index), contents.at(index), held(contents.at(index))));
     }
 }
 
 TEST_F(PusherTest, ContentBeyondARunGoesInTheNext) {
-    constexpr std::size_t run_length = 2;
+    constexpr size_t run_length = 2;
     const StandInNode first_node(MessageSigner(first()), Status::Created, {run_length});
     Connected connected({session_with(first_node, first())});
     const auto contents = contents_for(first(), 3);
@@ -619,7 +653,7 @@ TEST_F(PusherTest, NewContentPostedIsPushed) {
 // The first is answered once the others are stored, and the node answers
 // the others only once both have come.
 TEST_F(PusherTest, ContentStoredWhilePushingGoesInOneRun) {
-    std::promise<void> release;
+    promise<void> release;
     const StandInNode first_node(MessageSigner(first()), Status::Created, {1, 2},
                                  waiting_for(release.get_future().share()));
     Connected connected({session_with(first_node, first())});
@@ -641,7 +675,7 @@ TEST_F(PusherTest, ContentStoredWhilePushingGoesInOneRun) {
 }
 
 TEST_F(PusherTest, MissingPartsAreRefused) {
-    const auto store = std::make_shared<fixtures::MemorySource>();
+    const auto store = make_shared<MemorySource>();
     Connected connected;
 
     EXPECT_TRUE(refused(nullptr, connected.peers(), Pusher::default_run_length));

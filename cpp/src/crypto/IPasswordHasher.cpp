@@ -8,6 +8,7 @@
 
 using Argon2idType = crypto::Argon2idOpenSsl;
 
+using std::make_unique;
 using std::size_t;
 using std::uint32_t;
 
@@ -19,7 +20,7 @@ IPasswordHasher::Ptr IPasswordHasher::Argon2id(
     uint32_t parallelism,
     size_t salt_length,
     size_t hash_length) {
-    return std::make_unique<Argon2idType>(
+    return make_unique<Argon2idType>(
         memory_cost_kib,
         iterations,
         parallelism,

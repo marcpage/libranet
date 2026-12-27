@@ -29,29 +29,46 @@
 #include "storage/Identifier.hpp"
 #include "storage/tests/Fixtures.hpp"
 
+using fixtures::MemorySource;
 using fixtures::parsed;
 using fixtures::read_request;
+using fixtures::ScratchDirectory;
 using fixtures::verifier_of;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using identity::MessageSigner;
 using identity::NodeIdentity;
 using net::Address;
 using net::ISocket;
 using peer::PeerConnection;
 using peer::PeerSession;
+using std::exception;
+using std::function;
+using std::invalid_argument;
+using std::make_shared;
+using std::make_unique;
+using std::shared_ptr;
+using std::size_t;
+using std::string;
+using std::system_error;
+using std::thread;
+using std::to_string;
+using std::vector;
+using std::chrono::seconds;
 using storage::HashPrefix;
 using storage::IDataSource;
 using storage::Identifier;
+using testing::Test;
 
 namespace {
 
 // How long a node waits, at most, for this node to send something, so that
 // a test fails rather than waits forever when it does not come.
-constexpr auto patience = std::chrono::seconds(10);
+constexpr auto patience = seconds(10);
 
 // How a node answers a request, given as sent: with the text this gives.
-using Answering = std::function<std::string(const std::string& request)>;
+using Answering = function<string(const string& request)>;
 
 // A node on the loopback address that takes one connection, and answers each
 // request on it in turn, on a thread of its own, until the connection
@@ -70,13 +87,13 @@ public:
 
 private:
     ISocket::Ptr m_listener;
-    std::thread m_thread;
+    thread m_thread;
 };
 
 StandInNode::StandInNode(Answering answering)
     : m_listener(ISocket::bind(Address("127.0.0.1", 0))) {
     m_listener->listen(1);
-    m_thread = std::thread([this, answering = std::move(answering)] {
+    m_thread = thread([this, answering = std::move(answering)] {
         try {
             const auto connection = m_listener->accept();
 
@@ -88,8 +105,8 @@ StandInNode::StandInNode(Answering answering)
             // This node may end the connection while answers are on their way,
             // as a session does once one fails its check.
             // NOLINTNEXTLINE(bugprone-empty-catch)
-        } catch (const std::system_error&) {
-        } catch (const std::exception& error) {
+        } catch (const system_error&) {
+        } catch (const exception& error) {
             ADD_FAILURE() << "The node failed to answer: " << error.what();
         }
     });
@@ -104,18 +121,18 @@ Address StandInNode::address() const {
 }
 
 // An answer of 200 OK with the body, and its length.
-Response ok(std::string body) {
+Response ok(string body) {
     Response answer;
 
-    answer.set_status_code(http::ResponseCode::Status::Ok);
-    answer.headers().set("Content-Length", std::to_string(body.size()));
+    answer.set_status_code(ResponseCode::Status::Ok);
+    answer.headers().set("Content-Length", to_string(body.size()));
     answer.set_body(std::move(body));
     return answer;
 }
 
 // Answers each request with its text, as the body of an answer signer signs.
 Answering signed_echo(const MessageSigner& signer) {
-    return [signer](const std::string& request) {
+    return [signer](const string& request) {
         auto answer = ok(request);
 
         signer.sign(answer);
@@ -124,18 +141,18 @@ Answering signed_echo(const MessageSigner& signer) {
 }
 
 // Answers each request with its text, unsigned.
-std::string unsigned_echo(const std::string& request) {
+string unsigned_echo(const string& request) {
     return ok(request).to_string();
 }
 
 // Answers each request with what cannot be read as an answer.
-std::string unreadable(const std::string& request) {
+string unreadable(const string& request) {
     return "not an answer to " + request;
 }
 
 // Answers each request with a body other than the one signer signed.
 Answering changed_after_signing(const MessageSigner& signer) {
-    return [signer](const std::string& /*request*/) {
+    return [signer](const string& /*request*/) {
         auto answer = ok("hello");
 
         signer.sign(answer);
@@ -147,7 +164,7 @@ Answering changed_after_signing(const MessageSigner& signer) {
 // Answers each request with an answer signer signs, saying Connection:
 // close.
 Answering turning_away(const MessageSigner& signer) {
-    return [signer](const std::string& request) {
+    return [signer](const string& request) {
         auto answer = ok(request);
 
         answer.headers().set("Connection", "close");
@@ -159,8 +176,8 @@ Answering turning_away(const MessageSigner& signer) {
 // Answers each request with how many it has answered, this one counted, in
 // an answer signer signs.
 Answering counting(const MessageSigner& signer) {
-    return [signer, answered = 0](const std::string& /*request*/) mutable {
-        auto answer = ok(std::to_string(++answered));
+    return [signer, answered = 0](const string& /*request*/) mutable {
+        auto answer = ok(to_string(++answered));
 
         signer.sign(answer);
         return answer.to_string();
@@ -168,8 +185,8 @@ Answering counting(const MessageSigner& signer) {
 }
 
 // A request with the method, target, and body.
-Request request(const std::string& method, const std::string& target,
-                const std::string& body = "") {
+Request request(const string& method, const string& target,
+                const string& body = "") {
     Request made;
 
     made.set_method(method);
@@ -179,8 +196,8 @@ Request request(const std::string& method, const std::string& target,
 }
 
 // The id of a node whose hash begins with digits, with zeros after them.
-Identifier id_of(std::string digits) {
-    constexpr std::size_t hash_digits = 64;
+Identifier id_of(string digits) {
+    constexpr size_t hash_digits = 64;
 
     digits.resize(hash_digits, '0');
     return {"sha256", std::move(digits)};
@@ -189,10 +206,10 @@ Identifier id_of(std::string digits) {
 // Each test has this node, the peer it has a session with, and another
 // node, each with a key of its own, and a store that holds their public
 // keys.
-class PeerSessionTest : public testing::Test {
+class PeerSessionTest : public Test {
 protected:
     PeerSessionTest()
-        : m_store(std::make_shared<fixtures::MemorySource>())
+        : m_store(make_shared<MemorySource>())
         , m_this_node(m_directory.path() / "this-node.pem", *m_store)
         , m_peer(m_directory.path() / "peer.pem", *m_store)
         , m_other(m_directory.path() / "other.pem", *m_store) {}
@@ -201,7 +218,7 @@ protected:
     // the keys keys holds.
     [[nodiscard]] PeerSession session_checking(const Address& address,
                                                const IDataSource::Ptr& keys) const {
-        return {std::make_unique<PeerConnection>(address, PeerConnection::Limits{}), m_peer.id(),
+        return {make_unique<PeerConnection>(address, PeerConnection::Limits{}), m_peer.id(),
                 MessageSigner(m_this_node), verifier_of(keys)};
     }
 
@@ -212,10 +229,10 @@ protected:
 
     // A session with the node node_id at address, held as the sessions a
     // node ranks are.
-    [[nodiscard]] std::shared_ptr<PeerSession> shared_session(const Address& address,
-                                                              const Identifier& node_id) const {
-        return std::make_shared<PeerSession>(
-            std::make_unique<PeerConnection>(address, PeerConnection::Limits{}), node_id,
+    [[nodiscard]] shared_ptr<PeerSession> shared_session(const Address& address,
+                                                         const Identifier& node_id) const {
+        return make_shared<PeerSession>(
+            make_unique<PeerConnection>(address, PeerConnection::Limits{}), node_id,
             MessageSigner(m_this_node), verifier_of(m_store));
     }
 
@@ -238,7 +255,7 @@ protected:
     // Whether the request echoed as answer's body was signed by this node,
     // with its key.
     [[nodiscard]] bool echoes_this_nodes(const Response& answer) const {
-        const auto echoed = parsed(std::string(answer.body()));
+        const auto echoed = parsed(string(answer.body()));
         const auto signer = verifier_of(m_store).verify(echoed);
 
         return signer && signer->verified
@@ -246,8 +263,8 @@ protected:
     }
 
 private:
-    fixtures::ScratchDirectory m_directory;
-    std::shared_ptr<fixtures::MemorySource> m_store;
+    ScratchDirectory m_directory;
+    shared_ptr<MemorySource> m_store;
     NodeIdentity m_this_node;
     NodeIdentity m_peer;
     NodeIdentity m_other;
@@ -322,7 +339,7 @@ TEST_F(PeerSessionTest, UnsignedAnswerIsOneWayASessionEnds) {
 // (HandshakeProtocol §3), so an answer that cannot be checked with it fails.
 TEST_F(PeerSessionTest, AnswerFromAPeerWhoseKeyIsNotHeldEndsTheSession) {
     const StandInNode peer(signed_echo(peer_signer()));
-    auto session = session_checking(peer.address(), std::make_shared<fixtures::MemorySource>());
+    auto session = session_checking(peer.address(), make_shared<MemorySource>());
 
     EXPECT_THROW((void)session.exchange({request("GET", "/data/seek")}),
                  PeerSession::Unauthenticated);
@@ -348,7 +365,7 @@ TEST_F(PeerSessionTest, RequestThatCannotBeSignedSendsNone) {
     auto session = session_with(peer.address());
 
     EXPECT_THROW((void)session.exchange({request("GET", "/data/seek"), request("GET", "data")}),
-                 std::invalid_argument);
+                 invalid_argument);
     EXPECT_TRUE(session.is_open());
 
     const auto answers = session.exchange({request("GET", "/data/nodes")});
@@ -381,14 +398,14 @@ TEST_F(PeerSessionTest, DescriptionNamesTheNodeAndWhereItIs) {
 
 TEST_F(PeerSessionTest, NeedsAConnectionAndANodeId) {
     const StandInNode peer(unsigned_echo);
-    const auto keys = std::make_shared<fixtures::MemorySource>();
-    auto connection = std::make_unique<PeerConnection>(peer.address(), PeerConnection::Limits{});
+    const auto keys = make_shared<MemorySource>();
+    auto connection = make_unique<PeerConnection>(peer.address(), PeerConnection::Limits{});
 
     EXPECT_THROW((void)PeerSession(nullptr, peer_id(), peer_signer(), verifier_of(keys)),
-                 std::invalid_argument);
+                 invalid_argument);
     EXPECT_THROW(
         (void)PeerSession(std::move(connection), Identifier(), peer_signer(), verifier_of(keys)),
-        std::invalid_argument);
+        invalid_argument);
 }
 
 // The peer's own id matches its node id in every bit, and the other node's
@@ -426,7 +443,7 @@ TEST_F(PeerSessionTest, RankedPutsThoseThatMatchAlikeInTheOrderOfTheirIds) {
     const auto nine = shared_session(nine_node.address(), id_of("9"));
     const auto ten = shared_session(ten_node.address(), id_of("a"));
     const auto one = shared_session(one_node.address(), id_of("1"));
-    const std::vector<std::shared_ptr<PeerSession>> expected{eight, nine, ten, one};
+    const vector<shared_ptr<PeerSession>> expected{eight, nine, ten, one};
 
     EXPECT_EQ(PeerSession::ranked({one, ten, eight, nine}, id_of("f")), expected);
     EXPECT_EQ(PeerSession::ranked({nine, eight, ten, one}, id_of("f")), expected);
@@ -443,5 +460,5 @@ TEST_F(PeerSessionTest, RankedByAPrefixCountsNoMoreThanItsBits) {
     const auto other = shared_session(other_node.address(), id_of("8"));
 
     EXPECT_EQ(PeerSession::ranked({other, second, first}, HashPrefix::parse("9")),
-              (std::vector<std::shared_ptr<PeerSession>>{first, second, other}));
+              (vector<shared_ptr<PeerSession>>{first, second, other}));
 }

@@ -23,6 +23,15 @@ using app::Shipped;
 using bundle::Builder;
 using bundle::Bundle;
 using io::FileReader;
+using std::any_of;
+using std::get;
+using std::get_if;
+using std::make_shared;
+using std::map;
+using std::nullopt;
+using std::runtime_error;
+using std::set;
+using std::string;
 using std::filesystem::directory_iterator;
 using std::filesystem::path;
 using std::filesystem::recursive_directory_iterator;
@@ -30,11 +39,12 @@ using storage::IDataSource;
 using storage::Identifier;
 using storage::MemorySource;
 using types::Converter;
+using types::Megabyte;
 
 namespace {
 
 // Contents by path.
-using Files = std::map<std::string, std::string>;
+using Files = map<string, string>;
 
 // applications/, as the source tree has it.
 const path& applications() {
@@ -46,13 +56,13 @@ const path& applications() {
 // Whether a path beneath applications/, or a directory it is in, is hidden, as
 // the .DS_Store files Finder leaves are.
 bool is_hidden(const path& relative) {
-    return std::any_of(relative.begin(), relative.end(),
-                       [](const path& name) { return '.' == name.string().front(); });
+    return any_of(relative.begin(), relative.end(),
+                  [](const path& name) { return '.' == name.string().front(); });
 }
 
 // The folder of each application, less the hidden ones.
-std::set<std::string> folders() {
-    std::set<std::string> names;
+set<string> folders() {
+    set<string> names;
 
     for (const auto& entry : directory_iterator(applications())) {
         const auto name = entry.path().filename();
@@ -66,12 +76,12 @@ std::set<std::string> folders() {
 }
 
 // The folder of the application served at name.
-std::string folder_of(const std::string& name) {
+string folder_of(const string& name) {
     return "/" == name ? "root" : name;
 }
 
 // The files in an application's folder, less the hidden ones.
-Files files_in(const std::string& folder) {
+Files files_in(const string& folder) {
     const auto directory = applications() / folder;
     Files files;
 
@@ -87,8 +97,8 @@ Files files_in(const std::string& folder) {
 }
 
 // The id of the bundle an application's folder makes.
-Identifier bundle_of(const std::string& folder) {
-    Builder builder(std::make_shared<MemorySource>(), types::Megabyte);
+Identifier bundle_of(const string& folder) {
+    Builder builder(make_shared<MemorySource>(), Megabyte);
 
     for (const auto& [file, content] : files_in(folder)) {
         builder.add(file, Converter::bytes_of(content));
@@ -99,12 +109,12 @@ Identifier bundle_of(const std::string& folder) {
 
 // The content held under identifier, once decompressed. Throws
 // std::runtime_error when there is none.
-std::string held(const IDataSource& source, const Identifier& identifier) {
+string held(const IDataSource& source, const Identifier& identifier) {
     const auto body = source.get(identifier);
-    const auto content = body ? identifier.content_of(*body, types::Megabyte) : std::nullopt;
+    const auto content = body ? identifier.content_of(*body, Megabyte) : nullopt;
 
     if (!content) {
-        throw std::runtime_error("Nothing is held under " + identifier.to_string());
+        throw runtime_error("Nothing is held under " + identifier.to_string());
     }
 
     return Converter::text_of(*content);
@@ -116,11 +126,11 @@ Files files_held(const IDataSource& source, const Identifier& identifier) {
     const auto bundle = Bundle::parse(held(source, identifier));
     Files files;
 
-    for (const auto& [name, entry] : std::get<Bundle::Directory>(bundle.contents()).entries) {
-        const auto* const file = entry ? std::get_if<Bundle::File>(&*entry) : nullptr;
+    for (const auto& [name, entry] : get<Bundle::Directory>(bundle.contents()).entries) {
+        const auto* const file = entry ? get_if<Bundle::File>(&*entry) : nullptr;
 
         if (nullptr == file) {
-            throw std::runtime_error("The bundle holds no file at " + name.to_string());
+            throw runtime_error("The bundle holds no file at " + name.to_string());
         }
 
         auto& content = files[name.to_string()];
@@ -139,7 +149,7 @@ Files files_held(const IDataSource& source, const Identifier& identifier) {
 TEST(ShippedTest, NamesEachApplicationForItsFolder) {
     const Shipped shipped;
     auto expected = folders();
-    std::set<std::string> names;
+    set<string> names;
 
     EXPECT_EQ(expected.erase("root"), 1);
     EXPECT_EQ(expected.erase("chaos"), 1);

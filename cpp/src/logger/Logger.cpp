@@ -28,10 +28,18 @@ using logger::ILogFormatter;
 using logger::ILogOutput;
 using logger::Logger;
 using logger::StdErrOutput;
+using std::abort;
+using std::any_of;
 using std::atomic;
+using std::distance;
 using std::exception;
+using std::find;
+using std::fputs;
+using std::make_unique;
 using std::map;
+using std::min;
 using std::mutex;
+using std::next;
 using std::ostringstream;
 using std::scoped_lock;
 using std::size_t;
@@ -40,6 +48,7 @@ using std::string_view;
 using std::thread;
 using std::uint32_t;
 using std::vector;
+using std::this_thread::get_id;
 
 namespace {
 
@@ -50,7 +59,7 @@ namespace {
 struct Shared {
     mutex guard;
     vector<ILogOutput::Ptr> outputs;
-    ILogFormatter::Ptr formatter = std::make_unique<DefaultFormatter>();
+    ILogFormatter::Ptr formatter = make_unique<DefaultFormatter>();
     map<Logger::Level, string> levels;
     vector<thread::id> threads;
     atomic<Logger::InserterSpacing> spacing{Logger::InserterSpacing::Pad};
@@ -70,7 +79,7 @@ bool file_matches(string_view file, string_view pattern) {
     size_t start = 0;
 
     while (start <= pattern.size()) {
-        const auto end = std::min(pattern.find(';', start), pattern.size());
+        const auto end = min(pattern.find(';', start), pattern.size());
         const auto part = pattern.substr(start, end - start);
         const auto excludes = !part.empty() && '-' == part.front();
         const auto contained = string_view::npos != file.find(part.substr(excludes ? 1 : 0));
@@ -96,18 +105,18 @@ bool file_matches(string_view file, string_view pattern) {
 // shared guard.
 bool shown(const map<Logger::Level, string>& levels,
            Logger::Level level, string_view file) {
-    return std::any_of(levels.lower_bound(level), levels.end(),
-                       [file](const auto& entry) { return file_matches(file, entry.second); });
+    return any_of(levels.lower_bound(level), levels.end(),
+                  [file](const auto& entry) { return file_matches(file, entry.second); });
 }
 
 // The index of the calling thread among those that have logged, in the order
 // they first did. The caller holds the shared guard.
 size_t thread_index(vector<thread::id>& threads) {
-    const auto this_thread = std::this_thread::get_id();
-    const auto found = std::find(threads.begin(), threads.end(), this_thread);
+    const auto this_thread = get_id();
+    const auto found = find(threads.begin(), threads.end(), this_thread);
 
     if (found != threads.end()) {
-        return static_cast<size_t>(std::distance(threads.begin(), found));
+        return static_cast<size_t>(distance(threads.begin(), found));
     }
 
     threads.push_back(this_thread);
@@ -121,7 +130,7 @@ vector<string> write_to_outputs(Shared& state, string_view line) {
     vector<string> failures;
 
     if (state.outputs.empty()) {
-        state.outputs.push_back(std::make_unique<StdErrOutput>());
+        state.outputs.push_back(make_unique<StdErrOutput>());
     }
 
     for (auto output = state.outputs.begin(); output != state.outputs.end();) {
@@ -183,7 +192,7 @@ void Logger::remove_all_outputs() {
 
 void Logger::set_formatter(ILogFormatter::Ptr new_formatter) {
     if (!new_formatter) {
-        new_formatter = std::make_unique<DefaultFormatter>();
+        new_formatter = make_unique<DefaultFormatter>();
     }
 
     auto& state = shared();
@@ -199,7 +208,7 @@ void Logger::set_level(Level level, string pattern) {
     // Left at a more detailed level, the pattern would still show its files'
     // lines at that level.
     for (auto entry = state.levels.lower_bound(level); entry != state.levels.end();) {
-        entry = pattern == entry->second ? state.levels.erase(entry) : std::next(entry);
+        entry = pattern == entry->second ? state.levels.erase(entry) : next(entry);
     }
 
     state.levels[level] = std::move(pattern);
@@ -246,13 +255,13 @@ Logger::~Logger() {
             write_line(*this, m_text);
         }
     } catch (const exception& error) {
-        (void)std::fputs("Cannot write a line of the log: ", stderr);
-        (void)std::fputs(error.what(), stderr);
-        (void)std::fputs("\n", stderr);
+        (void)fputs("Cannot write a line of the log: ", stderr);
+        (void)fputs(error.what(), stderr);
+        (void)fputs("\n", stderr);
     }
 
     if (Level::Fatal == m_level) {
-        std::abort();
+        abort();
     }
 }
 

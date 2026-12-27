@@ -18,22 +18,36 @@
 #include "http/tests/Fixtures.hpp"
 #include "io/MeteredReader.hpp"
 
+using fixtures::connection_of;
+using http::Response;
+using io::LimitExceeded;
+using io::MeteredReader;
+using std::abort;
+using std::cerr;
+using std::copy_n;
+using std::invalid_argument;
+using std::nullopt;
+using std::optional;
+using std::size_t;
+using std::string;
+using std::uint8_t;
+
 namespace {
 
 // Limits small enough for made-up inputs to pass, so that the fuzzer reaches
 // the code that turns them down.
-constexpr std::size_t small_bytes = 256;
-constexpr http::Response::Limits small_limits{small_bytes, small_bytes};
+constexpr size_t small_bytes = 256;
+constexpr Response::Limits small_limits{small_bytes, small_bytes};
 
 // The next response on the connection, or nothing once it ends or a
 // response is turned down, which leaves nothing after it to read.
-std::optional<http::Response> next(io::MeteredReader& reader) {
+optional<Response> next(MeteredReader& reader) {
     try {
-        return http::Response::read(reader, small_limits);
-    } catch (const io::LimitExceeded&) {
-        return std::nullopt;
-    } catch (const std::invalid_argument&) {
-        return std::nullopt;
+        return Response::read(reader, small_limits);
+    } catch (const LimitExceeded&) {
+        return nullopt;
+    } catch (const invalid_argument&) {
+        return nullopt;
     }
 }
 
@@ -42,19 +56,19 @@ std::optional<http::Response> next(io::MeteredReader& reader) {
 // Each response read takes at least its status line, so the input runs out.
 // What one is written as is read back with the default limits, as writing
 // may lengthen its lines.
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    std::string input(size, '\0');
-    std::copy_n(data, size, input.begin());
-    auto reader = fixtures::connection_of(input);
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    string input(size, '\0');
+    copy_n(data, size, input.begin());
+    auto reader = connection_of(input);
 
     while (const auto response = next(reader)) {
-        const std::string text = response->to_string();
-        auto text_reader = fixtures::connection_of(text);
-        const auto reread = http::Response::read(text_reader, http::Response::Limits{});
+        const string text = response->to_string();
+        auto text_reader = connection_of(text);
+        const auto reread = Response::read(text_reader, Response::Limits{});
 
         if (!reread || reread->to_string() != text) {
-            std::cerr << "Response did not read back what it wrote: " << text << '\n';
-            std::abort();
+            cerr << "Response did not read back what it wrote: " << text << '\n';
+            abort();
         }
     }
 

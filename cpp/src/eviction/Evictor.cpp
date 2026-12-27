@@ -22,6 +22,7 @@
 #include "types/Check.hpp"
 #include "types/Constants.hpp"
 
+using eviction::Evictor;
 using msg::Channel;
 using msg::IMessage;
 using msg::value_of;
@@ -38,6 +39,7 @@ using std::to_string;
 using std::uintmax_t;
 using std::vector;
 using std::filesystem::path;
+using std::filesystem::space;
 using storage::DataDeleted;
 using storage::DataStored;
 using storage::IDataSource;
@@ -49,17 +51,17 @@ using types::Megabyte;
 // nothing here would make their messages' virtual to_string(), which
 // value_of() casts to.
 template class msg::Message<DataStored>;
-template class msg::Message<eviction::Evictor::Candidates>;
+template class msg::Message<Evictor::Candidates>;
 
 namespace {
 
-using Clock = eviction::Evictor::Clock;
-using FreeSpace = eviction::Evictor::FreeSpace;
+using Clock = Evictor::Clock;
+using FreeSpace = Evictor::FreeSpace;
 using HandOff = function<optional<Identifier>(const Identifier&)>;
-using Held = eviction::Evictor::Held;
-using Milliseconds = eviction::Evictor::Milliseconds;
-using Peers = eviction::Evictor::Peers;
-using Settings = eviction::Evictor::Settings;
+using Held = Evictor::Held;
+using Milliseconds = Evictor::Milliseconds;
+using Peers = Evictor::Peers;
+using Settings = Evictor::Settings;
 
 // peers, once each of its functions is known to be one. Throws
 // invalid_argument when one is not.
@@ -191,7 +193,7 @@ Evictor::FreeSpace Evictor::free_space_in(path directory) {
     // cppcheck takes the variable Json's serializer names space for it, and
     // reports that variable unread.
     return [directory = std::move(directory)] {
-        return std::filesystem::space(directory).available;
+        return space(directory).available;
     };
 }
 

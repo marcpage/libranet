@@ -25,13 +25,37 @@ using fixtures::read_file;
 using fixtures::write_file;
 using logger::ILogOutput;
 using logger::Logger;
+using std::any_of;
+using std::async;
+using std::back_inserter;
+using std::count;
+using std::distance;
+using std::error_code;
+using std::find;
+using std::future;
+using std::launch;
+using std::make_shared;
+using std::make_unique;
+using std::promise;
+using std::ptrdiff_t;
+using std::random_device;
 using std::runtime_error;
 using std::shared_ptr;
+using std::size_t;
 using std::string;
 using std::string_view;
+using std::to_string;
+using std::transform;
 using std::vector;
+using std::filesystem::create_directories;
+using std::filesystem::exists;
 using std::filesystem::path;
 using std::filesystem::perms;
+using std::filesystem::remove_all;
+using std::filesystem::status;
+using std::filesystem::temp_directory_path;
+using testing::Test;
+using testing::UnitTest;
 using types::Kilobyte;
 
 namespace {
@@ -46,7 +70,7 @@ constexpr auto python_hash = "$argon2id$v=19$m=8,t=1,p=1$bGlicmFuZXQtc2FsdC0xNg"
                              "$j1lm18Hvt9faS3JaxL2KIrTxqXhHa43cIRmsKhvgB3w";
 
 // How many requests race to capture a credential.
-constexpr std::size_t racers = 6;
+constexpr size_t racers = 6;
 
 // What only its owner may do with the credential's file.
 constexpr auto owner_only = perms::owner_read | perms::owner_write;
@@ -54,21 +78,21 @@ constexpr auto owner_only = perms::owner_read | perms::owner_write;
 // Whether credential takes each of given, each asked from a thread of its
 // own, all at once.
 vector<bool> race(const Credential& credential, const vector<string>& given) {
-    std::promise<void> start;
+    promise<void> start;
     const auto started = start.get_future().share();
-    vector<std::future<bool>> results;
+    vector<future<bool>> results;
     vector<bool> taken;
 
-    std::transform(given.begin(), given.end(), std::back_inserter(results),
-                   [&credential, started](const string& credentials) {
-        return std::async(std::launch::async, [&credential, &credentials, started] {
+    transform(given.begin(), given.end(), back_inserter(results),
+              [&credential, started](const string& credentials) {
+        return async(launch::async, [&credential, &credentials, started] {
             started.wait();
             return credential.authenticate(credentials);
         });
     });
     start.set_value();
-    std::transform(results.begin(), results.end(), std::back_inserter(taken),
-                   [](std::future<bool>& result) { return result.get(); });
+    transform(results.begin(), results.end(), back_inserter(taken),
+              [](future<bool>& result) { return result.get(); });
     return taken;
 }
 
@@ -93,19 +117,19 @@ private:
 };
 
 ScratchDirectory::ScratchDirectory() {
-    const auto* const test = testing::UnitTest::GetInstance()->current_test_info();
-    std::random_device random;
+    const auto* const test = UnitTest::GetInstance()->current_test_info();
+    random_device random;
 
-    m_path = std::filesystem::temp_directory_path()
+    m_path = temp_directory_path()
              / (string("libranet-") + test->test_suite_name() + "-" + test->name() + "-"
-                + std::to_string(random()));
-    std::filesystem::create_directories(m_path);
+                + to_string(random()));
+    create_directories(m_path);
 }
 
 ScratchDirectory::~ScratchDirectory() {
-    std::error_code error;
+    error_code error;
 
-    std::filesystem::remove_all(m_path, error);
+    remove_all(m_path, error);
 }
 
 const path& ScratchDirectory::directory() const noexcept {
@@ -129,11 +153,11 @@ private:
 
 // Each test has a data directory for the credential, and keeps what is
 // logged.
-class CredentialTest : public testing::Test {
+class CredentialTest : public Test {
 protected:
     void SetUp() override {
         Logger::remove_all_outputs();
-        Logger::add_output(std::make_unique<KeepingOutput>(m_lines));
+        Logger::add_output(make_unique<KeepingOutput>(m_lines));
         Logger::reset_levels(Logger::Level::Info);
     }
 
@@ -155,7 +179,7 @@ protected:
 
     // Whether a line logged holds text.
     [[nodiscard]] bool logged(string_view text) const {
-        return std::any_of(m_lines->begin(), m_lines->end(), [text](const string& line) {
+        return any_of(m_lines->begin(), m_lines->end(), [text](const string& line) {
             return string::npos != line.find(text);
         });
     }
@@ -163,7 +187,7 @@ protected:
 private:
     ScratchDirectory m_directory;
     Credential m_credential{m_directory.directory()};
-    shared_ptr<vector<string>> m_lines = std::make_shared<vector<string>>();
+    shared_ptr<vector<string>> m_lines = make_shared<vector<string>>();
 };
 
 } // namespace
@@ -175,7 +199,7 @@ TEST_F(CredentialTest, IsKeptInTheDataDirectory) {
 TEST_F(CredentialTest, CapturesTheFirstCredentialGiven) {
     EXPECT_TRUE(credential().authenticate(admin));
 
-    EXPECT_TRUE(std::filesystem::exists(file()));
+    EXPECT_TRUE(exists(file()));
     EXPECT_TRUE(logged("Captured the /config credential: " + file().string()));
 }
 
@@ -212,7 +236,7 @@ TEST_F(CredentialTest, HashesUnderAFreshSaltEachTime) {
 TEST_F(CredentialTest, OnlyItsOwnerMayReadIt) {
     ASSERT_TRUE(credential().authenticate(admin));
 
-    EXPECT_EQ(std::filesystem::status(file()).permissions(), owner_only);
+    EXPECT_EQ(status(file()).permissions(), owner_only);
 }
 
 // The hash is written to a file of its own first, which is gone once it is
@@ -228,7 +252,7 @@ TEST_F(CredentialTest, MakesTheDataDirectory) {
 
     EXPECT_TRUE(nested.authenticate(admin));
 
-    EXPECT_TRUE(std::filesystem::exists(directory() / "data" / "libranet" / "config-credential"));
+    EXPECT_TRUE(exists(directory() / "data" / "libranet" / "config-credential"));
 }
 
 // It is read on every check, so removing it takes effect at once.
@@ -259,7 +283,7 @@ TEST_F(CredentialTest, AFileHoldingNoHashMatchesNothing) {
 }
 
 TEST_F(CredentialTest, AFileFarLargerThanAHashIsRefused) {
-    constexpr std::size_t large = 64 * Kilobyte;
+    constexpr size_t large = 64 * Kilobyte;
 
     write_file(file(), string(large, '$'));
 
@@ -273,17 +297,17 @@ TEST_F(CredentialTest, OfRequestsRacingToCaptureOneWins) {
 
     given.reserve(racers);
 
-    for (std::size_t index = 0; index < racers; ++index) {
-        given.push_back("user" + std::to_string(index) + ":password");
+    for (size_t index = 0; index < racers; ++index) {
+        given.push_back("user" + to_string(index) + ":password");
     }
 
     const auto taken = race(credential(), given);
-    const auto winner = std::find(taken.begin(), taken.end(), true);
+    const auto winner = find(taken.begin(), taken.end(), true);
 
-    EXPECT_EQ(std::count(taken.begin(), taken.end(), true), 1);
+    EXPECT_EQ(count(taken.begin(), taken.end(), true), 1);
     ASSERT_NE(winner, taken.end());
     EXPECT_TRUE(credential().authenticate(given.at(
-        static_cast<std::size_t>(std::distance(taken.begin(), winner)))));
+        static_cast<size_t>(distance(taken.begin(), winner)))));
     EXPECT_EQ(names_in(directory()), vector<string>{"config-credential"});
 }
 
@@ -292,6 +316,6 @@ TEST_F(CredentialTest, RacingRequestsGivingOneCredentialAreAllTaken) {
 
     const auto taken = race(credential(), given);
 
-    EXPECT_EQ(std::count(taken.begin(), taken.end(), true), static_cast<std::ptrdiff_t>(racers));
+    EXPECT_EQ(count(taken.begin(), taken.end(), true), static_cast<ptrdiff_t>(racers));
     EXPECT_EQ(names_in(directory()), vector<string>{"config-credential"});
 }

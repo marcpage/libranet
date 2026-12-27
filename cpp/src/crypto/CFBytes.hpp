@@ -40,6 +40,8 @@ private:
 // each of which may be read as any other.
 // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast)
 // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+// Mistaken: cppcheck loses a name that a file is also `using`.
+// cppcheck-suppress funcArgNamesDifferentUnnamed
 inline CFObject<CFDataRef> CFBytes::of(const std::vector<std::byte>& bytes) {
     return _copy(reinterpret_cast<const UInt8*>(bytes.data()), bytes.size());
 }

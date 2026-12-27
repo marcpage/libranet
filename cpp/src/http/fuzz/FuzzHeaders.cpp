@@ -15,25 +15,36 @@
 #include "http/Headers.hpp"
 #include "http/tests/Fixtures.hpp"
 
+using fixtures::StringReader;
+using http::Headers;
+using std::abort;
+using std::cerr;
+using std::copy_n;
+using std::invalid_argument;
+using std::optional;
+using std::size_t;
+using std::string;
+using std::uint8_t;
+
 namespace {
 
 // The headers at the start of text, or nothing if it ends first.
-std::optional<http::Headers> headers_of(const std::string& text) {
-    fixtures::StringReader reader(text);
+optional<Headers> headers_of(const string& text) {
+    StringReader reader(text);
 
-    return http::Headers::read(reader);
+    return Headers::read(reader);
 }
 
 } // namespace
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    std::string input(size, '\0');
-    std::copy_n(data, size, input.begin());
-    std::optional<http::Headers> headers;
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    string input(size, '\0');
+    copy_n(data, size, input.begin());
+    optional<Headers> headers;
 
     try {
         headers = headers_of(input);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return 0;
     }
 
@@ -41,12 +52,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         return 0;
     }
 
-    const std::string text = headers->to_string();
+    const string text = headers->to_string();
     const auto reread = headers_of(text);
 
     if (reread != headers || reread->to_string() != text) {
-        std::cerr << "Headers did not read back what they wrote: " << text << '\n';
-        std::abort();
+        cerr << "Headers did not read back what they wrote: " << text << '\n';
+        abort();
     }
 
     return 0;

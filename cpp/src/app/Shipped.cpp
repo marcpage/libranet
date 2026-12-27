@@ -12,18 +12,21 @@
 #include "types/Converter.hpp"
 
 using bundle::Builder;
+using std::make_shared;
+using std::map;
 using std::nullopt;
 using std::optional;
 using std::string;
 using storage::IDataSource;
 using storage::MemorySource;
 using types::Converter;
+using types::Megabyte;
 
 namespace {
 
 // Not storage.max_object_bytes, which a node may set lower: a file cut into
 // other parts would give its application another content id.
-constexpr auto part_size = types::Megabyte;
+constexpr auto part_size = Megabyte;
 
 // The name the application in folder is served at, or nothing for one that is
 // not served at a name.
@@ -45,8 +48,8 @@ optional<string> name_of(const string& folder) {
 namespace app {
 
 Shipped::Shipped()
-    : m_source(std::make_shared<MemorySource>()) {
-    std::map<string, Builder> builders;
+    : m_source(make_shared<MemorySource>()) {
+    map<string, Builder> builders;
 
     for (const auto& [path, content] : _built_in()) {
         const auto folder_end = path.find('/');

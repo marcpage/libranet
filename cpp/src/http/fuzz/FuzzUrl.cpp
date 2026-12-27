@@ -11,11 +11,19 @@
 
 #include "http/Url.hpp"
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    std::string input(size, '\0');
-    std::copy_n(data, size, input.begin());
+using http::Url;
+using std::abort;
+using std::cerr;
+using std::copy_n;
+using std::size_t;
+using std::string;
+using std::uint8_t;
 
-    const auto url = http::Url::parse(input);
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    string input(size, '\0');
+    copy_n(data, size, input.begin());
+
+    const auto url = Url::parse(input);
 
     if (!url.has_value()) {
         return 0;
@@ -27,12 +35,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     (void)url->fragment();
     (void)url->effective_port();
 
-    const std::string text = url->to_string();
-    const auto reread = http::Url::parse(text);
+    const string text = url->to_string();
+    const auto reread = Url::parse(text);
 
     if (!reread.has_value() || *reread != *url || reread->to_string() != text) {
-        std::cerr << "Url did not read back what it wrote: " << text << '\n';
-        std::abort();
+        cerr << "Url did not read back what it wrote: " << text << '\n';
+        abort();
     }
 
     return 0;

@@ -22,6 +22,7 @@ using http::json_content_type;
 using http::Problem;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using net::Address;
 using std::invalid_argument;
 using std::string;
@@ -32,7 +33,7 @@ using web::ConnectionInfo;
 
 namespace {
 
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 // The endpoint the node advertises: the first of own_endpoints. Throws
 // invalid_argument when there is none.

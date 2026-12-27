@@ -33,11 +33,14 @@
 #include "storage/Identifier.hpp"
 #include "storage/tests/Fixtures.hpp"
 
+using fixtures::MemorySource;
 using fixtures::parsed;
 using fixtures::read_request;
+using fixtures::ScratchDirectory;
 using fixtures::texts_of;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using identity::KnownKeys;
 using identity::MessageSigner;
 using identity::MessageVerifier;
@@ -47,11 +50,33 @@ using net::Address;
 using net::ISocket;
 using peer::Connections;
 using protocol::NodeList;
+using stats::NodeAddresses;
 using stats::Recorder;
+using std::back_inserter;
+using std::count;
+using std::exception;
+using std::invalid_argument;
+using std::make_shared;
+using std::make_unique;
+using std::mutex;
+using std::nullopt;
+using std::scoped_lock;
+using std::shared_ptr;
+using std::size_t;
+using std::string;
+using std::thread;
+using std::to_string;
+using std::transform;
+using std::unique_ptr;
+using std::vector;
+using std::chrono::seconds;
+using std::chrono::steady_clock;
+using std::this_thread::sleep_for;
 using storage::Identifier;
+using testing::Test;
 using namespace std::chrono_literals;
 using AddressDialed = Connections::AddressDialed;
-using Candidate = stats::NodeAddresses::Candidate;
+using Candidate = NodeAddresses::Candidate;
 using CandidatesUpdated = Recorder::CandidatesUpdated;
 using ConnectionFailed = Recorder::ConnectionFailed;
 using ConnectionOpened = Recorder::ConnectionOpened;
@@ -60,7 +85,7 @@ using NodesUpdated = Recorder::NodesUpdated;
 using Outcome = AddressDialed::Outcome;
 using PeersConnected = Connections::PeersConnected;
 using Seed = Connections::Seed;
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 // The tests take these, which connections post from another file, so nothing
 // here would make their messages' virtual to_string(), which next<>() casts
@@ -74,7 +99,7 @@ namespace {
 
 // How long a test waits, at most, for what it expects, so that it fails
 // rather than waits forever when it does not come.
-constexpr auto patience = std::chrono::seconds(10);
+constexpr auto patience = seconds(10);
 // How long a test waits for what it expects not to come.
 constexpr auto quiet = 300ms;
 // How often a test looks again for what it waits for.
@@ -91,28 +116,28 @@ constexpr auto own_endpoint = "http://198.51.100.1:4300";
 constexpr auto other_endpoint = "http://203.0.113.7:4300";
 
 // The request's method and target.
-std::string line_of(const Request& request) {
-    return std::string(request.method()) + " " + std::string(request.uri());
+string line_of(const Request& request) {
+    return string(request.method()) + " " + string(request.uri());
 }
 
 // An answer of status with the body, and its length.
-Response answer(Status status, std::string body = "") {
+Response answer(Status status, string body = "") {
     Response made;
 
     made.set_status_code(status);
-    made.headers().set("Content-Length", std::to_string(body.size()));
+    made.headers().set("Content-Length", to_string(body.size()));
     made.set_body(std::move(body));
     return made;
 }
 
 // Where the content identifier names is.
-std::string data_path(const Identifier& identifier) {
+string data_path(const Identifier& identifier) {
     return "/data/" + identifier.to_string();
 }
 
 // The endpoint of address, on the loopback address.
-std::string endpoint_of(const Address& address) {
-    return "http://127.0.0.1:" + std::to_string(address.port());
+string endpoint_of(const Address& address) {
+    return "http://127.0.0.1:" + to_string(address.port());
 }
 
 // A socket on the loopback address that takes no connection, so that
@@ -122,11 +147,11 @@ ISocket::Ptr refusing() {
 }
 
 // The endpoint and node id of each entry of list, in order.
-std::vector<std::string> entries_of(const NodeList& list) {
-    std::vector<std::string> entries;
+vector<string> entries_of(const NodeList& list) {
+    vector<string> entries;
 
-    std::transform(list.entries().begin(), list.entries().end(), std::back_inserter(entries),
-                   [](const NodeList::Entry& entry) {
+    transform(list.entries().begin(), list.entries().end(), back_inserter(entries),
+              [](const NodeList::Entry& entry) {
         return entry.endpoint + "=" + entry.node_id.to_string();
     });
     return entries;
@@ -135,14 +160,14 @@ std::vector<std::string> entries_of(const NodeList& list) {
 // Waits for condition, and says whether it came within patience.
 template<typename Condition>
 bool eventually(const Condition& condition) {
-    const auto until = std::chrono::steady_clock::now() + patience;
+    const auto until = steady_clock::now() + patience;
 
     while (!condition()) {
-        if (std::chrono::steady_clock::now() >= until) {
+        if (steady_clock::now() >= until) {
             return false;
         }
 
-        std::this_thread::sleep_for(poll_interval);
+        sleep_for(poll_interval);
     }
 
     return true;
@@ -157,13 +182,13 @@ public:
     explicit StandInNode(const NodeIdentity& identity);
     ~StandInNode();
 
-    [[nodiscard]] std::string endpoint() const;
+    [[nodiscard]] string endpoint() const;
     // The requests it was sent, in the order they came.
-    [[nodiscard]] std::vector<Request> requests() const;
+    [[nodiscard]] vector<Request> requests() const;
     // The method and target of each request it was sent, in order.
-    [[nodiscard]] std::vector<std::string> asked() const;
+    [[nodiscard]] vector<string> asked() const;
     // How many connections it took.
-    [[nodiscard]] std::size_t accepted() const;
+    [[nodiscard]] size_t accepted() const;
     // Ends the connection it is serving, if any.
     void hang_up();
 
@@ -176,12 +201,12 @@ private:
     const NodeIdentity* m_identity;
     MessageSigner m_signer;
     ISocket::Ptr m_listener;
-    mutable std::mutex m_mutex;
-    std::vector<Request> m_requests; // Guarded by m_mutex
-    std::size_t m_accepted = 0;      // Guarded by m_mutex
-    ISocket::Ptr m_connection;       // Guarded by m_mutex: the one served now
-    bool m_stopping = false;         // Guarded by m_mutex
-    std::thread m_thread;
+    mutable mutex m_mutex;
+    vector<Request> m_requests; // Guarded by m_mutex
+    size_t m_accepted = 0;      // Guarded by m_mutex
+    ISocket::Ptr m_connection;  // Guarded by m_mutex: the one served now
+    bool m_stopping = false;    // Guarded by m_mutex
+    thread m_thread;
 
     void _serve(ISocket& connection);
     [[nodiscard]] Response _answer(const Request& request) const;
@@ -192,13 +217,13 @@ StandInNode::StandInNode(const NodeIdentity& identity)
     , m_signer(identity)
     , m_listener(ISocket::bind(Address("127.0.0.1", 0))) {
     m_listener->listen(4);
-    m_thread = std::thread([this] {
+    m_thread = thread([this] {
         while (true) {
             ISocket::Ptr connection;
 
             try {
                 connection = m_listener->accept();
-            } catch (const std::exception& error) {
+            } catch (const exception& error) {
                 ADD_FAILURE() << "The node failed to take a connection: " << error.what();
                 return;
             }
@@ -206,7 +231,7 @@ StandInNode::StandInNode(const NodeIdentity& identity)
             ISocket* serving = nullptr;
 
             {
-                const std::scoped_lock lock(m_mutex);
+                const scoped_lock lock(m_mutex);
 
                 if (m_stopping) {
                     return;
@@ -221,7 +246,7 @@ StandInNode::StandInNode(const NodeIdentity& identity)
 
             // Closed holding the lock, so that hang_up() never ends a
             // connection as it closes.
-            const std::scoped_lock lock(m_mutex);
+            const scoped_lock lock(m_mutex);
             m_connection.reset();
         }
     });
@@ -229,7 +254,7 @@ StandInNode::StandInNode(const NodeIdentity& identity)
 
 StandInNode::~StandInNode() {
     {
-        const std::scoped_lock lock(m_mutex);
+        const scoped_lock lock(m_mutex);
 
         m_stopping = true;
 
@@ -242,39 +267,39 @@ StandInNode::~StandInNode() {
     // stop.
     try {
         (void)ISocket::connect(m_listener->local_address(), patience);
-    } catch (const std::exception& error) {
+    } catch (const exception& error) {
         ADD_FAILURE() << "Could not wake the node: " << error.what();
     }
 
     m_thread.join();
 }
 
-std::string StandInNode::endpoint() const {
+string StandInNode::endpoint() const {
     return endpoint_of(m_listener->local_address());
 }
 
-std::vector<Request> StandInNode::requests() const {
-    const std::scoped_lock lock(m_mutex);
+vector<Request> StandInNode::requests() const {
+    const scoped_lock lock(m_mutex);
 
     return m_requests;
 }
 
-std::vector<std::string> StandInNode::asked() const {
+vector<string> StandInNode::asked() const {
     const auto sent = requests();
-    std::vector<std::string> lines;
+    vector<string> lines;
 
-    std::transform(sent.begin(), sent.end(), std::back_inserter(lines), &line_of);
+    transform(sent.begin(), sent.end(), back_inserter(lines), &line_of);
     return lines;
 }
 
-std::size_t StandInNode::accepted() const {
-    const std::scoped_lock lock(m_mutex);
+size_t StandInNode::accepted() const {
+    const scoped_lock lock(m_mutex);
 
     return m_accepted;
 }
 
 void StandInNode::hang_up() {
-    const std::scoped_lock lock(m_mutex);
+    const scoped_lock lock(m_mutex);
 
     if (m_connection) {
         m_connection->shutdown();
@@ -292,7 +317,7 @@ void StandInNode::_serve(ISocket& connection) {
             const auto reply = _answer(request);
 
             {
-                const std::scoped_lock lock(m_mutex);
+                const scoped_lock lock(m_mutex);
                 m_requests.push_back(std::move(request));
             }
 
@@ -300,7 +325,7 @@ void StandInNode::_serve(ISocket& connection) {
         }
         // Connections end the connection as they go, or it was hung up.
         // NOLINTNEXTLINE(bugprone-empty-catch)
-    } catch (const std::exception&) {
+    } catch (const exception&) {
     }
 }
 
@@ -323,11 +348,11 @@ Response StandInNode::_answer(const Request& request) const {
 // Each test has this node, with a store that holds its key, and two other
 // nodes, whose keys are in a store of their own, so that first contact
 // fetches them.
-class ConnectionsTest : public testing::Test {
+class ConnectionsTest : public Test {
 protected:
     ConnectionsTest()
-        : m_store(std::make_shared<fixtures::MemorySource>())
-        , m_peer_store(std::make_shared<fixtures::MemorySource>())
+        : m_store(make_shared<MemorySource>())
+        , m_peer_store(make_shared<MemorySource>())
         , m_this_node(m_directory.path() / "this-node.pem", *m_store)
         , m_peer(m_directory.path() / "peer.pem", *m_peer_store)
         , m_other(m_directory.path() / "other.pem", *m_peer_store) {}
@@ -335,7 +360,7 @@ protected:
     // The settings the tests use: a node that fails, or whose connection
     // closes, rests longer than any test runs, and connections are checked
     // often.
-    [[nodiscard]] static Connections::Settings settings(std::vector<Seed> seeds = {}) {
+    [[nodiscard]] static Connections::Settings settings(vector<Seed> seeds = {}) {
         Connections::Settings made;
 
         made.rests.retry_delay = 1h;
@@ -348,26 +373,26 @@ protected:
     }
 
     // Connections of this node, naming itself at own_endpoint.
-    [[nodiscard]] std::unique_ptr<Connections> connections(std::vector<Seed> seeds = {}) const {
+    [[nodiscard]] unique_ptr<Connections> connections(vector<Seed> seeds = {}) const {
         return connections_with(settings(std::move(seeds)));
     }
 
-    [[nodiscard]] std::unique_ptr<Connections>
+    [[nodiscard]] unique_ptr<Connections>
     connections_with(Connections::Settings with) const {
-        return std::make_unique<Connections>(m_this_node, std::vector<std::string>{own_endpoint},
-                                             m_store, verifier(), std::move(with));
+        return make_unique<Connections>(m_this_node, vector<string>{own_endpoint},
+                                        m_store, verifier(), std::move(with));
     }
 
     [[nodiscard]] MessageVerifier verifier() const {
-        return {std::make_shared<KnownKeys>(m_store), {}};
+        return {make_shared<KnownKeys>(m_store), {}};
     }
 
     // The request putting this node's key, and the one getting node's.
-    [[nodiscard]] std::string put_line() const {
+    [[nodiscard]] string put_line() const {
         return "PUT " + data_path(m_this_node.id());
     }
 
-    [[nodiscard]] static std::string key_line(const NodeIdentity& node) {
+    [[nodiscard]] static string key_line(const NodeIdentity& node) {
         return "GET " + data_path(node.id());
     }
 
@@ -384,27 +409,27 @@ protected:
     }
 
 private:
-    fixtures::ScratchDirectory m_directory;
-    std::shared_ptr<fixtures::MemorySource> m_store;
-    std::shared_ptr<fixtures::MemorySource> m_peer_store;
+    ScratchDirectory m_directory;
+    shared_ptr<MemorySource> m_store;
+    shared_ptr<MemorySource> m_peer_store;
     NodeIdentity m_this_node;
     NodeIdentity m_peer;
     NodeIdentity m_other;
 };
 
 // Posts the candidates, as stats::Recorder does.
-void post_candidates(std::vector<Candidate> candidates) {
+void post_candidates(vector<Candidate> candidates) {
     Channel::post(CandidatesUpdated::name, CandidatesUpdated{std::move(candidates)});
 }
 
 // Asks for endpoint to be dialed, as config::ConnectHandler does.
-void request_dial(const std::string& dial_id, const std::string& endpoint) {
+void request_dial(const string& dial_id, const string& endpoint) {
     Channel::post(DialRequested::name, DialRequested{dial_id, endpoint});
 }
 
 // The node list posted in each POST /data/nodes node was sent, in order.
-std::vector<NodeList> lists_posted(const StandInNode& node) {
-    std::vector<NodeList> lists;
+vector<NodeList> lists_posted(const StandInNode& node) {
+    vector<NodeList> lists;
 
     for (const auto& request : node.requests()) {
         if ("POST /data/nodes" == line_of(request)) {
@@ -433,8 +458,8 @@ TEST_F(ConnectionsTest, CheckIntervalOfZeroIsRefused) {
 
     refused.check_interval = 0ms;
     EXPECT_THROW(Connections(this_node(), {own_endpoint},
-                             std::make_shared<fixtures::MemorySource>(), verifier(), refused),
-                 std::invalid_argument);
+                             make_shared<MemorySource>(), verifier(), refused),
+                 invalid_argument);
 }
 
 TEST_F(ConnectionsTest, CandidateIsDialedAndFirstContactMade) {
@@ -455,17 +480,17 @@ TEST_F(ConnectionsTest, CandidateIsDialedAndFirstContactMade) {
     ASSERT_TRUE(first.has_value());
     EXPECT_TRUE(first->node_ids.empty());
     ASSERT_TRUE(then.has_value());
-    EXPECT_EQ(texts_of(then->node_ids), std::vector<std::string>{peer().id().to_string()});
-    EXPECT_EQ(node.asked(), (std::vector<std::string>{put_line(), key_line(peer()),
-                                                      "POST /data/nodes", "GET /data/seek",
-                                                      "GET /data/nodes"}));
+    EXPECT_EQ(texts_of(then->node_ids), vector<string>{peer().id().to_string()});
+    EXPECT_EQ(node.asked(), (vector<string>{put_line(), key_line(peer()),
+                                            "POST /data/nodes", "GET /data/seek",
+                                            "GET /data/nodes"}));
 }
 
 TEST_F(ConnectionsTest, NothingIsDialedBeforeTheCandidatesCome) {
     const StandInNode node(peer());
     const auto made = connections({{node.endpoint()}});
 
-    std::this_thread::sleep_for(quiet);
+    sleep_for(quiet);
     EXPECT_EQ(node.accepted(), 0U);
 }
 
@@ -481,8 +506,8 @@ TEST_F(ConnectionsTest, OwnEndpointsArePostedBeforeTheNodeList) {
 
     ASSERT_EQ(posted.size(), 1U);
     EXPECT_EQ(entries_of(posted.front()),
-              std::vector<std::string>{std::string(own_endpoint) + "="
-                                       + this_node().id().to_string()});
+              vector<string>{string(own_endpoint) + "="
+                             + this_node().id().to_string()});
 }
 
 TEST_F(ConnectionsTest, NodeListIsPostedAtFirstContact) {
@@ -516,9 +541,9 @@ TEST_F(ConnectionsTest, EntriesNewlyNamedArePostedToThePeers) {
     ASSERT_TRUE(eventually([&node] { return lists_posted(node).size() >= 2; }));
 
     EXPECT_EQ(entries_of(lists_posted(node).at(1)),
-              (std::vector<std::string>{
-                  std::string(own_endpoint) + "=" + this_node().id().to_string(),
-                  std::string(other_endpoint) + "=" + other().id().to_string()}));
+              (vector<string>{
+                  string(own_endpoint) + "=" + this_node().id().to_string(),
+                  string(other_endpoint) + "=" + other().id().to_string()}));
 }
 
 TEST_F(ConnectionsTest, EndpointsAreTriedInTurn) {
@@ -611,7 +636,7 @@ TEST_F(ConnectionsTest, ClosedConnectionLeavesThePeersAndRests) {
     EXPECT_TRUE(left->node_ids.empty());
 
     post_candidates({{peer().id(), {node.endpoint()}}});
-    std::this_thread::sleep_for(quiet);
+    sleep_for(quiet);
     EXPECT_EQ(node.accepted(), 1U);
 }
 
@@ -641,7 +666,7 @@ TEST_F(ConnectionsTest, SeedsAreNotDialedWhileANodeIsKnown) {
 
     ASSERT_TRUE(reached.has_value());
     EXPECT_EQ(reached->node_id.to_string(), peer().id().to_string());
-    std::this_thread::sleep_for(quiet);
+    sleep_for(quiet);
     EXPECT_EQ(seed.accepted(), 0U);
 }
 
@@ -681,7 +706,7 @@ TEST_F(ConnectionsTest, SessionsAreThoseOfTheNodesConnected) {
     ASSERT_EQ(sessions.size(), 1U);
     EXPECT_EQ(sessions.front()->node_id().to_string(), peer().id().to_string());
     EXPECT_TRUE(sessions.front()->is_open());
-    EXPECT_EQ(texts_of(made->connected_ids()), std::vector<std::string>{peer().id().to_string()});
+    EXPECT_EQ(texts_of(made->connected_ids()), vector<string>{peer().id().to_string()});
 
     node.hang_up();
 
@@ -707,7 +732,7 @@ TEST_F(ConnectionsTest, SeekListsAreReadAgainWhileConnected) {
     const auto seek_reads = [&node] {
         const auto asked = node.asked();
 
-        return std::count(asked.begin(), asked.end(), "GET /data/seek");
+        return count(asked.begin(), asked.end(), "GET /data/seek");
     };
 
     post_candidates({{peer().id(), {node.endpoint()}}});
@@ -754,10 +779,10 @@ TEST_F(ConnectionsTest, AddressAskedForIsDialedBeforeTheCandidatesCome) {
     ASSERT_TRUE(reached.has_value());
     EXPECT_EQ(reached->node_id.to_string(), peer().id().to_string());
     EXPECT_EQ(reached->endpoint, node.endpoint());
-    EXPECT_EQ(texts_of(made->connected_ids()), std::vector<std::string>{peer().id().to_string()});
-    EXPECT_EQ(node.asked(), (std::vector<std::string>{put_line(), key_line(peer()),
-                                                      "POST /data/nodes", "GET /data/seek",
-                                                      "GET /data/nodes"}));
+    EXPECT_EQ(texts_of(made->connected_ids()), vector<string>{peer().id().to_string()});
+    EXPECT_EQ(node.asked(), (vector<string>{put_line(), key_line(peer()),
+                                            "POST /data/nodes", "GET /data/seek",
+                                            "GET /data/nodes"}));
 }
 
 TEST_F(ConnectionsTest, AddressAskedForIsDialedWhileItsNodeRests) {
@@ -806,7 +831,7 @@ TEST_F(ConnectionsTest, AddressOfAPeerIsAnsweredAtOnce) {
     EXPECT_EQ(outcome->outcome, Outcome::AlreadyConnected);
     ASSERT_TRUE(outcome->node_id.has_value());
     EXPECT_EQ(outcome->node_id->to_string(), peer().id().to_string());
-    std::this_thread::sleep_for(quiet);
+    sleep_for(quiet);
     EXPECT_EQ(node.accepted(), 1U);
 }
 
@@ -832,7 +857,7 @@ TEST_F(ConnectionsTest, PeerReachedAtAnotherAddressIsAlreadyConnected) {
     ASSERT_TRUE(outcome->node_id.has_value());
     EXPECT_EQ(outcome->node_id->to_string(), peer().id().to_string());
     EXPECT_EQ(same.accepted(), 1U);
-    EXPECT_EQ(texts_of(made->connected_ids()), std::vector<std::string>{peer().id().to_string()});
+    EXPECT_EQ(texts_of(made->connected_ids()), vector<string>{peer().id().to_string()});
 }
 
 TEST_F(ConnectionsTest, OwnAddressAskedForIsThisNode) {
@@ -901,11 +926,11 @@ TEST(AddressDialedTest, OutcomesAreNamedAsThePythonNodeNamesThem) {
 }
 
 TEST(AddressDialedTest, TextNamesTheDialItsOutcomeAndWhy) {
-    const AddressDialed dialed{"id", Outcome::Unreached, std::nullopt, "refused"};
+    const AddressDialed dialed{"id", Outcome::Unreached, nullopt, "refused"};
 
-    EXPECT_EQ(std::string(dialed), "dial id unreached: refused");
-    EXPECT_EQ(std::string(DialRequested{"id", other_endpoint}),
-              std::string("dial id of ") + other_endpoint);
+    EXPECT_EQ(string(dialed), "dial id unreached: refused");
+    EXPECT_EQ(string(DialRequested{"id", other_endpoint}),
+              string("dial id of ") + other_endpoint);
 }
 
 // NOLINTEND(bugprone-unchecked-optional-access)

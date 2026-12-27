@@ -10,6 +10,12 @@
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
+using std::byte;
+using std::invalid_argument;
+using std::numeric_limits;
+using std::size_t;
+using std::string_view;
+using std::vector;
 using storage::Zlib;
 using types::Converter;
 using types::Megabyte;
@@ -27,40 +33,40 @@ constexpr auto hello_level_0 = "7801010500faff68656c6c6f062c0215";
 constexpr auto hello_gzip = "1f8b08000000000002ffcb48cdc9c9070086a6103605000000";
 
 // Enough for a test's content to decompress to.
-constexpr std::size_t enough = 1'024;
+constexpr size_t enough = 1'024;
 
 // The bytes that lowercase hex names.
-Zlib::Data bytes(std::string_view text) {
-    constexpr std::string_view digits = "0123456789abcdef";
+Zlib::Data bytes(string_view text) {
+    constexpr string_view digits = "0123456789abcdef";
     constexpr auto nibble_bits = 4U;
     Zlib::Data data;
 
-    for (std::size_t index = 0; index + 1 < text.size(); index += 2) {
+    for (size_t index = 0; index + 1 < text.size(); index += 2) {
         const auto high = digits.find(text.at(index));
         const auto low = digits.find(text.at(index + 1));
 
-        data.push_back(static_cast<std::byte>((high << nibble_bits) | low));
+        data.push_back(static_cast<byte>((high << nibble_bits) | low));
     }
 
     return data;
 }
 
 // Content of size bytes that repeats, so that it compresses well.
-Zlib::Data repeating(std::size_t size) {
-    constexpr std::string_view text = "Libranet stores content as it is, or compressed. ";
+Zlib::Data repeating(size_t size) {
+    constexpr string_view text = "Libranet stores content as it is, or compressed. ";
     Zlib::Data data;
 
     data.reserve(size);
 
-    for (std::size_t index = 0; index < size; ++index) {
-        data.push_back(static_cast<std::byte>(text.at(index % text.size())));
+    for (size_t index = 0; index < size; ++index) {
+        data.push_back(static_cast<byte>(text.at(index % text.size())));
     }
 
     return data;
 }
 
 // Whether Zlib::decompress() turns down data, with limit.
-bool refused(const Zlib::Data& data, std::size_t limit = enough) {
+bool refused(const Zlib::Data& data, size_t limit = enough) {
     return !Zlib::decompress(data, limit).has_value();
 }
 
@@ -100,14 +106,14 @@ TEST(ZlibTest, RepeatedContentCompresses) {
 TEST(ZlibTest, LevelOutsideZlibsIsRefused) {
     const auto content = Converter::bytes_of("hello");
 
-    EXPECT_THROW((void)Zlib::compress(content, Zlib::min_level - 1), std::invalid_argument);
-    EXPECT_THROW((void)Zlib::compress(content, Zlib::max_level + 1), std::invalid_argument);
+    EXPECT_THROW((void)Zlib::compress(content, Zlib::min_level - 1), invalid_argument);
+    EXPECT_THROW((void)Zlib::compress(content, Zlib::max_level + 1), invalid_argument);
 }
 
 // Sizes on either side of the steps in which room is made as a stream is
 // decompressed, which are 64 KiB.
 TEST(ZlibTest, ContentUpToTheLimitReadsBack) {
-    const std::vector<std::size_t> sizes{1, 65'535, 65'536, 65'537, 131'072, 200'000};
+    const vector<size_t> sizes{1, 65'535, 65'536, 65'537, 131'072, 200'000};
 
     for (const auto size : sizes) {
         const auto content = repeating(size);
@@ -122,14 +128,14 @@ TEST(ZlibTest, NoLimitReadsBack) {
     const auto content = repeating(enough);
     const auto compressed = Zlib::compress(content, Zlib::max_level);
 
-    EXPECT_EQ(Zlib::decompress(compressed, std::numeric_limits<std::size_t>::max()), content);
+    EXPECT_EQ(Zlib::decompress(compressed, numeric_limits<size_t>::max()), content);
 }
 
 // A small stream that expands to far more than its limit is stopped there,
 // rather than expanded whole.
 TEST(ZlibTest, StreamThatExpandsPastTheLimitIsRefused) {
-    constexpr std::size_t size = 16 * Megabyte;
-    constexpr std::size_t limit = 1 * Megabyte;
+    constexpr size_t size = 16 * Megabyte;
+    constexpr size_t limit = 1 * Megabyte;
     const Zlib::Data zeros(size);
     const auto compressed = Zlib::compress(zeros, Zlib::max_level);
 
@@ -157,7 +163,7 @@ TEST(ZlibTest, BytesAfterTheStreamAreRefused) {
     auto compressed = bytes(hello_level_9);
     const auto one_stream = compressed;
 
-    compressed.push_back(std::byte{0});
+    compressed.push_back(byte{0});
     EXPECT_TRUE(refused(compressed));
 
     compressed.pop_back();
@@ -169,6 +175,6 @@ TEST(ZlibTest, BytesAfterTheStreamAreRefused) {
 TEST(ZlibTest, StreamWhoseCheckDoesNotMatchIsRefused) {
     auto compressed = bytes(hello_level_9);
 
-    compressed.back() ^= std::byte{1};
+    compressed.back() ^= byte{1};
     EXPECT_TRUE(refused(compressed));
 }

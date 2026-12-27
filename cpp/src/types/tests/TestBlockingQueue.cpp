@@ -10,6 +10,14 @@
 
 #include "types/BlockingQueue.hpp"
 
+using std::atomic;
+using std::int64_t;
+using std::memory_order_relaxed;
+using std::size_t;
+using std::string;
+using std::thread;
+using std::vector;
+using std::this_thread::sleep_for;
 using types::BlockingQueue;
 using namespace std::chrono_literals;
 
@@ -46,14 +54,14 @@ TEST(BlockingQueueTest, BasicOperations) {
 // NOLINTBEGIN(bugprone-use-after-move)
 TEST(BlockingQueueTest, MoveSemantics) {
     constexpr auto timeout = 10ms;
-    BlockingQueue<std::string> queue;
+    BlockingQueue<string> queue;
 
-    std::string first_text = "hello";
+    string first_text = "hello";
     queue.push(std::move(first_text));
     // cppcheck-suppress accessMoved
     EXPECT_TRUE(first_text.empty()); // moved-from
 
-    std::string second_text = "world";
+    string second_text = "world";
     EXPECT_TRUE(queue.push(std::move(second_text), timeout));
     // cppcheck-suppress accessMoved
     EXPECT_TRUE(second_text.empty());
@@ -62,15 +70,15 @@ TEST(BlockingQueueTest, MoveSemantics) {
     ASSERT_TRUE(popped.has_value());
     EXPECT_EQ(*popped, "hello");
 
-    const std::string result = queue.pop(); // move out
+    const string result = queue.pop(); // move out
     EXPECT_EQ(result, "world");
 }
 // NOLINTEND(bugprone-use-after-move)
 
 TEST(BlockingQueueTest, PushWithTimeoutCopiesNamedValue) {
     constexpr auto timeout = 10ms;
-    BlockingQueue<std::string> queue;
-    const std::string text = "kept";
+    BlockingQueue<string> queue;
+    const string text = "kept";
 
     EXPECT_TRUE(queue.push(text, timeout));
 
@@ -121,8 +129,8 @@ TEST(BlockingQueueTest, UnboundedConstant) {
         default_queue.push(index);
     }
 
-    EXPECT_EQ(unbounded_queue.size(), static_cast<std::size_t>(item_count));
-    EXPECT_EQ(default_queue.size(), static_cast<std::size_t>(item_count));
+    EXPECT_EQ(unbounded_queue.size(), static_cast<size_t>(item_count));
+    EXPECT_EQ(default_queue.size(), static_cast<size_t>(item_count));
 }
 
 TEST(BlockingQueueTest, BlockingBehavior) {
@@ -133,14 +141,14 @@ TEST(BlockingQueueTest, BlockingBehavior) {
 
     queue.push(first_value);
 
-    std::atomic<bool> pushed{false};
-    std::thread blocker([&] {
+    atomic<bool> pushed{false};
+    thread blocker([&] {
         queue.push(blocked_value); // must block until space available
         pushed = true;
     });
 
     // Give the thread a moment to block
-    std::this_thread::sleep_for(block_wait);
+    sleep_for(block_wait);
     EXPECT_FALSE(pushed.load());
 
     EXPECT_EQ(queue.pop(), first_value); // frees the slot
@@ -151,36 +159,36 @@ TEST(BlockingQueueTest, BlockingBehavior) {
 
 TEST(BlockingQueueTest, ProducerConsumer) {
     constexpr int item_count = 10'000;
-    constexpr std::size_t capacity = 100; // modest
+    constexpr size_t capacity = 100; // modest
     constexpr auto pop_timeout = 50ms;
     BlockingQueue<int> queue(capacity);
 
-    std::atomic<int> produced{0};
-    std::atomic<int> consumed{0};
-    std::atomic<std::int64_t> sum{0};
+    atomic<int> produced{0};
+    atomic<int> consumed{0};
+    atomic<int64_t> sum{0};
 
     // Producer
-    std::thread producer([&] {
+    thread producer([&] {
         for (int index = 1; index <= item_count; ++index) {
             queue.push(index);
-            produced.fetch_add(1, std::memory_order_relaxed);
+            produced.fetch_add(1, memory_order_relaxed);
         }
     });
 
     // Two consumers
     const auto consume = [&] {
-        while (consumed.load(std::memory_order_relaxed) < item_count) {
+        while (consumed.load(memory_order_relaxed) < item_count) {
             auto item = queue.pop(pop_timeout);
 
             if (item) {
-                sum.fetch_add(*item, std::memory_order_relaxed);
-                consumed.fetch_add(1, std::memory_order_relaxed);
+                sum.fetch_add(*item, memory_order_relaxed);
+                consumed.fetch_add(1, memory_order_relaxed);
             }
         }
     };
 
-    std::thread first_consumer(consume);
-    std::thread second_consumer(consume);
+    thread first_consumer(consume);
+    thread second_consumer(consume);
 
     producer.join();
     first_consumer.join();
@@ -189,7 +197,7 @@ TEST(BlockingQueueTest, ProducerConsumer) {
     EXPECT_EQ(produced.load(), item_count);
     EXPECT_EQ(consumed.load(), item_count);
     // Sum of 1..N = N*(N+1)/2
-    EXPECT_EQ(sum.load(), static_cast<std::int64_t>(item_count) * (item_count + 1) / 2);
+    EXPECT_EQ(sum.load(), static_cast<int64_t>(item_count) * (item_count + 1) / 2);
     EXPECT_TRUE(queue.empty());
 }
 
@@ -201,15 +209,15 @@ TEST(BlockingQueueTest, MultipleProducersConsumers) {
     constexpr int producer_count = 4;
     constexpr int consumer_count = 4;
     constexpr int total = items_per_producer * producer_count;
-    constexpr std::size_t capacity = 50;
+    constexpr size_t capacity = 50;
     constexpr auto pop_timeout = 100ms;
 
     BlockingQueue<int> queue(capacity);
 
-    std::atomic<int> consumed{0};
-    std::atomic<std::int64_t> checksum{0};
+    atomic<int> consumed{0};
+    atomic<int64_t> checksum{0};
 
-    std::vector<std::thread> producers;
+    vector<thread> producers;
     producers.reserve(producer_count);
 
     for (int producer_index = 0; producer_index < producer_count; ++producer_index) {
@@ -220,15 +228,15 @@ TEST(BlockingQueueTest, MultipleProducersConsumers) {
         });
     }
 
-    std::vector<std::thread> consumers;
+    vector<thread> consumers;
     consumers.reserve(consumer_count);
 
     for (int consumer_index = 0; consumer_index < consumer_count; ++consumer_index) {
         consumers.emplace_back([&] {
-            while (consumed.load(std::memory_order_relaxed) < total) {
+            while (consumed.load(memory_order_relaxed) < total) {
                 if (auto item = queue.pop(pop_timeout)) {
-                    checksum.fetch_add(*item, std::memory_order_relaxed);
-                    consumed.fetch_add(1, std::memory_order_relaxed);
+                    checksum.fetch_add(*item, memory_order_relaxed);
+                    consumed.fetch_add(1, memory_order_relaxed);
                 }
             }
         });
@@ -244,7 +252,7 @@ TEST(BlockingQueueTest, MultipleProducersConsumers) {
 
     EXPECT_EQ(consumed.load(), total);
     // Expected sum = total*(total+1)/2
-    EXPECT_EQ(checksum.load(), static_cast<std::int64_t>(total) * (total + 1) / 2);
+    EXPECT_EQ(checksum.load(), static_cast<int64_t>(total) * (total + 1) / 2);
     EXPECT_TRUE(queue.empty());
 }
 // NOLINTEND(readability-function-cognitive-complexity)

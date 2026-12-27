@@ -20,13 +20,22 @@ using crypto::ISignKey;
 using fixtures::message_of;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using http::StructuredField;
 using identity::SignatureBase;
+using std::get;
+using std::int64_t;
+using std::invalid_argument;
+using std::nullopt;
+using std::string;
+using std::string_view;
+using std::uint16_t;
+using std::chrono::milliseconds;
 
 namespace {
 
 // RFC 9421 B.2's test-request.
-constexpr std::string_view rfc_request =
+constexpr string_view rfc_request =
     "POST /foo?param=Value&Pet=dog HTTP/1.1\r\n"
     "Host: example.com\r\n"
     "Date: Tue, 20 Apr 2021 02:07:55 GMT\r\n"
@@ -40,7 +49,7 @@ constexpr std::string_view rfc_request =
 // RFC 9421 B.2's test-response, with the Content-Digest of its body, the
 // SHA-512 of {"message": "good dog"}, which B.2.4's signature base and
 // signature have. B.2 prints another.
-constexpr std::string_view rfc_response =
+constexpr string_view rfc_response =
     "HTTP/1.1 200 OK\r\n"
     "Date: Tue, 20 Apr 2021 02:07:56 GMT\r\n"
     "Content-Type: application/json\r\n"
@@ -52,7 +61,7 @@ constexpr std::string_view rfc_response =
 
 // RFC 9421 B.1.4's test-key-ed25519, which signed B.2.6, and the Python
 // node's signatures below.
-constexpr std::string_view rfc_ed25519_public_key =
+constexpr string_view rfc_ed25519_public_key =
     "-----BEGIN PUBLIC KEY-----\n"
     "MCowBQYDK2VwAyEAJrQLj5P/89iXES9+vFgrIy29clF9CC/oPPsw3c5D0bs=\n"
     "-----END PUBLIC KEY-----\n";
@@ -74,48 +83,48 @@ constexpr std::string_view rfc_ed25519_public_key =
 //
 // The keyid is the identity's node id, and the Content-Digest the one it
 // added for the body b"hello".
-constexpr std::int64_t python_created = 1'757'080'000;
-constexpr std::string_view python_keyid =
+constexpr int64_t python_created = 1'757'080'000;
+constexpr string_view python_keyid =
     "sha256/22ce02aa18eb1ee5f39482d0f57a6ba56f4d549f81db547f3bea2863207c8a01";
-constexpr std::string_view python_digest = "sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:";
-constexpr std::string_view hello_path =
+constexpr string_view python_digest = "sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:";
+constexpr string_view hello_path =
     "/data/sha256/2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 
 // The time seconds after the UNIX epoch.
-SignatureBase::Time time_at(std::int64_t seconds) {
+SignatureBase::Time time_at(int64_t seconds) {
     return SignatureBase::Time(std::chrono::seconds(seconds));
 }
 
 // What the Python node's signatures say of themselves.
 SignatureBase::Parameters python_parameters() {
-    return {time_at(python_created), std::string(python_keyid), std::nullopt};
+    return {time_at(python_created), string(python_keyid), nullopt};
 }
 
-Request request_of(std::string_view text) {
-    return message_of<Request>(std::string(text));
+Request request_of(string_view text) {
+    return message_of<Request>(string(text));
 }
 
-Response response_of(std::string_view text) {
-    return message_of<Response>(std::string(text));
+Response response_of(string_view text) {
+    return message_of<Response>(string(text));
 }
 
 // The covered components and parameters that a Signature-Input value gives
 // for its only label.
-StructuredField::InnerList signature_input(std::string_view value) {
+StructuredField::InnerList signature_input(string_view value) {
     const auto field = StructuredField::parse(value);
 
-    return std::get<StructuredField::InnerList>(field.members().at(0).second);
+    return get<StructuredField::InnerList>(field.members().at(0).second);
 }
 
 // Whether test-key-ed25519 made signature, in base64, of text.
-bool is_signed(std::string_view text, std::string_view signature) {
+bool is_signed(string_view text, string_view signature) {
     const auto key = ISignKey::from_pem(rfc_ed25519_public_key);
 
     return key->verify(text, Base64::decode(signature));
 }
 
 // Signature-Input as a libranet signature with base's parameters writes it.
-std::string libranet_signature_input(const SignatureBase& base) {
+string libranet_signature_input(const SignatureBase& base) {
     StructuredField field;
 
     field.set("libranet", base.signature_params());
@@ -125,10 +134,10 @@ std::string libranet_signature_input(const SignatureBase& base) {
 // Whether SignatureBase turns down a signature on message that covers what
 // the Signature-Input value signature_params gives.
 template<typename Message>
-bool refused(const Message& message, std::string_view signature_params) {
+bool refused(const Message& message, string_view signature_params) {
     try {
         (void)SignatureBase(message, signature_input(signature_params)).to_string();
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -271,7 +280,7 @@ TEST(SignatureBaseTest, PythonRequestWithBody) {
     Request request;
 
     request.set_method("PUT");
-    request.set_uri(std::string(hello_path));
+    request.set_uri(string(hello_path));
     request.headers().set("Content-Type", "application/octet-stream");
     request.headers().set("Content-Digest", python_digest);
     request.set_body("hello");
@@ -310,7 +319,7 @@ TEST(SignatureBaseTest, PythonRequestWithoutBody) {
 TEST(SignatureBaseTest, PythonAnswerWithBody) {
     Response response;
 
-    response.set_status_code(http::ResponseCode::Status::Ok);
+    response.set_status_code(ResponseCode::Status::Ok);
     response.headers().set("Content-Type", "application/octet-stream");
     response.headers().set("Content-Digest", python_digest);
     response.set_body("hello");
@@ -329,7 +338,7 @@ TEST(SignatureBaseTest, PythonAnswerWithBody) {
 TEST(SignatureBaseTest, PythonAnswerWithoutBody) {
     Response response;
 
-    response.set_status_code(http::ResponseCode::Status::NotFound);
+    response.set_status_code(ResponseCode::Status::NotFound);
 
     const auto base = SignatureBase::of(response, python_parameters());
 
@@ -341,10 +350,10 @@ TEST(SignatureBaseTest, PythonAnswerWithoutBody) {
 }
 
 TEST(SignatureBaseTest, ExpiresFollowsKeyid) {
-    constexpr std::int64_t created = 1'000;
-    constexpr std::int64_t expires = 1'300;
+    constexpr int64_t created = 1'000;
+    constexpr int64_t expires = 1'300;
     // Less than a second, which is left out.
-    constexpr std::chrono::milliseconds part_of_a_second{999};
+    constexpr milliseconds part_of_a_second{999};
     Request request;
 
     request.set_method("GET");
@@ -382,12 +391,12 @@ TEST(SignatureBaseTest, BodyWithoutDigestIsRefused) {
     Response response;
 
     request.set_method("PUT");
-    request.set_uri(std::string(hello_path));
+    request.set_uri(string(hello_path));
     request.set_body("hello");
     response.set_body("hello");
 
-    EXPECT_THROW((void)SignatureBase::of(request, python_parameters()), std::invalid_argument);
-    EXPECT_THROW((void)SignatureBase::of(response, python_parameters()), std::invalid_argument);
+    EXPECT_THROW((void)SignatureBase::of(request, python_parameters()), invalid_argument);
+    EXPECT_THROW((void)SignatureBase::of(response, python_parameters()), invalid_argument);
 }
 
 // RFC 9421 §2.5 fails for a component named twice, whatever its parameters.
@@ -438,7 +447,7 @@ TEST(SignatureBaseTest, UnprintableValueIsRefused) {
 
     request.headers().set("X-Line", "one\ntwo");
     request.headers().set("X-Text", "caf\xC3\xA9");
-    request.headers().set("X-Control", std::string("a\0b", 3));
+    request.headers().set("X-Control", string("a\0b", 3));
 
     EXPECT_TRUE(refused(request, R"(sig=("x-line"))"));
     EXPECT_TRUE(refused(request, R"(sig=("x-text"))"));
@@ -448,7 +457,7 @@ TEST(SignatureBaseTest, UnprintableValueIsRefused) {
 TEST(SignatureBaseTest, UnprintableResponseValueIsRefused) {
     auto response = response_of(rfc_response);
 
-    response.headers().set("X-Delete", std::string{'a', '\x7F', 'b'});
+    response.headers().set("X-Delete", string{'a', '\x7F', 'b'});
 
     EXPECT_TRUE(refused(response, R"(sig=("x-delete"))"));
 }
@@ -479,8 +488,8 @@ TEST(SignatureBaseTest, TargetWithoutPathIsRefused) {
 }
 
 TEST(SignatureBaseTest, StatusOfOtherThanThreeDigitsIsRefused) {
-    constexpr std::uint16_t four_digits = 1'000;
-    constexpr std::uint16_t two_digits = 99;
+    constexpr uint16_t four_digits = 1'000;
+    constexpr uint16_t two_digits = 99;
     Response response;
 
     response.set_status_code(four_digits);

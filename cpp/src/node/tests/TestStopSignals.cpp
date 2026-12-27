@@ -7,6 +7,7 @@
 
 using node::StopSignals;
 using std::string_view;
+using std::thread;
 
 namespace {
 
@@ -40,7 +41,7 @@ TEST(StopSignalsTest, ThreadsStartedHoldThemBack) {
     auto holds_interrupt = false;
     auto holds_terminate = false;
 
-    std::thread([&holds_interrupt, &holds_terminate] {
+    thread([&holds_interrupt, &holds_terminate] {
         holds_interrupt = is_held_back(SIGINT);
         holds_terminate = is_held_back(SIGTERM);
     }).join();

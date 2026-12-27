@@ -9,6 +9,12 @@
 #include "msg/Channel.hpp"
 
 using msg::Channel;
+using std::atomic;
+using std::invalid_argument;
+using std::string;
+using std::thread;
+using std::vector;
+using std::this_thread::sleep_for;
 using namespace std::chrono_literals;
 
 // The tests read optionals after ASSERT_TRUE(x.has_value()), which this
@@ -23,9 +29,9 @@ struct Greeting {
 
     // A plain struct, but for its conversion to text.
     // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes)
-    std::string text;
+    string text;
 
-    explicit operator std::string() const { return text; }
+    explicit operator string() const { return text; }
 };
 
 } // namespace
@@ -47,8 +53,8 @@ TEST(ChannelTest, ConstructionAndBasicOperations) {
     EXPECT_EQ(channel.size(), 0U);
 
     // Typed path
-    Channel::post("test.basic", std::string("hello"));
-    auto value = channel.next<std::string>();
+    Channel::post("test.basic", string("hello"));
+    auto value = channel.next<string>();
     ASSERT_TRUE(value.has_value());
     EXPECT_EQ(*value, "hello");
     EXPECT_TRUE(channel.empty());
@@ -93,7 +99,7 @@ TEST(ChannelTest, TypeMismatch) {
     EXPECT_EQ(*match, posted_value);
 
     // Wrong type after another post
-    Channel::post("test.types", std::string("not an int"));
+    Channel::post("test.types", string("not an int"));
     const auto mismatch = channel.next<int>(timeout);
     EXPECT_FALSE(mismatch.has_value());
 
@@ -140,12 +146,12 @@ TEST(ChannelTest, DestructorRemovesSubscriber) {
 
 TEST(ChannelTest, WaitForeverAndConcurrentProducer) {
     Channel channel("test.concurrent");
-    std::atomic<bool> producer_done{false};
+    atomic<bool> producer_done{false};
     constexpr auto block_wait = 30ms;
     constexpr auto posted_value = 55;
 
-    std::thread producer([&] {
-        std::this_thread::sleep_for(block_wait); // give the consumer a moment to block
+    thread producer([&] {
+        sleep_for(block_wait); // give the consumer a moment to block
         Channel::post("test.concurrent", posted_value);
         producer_done = true;
     });
@@ -190,7 +196,7 @@ TEST(ChannelTest, PostsUnderTheNameOfTheType) {
 }
 
 TEST(ChannelTest, ListensOnSeveralNames) {
-    Channel channel(std::vector<std::string>{"test.several.a", "test.several.b"});
+    Channel channel(vector<string>{"test.several.a", "test.several.b"});
     const Channel other_channel("test.several.b");
 
     constexpr auto first_value = 1;
@@ -205,7 +211,7 @@ TEST(ChannelTest, ListensOnSeveralNames) {
 }
 
 TEST(ChannelTest, NameListedTwiceDeliversOnce) {
-    const Channel channel(std::vector<std::string>{"test.twice", "test.other.twice", "test.twice"});
+    const Channel channel(vector<string>{"test.twice", "test.other.twice", "test.twice"});
 
     Channel::post("test.twice", 1);
 
@@ -216,7 +222,7 @@ TEST(ChannelTest, DestructorLeavesEveryName) {
     const Channel staying("test.leaving.a");
 
     {
-        const Channel leaving(std::vector<std::string>{"test.leaving.a", "test.leaving.b"});
+        const Channel leaving(vector<string>{"test.leaving.a", "test.leaving.b"});
     } // leaving destroyed here
 
     // Posting under either name must not reach the channel destroyed, and the
@@ -231,9 +237,9 @@ TEST(ChannelTest, DestructorLeavesEveryName) {
 }
 
 TEST(ChannelTest, NoNamesIsRefused) {
-    const std::vector<std::string> no_names;
+    const vector<string> no_names;
 
-    EXPECT_THROW(const Channel channel(no_names), std::invalid_argument);
+    EXPECT_THROW(const Channel channel(no_names), invalid_argument);
 }
 
 TEST(ChannelTest, MixedTypesAndToString) {
@@ -241,7 +247,7 @@ TEST(ChannelTest, MixedTypesAndToString) {
 
     constexpr auto posted_value = 42;
     Channel::post("test.mixed", posted_value);
-    Channel::post("test.mixed", std::string("forty-two"));
+    Channel::post("test.mixed", string("forty-two"));
 
     auto raw1 = channel.next_message();
     ASSERT_TRUE(raw1.has_value());

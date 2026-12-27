@@ -14,6 +14,14 @@
 #include "crypto/RsaDer.hpp"
 
 using crypto::RsaDer;
+using std::abort;
+using std::cerr;
+using std::invalid_argument;
+using std::next;
+using std::ptrdiff_t;
+using std::size_t;
+using std::transform;
+using std::uint8_t;
 
 namespace {
 
@@ -24,22 +32,22 @@ void check(const RsaDer::Data& input, RsaDer::Data (*read)(const RsaDer::Data&),
 
     try {
         key = read(input);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return;
     }
 
     if (write(key) != input) {
-        std::cerr << form << " did not write back what it read\n";
-        std::abort();
+        cerr << form << " did not write back what it read\n";
+        abort();
     }
 }
 
 } // namespace
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     RsaDer::Data input(size);
-    std::transform(data, std::next(data, static_cast<std::ptrdiff_t>(size)), input.begin(),
-                   [](std::uint8_t byte) { return static_cast<std::byte>(byte); });
+    transform(data, next(data, static_cast<ptrdiff_t>(size)), input.begin(),
+              [](uint8_t byte) { return static_cast<std::byte>(byte); });
 
     check(input, &RsaDer::pkcs1_from_spki, &RsaDer::spki_from_pkcs1, "SubjectPublicKeyInfo");
     check(input, &RsaDer::pkcs1_from_pkcs8, &RsaDer::pkcs8_from_pkcs1, "PKCS #8");

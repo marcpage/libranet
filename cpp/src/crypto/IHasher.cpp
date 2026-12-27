@@ -13,13 +13,14 @@ using Sha256Type = crypto::Sha256Macos;
 using Sha256Type = crypto::Sha256OpenSsl;
 #endif
 
+using std::make_unique;
 using std::string;
 using types::Converter;
 
 namespace crypto {
 
 IHasher::Ptr IHasher::Sha256() {
-    return std::make_unique<Sha256Type>();
+    return make_unique<Sha256Type>();
 }
 
 // The digest of what was added, with nothing more.

@@ -40,7 +40,10 @@ using http::location_header;
 using http::Problem;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using http::Url;
+using std::get_if;
+using std::holds_alternative;
 using std::invalid_argument;
 using std::logic_error;
 using std::nullopt;
@@ -55,7 +58,7 @@ using web::ConnectionInfo;
 
 namespace {
 
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 constexpr char separator = '/';
 
@@ -182,18 +185,18 @@ void Handler::_answer(const Target& target, const Request& request, Response& re
         return;
     }
 
-    if (const auto* entries = std::get_if<Layers::Entries>(contents.get())) {
+    if (const auto* entries = get_if<Layers::Entries>(contents.get())) {
         _answer_entry(*entries, target, request, response, connection);
         return;
     }
 
-    if (std::holds_alternative<Bundle::File>(*contents)) {
+    if (holds_alternative<Bundle::File>(*contents)) {
         // Its one file has no path.
         answer_no_file(response);
         return;
     }
 
-    if (std::holds_alternative<Bundle::PasswordProtected>(*contents)) {
+    if (holds_alternative<Bundle::PasswordProtected>(*contents)) {
         throw BundlePaths::Unusable("The bundle is password-protected");
     }
 

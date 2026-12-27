@@ -14,9 +14,18 @@
 
 using node::SettingsFile;
 using node::SettingsReader;
+using std::function;
+using std::invalid_argument;
+using std::nullopt;
+using std::numeric_limits;
+using std::size_t;
 using std::string;
+using std::uint16_t;
+using std::uint64_t;
+using std::uintmax_t;
 using std::vector;
 using std::chrono::milliseconds;
+using std::chrono::seconds;
 using Zero = SettingsReader::Zero;
 
 namespace {
@@ -29,10 +38,10 @@ SettingsReader reader_of(const string& value) {
 
 // What read says when it turns the setting down as unusable, or nothing if it
 // does not.
-string refusal(const std::function<void()>& read) {
+string refusal(const function<void()>& read) {
     try {
         read();
-    } catch (const std::invalid_argument& error) {
+    } catch (const invalid_argument& error) {
         return error.what();
     }
 
@@ -41,7 +50,7 @@ string refusal(const std::function<void()>& read) {
 
 // What a reader says of the setting given as value, read as a whole number
 // from least to most.
-string whole_refusal(const string& value, std::uintmax_t least, std::uintmax_t most) {
+string whole_refusal(const string& value, uintmax_t least, uintmax_t most) {
     return refusal([&value, least, most] {
         (void)reader_of(value).whole_given("node.setting", least, most);
     });
@@ -57,7 +66,7 @@ string seconds_refusal(const string& value, Zero zero = Zero::Refused) {
 } // namespace
 
 TEST(SettingsReaderTest, SettingsNotGivenAreTheirFallbacks) {
-    constexpr std::size_t number = 7;
+    constexpr size_t number = 7;
     constexpr milliseconds duration(1500);
     const vector<string> listed{"a", "b"};
     SettingsReader reader{SettingsFile()};
@@ -66,7 +75,7 @@ TEST(SettingsReaderTest, SettingsNotGivenAreTheirFallbacks) {
     EXPECT_EQ(reader.text("node.setting", "fallback"), "fallback");
     EXPECT_EQ(reader.list("node.setting", listed), listed);
     EXPECT_EQ(reader.whole("node.setting", number, 0), number);
-    EXPECT_EQ(reader.whole_given("node.setting", 0), std::nullopt);
+    EXPECT_EQ(reader.whole_given("node.setting", 0), nullopt);
     EXPECT_EQ(reader.seconds("node.setting", duration), duration);
 }
 
@@ -95,21 +104,21 @@ TEST(SettingsReaderTest, ValueAndListAreToldApart) {
 }
 
 TEST(SettingsReaderTest, ReadsWholeNumbersFromLeastToMost) {
-    constexpr std::size_t least = 5;
-    constexpr std::size_t most = 10;
-    constexpr std::size_t fallback = 7;
+    constexpr size_t least = 5;
+    constexpr size_t most = 10;
+    constexpr size_t fallback = 7;
 
     EXPECT_EQ(reader_of("5").whole("node.setting", fallback, least, most), 5U);
     EXPECT_EQ(reader_of("10").whole("node.setting", fallback, least, most), 10U);
     EXPECT_EQ(reader_of("10").whole_given("node.setting", least, most), 10U);
     EXPECT_EQ(reader_of("18446744073709551615").whole_given("node.setting", 0),
-              std::numeric_limits<std::uint64_t>::max());
+              numeric_limits<uint64_t>::max());
 }
 
 // Each says what may be given, and what was.
 TEST(SettingsReaderTest, RefusesWhatIsNotAWholeNumberInRange) {
-    constexpr std::uintmax_t least = 5;
-    constexpr std::uintmax_t most = 10;
+    constexpr uintmax_t least = 5;
+    constexpr uintmax_t most = 10;
 
     for (const auto* const value :
          {"4", "11", "-1", "+5", "5.0", "0x5", "x", "", " 5", "99999999999999999999999"}) {
@@ -121,7 +130,7 @@ TEST(SettingsReaderTest, RefusesWhatIsNotAWholeNumberInRange) {
 
 // Unless told of a lower one, the most is what the number's type holds.
 TEST(SettingsReaderTest, WholeNumbersFitTheirType) {
-    constexpr std::uint16_t fallback = 1;
+    constexpr uint16_t fallback = 1;
 
     EXPECT_EQ(reader_of("65535").whole("node.setting", fallback, 0), 65535);
     EXPECT_EQ(refusal([] { (void)reader_of("65536").whole("node.setting", fallback, 0); }),
@@ -134,7 +143,7 @@ TEST(SettingsReaderTest, ReadsSecondsToTheMillisecond) {
     EXPECT_EQ(reader_of("2").seconds("node.setting", fallback), milliseconds(2000));
     EXPECT_EQ(reader_of("0.25").seconds("node.setting", fallback), milliseconds(250));
     EXPECT_EQ(reader_of("1000000000").seconds("node.setting", fallback),
-              std::chrono::seconds(SettingsReader::most_seconds));
+              seconds(SettingsReader::most_seconds));
     EXPECT_EQ(reader_of("0").seconds("node.setting", fallback, Zero::Allowed),
               milliseconds::zero());
 }

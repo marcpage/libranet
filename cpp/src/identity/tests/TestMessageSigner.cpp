@@ -19,16 +19,28 @@
 #include "storage/tests/Fixtures.hpp"
 
 using crypto::ISignKey;
+using fixtures::MemorySource;
+using fixtures::ScratchDirectory;
+using fixtures::write_file;
 using http::Headers;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using http::StructuredField;
 using identity::MessageSigner;
 using identity::NodeIdentity;
 using identity::SignatureBase;
+using std::get;
+using std::int64_t;
+using std::invalid_argument;
 using std::string;
 using std::string_view;
+using std::uint16_t;
+using std::chrono::duration_cast;
+using std::chrono::milliseconds;
+using std::filesystem::permissions;
 using std::filesystem::perms;
+using testing::Test;
 
 namespace {
 
@@ -57,13 +69,13 @@ constexpr string_view rfc_ed25519_private_key =
 //
 // Each gave back the headers it was given, with the Content-Digest it added
 // for the body b"hello", and its Signature-Input and Signature.
-constexpr std::int64_t python_created = 1'757'080'000;
+constexpr int64_t python_created = 1'757'080'000;
 constexpr string_view hello_path =
     "/data/sha256/2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 constexpr string_view content_type = "application/octet-stream";
 
 // The time seconds after the UNIX epoch.
-MessageSigner::Clock::time_point time_at(std::int64_t seconds) {
+MessageSigner::Clock::time_point time_at(int64_t seconds) {
     return MessageSigner::Clock::time_point(std::chrono::seconds(seconds));
 }
 
@@ -97,24 +109,24 @@ StructuredField::Member libranet_member(string_view value) {
 // Whether the signature request has is one public_pem's key made of
 // request, as its Signature-Input describes it.
 bool verifies(const Request& request, string_view public_pem) {
-    const auto signature_params = std::get<StructuredField::InnerList>(
+    const auto signature_params = get<StructuredField::InnerList>(
         libranet_member(field(request.headers(), "Signature-Input")));
-    const auto signature = std::get<StructuredField::Item>(
+    const auto signature = get<StructuredField::Item>(
         libranet_member(field(request.headers(), "Signature")));
     const SignatureBase base(request, signature_params);
 
     return ISignKey::from_pem(public_pem)
-        ->verify(base.to_string(), std::get<StructuredField::Bytes>(signature.value));
+        ->verify(base.to_string(), get<StructuredField::Bytes>(signature.value));
 }
 
 // The created parameter of the signature request has.
-std::int64_t created_of(const Request& request) {
-    const auto signature_params = std::get<StructuredField::InnerList>(
+int64_t created_of(const Request& request) {
+    const auto signature_params = get<StructuredField::InnerList>(
         libranet_member(field(request.headers(), "Signature-Input")));
 
     for (const auto& [name, value] : signature_params.parameters) {
         if ("created" == name) {
-            return std::get<std::int64_t>(value);
+            return get<int64_t>(value);
         }
     }
 
@@ -122,15 +134,15 @@ std::int64_t created_of(const Request& request) {
 }
 
 // Each test has a directory for key files, and a store for public keys.
-class MessageSignerTest : public testing::Test {
+class MessageSignerTest : public Test {
 protected:
     // The identity whose key is test-key-ed25519, kept in a key file only its
     // owner may read, as the node keeps its own.
     [[nodiscard]] NodeIdentity rfc_identity() const {
         const auto key_file = m_directory.path() / "rfc-key.pem";
 
-        fixtures::write_file(key_file, rfc_ed25519_private_key);
-        std::filesystem::permissions(key_file, perms::owner_read | perms::owner_write);
+        write_file(key_file, rfc_ed25519_private_key);
+        permissions(key_file, perms::owner_read | perms::owner_write);
         return NodeIdentity(key_file, m_store);
     }
 
@@ -140,8 +152,8 @@ protected:
     }
 
 private:
-    fixtures::ScratchDirectory m_directory;
-    fixtures::MemorySource m_store;
+    ScratchDirectory m_directory;
+    MemorySource m_store;
 };
 
 } // namespace
@@ -187,7 +199,7 @@ TEST_F(MessageSignerTest, PythonAnswerWithBody) {
     const auto identity = rfc_identity();
     Response response;
 
-    response.set_status_code(http::ResponseCode::Status::Ok);
+    response.set_status_code(ResponseCode::Status::Ok);
     response.headers().set("Content-Type", content_type);
     response.set_body("hello");
     python_signer(identity).sign(response);
@@ -208,7 +220,7 @@ TEST_F(MessageSignerTest, PythonAnswerWithoutBody) {
     const auto identity = rfc_identity();
     Response response;
 
-    response.set_status_code(http::ResponseCode::Status::NotFound);
+    response.set_status_code(ResponseCode::Status::NotFound);
     python_signer(identity).sign(response);
 
     EXPECT_EQ(response.headers().size(), 2U);
@@ -230,7 +242,7 @@ TEST_F(MessageSignerTest, AnswerToGetIsSignedWithItsBody) {
 
     request.set_method("GET");
     request.set_uri(string(hello_path));
-    response.set_status_code(http::ResponseCode::Status::Ok);
+    response.set_status_code(ResponseCode::Status::Ok);
     response.set_body("hello");
     python_signer(identity).sign_answer(request, response);
 
@@ -252,7 +264,7 @@ TEST_F(MessageSignerTest, AnswerToHeadIsSignedWithoutItsBody) {
 
     request.set_method("HEAD");
     request.set_uri(string(hello_path));
-    response.set_status_code(http::ResponseCode::Status::NotFound);
+    response.set_status_code(ResponseCode::Status::NotFound);
     response.set_body("hello");
     python_signer(identity).sign_answer(request, response);
 
@@ -269,7 +281,7 @@ TEST_F(MessageSignerTest, AnswerToHeadIsSignedWithoutItsBody) {
 // The fields of an earlier signature, and the digest of an earlier body, are
 // replaced, and part of a second is left out of the time.
 TEST_F(MessageSignerTest, SigningAgainReplacesTheSignature) {
-    constexpr std::chrono::milliseconds part_of_a_second{999};
+    constexpr milliseconds part_of_a_second{999};
     const auto identity = rfc_identity();
     auto now = time_at(1);
     const MessageSigner signer(identity, [&now] { return now; });
@@ -322,12 +334,12 @@ TEST_F(MessageSignerTest, SignsAtTheTimeOfTheSystemClock) {
     request.set_method("GET");
     request.set_uri("/data/seek");
 
-    const auto before = std::chrono::duration_cast<std::chrono::seconds>(
+    const auto before = duration_cast<std::chrono::seconds>(
         MessageSigner::Clock::now().time_since_epoch());
 
     MessageSigner(identity).sign(request);
 
-    const auto after = std::chrono::duration_cast<std::chrono::seconds>(
+    const auto after = duration_cast<std::chrono::seconds>(
         MessageSigner::Clock::now().time_since_epoch());
 
     EXPECT_GE(created_of(request), before.count());
@@ -337,11 +349,11 @@ TEST_F(MessageSignerTest, SignsAtTheTimeOfTheSystemClock) {
 TEST_F(MessageSignerTest, NoClockIsRefused) {
     const auto identity = rfc_identity();
 
-    EXPECT_THROW((void)MessageSigner(identity, nullptr), std::invalid_argument);
+    EXPECT_THROW((void)MessageSigner(identity, nullptr), invalid_argument);
 }
 
 TEST_F(MessageSignerTest, UnsignableMessageIsRefused) {
-    constexpr std::uint16_t four_digits = 1'000;
+    constexpr uint16_t four_digits = 1'000;
     const auto identity = rfc_identity();
     const auto signer = python_signer(identity);
     Request request;
@@ -351,6 +363,6 @@ TEST_F(MessageSignerTest, UnsignableMessageIsRefused) {
     request.set_uri("*");
     response.set_status_code(four_digits);
 
-    EXPECT_THROW(signer.sign(request), std::invalid_argument);
-    EXPECT_THROW(signer.sign(response), std::invalid_argument);
+    EXPECT_THROW(signer.sign(request), invalid_argument);
+    EXPECT_THROW(signer.sign(response), invalid_argument);
 }

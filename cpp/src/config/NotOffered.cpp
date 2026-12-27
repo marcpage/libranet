@@ -14,6 +14,7 @@ using config::NotOffered;
 using http::Problem;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using http::Url;
 using std::string;
 using std::string_view;
@@ -21,7 +22,7 @@ using web::ConnectionInfo;
 
 namespace {
 
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 // Whether path is feature's.
 bool has(const NotOffered::Feature& feature, string_view path) {

@@ -7,19 +7,26 @@
 
 #include "types/Integer.hpp"
 
+using std::domain_error;
+using std::invalid_argument;
+using std::istringstream;
+using std::ostringstream;
+using std::size_t;
+using std::string;
+using std::vector;
 using types::Integer;
 using types::operator""_i;
 
 namespace {
 
 // first & second, first | second, and first ^ second, as "and or xor".
-std::string bitwise_results(const Integer& first, const Integer& second) {
+string bitwise_results(const Integer& first, const Integer& second) {
     return (first & second).to_string() + " " + (first | second).to_string() + " "
            + (first ^ second).to_string();
 }
 
 // As bitwise_results, from &=, |=, and ^=.
-std::string assigned_bitwise_results(const Integer& first, const Integer& second) {
+string assigned_bitwise_results(const Integer& first, const Integer& second) {
     Integer and_result = first;
     Integer or_result = first;
     Integer xor_result = first;
@@ -61,8 +68,8 @@ TEST(IntegerTest, ConstructorsAndExceptions) {
     EXPECT_TRUE(negative_zero.is_zero()); // Zero should never be negative
 
     // Invalid string exceptions
-    EXPECT_THROW((void)Integer(""), std::invalid_argument);
-    EXPECT_THROW((void)Integer("123a45"), std::invalid_argument);
+    EXPECT_THROW((void)Integer(""), invalid_argument);
+    EXPECT_THROW((void)Integer("123a45"), invalid_argument);
 }
 
 TEST(IntegerTest, UnaryAndIncrement) {
@@ -120,8 +127,8 @@ TEST(IntegerTest, ArithmeticAndDivisions) {
 
     // Division by zero exception[cite: 1]
     constexpr auto dividend = 5;
-    EXPECT_THROW((void)(Integer(dividend) / Integer(0)), std::domain_error);
-    EXPECT_THROW((void)(Integer(dividend) % Integer(0)), std::domain_error);
+    EXPECT_THROW((void)(Integer(dividend) / Integer(0)), domain_error);
+    EXPECT_THROW((void)(Integer(dividend) % Integer(0)), domain_error);
 }
 
 TEST(IntegerTest, BitwiseAndShifts) {
@@ -135,7 +142,7 @@ TEST(IntegerTest, BitwiseAndShifts) {
     EXPECT_EQ((left ^ right).to_string(), "6");  // 0110
 
     // Shifts[cite: 1]
-    constexpr std::size_t shift_bits = 64; // Test cross-word shift boundary
+    constexpr size_t shift_bits = 64; // Test cross-word shift boundary
     Integer shifted(1);
     shifted <<= shift_bits;
     EXPECT_EQ(shifted.bit_length(), 65U);
@@ -153,7 +160,7 @@ TEST(IntegerTest, BitwiseNegativeOperands) {
         const char* right;
         const char* expected;
     };
-    const std::vector<BitwiseCase> cases = {
+    const vector<BitwiseCase> cases = {
         {"-12", "10", "0 -2 -2"},
         {"12", "-10", "4 -2 -6"},
         {"-12", "-10", "-12 -10 2"},
@@ -202,18 +209,18 @@ TEST(IntegerTest, StreamsAndLiterals) {
     // Stream Output[cite: 1]
     constexpr auto output_value = 987'654'321'987'654'321LL;
     const Integer test_out(output_value);
-    std::ostringstream out_stream;
+    ostringstream out_stream;
     out_stream << test_out;
     EXPECT_EQ(out_stream.str(), "987654321987654321");
 
     // Stream Input[cite: 1]
-    std::istringstream in_stream("12345678901234567890");
+    istringstream in_stream("12345678901234567890");
     Integer test_in;
     in_stream >> test_in;
     EXPECT_EQ(test_in.to_string(), "12345678901234567890");
 
     // Failed stream input check[cite: 1]
-    std::istringstream bad_stream("invalid_number");
+    istringstream bad_stream("invalid_number");
     bad_stream >> test_in;
     EXPECT_TRUE(bad_stream.fail());
 
@@ -241,8 +248,8 @@ TEST(IntegerTest, LargeScaleStress) {
 // zero, as C++'s own integers do.
 
 TEST(IntegerTest, SignsOnlyAreRefused) {
-    EXPECT_THROW((void)Integer("-"), std::invalid_argument);
-    EXPECT_THROW((void)Integer("+"), std::invalid_argument);
+    EXPECT_THROW((void)Integer("-"), invalid_argument);
+    EXPECT_THROW((void)Integer("+"), invalid_argument);
 }
 
 TEST(IntegerTest, AddingAcrossAWord) {
@@ -332,10 +339,10 @@ TEST(IntegerTest, ComparingAcrossWords) {
 }
 
 TEST(IntegerTest, ShiftsWithinWords) {
-    constexpr std::size_t across_a_word = 70;
-    constexpr std::size_t few = 3;
-    constexpr std::size_t word = 64;
-    constexpr std::size_t past_the_end = 200;
+    constexpr size_t across_a_word = 70;
+    constexpr size_t few = 3;
+    constexpr size_t word = 64;
+    constexpr size_t past_the_end = 200;
     const auto large = Integer(1) << across_a_word;
 
     EXPECT_EQ(large.to_string(), "1180591620717411303424");
@@ -391,7 +398,7 @@ TEST(IntegerTest, ComparingSigns) {
 
 TEST(IntegerTest, NothingToStreamIn) {
     constexpr auto number = 5;
-    std::istringstream in_stream("");
+    istringstream in_stream("");
     Integer value(number);
 
     in_stream >> value;

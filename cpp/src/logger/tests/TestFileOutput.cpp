@@ -11,14 +11,16 @@ using fixtures::ScratchFile;
 using logger::FileOutput;
 using std::errc;
 using std::system_error;
+using std::filesystem::exists;
 using std::filesystem::perms;
+using std::filesystem::status;
 
 TEST(FileOutputTest, MakesTheFile) {
     const ScratchFile file;
 
     const FileOutput output(file.path());
 
-    EXPECT_TRUE(std::filesystem::exists(file.path()));
+    EXPECT_TRUE(exists(file.path()));
 }
 
 TEST(FileOutputTest, OnlyTheOwnerCanReadOrWriteAFileItMakes) {
@@ -26,7 +28,7 @@ TEST(FileOutputTest, OnlyTheOwnerCanReadOrWriteAFileItMakes) {
 
     const FileOutput output(file.path());
 
-    EXPECT_EQ(std::filesystem::status(file.path()).permissions(),
+    EXPECT_EQ(status(file.path()).permissions(),
               perms::owner_read | perms::owner_write);
 }
 

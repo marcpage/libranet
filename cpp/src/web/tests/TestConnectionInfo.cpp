@@ -14,6 +14,14 @@
 
 using io::IReader;
 using net::Address;
+using std::byte;
+using std::invalid_argument;
+using std::make_unique;
+using std::nullopt;
+using std::optional;
+using std::size_t;
+using std::string;
+using std::string_view;
 using storage::Identifier;
 using web::ConnectionInfo;
 
@@ -21,19 +29,19 @@ namespace {
 
 // Where a connection came from: an address set aside for documentation
 // (RFC 5737), and a port the system might pick for a client.
-constexpr std::string_view remote_host = "192.0.2.1";
+constexpr string_view remote_host = "192.0.2.1";
 constexpr Address::Port remote_port = 50'000;
 
 // The address of this machine the connection reached: another set aside for
 // documentation, and the port a node might listen on.
-constexpr std::string_view local_host = "198.51.100.1";
+constexpr string_view local_host = "198.51.100.1";
 constexpr Address::Port local_port = 8'080;
 
 // The ids of two nodes, each the identifier of its public key (HttpApi
 // §11.2): here the SHA-256 of nothing, and of "abc" (FIPS 180-2 B.1).
-constexpr std::string_view first_node =
+constexpr string_view first_node =
     "sha256/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-constexpr std::string_view second_node =
+constexpr string_view second_node =
     "sha256/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
 // A connection from remote_host and remote_port, to local_host and
@@ -43,13 +51,13 @@ ConnectionInfo from_remote() {
 }
 
 // Whether a connection from source, to reached, has a client on this machine.
-bool is_local(std::string_view source, std::string_view reached = local_host) {
+bool is_local(string_view source, string_view reached = local_host) {
     return ConnectionInfo(Address(source, remote_port), Address(reached, local_port))
         .has_local_client();
 }
 
 // The id of the node the connection knows, or "" when it knows none.
-std::string node_of(const ConnectionInfo& connection) {
+string node_of(const ConnectionInfo& connection) {
     const auto& node = connection.node();
 
     return node.has_value() ? node->to_string() : "";
@@ -58,9 +66,9 @@ std::string node_of(const ConnectionInfo& connection) {
 // A reader of nothing.
 class EmptyReader final : public IReader {
 public:
-    [[nodiscard]] std::optional<std::size_t> read_some(std::byte* /*data*/,
-                                                       std::size_t /*size*/) override {
-        return std::nullopt;
+    [[nodiscard]] optional<size_t> read_some(byte* /*data*/,
+                                             size_t /*size*/) override {
+        return nullopt;
     }
 };
 
@@ -163,14 +171,14 @@ TEST(ConnectionInfoTest, StaysOpenUntilClosedAfterTheAnswer) {
 
 // The body given last is the one sent, and is held only until it is taken.
 TEST(ConnectionInfoTest, HoldsABodyUntilItIsTaken) {
-    constexpr std::size_t length = 5;
+    constexpr size_t length = 5;
     auto connection = from_remote();
-    auto reader = std::make_unique<EmptyReader>();
+    auto reader = make_unique<EmptyReader>();
     const auto* const given = reader.get();
 
     EXPECT_FALSE(connection.take_body().has_value());
 
-    connection.send_body(std::make_unique<EmptyReader>(), 1);
+    connection.send_body(make_unique<EmptyReader>(), 1);
     connection.send_body(std::move(reader), length);
 
     const auto body = connection.take_body();
@@ -187,6 +195,6 @@ TEST(ConnectionInfoTest, HoldsABodyUntilItIsTaken) {
 TEST(ConnectionInfoTest, BodyWithoutAReaderIsRefused) {
     auto connection = from_remote();
 
-    EXPECT_THROW(connection.send_body(nullptr, 1), std::invalid_argument);
+    EXPECT_THROW(connection.send_body(nullptr, 1), invalid_argument);
     EXPECT_FALSE(connection.take_body().has_value());
 }

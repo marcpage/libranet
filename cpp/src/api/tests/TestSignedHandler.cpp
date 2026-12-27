@@ -30,15 +30,23 @@ using crypto::Base64;
 using crypto::ISignKey;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using msg::Channel;
 using net::Address;
+using std::invalid_argument;
+using std::make_shared;
+using std::shared_ptr;
+using std::string;
+using std::string_view;
 using storage::DataNotFound;
 using storage::DataRequested;
 using storage::Identifier;
 using storage::MemorySource;
 using storage::Zlib;
+using testing::Test;
 using types::Converter;
 using types::Json;
+using types::max_decompressed_content_size;
 using web::ConnectionInfo;
 using namespace std::chrono_literals;
 using namespace std::string_literals;
@@ -51,23 +59,23 @@ template class msg::Message<DataRequested>;
 
 namespace {
 
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
-constexpr auto content_bytes = types::max_decompressed_content_size;
+constexpr auto content_bytes = max_decompressed_content_size;
 constexpr auto retry_after = 5s;
 
-constexpr std::string_view unusable_bundle = "https://libranet.org/problems/unusable-bundle";
-constexpr std::string_view invalid_signature =
+constexpr string_view unusable_bundle = "https://libranet.org/problems/unusable-bundle";
+constexpr string_view invalid_signature =
     "https://libranet.org/problems/invalid-bundle-signature";
 
 // Spaced as no JSON the node writes is, and beyond ASCII, so that anything
 // but the text signed shows.
-constexpr std::string_view contents = "{ \"name\" :\"Zo\u00eb \U0001f3ac\",\n\"version\": 1 }";
+constexpr string_view contents = "{ \"name\" :\"Zo\u00eb \U0001f3ac\",\n\"version\": 1 }";
 
 // Asks a handler over a store of its own for what a key of its own signs.
-class SignedHandlerTest : public testing::Test {
+class SignedHandlerTest : public Test {
 protected:
-    [[nodiscard]] Identifier put(std::string_view text) const {
+    [[nodiscard]] Identifier put(string_view text) const {
         const auto content = Converter::bytes_of(text);
         const auto identifier = Identifier::of(content);
 
@@ -99,8 +107,8 @@ protected:
 
     // What handler answers method of uri with, on a connection that carries no
     // node's signature.
-    [[nodiscard]] static Response answer(const SignedHandler& handler, std::string method,
-                                         std::string uri) {
+    [[nodiscard]] static Response answer(const SignedHandler& handler, string method,
+                                         string uri) {
         const ConnectionInfo connection(Address("192.0.2.1", 50'000),
                                         Address("198.51.100.1", 8'080));
         Request request;
@@ -112,7 +120,7 @@ protected:
         return response;
     }
 
-    [[nodiscard]] Response get(const std::string& uri) const {
+    [[nodiscard]] Response get(const string& uri) const {
         return answer(m_handler, "GET", uri);
     }
 
@@ -120,12 +128,12 @@ protected:
         return get("/data/signed/" + identifier.to_string());
     }
 
-    [[nodiscard]] const std::shared_ptr<MemorySource>& store() const noexcept {
+    [[nodiscard]] const shared_ptr<MemorySource>& store() const noexcept {
         return m_store;
     }
 
 private:
-    std::shared_ptr<MemorySource> m_store = std::make_shared<MemorySource>();
+    shared_ptr<MemorySource> m_store = make_shared<MemorySource>();
     ISignKey::Ptr m_key = ISignKey::Ed25519();
     SignedHandler m_handler{m_store, content_bytes, retry_after};
 };
@@ -136,7 +144,7 @@ bool is_served(const Response& response) {
 }
 
 // Whether response is a problem of type, with 400.
-bool is_refused(const Response& response, std::string_view type) {
+bool is_refused(const Response& response, string_view type) {
     return response.code() == Status::BadRequest
            && Json::parse(response.body()).at("type") == Json(type);
 }
@@ -283,7 +291,7 @@ TEST_F(SignedHandlerTest, EachCheckIsPostedAsRequested) {
 }
 
 TEST_F(SignedHandlerTest, InvalidIdentifierIsBadRequest) {
-    constexpr std::string_view invalid_address =
+    constexpr string_view invalid_address =
         "https://libranet.org/problems/invalid-content-address";
     const auto hash = signer().hash();
     Channel requested(DataRequested::name);
@@ -325,8 +333,8 @@ TEST_F(SignedHandlerTest, OtherMethodsAreNotAllowed) {
 }
 
 TEST_F(SignedHandlerTest, NeedsAStoreAndATimeToRetryAfter) {
-    EXPECT_THROW(SignedHandler(nullptr, content_bytes, retry_after), std::invalid_argument);
-    EXPECT_THROW(SignedHandler(store(), content_bytes, -1ms), std::invalid_argument);
+    EXPECT_THROW(SignedHandler(nullptr, content_bytes, retry_after), invalid_argument);
+    EXPECT_THROW(SignedHandler(store(), content_bytes, -1ms), invalid_argument);
     EXPECT_NO_THROW(SignedHandler(store(), content_bytes, 0ms));
 }
 

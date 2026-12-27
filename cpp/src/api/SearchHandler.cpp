@@ -32,10 +32,12 @@ using http::post_method;
 using http::Problem;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using http::search_path_prefix;
 using http::search_relays_header;
 using msg::Channel;
 using protocol::SearchResults;
+using stats::Recorder;
 using std::initializer_list;
 using std::invalid_argument;
 using std::nullopt;
@@ -54,8 +56,8 @@ using web::ConnectionInfo;
 
 namespace {
 
-using Status = http::ResponseCode::Status;
-using SearchRequested = stats::Recorder::SearchRequested;
+using Status = ResponseCode::Status;
+using SearchRequested = Recorder::SearchRequested;
 
 // The methods /data/search/{prefix} takes, as Allow names them.
 constexpr initializer_list<string_view> allowed_methods{get_method, post_method};

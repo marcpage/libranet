@@ -18,19 +18,31 @@
 #include "bundle/Bundle.hpp"
 
 using bundle::Bundle;
+using std::abort;
+using std::accumulate;
+using std::all_of;
+using std::cerr;
+using std::copy_n;
+using std::get_if;
+using std::invalid_argument;
+using std::optional;
+using std::size_t;
+using std::string;
+using std::uint64_t;
+using std::uint8_t;
 
 namespace {
 
-void check(bool holds, const std::string& fault) {
+void check(bool holds, const string& fault) {
     if (!holds) {
-        std::cerr << fault << '\n';
-        std::abort();
+        cerr << fault << '\n';
+        abort();
     }
 }
 
-bool is_printable(const std::string& text) {
-    return std::all_of(text.begin(), text.end(),
-                       [](char character) { return character >= ' ' && character <= '~'; });
+bool is_printable(const string& text) {
+    return all_of(text.begin(), text.end(),
+                  [](char character) { return character >= ' ' && character <= '~'; });
 }
 
 void check_file(const Bundle::File& file) {
@@ -38,7 +50,7 @@ void check_file(const Bundle::File& file) {
 
     if (file.sizes()) {
         const auto& sizes = *file.sizes();
-        const auto total = std::accumulate(sizes.begin(), sizes.end(), std::uint64_t{0});
+        const auto total = accumulate(sizes.begin(), sizes.end(), uint64_t{0});
 
         check(sizes.size() == file.parts().size(), "Bundle took sizes not as many as the parts");
         check(!metadata.size || total == *metadata.size,
@@ -51,7 +63,7 @@ void check_file(const Bundle::File& file) {
 
 void check_directory(const Bundle::Directory& directory) {
     for (const auto& [path, entry] : directory.entries) {
-        const auto* file = entry ? std::get_if<Bundle::File>(&*entry) : nullptr;
+        const auto* file = entry ? get_if<Bundle::File>(&*entry) : nullptr;
 
         if (nullptr != file) {
             check_file(*file);
@@ -61,22 +73,22 @@ void check_directory(const Bundle::Directory& directory) {
 
 } // namespace
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    std::string input(size, '\0');
-    std::copy_n(data, size, input.begin());
-    std::optional<Bundle> read;
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    string input(size, '\0');
+    copy_n(data, size, input.begin());
+    optional<Bundle> read;
 
     try {
         read = Bundle::parse(input);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return 0;
     }
 
-    if (const auto* file = std::get_if<Bundle::File>(&read->contents())) {
+    if (const auto* file = get_if<Bundle::File>(&read->contents())) {
         check_file(*file);
     }
 
-    if (const auto* directory = std::get_if<Bundle::Directory>(&read->contents())) {
+    if (const auto* directory = get_if<Bundle::Directory>(&read->contents())) {
         check_directory(*directory);
     }
 

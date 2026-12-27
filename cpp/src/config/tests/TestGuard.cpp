@@ -27,22 +27,38 @@
 
 using config::Credential;
 using config::Guard;
+using fixtures::KeepingOutput;
+using fixtures::ScratchDirectory;
+using fixtures::write_file;
 using http::authorization_header;
 using http::BasicCredentials;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using logger::Logger;
 using net::Address;
+using std::all_of;
+using std::any_of;
+using std::initializer_list;
+using std::invalid_argument;
+using std::make_shared;
+using std::make_unique;
+using std::pair;
+using std::runtime_error;
+using std::shared_ptr;
+using std::size_t;
 using std::string;
 using std::string_view;
 using std::vector;
+using std::filesystem::exists;
+using testing::Test;
 using types::Json;
 using types::Kilobyte;
 using web::ConnectionInfo;
 
 namespace {
 
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 constexpr string_view admin = "admin:secret";
 
@@ -153,7 +169,7 @@ bool is_refusal_for(const Response& response, string_view name) {
 }
 
 // A handler answering each request with served, counting them in count.
-Guard::Handler counting(std::shared_ptr<std::size_t> count) {
+Guard::Handler counting(shared_ptr<size_t> count) {
     return [count = std::move(count)](const Request&, Response& response, ConnectionInfo&) {
         ++*count;
         response.set_body(string(served));
@@ -163,11 +179,11 @@ Guard::Handler counting(std::shared_ptr<std::size_t> count) {
 // Each test has a data directory for the credential, and a handler, counting
 // the requests it serves, behind a guard that is gone once it is made. It
 // keeps what is logged.
-class GuardTest : public testing::Test {
+class GuardTest : public Test {
 protected:
     void SetUp() override {
         Logger::remove_all_outputs();
-        Logger::add_output(std::make_unique<fixtures::KeepingOutput>(m_lines));
+        Logger::add_output(make_unique<KeepingOutput>(m_lines));
         Logger::reset_levels(Logger::Level::Info);
     }
 
@@ -184,7 +200,7 @@ protected:
         return response;
     }
 
-    [[nodiscard]] std::size_t served_count() const noexcept {
+    [[nodiscard]] size_t served_count() const noexcept {
         return *m_served;
     }
 
@@ -193,24 +209,24 @@ protected:
     }
 
     [[nodiscard]] bool captured() const {
-        return std::filesystem::exists(m_credential.file());
+        return exists(m_credential.file());
     }
 
     // Whether a line the log wrote holds each of texts.
-    [[nodiscard]] bool logged(std::initializer_list<string_view> texts) const {
-        return std::any_of(m_lines->begin(), m_lines->end(), [texts](const string& line) {
-            return std::all_of(texts.begin(), texts.end(), [&line](string_view text) {
+    [[nodiscard]] bool logged(initializer_list<string_view> texts) const {
+        return any_of(m_lines->begin(), m_lines->end(), [texts](const string& line) {
+            return all_of(texts.begin(), texts.end(), [&line](string_view text) {
                 return string::npos != line.find(text);
             });
         });
     }
 
 private:
-    fixtures::ScratchDirectory m_directory;
+    ScratchDirectory m_directory;
     Credential m_credential{m_directory.path()};
-    std::shared_ptr<std::size_t> m_served = std::make_shared<std::size_t>(0);
+    shared_ptr<size_t> m_served = make_shared<size_t>(0);
     Guard::Handler m_guarded = Guard(m_credential, default_hosts()).in_front_of(counting(m_served));
-    std::shared_ptr<vector<string>> m_lines = std::make_shared<vector<string>>();
+    shared_ptr<vector<string>> m_lines = make_shared<vector<string>>();
 };
 
 } // namespace
@@ -341,23 +357,23 @@ TEST_F(GuardTest, RefusesASourceThatIsNoIpAddress) {
 }
 
 TEST_F(GuardTest, ThrowsWhatTheCredentialThrows) {
-    constexpr std::size_t far_larger_than_a_hash = 64 * Kilobyte;
+    constexpr size_t far_larger_than_a_hash = 64 * Kilobyte;
 
-    fixtures::write_file(credential().file(), string(far_larger_than_a_hash, '$'));
+    write_file(credential().file(), string(far_larger_than_a_hash, '$'));
 
-    EXPECT_THROW((void)answer(giving(basic(admin))), std::runtime_error);
+    EXPECT_THROW((void)answer(giving(basic(admin))), runtime_error);
     EXPECT_EQ(served_count(), 0U);
 }
 
 TEST_F(GuardTest, ThrowsWhatTheHandlerThrows) {
     const auto guarded = Guard(credential(), default_hosts())
                              .in_front_of([](const Request&, Response&, ConnectionInfo&) {
-        throw std::runtime_error("handler");
+        throw runtime_error("handler");
     });
     auto connection = connection_from("127.0.0.1");
     Response response;
 
-    EXPECT_THROW(guarded(giving(basic(admin)), response, connection), std::runtime_error);
+    EXPECT_THROW(guarded(giving(basic(admin)), response, connection), runtime_error);
 }
 
 // HttpApi §2.3.3: a site can point a name of its own at this machine.
@@ -458,7 +474,7 @@ TEST_F(GuardTest, ServesAPageAPageOfTheSameSiteOpensInAWindow) {
 // Only a GET of a page, outside /config/api, opened in a window, not a frame
 // nor by a script's request.
 TEST_F(GuardTest, RefusesTheSameSiteAnythingElse) {
-    const vector<std::pair<string, vector<Header>>> refused{
+    const vector<pair<string, vector<Header>>> refused{
         {"GET", {{"Sec-Fetch-Mode", "cors"}, {"Sec-Fetch-Dest", "document"}}},
         {"GET", {{"Sec-Fetch-Mode", "navigate"}, {"Sec-Fetch-Dest", "iframe"}}},
         {"GET", {{"Sec-Fetch-Mode", "navigate"}}},
@@ -495,7 +511,7 @@ TEST_F(GuardTest, RefusesTheSameSiteAnythingElse) {
 
 // HttpApi §2.5: curl -e names the page a script stands in for.
 TEST_F(GuardTest, ServesTheApiToEachPageOfConfig) {
-    const vector<std::pair<string_view, string_view>> pages{
+    const vector<pair<string_view, string_view>> pages{
         {"127.0.0.1:8180", "http://127.0.0.1:8180/config/"},
         {"127.0.0.1:8180", "http://127.0.0.1:8180/config"},
         {"127.0.0.1:8180", " https://127.0.0.1:8180/config/x/y?z=1#w "},
@@ -515,7 +531,7 @@ TEST_F(GuardTest, ServesTheApiToEachPageOfConfig) {
 }
 
 TEST_F(GuardTest, RefusesTheApiToWhatIsNoPageOfConfig) {
-    const vector<std::pair<string_view, string_view>> pages{
+    const vector<pair<string_view, string_view>> pages{
         // No Referer, and none that names a page served over HTTP.
         {config_host, ""},
         {config_host, "/config/"},
@@ -627,7 +643,7 @@ TEST_F(GuardTest, RefusesAClientElsewhereBeforeTheOtherChecks) {
 }
 
 TEST_F(GuardTest, LogsEachRefusalAsAWarningNamingTheHeader) {
-    const vector<std::pair<Header, string_view>> refused{
+    const vector<pair<Header, string_view>> refused{
         {{"Host", "attacker.example"}, "Host"},
         {{"Sec-Fetch-Site", "cross-site"}, "Sec-Fetch-Site"},
         {{"Origin", "null"}, "Origin"},
@@ -698,5 +714,5 @@ TEST_F(GuardTest, NoAnswerGrantsACrossOriginRequest) {
 }
 
 TEST_F(GuardTest, TurnsDownAHostHoldingANul) {
-    EXPECT_THROW(Guard(credential(), {string("local\0host", 10)}), std::invalid_argument);
+    EXPECT_THROW(Guard(credential(), {string("local\0host", 10)}), invalid_argument);
 }

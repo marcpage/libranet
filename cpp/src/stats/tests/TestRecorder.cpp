@@ -45,12 +45,31 @@ using protocol::SeekList;
 using stats::ContentUses;
 using stats::NodeAddresses;
 using stats::Recorder;
+using std::atomic;
+using std::back_inserter;
+using std::int64_t;
+using std::invalid_argument;
+using std::make_unique;
+using std::map;
+using std::nullopt;
+using std::optional;
+using std::pair;
+using std::runtime_error;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::to_string;
+using std::transform;
+using std::unique_ptr;
+using std::vector;
+using std::chrono::milliseconds;
 using storage::DataDeleted;
 using storage::DataNotFound;
 using storage::DataRequested;
 using storage::DataStored;
 using storage::HashPrefix;
 using storage::Identifier;
+using testing::Test;
 using namespace std::chrono_literals;
 
 // The tests only take the lists the recorder posts, from another file, so
@@ -75,11 +94,11 @@ using SearchRequested = Recorder::SearchRequested;
 using SeekUpdated = Recorder::SeekUpdated;
 using Settings = Recorder::Settings;
 using Source = NodeAddresses::Source;
-using Texts = std::vector<std::string>;
+using Texts = vector<string>;
 // An entry of a node list, as endpoint and node id.
-using Named = std::pair<std::string, std::string>;
+using Named = pair<string, string>;
 // A candidate, as node id and endpoints.
-using Dialable = std::pair<std::string, std::vector<std::string>>;
+using Dialable = pair<string, vector<string>>;
 
 // How long a test waits for a list to be posted. A wait ends as soon as one
 // is, so only a failing test waits this long; it is generous because a
@@ -99,8 +118,8 @@ constexpr auto seek_entry_ttl = 10s;
 
 // How many bytes the content the tests store takes, and as much as content
 // may take (HighLevelDesign §4.3).
-constexpr std::size_t stored_size = 5;
-constexpr std::size_t largest_size = 1'048'576;
+constexpr size_t stored_size = 5;
+constexpr size_t largest_size = 1'048'576;
 
 // When the tests' clock starts, in whole seconds, as the table keeps times
 // to the millisecond. With every time the same, the lists are in the order
@@ -108,10 +127,10 @@ constexpr std::size_t largest_size = 1'048'576;
 constexpr auto start = Clock::time_point(1'700'000'000s);
 
 // Endpoints, at addresses set aside for documentation (RFC 5737).
-constexpr std::string_view first = "http://203.0.113.1:4300";
-constexpr std::string_view second = "http://203.0.113.2:4300";
-constexpr std::string_view third = "http://203.0.113.3:4300";
-constexpr std::string_view own_endpoint = "http://198.51.100.7:4300";
+constexpr string_view first = "http://203.0.113.1:4300";
+constexpr string_view second = "http://203.0.113.2:4300";
+constexpr string_view third = "http://203.0.113.3:4300";
+constexpr string_view own_endpoint = "http://198.51.100.7:4300";
 
 // The content whose hash is digit, over and over.
 Identifier content(char digit) {
@@ -124,54 +143,54 @@ Settings test_settings(NodeAddresses::Limits limits = {}) {
 }
 
 // A list naming each node of digits at the endpoint beside it.
-NodeList list_of(const std::vector<std::pair<std::string_view, char>>& entries) {
+NodeList list_of(const vector<pair<string_view, char>>& entries) {
     NodeList list;
 
     for (const auto& [endpoint, digit] : entries) {
-        list.add(std::string(endpoint), node(digit));
+        list.add(string(endpoint), node(digit));
     }
 
     return list;
 }
 
 // The entry naming the node of digit at endpoint.
-Named named(std::string_view endpoint, char digit) {
-    return {std::string(endpoint), node(digit).to_string()};
+Named named(string_view endpoint, char digit) {
+    return {string(endpoint), node(digit).to_string()};
 }
 
 // The candidate dialing the node of digit at endpoints.
-Dialable dialable(char digit, const std::vector<std::string>& endpoints) {
+Dialable dialable(char digit, const vector<string>& endpoints) {
     return {node(digit).to_string(), endpoints};
 }
 
 // The endpoint and node id of each entry of list, in order.
-std::vector<Named> entries_of(const NodeList& list) {
-    std::vector<Named> entries;
+vector<Named> entries_of(const NodeList& list) {
+    vector<Named> entries;
 
-    std::transform(list.entries().begin(), list.entries().end(), std::back_inserter(entries),
-                   [](const NodeList::Entry& entry) {
+    transform(list.entries().begin(), list.entries().end(), back_inserter(entries),
+              [](const NodeList::Entry& entry) {
         return Named(entry.endpoint, entry.node_id.to_string());
     });
     return entries;
 }
 
 // The node id and endpoints of each of candidates, in order.
-std::vector<Dialable> dialable_of(const std::vector<Candidate>& candidates) {
-    std::vector<Dialable> found;
+vector<Dialable> dialable_of(const vector<Candidate>& candidates) {
+    vector<Dialable> found;
 
-    std::transform(candidates.begin(), candidates.end(), std::back_inserter(found),
-                   [](const Candidate& candidate) {
+    transform(candidates.begin(), candidates.end(), back_inserter(found),
+              [](const Candidate& candidate) {
         return Dialable(candidate.node_id.to_string(), candidate.endpoints);
     });
     return found;
 }
 
 // Whether a Recorder refuses own_endpoints or settings as invalid.
-bool refused(const ScratchDirectory& directory, const std::vector<std::string>& own_endpoints,
+bool refused(const ScratchDirectory& directory, const vector<string>& own_endpoints,
              Settings settings) {
     try {
         (void)Recorder(directory.database(), own_id(), own_endpoints, settings);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -181,14 +200,14 @@ bool refused(const ScratchDirectory& directory, const std::vector<std::string>& 
 // A recorder on a database of the test's own, with a clock that stands
 // still until a test moves it on, and channels that take the lists it
 // posts, made before it so that they take the first.
-class RecorderTest : public testing::Test {
+class RecorderTest : public Test {
 protected:
     // Starts the recorder, again if it was running, with settings.
     void start_recording(Settings new_settings = test_settings());
     // Stops the recorder, which closes the database.
     void stop_recording() noexcept;
     // Moves the clock on, which the recorder's thread reads.
-    void advance(std::chrono::milliseconds duration) noexcept;
+    void advance(milliseconds duration) noexcept;
 
     // The next node list, candidates, or seek list posted. Throws
     // std::runtime_error if none is posted in time.
@@ -203,10 +222,10 @@ protected:
     [[nodiscard]] Texts answer_to(CandidatesRequested request);
     // The addresses of the node of digit, read from the database once the
     // recorder has stopped.
-    [[nodiscard]] std::vector<NodeAddresses::Address> addresses_of(char digit) const;
+    [[nodiscard]] vector<NodeAddresses::Address> addresses_of(char digit) const;
     // What is known of the content of digit, read from the database once the
     // recorder has stopped.
-    [[nodiscard]] std::optional<ContentUses::Uses> uses_of(char digit) const;
+    [[nodiscard]] optional<ContentUses::Uses> uses_of(char digit) const;
 
 private:
     ScratchDirectory m_directory;
@@ -215,22 +234,22 @@ private:
     Channel m_seek{SeekUpdated::name};
     Channel m_answers{Evictor::Candidates::name};
     // How far the clock has moved on from start.
-    std::atomic<std::int64_t> m_elapsed_milliseconds{0};
-    std::unique_ptr<Recorder> m_recorder;
+    atomic<int64_t> m_elapsed_milliseconds{0};
+    unique_ptr<Recorder> m_recorder;
 };
 
 void RecorderTest::start_recording(Settings new_settings) {
     stop_recording();
-    m_recorder = std::make_unique<Recorder>(
-        m_directory.database(), own_id(), std::vector<std::string>{std::string(own_endpoint)},
-        new_settings, [this] { return start + std::chrono::milliseconds(m_elapsed_milliseconds); });
+    m_recorder = make_unique<Recorder>(
+        m_directory.database(), own_id(), vector<string>{string(own_endpoint)},
+        new_settings, [this] { return start + milliseconds(m_elapsed_milliseconds); });
 }
 
 void RecorderTest::stop_recording() noexcept {
     m_recorder.reset();
 }
 
-void RecorderTest::advance(std::chrono::milliseconds duration) noexcept {
+void RecorderTest::advance(milliseconds duration) noexcept {
     m_elapsed_milliseconds += duration.count();
 }
 
@@ -238,7 +257,7 @@ NodesUpdated RecorderTest::next_nodes() {
     auto posted = m_nodes.next<NodesUpdated>(post_timeout);
 
     if (!posted) {
-        throw std::runtime_error("No node list was posted");
+        throw runtime_error("No node list was posted");
     }
 
     return std::move(*posted);
@@ -248,7 +267,7 @@ CandidatesUpdated RecorderTest::next_candidates() {
     auto posted = m_candidates.next<CandidatesUpdated>(post_timeout);
 
     if (!posted) {
-        throw std::runtime_error("No candidates were posted");
+        throw runtime_error("No candidates were posted");
     }
 
     return std::move(*posted);
@@ -258,7 +277,7 @@ SeekUpdated RecorderTest::next_seek() {
     auto posted = m_seek.next<SeekUpdated>(post_timeout);
 
     if (!posted) {
-        throw std::runtime_error("No seek list was posted");
+        throw runtime_error("No seek list was posted");
     }
 
     return std::move(*posted);
@@ -279,24 +298,24 @@ Texts RecorderTest::answer_to(CandidatesRequested request) {
     Texts objects;
 
     if (!answer) {
-        throw std::runtime_error("No candidates were listed");
+        throw runtime_error("No candidates were listed");
     }
 
-    std::transform(answer->objects.begin(), answer->objects.end(), std::back_inserter(objects),
-                   [](const Evictor::Held& object) {
-        return object.identifier.to_string() + " " + std::to_string(object.size);
+    transform(answer->objects.begin(), answer->objects.end(), back_inserter(objects),
+              [](const Evictor::Held& object) {
+        return object.identifier.to_string() + " " + to_string(object.size);
     });
     return objects;
 }
 
-std::vector<NodeAddresses::Address> RecorderTest::addresses_of(char digit) const {
+vector<NodeAddresses::Address> RecorderTest::addresses_of(char digit) const {
     Database database(m_directory.database(), NodeAddresses::schema);
     const NodeAddresses addresses(database, NodeAddresses::Limits());
 
     return addresses.addresses(node(digit));
 }
 
-std::optional<ContentUses::Uses> RecorderTest::uses_of(char digit) const {
+optional<ContentUses::Uses> RecorderTest::uses_of(char digit) const {
     Database database(m_directory.database(), ContentUses::schema);
     const ContentUses content_uses(database);
 
@@ -318,8 +337,8 @@ StartedRecorderTest::StartedRecorderTest() {
 
 // The identifier and size of the content of digit, as a list of what to
 // let go of names it.
-std::string listed(char digit, std::size_t size) {
-    return content(digit).to_string() + " " + std::to_string(size);
+string listed(char digit, size_t size) {
+    return content(digit).to_string() + " " + to_string(size);
 }
 
 // Has the recorder hold, all stored now: b and c, small and never asked
@@ -329,15 +348,15 @@ std::string listed(char digit, std::size_t size) {
 // is plays no part, and none has gone unused for any time, so neither does
 // that.
 void store_to_rank() {
-    Channel::post(DataStored::name, DataStored{content('c'), std::nullopt, stored_size});
-    Channel::post(DataStored::name, DataStored{content('b'), std::nullopt, stored_size});
-    Channel::post(DataStored::name, DataStored{content('d'), std::nullopt, largest_size});
-    Channel::post(DataStored::name, DataStored{content('e'), std::nullopt, stored_size});
+    Channel::post(DataStored::name, DataStored{content('c'), nullopt, stored_size});
+    Channel::post(DataStored::name, DataStored{content('b'), nullopt, stored_size});
+    Channel::post(DataStored::name, DataStored{content('d'), nullopt, largest_size});
+    Channel::post(DataStored::name, DataStored{content('e'), nullopt, stored_size});
     Channel::post(DataRequested::name, DataRequested{content('e')});
     Channel::post(DataRequested::name, DataRequested{content('e')});
-    Channel::post(DataStored::name, DataStored{content('f'), std::nullopt, stored_size});
+    Channel::post(DataStored::name, DataStored{content('f'), nullopt, stored_size});
     Channel::post(DataDeleted::name, DataDeleted{content('f'), stored_size});
-    Channel::post(DataStored::name, DataStored{own_id(), std::nullopt, stored_size});
+    Channel::post(DataStored::name, DataStored{own_id(), nullopt, stored_size});
 }
 
 } // namespace
@@ -349,7 +368,7 @@ TEST_F(RecorderTest, PostsTheListsAsItStarts) {
     const auto candidates = next_candidates();
     const auto seek = next_seek();
 
-    EXPECT_EQ(entries_of(nodes.nodes), std::vector<Named>{named(own_endpoint, '0')});
+    EXPECT_EQ(entries_of(nodes.nodes), vector<Named>{named(own_endpoint, '0')});
     EXPECT_TRUE(nodes.added.entries().empty());
     EXPECT_TRUE(candidates.candidates.empty());
     EXPECT_TRUE(seek.seek.data().empty());
@@ -366,12 +385,12 @@ TEST_F(StartedRecorderTest, TheAddressesAListNamesAreCandidates) {
     const auto candidates = next_candidates();
 
     EXPECT_EQ(dialable_of(candidates.candidates),
-              (std::vector<Dialable>{dialable('a', {std::string(first)}),
-                                     dialable('b', {std::string(second)})}));
+              (vector<Dialable>{dialable('a', {string(first)}),
+                                dialable('b', {string(second)})}));
 }
 
 TEST_F(StartedRecorderTest, EachAddressIsKeptAsItWasLearnedNotYetTried) {
-    const std::map<std::string, Source> sources{{std::string(first), Source::Advertised}};
+    const map<string, Source> sources{{string(first), Source::Advertised}};
 
     Channel::post(NodesReceived::name,
                   NodesReceived{list_of({{first, 'a'}, {second, 'a'}}), sources});
@@ -398,39 +417,39 @@ TEST_F(StartedRecorderTest, TheAddressesAreRememberedAfterARestart) {
     const auto candidates = next_candidates();
 
     EXPECT_EQ(dialable_of(candidates.candidates),
-              std::vector<Dialable>{dialable('a', {std::string(first)})});
+              vector<Dialable>{dialable('a', {string(first)})});
 }
 
 TEST_F(StartedRecorderTest, ANodeReachedIsNamedInTheNodeListAndAsNew) {
-    Channel::post(ConnectionOpened::name, ConnectionOpened{node('a'), std::string(first)});
+    Channel::post(ConnectionOpened::name, ConnectionOpened{node('a'), string(first)});
 
     const auto nodes = next_nodes();
 
     EXPECT_EQ(entries_of(nodes.nodes),
-              (std::vector<Named>{named(own_endpoint, '0'), named(first, 'a')}));
-    EXPECT_EQ(entries_of(nodes.added), std::vector<Named>{named(first, 'a')});
+              (vector<Named>{named(own_endpoint, '0'), named(first, 'a')}));
+    EXPECT_EQ(entries_of(nodes.added), vector<Named>{named(first, 'a')});
 }
 
 TEST_F(StartedRecorderTest, OnlyWhatTheListBeforeDidNotNameIsNew) {
-    Channel::post(ConnectionOpened::name, ConnectionOpened{node('a'), std::string(first)});
+    Channel::post(ConnectionOpened::name, ConnectionOpened{node('a'), string(first)});
     (void)next_nodes();
-    Channel::post(ConnectionOpened::name, ConnectionOpened{node('b'), std::string(second)});
+    Channel::post(ConnectionOpened::name, ConnectionOpened{node('b'), string(second)});
 
     const auto nodes = next_nodes();
 
-    EXPECT_EQ(entries_of(nodes.nodes), (std::vector<Named>{named(own_endpoint, '0'),
-                                                           named(first, 'a'), named(second, 'b')}));
-    EXPECT_EQ(entries_of(nodes.added), std::vector<Named>{named(second, 'b')});
+    EXPECT_EQ(entries_of(nodes.nodes), (vector<Named>{named(own_endpoint, '0'),
+                                                      named(first, 'a'), named(second, 'b')}));
+    EXPECT_EQ(entries_of(nodes.added), vector<Named>{named(second, 'b')});
 }
 
 TEST_F(StartedRecorderTest, ANodeThatFailedSinceItWasReachedIsLeftOutOfTheNodeList) {
-    Channel::post(ConnectionOpened::name, ConnectionOpened{node('a'), std::string(first)});
+    Channel::post(ConnectionOpened::name, ConnectionOpened{node('a'), string(first)});
     (void)next_nodes();
-    Channel::post(ConnectionFailed::name, ConnectionFailed{node('a'), std::string(first)});
+    Channel::post(ConnectionFailed::name, ConnectionFailed{node('a'), string(first)});
 
     const auto nodes = next_nodes();
 
-    EXPECT_EQ(entries_of(nodes.nodes), std::vector<Named>{named(own_endpoint, '0')});
+    EXPECT_EQ(entries_of(nodes.nodes), vector<Named>{named(own_endpoint, '0')});
     EXPECT_TRUE(nodes.added.entries().empty());
 }
 
@@ -441,7 +460,7 @@ TEST_F(RecorderTest, AnAddressThatFailedTooOftenIsNoLongerACandidate) {
     (void)next_seek();
     Channel::post(NodesReceived::name, NodesReceived{list_of({{first, 'a'}}), {}});
     (void)next_candidates();
-    Channel::post(ConnectionFailed::name, ConnectionFailed{node('a'), std::string(first)});
+    Channel::post(ConnectionFailed::name, ConnectionFailed{node('a'), string(first)});
 
     const auto candidates = next_candidates();
 
@@ -454,13 +473,13 @@ TEST_F(RecorderTest, AnAddressThatFailedTooOftenIsNoLongerACandidate) {
 // list naming a node reached after them is posted, the content events
 // before it are recorded.
 TEST_F(StartedRecorderTest, HowContentIsUsedIsRecorded) {
-    constexpr std::size_t size = 5;
+    constexpr size_t size = 5;
 
     Channel::post(DataStored::name, DataStored{node('c'), node('a'), size});
     Channel::post(DataRequested::name, DataRequested{node('c')});
     Channel::post(DataRequested::name, DataRequested{node('c')});
     Channel::post(DataRequested::name, DataRequested{node('d')});
-    Channel::post(ConnectionOpened::name, ConnectionOpened{node('a'), std::string(first)});
+    Channel::post(ConnectionOpened::name, ConnectionOpened{node('a'), string(first)});
     (void)next_nodes();
     stop_recording();
 
@@ -478,9 +497,9 @@ TEST_F(StartedRecorderTest, HowContentIsUsedIsRecorded) {
 }
 
 TEST_F(StartedRecorderTest, ContentDeletedIsRecorded) {
-    Channel::post(DataStored::name, DataStored{content('c'), std::nullopt, stored_size});
+    Channel::post(DataStored::name, DataStored{content('c'), nullopt, stored_size});
     Channel::post(DataDeleted::name, DataDeleted{content('c'), stored_size});
-    Channel::post(ConnectionOpened::name, ConnectionOpened{node('a'), std::string(first)});
+    Channel::post(ConnectionOpened::name, ConnectionOpened{node('a'), string(first)});
     (void)next_nodes();
     stop_recording();
 
@@ -523,20 +542,20 @@ TEST_F(RecorderTest, NoMoreAreListedThanMayBe) {
 
 TEST_F(StartedRecorderTest, KeepsRecordingAfterAnEventItCannotRecord) {
     Channel::post(ConnectionOpened::name, ConnectionOpened{node('a'), "not an endpoint"});
-    Channel::post(ConnectionOpened::name, ConnectionOpened{node('b'), std::string(third)});
+    Channel::post(ConnectionOpened::name, ConnectionOpened{node('b'), string(third)});
 
     const auto nodes = next_nodes();
 
-    EXPECT_EQ(entries_of(nodes.added), std::vector<Named>{named(third, 'b')});
+    EXPECT_EQ(entries_of(nodes.added), vector<Named>{named(third, 'b')});
 }
 
 TEST_F(StartedRecorderTest, AnEventOfAnotherKindUnderItsNamesIsLetGo) {
-    Channel::post(NodesReceived::name, std::string("not a node list"));
-    Channel::post(ConnectionOpened::name, ConnectionOpened{node('a'), std::string(first)});
+    Channel::post(NodesReceived::name, string("not a node list"));
+    Channel::post(ConnectionOpened::name, ConnectionOpened{node('a'), string(first)});
 
     const auto nodes = next_nodes();
 
-    EXPECT_EQ(entries_of(nodes.added), std::vector<Named>{named(first, 'a')});
+    EXPECT_EQ(entries_of(nodes.added), vector<Named>{named(first, 'a')});
 }
 
 TEST_F(StartedRecorderTest, ContentNotFoundIsSoughtAtOnce) {
@@ -586,7 +605,7 @@ TEST_F(StartedRecorderTest, ContentStoredIsNoLongerSought) {
 }
 
 TEST_F(StartedRecorderTest, ContentStoredThatWasNotSoughtChangesNothing) {
-    Channel::post(DataStored::name, DataStored{content('a'), std::nullopt, stored_size});
+    Channel::post(DataStored::name, DataStored{content('a'), nullopt, stored_size});
 
     EXPECT_TRUE(quiet());
 }
@@ -616,7 +635,7 @@ TEST_F(StartedRecorderTest, WhatIsSoughtIsRememberedAfterARestart) {
 
 TEST(RecorderSettingsTest, WhatItCannotUseIsRefused) {
     const ScratchDirectory directory;
-    const std::vector<std::string> own_endpoints{std::string(own_endpoint)};
+    const vector<string> own_endpoints{string(own_endpoint)};
 
     EXPECT_FALSE(refused(directory, own_endpoints, test_settings()));
     EXPECT_TRUE(refused(directory, {"not an endpoint"}, test_settings()));
@@ -633,25 +652,25 @@ TEST(RecorderSettingsTest, ADatabaseThatCannotBeOpenedIsRefused) {
     const ScratchDirectory directory;
     const auto missing = directory.database().parent_path() / "missing" / "libranet.sqlite3";
 
-    EXPECT_THROW((void)Recorder(missing, own_id(), {std::string(own_endpoint)}, test_settings()),
+    EXPECT_THROW((void)Recorder(missing, own_id(), {string(own_endpoint)}, test_settings()),
                  SqliteError);
 }
 
 TEST(RecorderEventTest, EachEventSaysWhatItHolds) {
     const auto list = list_of({{first, 'a'}, {second, 'b'}});
-    const std::map<std::string, Source> sources{{std::string(first), Source::Observed}};
-    const std::vector<Candidate> candidates{{node('a'), {std::string(first)}}};
+    const map<string, Source> sources{{string(first), Source::Observed}};
+    const vector<Candidate> candidates{{node('a'), {string(first)}}};
 
-    EXPECT_EQ(std::string(NodesReceived{list, sources}), "2 addresses, 1 not relayed");
-    EXPECT_EQ(std::string(ConnectionOpened{node('a'), std::string(first)}),
-              node('a').to_string() + " reached at " + std::string(first));
-    EXPECT_EQ(std::string(ConnectionFailed{node('a'), std::string(first)}),
-              node('a').to_string() + " not reached at " + std::string(first));
-    EXPECT_EQ(std::string(NodesUpdated{list, list_of({{second, 'b'}})}), "2 entries, 1 new");
-    EXPECT_EQ(std::string(CandidatesUpdated{candidates}), "1 candidates");
-    EXPECT_EQ(std::string(SearchRequested{HashPrefix::parse("0123")}), "0123");
-    EXPECT_EQ(std::string(SearchRequested{HashPrefix::parse("0123"), node('a'), 2}),
+    EXPECT_EQ(string(NodesReceived{list, sources}), "2 addresses, 1 not relayed");
+    EXPECT_EQ(string(ConnectionOpened{node('a'), string(first)}),
+              node('a').to_string() + " reached at " + string(first));
+    EXPECT_EQ(string(ConnectionFailed{node('a'), string(first)}),
+              node('a').to_string() + " not reached at " + string(first));
+    EXPECT_EQ(string(NodesUpdated{list, list_of({{second, 'b'}})}), "2 entries, 1 new");
+    EXPECT_EQ(string(CandidatesUpdated{candidates}), "1 candidates");
+    EXPECT_EQ(string(SearchRequested{HashPrefix::parse("0123")}), "0123");
+    EXPECT_EQ(string(SearchRequested{HashPrefix::parse("0123"), node('a'), 2}),
               "0123 from " + node('a').to_string() + ", to be passed on 2 more times");
-    EXPECT_EQ(std::string(SeekUpdated{SeekList({node('a'), node('b')}, {})}),
+    EXPECT_EQ(string(SeekUpdated{SeekList({node('a'), node('b')}, {})}),
               "2 identifiers, 0 prefixes");
 }

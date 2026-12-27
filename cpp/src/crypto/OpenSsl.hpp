@@ -179,6 +179,8 @@ inline OpenSslKey OpenSslDer::_read_key(const std::vector<std::byte>& der, KeyRe
 }
 
 // NOLINTBEGIN(google-runtime-int)
+// Mistaken: cppcheck loses a name that a file is also `using`.
+// cppcheck-suppress funcArgNamesDifferentUnnamed
 inline EVP_PKEY* OpenSslDer::_d2i_rsa_public_key(EVP_PKEY** key, const unsigned char** next,
                                                  long length) {
     return d2i_PublicKey(EVP_PKEY_RSA, key, next, length);

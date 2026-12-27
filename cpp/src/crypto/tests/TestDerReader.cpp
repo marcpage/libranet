@@ -9,12 +9,18 @@
 #include "crypto/DerReader.hpp"
 
 using crypto::DerReader;
+using fixtures::bytes;
+using std::invalid_argument;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::to_integer;
 
 namespace {
 
 // The bytes that hex names, then size more, all zero.
-DerReader::Data padded(std::string_view hex, std::size_t size) {
-    auto der = fixtures::bytes(hex);
+DerReader::Data padded(string_view hex, size_t size) {
+    auto der = bytes(hex);
 
     der.resize(der.size() + size);
     return der;
@@ -24,8 +30,8 @@ DerReader::Data padded(std::string_view hex, std::size_t size) {
 
 TEST(DerReaderTest, ReadsElementsInTurn) {
     // INTEGER 5, then an OCTET STRING of three bytes.
-    const auto der = fixtures::bytes("0201050403aabbcc");
-    std::size_t offset = 0;
+    const auto der = bytes("0201050403aabbcc");
+    size_t offset = 0;
     const auto integer = DerReader::read(der, offset, der.size(), DerReader::integer_tag);
 
     EXPECT_EQ(integer.begin, 0U);
@@ -44,7 +50,7 @@ TEST(DerReaderTest, ReadsElementsInTurn) {
 TEST(DerReaderTest, ReadsLengthsInTheirShortestForm) {
     struct Length {
         const char* header;
-        std::size_t size;
+        size_t size;
     };
 
     // The least and the most that each number of length bytes holds, but for
@@ -61,7 +67,7 @@ TEST(DerReaderTest, ReadsLengthsInTheirShortestForm) {
              Length{"308401000000", 0x1000000},
          }) {
         const auto der = padded(length.header, length.size);
-        std::size_t offset = 0;
+        size_t offset = 0;
         const auto element = DerReader::read(der, offset, der.size(), DerReader::sequence_tag);
 
         EXPECT_EQ(element.end - element.start, length.size) << length.header;
@@ -87,18 +93,18 @@ TEST(DerReaderTest, RefusesLengthsNotInTheirShortestForm) {
              padded("30850100000000", 0),
              padded("30ff", 0xFF),
          }) {
-        std::size_t offset = 0;
+        size_t offset = 0;
 
         EXPECT_THROW((void)DerReader::read(malformed, offset, malformed.size(),
                                            DerReader::sequence_tag),
-                     std::invalid_argument)
-            << std::to_integer<int>(malformed.at(1));
+                     invalid_argument)
+            << to_integer<int>(malformed.at(1));
         EXPECT_EQ(offset, 0U);
     }
 }
 
 TEST(DerReaderTest, RefusesWhatIsNotTheElement) {
-    for (const std::string malformed : {
+    for (const string malformed : {
              "",
              // A tag alone.
              "30",
@@ -110,33 +116,33 @@ TEST(DerReaderTest, RefusesWhatIsNotTheElement) {
              "3003aabb",
              "3081",
          }) {
-        const auto der = fixtures::bytes(malformed);
-        std::size_t offset = 0;
+        const auto der = bytes(malformed);
+        size_t offset = 0;
 
         EXPECT_THROW((void)DerReader::read(der, offset, der.size(), DerReader::sequence_tag),
-                     std::invalid_argument)
+                     invalid_argument)
             << malformed;
     }
 }
 
 TEST(DerReaderTest, ReadsNothingPastTheLimit) {
-    const auto der = fixtures::bytes("3003aabbcc");
+    const auto der = bytes("3003aabbcc");
 
-    for (std::size_t limit = 0; limit < der.size(); ++limit) {
-        std::size_t offset = 0;
+    for (size_t limit = 0; limit < der.size(); ++limit) {
+        size_t offset = 0;
 
         EXPECT_THROW((void)DerReader::read(der, offset, limit, DerReader::sequence_tag),
-                     std::invalid_argument)
+                     invalid_argument)
             << limit;
     }
 
     // A limit past the end of the bytes, and an offset past the limit.
-    std::size_t offset = 0;
+    size_t offset = 0;
 
     EXPECT_THROW((void)DerReader::read(der, offset, der.size() + 1, DerReader::sequence_tag),
-                 std::invalid_argument);
+                 invalid_argument);
     offset = 2;
     EXPECT_THROW((void)DerReader::read(der, offset, 1, DerReader::sequence_tag),
-                 std::invalid_argument);
+                 invalid_argument);
 }
 // NOLINTEND(readability-function-cognitive-complexity)

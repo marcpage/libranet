@@ -11,23 +11,31 @@
 
 #include "net/IpAddress.hpp"
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    std::string input(size, '\0');
-    std::copy_n(data, size, input.begin());
+using net::IpAddress;
+using std::abort;
+using std::cerr;
+using std::copy_n;
+using std::size_t;
+using std::string;
+using std::uint8_t;
 
-    const auto address = net::IpAddress::parse(input);
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    string input(size, '\0');
+    copy_n(data, size, input.begin());
+
+    const auto address = IpAddress::parse(input);
 
     if (!address) {
         return 0;
     }
 
     const auto text = address->to_string();
-    const auto reread = net::IpAddress::parse(text);
+    const auto reread = IpAddress::parse(text);
 
     if (!reread || reread->to_string() != text || reread->url_host() != address->url_host()
         || reread->is_loopback() != address->is_loopback()) {
-        std::cerr << "IpAddress did not read back what it wrote: " << text << '\n';
-        std::abort();
+        cerr << "IpAddress did not read back what it wrote: " << text << '\n';
+        abort();
     }
 
     return 0;

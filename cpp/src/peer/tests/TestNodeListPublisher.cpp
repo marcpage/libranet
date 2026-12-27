@@ -33,8 +33,11 @@
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
+using fixtures::KeepingOutput;
+using fixtures::MemorySource;
 using fixtures::parsed;
 using fixtures::read_request;
+using fixtures::ScratchDirectory;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
@@ -49,14 +52,33 @@ using peer::NodeListPublisher;
 using peer::PeerConnection;
 using peer::PeerSession;
 using protocol::NodeList;
+using std::any_of;
+using std::back_inserter;
+using std::exception;
+using std::invalid_argument;
+using std::make_shared;
+using std::make_unique;
+using std::mutex;
+using std::nullopt;
+using std::optional;
+using std::scoped_lock;
+using std::shared_ptr;
+using std::string;
+using std::string_view;
+using std::system_error;
+using std::thread;
+using std::transform;
+using std::vector;
+using std::chrono::seconds;
 using storage::Identifier;
+using testing::Test;
 using types::Converter;
 
 namespace {
 
 // How long a node waits, at most, for this node to send something, so that
 // a test fails rather than waits forever when it does not come.
-constexpr auto patience = std::chrono::seconds(10);
+constexpr auto patience = seconds(10);
 
 // This node's own endpoint, and those of other nodes.
 constexpr auto own_endpoint = "http://localhost:8080";
@@ -84,12 +106,12 @@ Response answer_of(ResponseCode::Status status, const MessageSigner* signer) {
 // closes. It keeps each request it is sent.
 class StandInNode {
 public:
-    StandInNode(ResponseCode::Status status, std::optional<MessageSigner> signer);
+    StandInNode(ResponseCode::Status status, optional<MessageSigner> signer);
     ~StandInNode();
 
     [[nodiscard]] Address address() const;
     // The requests it has been sent, in order.
-    [[nodiscard]] std::vector<Request> requests() const;
+    [[nodiscard]] vector<Request> requests() const;
 
     StandInNode(const StandInNode&) = delete;
     StandInNode& operator=(const StandInNode&) = delete;
@@ -98,15 +120,15 @@ public:
 
 private:
     ISocket::Ptr m_listener;
-    mutable std::mutex m_guard;
-    std::vector<Request> m_requests;
-    std::thread m_thread;
+    mutable mutex m_guard;
+    vector<Request> m_requests;
+    thread m_thread;
 };
 
-StandInNode::StandInNode(ResponseCode::Status status, std::optional<MessageSigner> signer)
+StandInNode::StandInNode(ResponseCode::Status status, optional<MessageSigner> signer)
     : m_listener(ISocket::bind(Address("127.0.0.1", 0))) {
     m_listener->listen(1);
-    m_thread = std::thread([this, status, signer = std::move(signer)] {
+    m_thread = thread([this, status, signer = std::move(signer)] {
         try {
             const auto connection = m_listener->accept();
 
@@ -114,7 +136,7 @@ StandInNode::StandInNode(ResponseCode::Status status, std::optional<MessageSigne
 
             while (const auto text = read_request(*connection)) {
                 {
-                    const std::scoped_lock lock(m_guard);
+                    const scoped_lock lock(m_guard);
 
                     m_requests.push_back(parsed(*text));
                 }
@@ -124,8 +146,8 @@ StandInNode::StandInNode(ResponseCode::Status status, std::optional<MessageSigne
             // This node may end the connection while answers are on their way,
             // as a session does once one fails its check.
             // NOLINTNEXTLINE(bugprone-empty-catch)
-        } catch (const std::system_error&) {
-        } catch (const std::exception& error) {
+        } catch (const system_error&) {
+        } catch (const exception& error) {
             ADD_FAILURE() << "The node failed to answer: " << error.what();
         }
     });
@@ -139,48 +161,48 @@ Address StandInNode::address() const {
     return m_listener->local_address();
 }
 
-std::vector<Request> StandInNode::requests() const {
-    const std::scoped_lock lock(m_guard);
+vector<Request> StandInNode::requests() const {
+    const scoped_lock lock(m_guard);
 
     return m_requests;
 }
 
 // The endpoint and node id of each entry of list, as text, in order.
-std::vector<std::string> named_in(const NodeList& list) {
-    std::vector<std::string> named;
+vector<string> named_in(const NodeList& list) {
+    vector<string> named;
 
-    std::transform(list.entries().begin(), list.entries().end(), std::back_inserter(named),
-                   [](const NodeList::Entry& entry) {
+    transform(list.entries().begin(), list.entries().end(), back_inserter(named),
+              [](const NodeList::Entry& entry) {
         return entry.endpoint + " " + entry.node_id.to_string();
     });
     return named;
 }
 
 // The entry of endpoint naming node_id, as named_in() gives it.
-std::string entry(std::string_view endpoint, const Identifier& node_id) {
-    return std::string(endpoint) + " " + node_id.to_string();
+string entry(string_view endpoint, const Identifier& node_id) {
+    return string(endpoint) + " " + node_id.to_string();
 }
 
 // The id of a node no test runs, named by text.
-Identifier node_named(std::string_view text) {
+Identifier node_named(string_view text) {
     return Identifier::of(Converter::bytes_of(text));
 }
 
 // Each test has this node, two peers it may have sessions with, and another
 // node, each with a key of its own, and a store that holds their public
 // keys. It keeps what is logged.
-class NodeListPublisherTest : public testing::Test {
+class NodeListPublisherTest : public Test {
 protected:
     NodeListPublisherTest()
-        : m_store(std::make_shared<fixtures::MemorySource>())
+        : m_store(make_shared<MemorySource>())
         , m_this_node(m_directory.path() / "this-node.pem", *m_store)
         , m_first(m_directory.path() / "first.pem", *m_store)
         , m_second(m_directory.path() / "second.pem", *m_store)
-        , m_lines(std::make_shared<std::vector<std::string>>()) {}
+        , m_lines(make_shared<vector<string>>()) {}
 
     void SetUp() override {
         Logger::remove_all_outputs();
-        Logger::add_output(std::make_unique<fixtures::KeepingOutput>(m_lines));
+        Logger::add_output(make_unique<KeepingOutput>(m_lines));
         Logger::reset_levels(Logger::Level::Info);
     }
 
@@ -214,25 +236,25 @@ protected:
     }
 
     // A session with node_id, at address.
-    [[nodiscard]] std::shared_ptr<PeerSession> session_with(const Identifier& node_id,
-                                                            const Address& address) const {
-        return std::make_shared<PeerSession>(
-            std::make_unique<PeerConnection>(address, PeerConnection::Limits{}), node_id,
-            MessageSigner(m_this_node), MessageVerifier(std::make_shared<KnownKeys>(m_store), {}));
+    [[nodiscard]] shared_ptr<PeerSession> session_with(const Identifier& node_id,
+                                                       const Address& address) const {
+        return make_shared<PeerSession>(
+            make_unique<PeerConnection>(address, PeerConnection::Limits{}), node_id,
+            MessageSigner(m_this_node), MessageVerifier(make_shared<KnownKeys>(m_store), {}));
     }
 
     // Whether request was signed by this node, with its key.
     [[nodiscard]] bool signed_by_this_node(const Request& request) const {
         const auto signer =
-            MessageVerifier(std::make_shared<KnownKeys>(m_store), {}).verify(request);
+            MessageVerifier(make_shared<KnownKeys>(m_store), {}).verify(request);
 
         return signer && signer->verified
                && signer->node_id == m_this_node.id();
     }
 
     // The entries this node's own endpoint names first, then each of others.
-    [[nodiscard]] std::vector<std::string> own_then(const std::vector<std::string>& others) const {
-        std::vector<std::string> named{entry(own_endpoint, own_id())};
+    [[nodiscard]] vector<string> own_then(const vector<string>& others) const {
+        vector<string> named{entry(own_endpoint, own_id())};
 
         named.insert(named.end(), others.begin(), others.end());
         return named;
@@ -240,7 +262,7 @@ protected:
 
     // The JSON of a list naming this node's own endpoint, then others, in
     // order, as a list is posted.
-    [[nodiscard]] std::string list_of(const NodeList::Entries& others) const {
+    [[nodiscard]] string list_of(const NodeList::Entries& others) const {
         NodeList list(own_id(), {own_endpoint});
 
         for (const auto& other : others) {
@@ -251,19 +273,19 @@ protected:
     }
 
     // Whether a line was logged that holds text.
-    [[nodiscard]] bool logged(std::string_view text) const {
-        return std::any_of(m_lines->begin(), m_lines->end(), [text](const std::string& line) {
-            return std::string::npos != line.find(text);
+    [[nodiscard]] bool logged(string_view text) const {
+        return any_of(m_lines->begin(), m_lines->end(), [text](const string& line) {
+            return string::npos != line.find(text);
         });
     }
 
 private:
-    fixtures::ScratchDirectory m_directory;
-    std::shared_ptr<fixtures::MemorySource> m_store;
+    ScratchDirectory m_directory;
+    shared_ptr<MemorySource> m_store;
     NodeIdentity m_this_node;
     NodeIdentity m_first;
     NodeIdentity m_second;
-    std::shared_ptr<std::vector<std::string>> m_lines;
+    shared_ptr<vector<string>> m_lines;
 };
 
 } // namespace
@@ -325,7 +347,7 @@ TEST_F(NodeListPublisherTest, OwnEndpointsComeFirstInTheOrderGiven) {
     const auto list = publishing.list_for(added, first_id());
 
     ASSERT_TRUE(list);
-    EXPECT_EQ(named_in(*list), (std::vector<std::string>{
+    EXPECT_EQ(named_in(*list), (vector<string>{
                                    entry("https://node.example", own_id()),
                                    entry(own_endpoint, own_id()),
                                    entry(second_endpoint, second_id()),
@@ -410,7 +432,7 @@ TEST_F(NodeListPublisherTest, ListNotAcceptedIsLoggedAndNotCounted) {
 // An answer that is not signed ends the session, which is logged, and the
 // other peer is told all the same.
 TEST_F(NodeListPublisherTest, PostThatFailsIsLoggedAndNotCounted) {
-    const StandInNode first(ResponseCode::Status::Accepted, std::nullopt);
+    const StandInNode first(ResponseCode::Status::Accepted, nullopt);
     const StandInNode second(ResponseCode::Status::Accepted, second_signer());
     const auto failing = session_with(first_id(), first.address());
     NodeList added;
@@ -436,7 +458,7 @@ TEST_F(NodeListPublisherTest, SessionsClosedOrMissingArePostedNothing) {
 }
 
 TEST_F(NodeListPublisherTest, NeedsAnIdAndEndpoints) {
-    EXPECT_THROW((void)NodeListPublisher(Identifier(), {own_endpoint}), std::invalid_argument);
+    EXPECT_THROW((void)NodeListPublisher(Identifier(), {own_endpoint}), invalid_argument);
     EXPECT_THROW((void)NodeListPublisher(own_id(), {"ftp://localhost:8080"}),
-                 std::invalid_argument);
+                 invalid_argument);
 }

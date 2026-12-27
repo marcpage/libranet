@@ -22,12 +22,13 @@ using std::optional;
 using std::runtime_error;
 using std::size_t;
 using std::string;
+using storage::Zlib;
 using types::Check;
 using types::Kilobyte;
 
 namespace {
 
-using Data = storage::Zlib::Data;
+using Data = Zlib::Data;
 
 // How much more room is made at a time for what a stream holds, as it is
 // decompressed: 64 KiB, as the Python node decompresses a piece at a time,

@@ -9,24 +9,27 @@
 
 using protocol::DialRequest;
 using protocol::NodeList;
+using std::invalid_argument;
+using std::string;
+using std::string_view;
 using storage::Identifier;
 
 namespace {
 
 // The SHA-256 of nothing (FIPS 180-2), as a node's id.
-constexpr std::string_view node_id =
+constexpr string_view node_id =
     "sha256/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
 // The endpoint address is dialed at.
-std::string dialed(std::string_view address) {
+string dialed(string_view address) {
     return DialRequest(address).endpoint();
 }
 
 // Why DialRequest turns address down, or "" when it does not.
-std::string refusal_of(std::string_view address) {
+string refusal_of(string_view address) {
     try {
         (void)DialRequest(address);
-    } catch (const std::invalid_argument& error) {
+    } catch (const invalid_argument& error) {
         return error.what();
     }
 
@@ -34,15 +37,15 @@ std::string refusal_of(std::string_view address) {
 }
 
 // Whether DialRequest turns address down.
-bool refused(std::string_view address) {
+bool refused(string_view address) {
     return !refusal_of(address).empty();
 }
 
 // Why DialRequest::parse() turns text down, or "" when it does not.
-std::string parse_refusal_of(std::string_view text) {
+string parse_refusal_of(string_view text) {
     try {
         (void)DialRequest::parse(text);
-    } catch (const std::invalid_argument& error) {
+    } catch (const invalid_argument& error) {
         return error.what();
     }
 
@@ -139,7 +142,7 @@ TEST(DialRequestTest, OtherMembersAreLeftOut) {
 }
 
 TEST(DialRequestTest, RequestThatIsNotAnObjectWithAStringAddressIsRefused) {
-    const std::string not_a_request =
+    const string not_a_request =
         R"(A request must be a JSON object whose "address" is a string)";
 
     EXPECT_EQ(parse_refusal_of(R"({"address": 8080})"), not_a_request);

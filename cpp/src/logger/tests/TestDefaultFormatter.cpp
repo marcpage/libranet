@@ -11,6 +11,7 @@
 using logger::DefaultFormatter;
 using logger::Logger;
 using std::regex;
+using std::regex_match;
 using std::runtime_error;
 using std::size_t;
 using std::string;
@@ -32,7 +33,7 @@ string time_pattern(DefaultFormatter::Location location) {
 
 // Whether text is all that pattern matches, as ECMAScript reads it.
 bool matches(const string& text, const string& pattern) {
-    return std::regex_match(text, regex(pattern));
+    return regex_match(text, regex(pattern));
 }
 
 } // namespace

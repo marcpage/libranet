@@ -7,7 +7,11 @@
 #include <system_error>
 #include <utility>
 
+using std::fclose;
+using std::fflush;
 using std::FILE;
+using std::fwrite;
+using std::generic_category;
 using std::string;
 using std::string_view;
 using std::system_error;
@@ -22,9 +26,9 @@ StreamOutput::StreamOutput(FILE* stream, string name, Closing closing)
 void StreamOutput::log(string_view line) {
     // fwrite() writes less than it is given only when it fails, and both it
     // and fflush() set errno when they do.
-    if (std::fwrite(line.data(), 1, line.size(), m_stream.get()) < line.size()
-        || 0 != std::fflush(m_stream.get())) {
-        throw system_error(errno, std::generic_category(),
+    if (fwrite(line.data(), 1, line.size(), m_stream.get()) < line.size()
+        || 0 != fflush(m_stream.get())) {
+        throw system_error(errno, generic_category(),
                            "Cannot write the log to " + m_name);
     }
 }
@@ -38,7 +42,7 @@ void StreamOutput::Closer::operator()(FILE* stream) const noexcept {
     // is the deleter of the std::unique_ptr that owns the stream.
     if (Closing::Close == m_closing) {
         // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-        (void)std::fclose(stream);
+        (void)fclose(stream);
     }
 }
 

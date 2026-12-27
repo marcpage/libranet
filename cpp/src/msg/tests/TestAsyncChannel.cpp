@@ -19,6 +19,20 @@ using fixtures::KeptLog;
 using msg::AsyncChannel;
 using msg::Channel;
 using msg::IMessage;
+using std::array;
+using std::atomic;
+using std::condition_variable;
+using std::invalid_argument;
+using std::runtime_error;
+using std::scoped_lock;
+using std::size_t;
+using std::stoi;
+using std::string;
+using std::unique_lock;
+using std::vector;
+using std::chrono::milliseconds;
+using std::chrono::steady_clock;
+using std::this_thread::sleep_for;
 using namespace std::chrono_literals;
 
 namespace {
@@ -30,15 +44,15 @@ namespace {
 constexpr auto handling_timeout = 5s;
 
 template<typename Predicate>
-bool wait_until(Predicate predicate, std::chrono::milliseconds timeout = handling_timeout) {
-    const auto deadline = std::chrono::steady_clock::now() + timeout;
+bool wait_until(Predicate predicate, milliseconds timeout = handling_timeout) {
+    const auto deadline = steady_clock::now() + timeout;
 
-    while (std::chrono::steady_clock::now() < deadline) {
+    while (steady_clock::now() < deadline) {
         if (predicate()) {
             return true;
         }
 
-        std::this_thread::sleep_for(1ms);
+        sleep_for(1ms);
     }
 
     return predicate();
@@ -61,24 +75,24 @@ public:
     void operator()(const IMessage::Ptr& /*unused*/) const {}
 
 private:
-    static constexpr std::size_t padding_size = 64;
+    static constexpr size_t padding_size = 64;
 
     int* m_copies;
-    std::array<char, padding_size> m_padding{};
+    array<char, padding_size> m_padding{};
 };
 
 } // namespace
 
 TEST(AsyncChannelTest, ConstructionAndCallback) {
     std::mutex mutex;
-    std::condition_variable condition;
+    condition_variable condition;
 
     {
-        std::vector<std::string> received;
+        vector<string> received;
 
         const AsyncChannel channel("test.async.basic", [&](const IMessage::Ptr& message) {
             {
-                const std::scoped_lock lock(mutex);
+                const scoped_lock lock(mutex);
                 received.push_back(message->to_string());
             }
 
@@ -90,7 +104,7 @@ TEST(AsyncChannelTest, ConstructionAndCallback) {
         constexpr auto posted_value = 42;
         Channel::post("test.async.basic", posted_value);
 
-        std::unique_lock<std::mutex> lock(mutex);
+        unique_lock<std::mutex> lock(mutex);
         const bool delivered = condition.wait_for(lock, handling_timeout, [&] {
             return 1 == received.size();
         });
@@ -101,14 +115,14 @@ TEST(AsyncChannelTest, ConstructionAndCallback) {
 
 TEST(AsyncChannelTest, MultipleMessagesFifoOrder) {
     std::mutex mutex;
-    std::condition_variable condition;
+    condition_variable condition;
 
     {
-        std::vector<std::string> received;
+        vector<string> received;
 
         const AsyncChannel channel("test.async.fifo", [&](const IMessage::Ptr& message) {
             {
-                const std::scoped_lock lock(mutex);
+                const scoped_lock lock(mutex);
                 received.push_back(message->to_string());
             }
 
@@ -122,7 +136,7 @@ TEST(AsyncChannelTest, MultipleMessagesFifoOrder) {
         Channel::post("test.async.fifo", second_value);
         Channel::post("test.async.fifo", third_value);
 
-        std::unique_lock<std::mutex> lock(mutex);
+        unique_lock<std::mutex> lock(mutex);
         const bool delivered = condition.wait_for(lock, handling_timeout, [&] {
             return 3 == received.size();
         });
@@ -135,16 +149,16 @@ TEST(AsyncChannelTest, MultipleMessagesFifoOrder) {
 
 TEST(AsyncChannelTest, BroadcastToMultipleAsyncChannels) {
     std::mutex mutex;
-    std::condition_variable condition;
+    condition_variable condition;
 
     {
-        std::vector<int> received_a;
-        std::vector<int> received_b;
+        vector<int> received_a;
+        vector<int> received_b;
 
         const AsyncChannel channel_a("test.async.broadcast", [&](const IMessage::Ptr& message) {
             {
-                const std::scoped_lock lock(mutex);
-                received_a.push_back(std::stoi(message->to_string()));
+                const scoped_lock lock(mutex);
+                received_a.push_back(stoi(message->to_string()));
             }
 
             condition.notify_one();
@@ -152,8 +166,8 @@ TEST(AsyncChannelTest, BroadcastToMultipleAsyncChannels) {
 
         const AsyncChannel channel_b("test.async.broadcast", [&](const IMessage::Ptr& message) {
             {
-                const std::scoped_lock lock(mutex);
-                received_b.push_back(std::stoi(message->to_string()));
+                const scoped_lock lock(mutex);
+                received_b.push_back(stoi(message->to_string()));
             }
 
             condition.notify_one();
@@ -162,7 +176,7 @@ TEST(AsyncChannelTest, BroadcastToMultipleAsyncChannels) {
         constexpr auto posted_value = 7;
         Channel::post("test.async.broadcast", posted_value);
 
-        std::unique_lock<std::mutex> lock(mutex);
+        unique_lock<std::mutex> lock(mutex);
         const bool delivered = condition.wait_for(lock, handling_timeout, [&] {
             return 1 == received_a.size() && 1 == received_b.size();
         });
@@ -174,13 +188,13 @@ TEST(AsyncChannelTest, BroadcastToMultipleAsyncChannels) {
 
 TEST(AsyncChannelTest, CallbackExceptionLoggedAndDoesNotStopProcessing) {
     const KeptLog log;
-    std::atomic<int> received{0};
+    atomic<int> received{0};
 
     const AsyncChannel channel("test.async.exceptions", [&](const IMessage::Ptr& message) {
-        const auto value = std::stoi(message->to_string());
+        const auto value = stoi(message->to_string());
 
         if (1 == value) {
-            throw std::runtime_error("expected test exception");
+            throw runtime_error("expected test exception");
         }
 
         received = value;
@@ -197,12 +211,12 @@ TEST(AsyncChannelTest, CallbackExceptionLoggedAndDoesNotStopProcessing) {
 
     ASSERT_EQ(lines.size(), 1U);
     EXPECT_NE(lines.at(0).find("AsyncChannel call error: expected test exception"),
-              std::string::npos)
+              string::npos)
         << lines.at(0);
 }
 
 TEST(AsyncChannelTest, StopAndIdempotence) {
-    std::atomic<int> callback_count{0};
+    atomic<int> callback_count{0};
 
     AsyncChannel channel("test.async.stop", [&](const IMessage::Ptr&) {
         ++callback_count;
@@ -219,12 +233,12 @@ TEST(AsyncChannelTest, StopAndIdempotence) {
 
     Channel::post("test.async.stop", 2);
     constexpr auto delivery_wait = 20ms;
-    std::this_thread::sleep_for(delivery_wait);
+    sleep_for(delivery_wait);
     EXPECT_EQ(callback_count.load(), 1);
 }
 
 TEST(AsyncChannelTest, DestructorStopsWorker) {
-    std::atomic<bool> callback_called{false};
+    atomic<bool> callback_called{false};
 
     {
         const AsyncChannel channel("test.async.destructor", [&](const IMessage::Ptr&) {
@@ -239,7 +253,7 @@ TEST(AsyncChannelTest, DestructorStopsWorker) {
 
 TEST(AsyncChannelTest, NullCallbackRejected) {
     // cppcheck-suppress unusedScopedObject
-    EXPECT_THROW(AsyncChannel("test.async.null", nullptr), std::invalid_argument);
+    EXPECT_THROW(AsyncChannel("test.async.null", nullptr), invalid_argument);
 }
 
 TEST(AsyncChannelTest, CallbackMovedNotCopied) {

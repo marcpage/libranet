@@ -58,6 +58,8 @@ inline Timer::Timer(std::string name, Milliseconds interval) {
     m_thread = std::thread([this, name = std::move(name), interval] {
         using Clock = std::chrono::steady_clock;
         auto due = Clock::now() + interval;
+        // Mistaken: cppcheck loses a name that a file is also `using`.
+        // cppcheck-suppress unusedVariable
         std::uint64_t count = 0;
         std::unique_lock lock(m_mutex);
 

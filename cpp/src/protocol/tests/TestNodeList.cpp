@@ -22,39 +22,52 @@ using logger::ILogOutput;
 using logger::Logger;
 using protocol::Body;
 using protocol::NodeList;
+using std::back_inserter;
+using std::invalid_argument;
+using std::make_shared;
+using std::make_unique;
+using std::shared_ptr;
+using std::size_t;
+using std::sort;
+using std::string;
+using std::string_view;
+using std::to_string;
+using std::transform;
+using std::vector;
 using storage::Identifier;
 using storage::Zlib;
 using types::Converter;
+using types::max_decompressed_list_size;
 
 namespace {
 
 // The SHA-256 of "hello", as `shasum -a 256` gives it, and as a node's id.
-constexpr std::string_view hello_hash =
+constexpr string_view hello_hash =
     "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
-constexpr std::string_view hello_id =
+constexpr string_view hello_id =
     "sha256/2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 
 // What Python's json.dumps(..., separators=(",", ":")) writes for a node list
 // naming hello_id at http://localhost:8080 and http://203.0.113.42:4300, and
 // zlib.compress() of it, at level 9, in hex.
-constexpr std::string_view python_list =
+constexpr string_view python_list =
     R"({"nodes":{"http://localhost:8080":"sha256/)"
     "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
     R"(","http://203.0.113.42:4300":"sha256/)"
     "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
     R"("}})";
-constexpr std::string_view python_list_compressed =
+constexpr string_view python_list_compressed =
     "78daadcdbb0dc3201400c05da823783f30b00de08728ac10093acbbba7ca06b905ee36ef79ea32f93663ef4f"
     "76ee9aad5c63ae9d234430d9ac51c80747ad939cb5f85ea13028058d5ca9345f935252ac18507dc35e0e21af"
     "078330074a1c6b8a24e6f51b08d88245642b9485e19fc9f37c01bf95399c";
 
 // The text that lowercase hex names, a char for each byte.
-std::string text_of_hex(std::string_view hex) {
-    constexpr std::string_view digits = "0123456789abcdef";
+string text_of_hex(string_view hex) {
+    constexpr string_view digits = "0123456789abcdef";
     constexpr auto nibble_bits = 4U;
-    std::string text;
+    string text;
 
-    for (std::size_t index = 0; index + 1 < hex.size(); index += 2) {
+    for (size_t index = 0; index + 1 < hex.size(); index += 2) {
         const auto high = digits.find(hex.at(index));
         const auto low = digits.find(hex.at(index + 1));
 
@@ -65,28 +78,28 @@ std::string text_of_hex(std::string_view hex) {
 }
 
 // text as one zlib stream.
-std::string compressed(std::string_view text) {
+string compressed(string_view text) {
     return Converter::text_of(Zlib::compress(Converter::bytes_of(text), Zlib::max_level));
 }
 
 // A node's id of its own for each number.
-Identifier node(std::size_t number) {
-    return Identifier::of(Converter::bytes_of("node " + std::to_string(number)));
+Identifier node(size_t number) {
+    return Identifier::of(Converter::bytes_of("node " + to_string(number)));
 }
 
 // The endpoints list names, in order.
-std::vector<std::string> endpoints_of(const NodeList& list) {
-    std::vector<std::string> endpoints;
+vector<string> endpoints_of(const NodeList& list) {
+    vector<string> endpoints;
 
-    std::transform(list.entries().begin(), list.entries().end(), std::back_inserter(endpoints),
-                   [](const NodeList::Entry& entry) { return entry.endpoint; });
+    transform(list.entries().begin(), list.entries().end(), back_inserter(endpoints),
+              [](const NodeList::Entry& entry) { return entry.endpoint; });
     return endpoints;
 }
 
 // The endpoints a list naming each of endpoints names once it is received
 // from source_address.
-std::vector<std::string> resolved(const std::vector<std::string>& endpoints,
-                                  std::string_view source_address) {
+vector<string> resolved(const vector<string>& endpoints,
+                        string_view source_address) {
     NodeList list;
 
     for (const auto& endpoint : endpoints) {
@@ -98,11 +111,11 @@ std::vector<std::string> resolved(const std::vector<std::string>& endpoints,
 
 // Whether NodeList::from_body() turns down body as no node list, reading no
 // more than decompressed_limit of it.
-bool refused(std::string_view body,
-             std::size_t decompressed_limit = types::max_decompressed_list_size) {
+bool refused(string_view body,
+             size_t decompressed_limit = max_decompressed_list_size) {
     try {
         (void)NodeList::from_body(body, decompressed_limit);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -110,12 +123,12 @@ bool refused(std::string_view body,
 }
 
 // Whether a list takes endpoint as one.
-bool is_endpoint(const std::string& endpoint) {
+bool is_endpoint(const string& endpoint) {
     try {
         NodeList list;
 
         list.add(endpoint, node(0));
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return false;
     }
 
@@ -123,20 +136,20 @@ bool is_endpoint(const std::string& endpoint) {
 }
 
 // text, as a JSON string.
-std::string json_string(std::string_view text) {
-    return "\"" + std::string(text) + "\"";
+string json_string(string_view text) {
+    return "\"" + string(text) + "\"";
 }
 
 // An entry of a node list's JSON, naming value, written as JSON, at endpoint.
-std::string entry(std::string_view endpoint, std::string_view value) {
-    return json_string(endpoint) + ":" + std::string(value);
+string entry(string_view endpoint, string_view value) {
+    return json_string(endpoint) + ":" + string(value);
 }
 
 // The JSON of a node list of entries.
-std::string list_of(const std::vector<std::string>& entries) {
-    std::string text = R"({"nodes":{)";
+string list_of(const vector<string>& entries) {
+    string text = R"({"nodes":{)";
 
-    for (std::size_t index = 0; index < entries.size(); ++index) {
+    for (size_t index = 0; index < entries.size(); ++index) {
         text += (0 == index ? "" : ",") + entries.at(index);
     }
 
@@ -144,7 +157,7 @@ std::string list_of(const std::vector<std::string>& entries) {
 }
 
 // The endpoints a node list of entries names, as read.
-std::vector<std::string> endpoints_read(const std::vector<std::string>& entries) {
+vector<string> endpoints_read(const vector<string>& entries) {
     return endpoints_of(NodeList::from_body(list_of(entries)));
 }
 
@@ -152,15 +165,15 @@ std::vector<std::string> endpoints_read(const std::vector<std::string>& entries)
 // owns it.
 class KeepingOutput : public ILogOutput {
 public:
-    explicit KeepingOutput(std::shared_ptr<std::vector<std::string>> lines)
+    explicit KeepingOutput(shared_ptr<vector<string>> lines)
         : m_lines(std::move(lines)) {}
 
-    void log(std::string_view line) override {
+    void log(string_view line) override {
         m_lines->emplace_back(line);
     }
 
 private:
-    std::shared_ptr<std::vector<std::string>> m_lines;
+    shared_ptr<vector<string>> m_lines;
 };
 
 // The warnings logged while this is in scope, and no others.
@@ -168,7 +181,7 @@ class KeptWarnings {
 public:
     KeptWarnings() {
         Logger::remove_all_outputs();
-        Logger::add_output(std::make_unique<KeepingOutput>(m_lines));
+        Logger::add_output(make_unique<KeepingOutput>(m_lines));
         Logger::reset_levels(Logger::Level::Warning);
     }
 
@@ -176,7 +189,7 @@ public:
         Logger::remove_all_outputs();
     }
 
-    [[nodiscard]] const std::vector<std::string>& lines() const noexcept {
+    [[nodiscard]] const vector<string>& lines() const noexcept {
         return *m_lines;
     }
 
@@ -186,9 +199,9 @@ public:
     KeptWarnings& operator=(KeptWarnings&&) = delete;
 
 private:
-    using Lines = std::vector<std::string>;
+    using Lines = vector<string>;
 
-    std::shared_ptr<Lines> m_lines = std::make_shared<Lines>();
+    shared_ptr<Lines> m_lines = make_shared<Lines>();
 };
 
 } // namespace
@@ -210,13 +223,13 @@ TEST(NodeListTest, ReadsBodyAsItIsOrCompressed) {
     const auto unpacked = NodeList::from_body(text_of_hex(python_list_compressed));
 
     EXPECT_EQ(endpoints_of(plain),
-              (std::vector<std::string>{"http://203.0.113.42:4300", "http://localhost:8080"}));
+              (vector<string>{"http://203.0.113.42:4300", "http://localhost:8080"}));
     EXPECT_EQ(unpacked.to_string(), plain.to_string());
 }
 
 // A node id may be in upper case, and is kept in lower case (HttpApi §5.4).
 TEST(NodeListTest, NodeIdIsKeptInLowerCase) {
-    const std::string upper = "2CF24DBA5FB0A30E26E83B2AC5B9E29E1B161E5C1FA7425E73043362938B9824";
+    const string upper = "2CF24DBA5FB0A30E26E83B2AC5B9E29E1B161E5C1FA7425E73043362938B9824";
     const auto upper_id = json_string("sha256/" + upper);
 
     const auto list = NodeList::from_body(list_of({entry("http://localhost:8080", upper_id)}));
@@ -249,7 +262,7 @@ TEST(NodeListTest, CompressedBodyThatIsNotANodeListIsRefused) {
 
     EXPECT_TRUE(refused(compressed("not JSON")));
     EXPECT_TRUE(refused(compressed("[]")));
-    EXPECT_TRUE(refused(std::string_view(stream).substr(0, stream.size() - 1)));
+    EXPECT_TRUE(refused(string_view(stream).substr(0, stream.size() - 1)));
 }
 
 // The protocol sets no limit on a list once decompressed, so the node does.
@@ -262,7 +275,7 @@ TEST(NodeListTest, CompressedBodyOverTheLimitIsRefused) {
 
 // An entry that cannot be used costs its sender only that entry.
 TEST(NodeListTest, EntryThatNamesNoNodeIdIsLeftOut) {
-    const std::string hash(hello_hash);
+    const string hash(hello_hash);
 
     const auto endpoints = endpoints_read({
         entry("http://a:1", "5"),
@@ -277,7 +290,7 @@ TEST(NodeListTest, EntryThatNamesNoNodeIdIsLeftOut) {
         entry("http://kept:80", json_string(hello_id)),
     });
 
-    EXPECT_EQ(endpoints, (std::vector<std::string>{"http://kept:80"}));
+    EXPECT_EQ(endpoints, (vector<string>{"http://kept:80"}));
 }
 
 TEST(NodeListTest, EntryThatNamesNoEndpointIsLeftOut) {
@@ -288,7 +301,7 @@ TEST(NodeListTest, EntryThatNamesNoEndpointIsLeftOut) {
         entry("http://kept:80", json_string(hello_id)),
     });
 
-    EXPECT_EQ(endpoints, (std::vector<std::string>{"http://kept:80"}));
+    EXPECT_EQ(endpoints, (vector<string>{"http://kept:80"}));
 }
 
 // An endpoint is an http or https URL naming a host, and a port if any
@@ -322,7 +335,7 @@ TEST(NodeListTest, EndpointsThatAreNotOneAreRefused) {
     EXPECT_FALSE(is_endpoint("http://host?query"));
     EXPECT_FALSE(is_endpoint("http://host#fragment"));
     EXPECT_FALSE(is_endpoint("http://ho st:80"));
-    EXPECT_FALSE(is_endpoint(std::string("http://host\0:80", 15)));
+    EXPECT_FALSE(is_endpoint(string("http://host\0:80", 15)));
 }
 
 TEST(NodeListTest, Ipv6EndpointsThatAreNotOneAreRefused) {
@@ -332,7 +345,7 @@ TEST(NodeListTest, Ipv6EndpointsThatAreNotOneAreRefused) {
     EXPECT_FALSE(is_endpoint("http://[zz::1]:80"));
     EXPECT_FALSE(is_endpoint("http://[203.0.113.42]:80"));
     EXPECT_FALSE(is_endpoint("http://[::1]x:80"));
-    EXPECT_FALSE(is_endpoint(std::string("http://[::1\0]:80", 16)));
+    EXPECT_FALSE(is_endpoint(string("http://[::1\0]:80", 16)));
 }
 
 // Node ids under an algorithm the node does not know may mean it needs
@@ -350,11 +363,11 @@ TEST(NodeListTest, UnknownAlgorithmIsLoggedOnceForTheList) {
     (void)endpoints_read({entry("http://kept:80", json_string(hello_id))});
     (void)endpoints_read({entry("http://a:1", json_string("md5/0123"))});
 
-    EXPECT_EQ(endpoints, (std::vector<std::string>{"http://kept:80"}));
+    EXPECT_EQ(endpoints, (vector<string>{"http://kept:80"}));
     ASSERT_EQ(warnings.lines().size(), 2U);
-    EXPECT_NE(warnings.lines().at(0).find("3 node ids"), std::string::npos);
-    EXPECT_NE(warnings.lines().at(0).find("md5"), std::string::npos);
-    EXPECT_NE(warnings.lines().at(1).find("1 node ids"), std::string::npos);
+    EXPECT_NE(warnings.lines().at(0).find("3 node ids"), string::npos);
+    EXPECT_NE(warnings.lines().at(0).find("md5"), string::npos);
+    EXPECT_NE(warnings.lines().at(1).find("1 node ids"), string::npos);
 }
 
 // MARK: Writing
@@ -369,8 +382,8 @@ TEST(NodeListTest, OwnEndpointsComeFirst) {
     list.add("http://192.0.2.1:8080", own);
 
     EXPECT_EQ(endpoints_of(list),
-              (std::vector<std::string>{"http://localhost:4300", "http://localhost:8080",
-                                        "http://198.51.100.7:8080", "http://192.0.2.1:8080"}));
+              (vector<string>{"http://localhost:4300", "http://localhost:8080",
+                              "http://198.51.100.7:8080", "http://192.0.2.1:8080"}));
 }
 
 TEST(NodeListTest, WritesCompactJsonInOrder) {
@@ -378,8 +391,8 @@ TEST(NodeListTest, WritesCompactJsonInOrder) {
     const NodeList list(own, {"http://localhost:8080", "http://203.0.113.42:4300"});
 
     EXPECT_EQ(list.to_string(),
-              R"({"nodes":{"http://localhost:8080":")" + std::string(hello_id)
-                  + R"(","http://203.0.113.42:4300":")" + std::string(hello_id) + R"("}})");
+              R"({"nodes":{"http://localhost:8080":")" + string(hello_id)
+                  + R"(","http://203.0.113.42:4300":")" + string(hello_id) + R"("}})");
     EXPECT_EQ(NodeList().to_string(), R"({"nodes":{}})");
 }
 
@@ -409,7 +422,7 @@ TEST(NodeListTest, EndpointNamedAgainKeepsItsFirstEntry) {
 }
 
 TEST(NodeListTest, OwnEndpointThatIsNotOneIsRefused) {
-    EXPECT_THROW((void)NodeList(node(0), {"localhost:8080"}), std::invalid_argument);
+    EXPECT_THROW((void)NodeList(node(0), {"localhost:8080"}), invalid_argument);
 }
 
 TEST(NodeListTest, SmallListIsSentAsJson) {
@@ -424,11 +437,11 @@ TEST(NodeListTest, SmallListIsSentAsJson) {
 // A list is sent in less than 1 MiB, compressed when it would not fit
 // otherwise (HttpApi §10.6).
 TEST(NodeListTest, ListOverOneMibIsSentCompressed) {
-    constexpr std::size_t entry_count = 12'000;
+    constexpr size_t entry_count = 12'000;
     NodeList list;
 
-    for (std::size_t index = 0; index < entry_count; ++index) {
-        list.add("http://node-" + std::to_string(index) + ".example:8080", node(0));
+    for (size_t index = 0; index < entry_count; ++index) {
+        list.add("http://node-" + to_string(index) + ".example:8080", node(0));
     }
 
     const auto body = list.body();
@@ -444,12 +457,12 @@ TEST(NodeListTest, ListOverOneMibIsSentCompressed) {
 // What does not fit even compressed is left out from the end, where the
 // entries least worth naming are.
 TEST(NodeListTest, WhatDoesNotFitIsLeftOutFromTheEnd) {
-    constexpr std::size_t entry_count = 200;
-    constexpr std::size_t limit = 4'096;
+    constexpr size_t entry_count = 200;
+    constexpr size_t limit = 4'096;
     NodeList list(node(0), {"http://localhost:8080", "http://localhost:4300"});
 
-    for (std::size_t index = 1; index <= entry_count; ++index) {
-        list.add("http://198.51.100.7:" + std::to_string(index), node(index));
+    for (size_t index = 1; index <= entry_count; ++index) {
+        list.add("http://198.51.100.7:" + to_string(index), node(index));
     }
 
     const auto body = list.body(limit);
@@ -457,8 +470,8 @@ TEST(NodeListTest, WhatDoesNotFitIsLeftOutFromTheEnd) {
     auto first = endpoints_of(list);
 
     first.resize(sent.size());
-    std::sort(sent.begin(), sent.end());
-    std::sort(first.begin(), first.end());
+    sort(sent.begin(), sent.end());
+    sort(first.begin(), first.end());
 
     EXPECT_LT(body.text.size(), limit);
     EXPECT_GT(sent.size(), 2U);
@@ -469,11 +482,11 @@ TEST(NodeListTest, WhatDoesNotFitIsLeftOutFromTheEnd) {
 // {"nodes":{}}, a list that names no node, is 12 bytes, and is sent once
 // no other fits.
 TEST(NodeListTest, LimitThatHoldsNoListIsRefused) {
-    constexpr std::size_t empty_size = 12;
+    constexpr size_t empty_size = 12;
     const NodeList list(node(0), {"http://localhost:8080"});
 
     EXPECT_EQ(list.body(empty_size + 1).text, R"({"nodes":{}})");
-    EXPECT_THROW((void)list.body(empty_size), std::invalid_argument);
+    EXPECT_THROW((void)list.body(empty_size), invalid_argument);
 }
 
 // MARK: Resolving
@@ -482,8 +495,8 @@ TEST(NodeListTest, LimitThatHoldsNoListIsRefused) {
 TEST(NodeListTest, LocalhostIsTheAddressTheListCameFrom) {
     EXPECT_EQ(resolved({"http://localhost:4300", "https://LOCALHOST:443", "http://localhost"},
                        "203.0.113.42"),
-              (std::vector<std::string>{"http://203.0.113.42:4300", "https://203.0.113.42:443",
-                                        "http://203.0.113.42"}));
+              (vector<string>{"http://203.0.113.42:4300", "https://203.0.113.42:443",
+                              "http://203.0.113.42"}));
 }
 
 // A loopback address names the sender's machine as localhost does.
@@ -491,29 +504,29 @@ TEST(NodeListTest, LoopbackIsTheAddressTheListCameFrom) {
     EXPECT_EQ(resolved({"http://127.0.0.1:8080", "http://127.1.2.3:8081", "http://[::1]:8082",
                         "http://[::ffff:127.0.0.1]:8083"},
                        "203.0.113.42"),
-              (std::vector<std::string>{"http://203.0.113.42:8080", "http://203.0.113.42:8081",
-                                        "http://203.0.113.42:8082", "http://203.0.113.42:8083"}));
+              (vector<string>{"http://203.0.113.42:8080", "http://203.0.113.42:8081",
+                              "http://203.0.113.42:8082", "http://203.0.113.42:8083"}));
 }
 
 // A list from this machine names this machine by its loopback addresses too,
 // so they are kept as sent, as their family may be the only one the node
 // there listens at.
 TEST(NodeListTest, LoopbackFromThisMachineIsKeptAsSent) {
-    const std::vector<std::string> endpoints{
+    const vector<string> endpoints{
         "http://127.0.0.1:8080",
         "http://[::1]:8082",
         "http://localhost:4300",
     };
 
     EXPECT_EQ(resolved(endpoints, "127.0.0.1"),
-              (std::vector<std::string>{"http://127.0.0.1:8080", "http://[::1]:8082",
-                                        "http://127.0.0.1:4300"}));
+              (vector<string>{"http://127.0.0.1:8080", "http://[::1]:8082",
+                              "http://127.0.0.1:4300"}));
     EXPECT_EQ(resolved(endpoints, "::1"),
-              (std::vector<std::string>{"http://127.0.0.1:8080", "http://[::1]:8082",
-                                        "http://[::1]:4300"}));
+              (vector<string>{"http://127.0.0.1:8080", "http://[::1]:8082",
+                              "http://[::1]:4300"}));
     EXPECT_EQ(resolved(endpoints, "::ffff:127.0.0.1"),
-              (std::vector<std::string>{"http://127.0.0.1:8080", "http://[::1]:8082",
-                                        "http://127.0.0.1:4300"}));
+              (vector<string>{"http://127.0.0.1:8080", "http://[::1]:8082",
+                              "http://127.0.0.1:4300"}));
 }
 
 // A dual-stack listener reports an IPv4 client as an IPv4-mapped IPv6
@@ -521,17 +534,17 @@ TEST(NodeListTest, LoopbackFromThisMachineIsKeptAsSent) {
 // IPv6 can reach it too.
 TEST(NodeListTest, Ipv4MappedSourceIsItsIpv4Address) {
     EXPECT_EQ(resolved({"http://localhost:4300"}, "::ffff:203.0.113.42"),
-              (std::vector<std::string>{"http://203.0.113.42:4300"}));
+              (vector<string>{"http://203.0.113.42:4300"}));
 }
 
 TEST(NodeListTest, Ipv6SourceIsInBrackets) {
     EXPECT_EQ(resolved({"http://localhost:4300"}, "2001:DB8::1"),
-              (std::vector<std::string>{"http://[2001:db8::1]:4300"}));
+              (vector<string>{"http://[2001:db8::1]:4300"}));
 }
 
 // An endpoint another node resolved is not resolved again.
 TEST(NodeListTest, OtherHostsAreKeptAsSent) {
-    const std::vector<std::string> endpoints{
+    const vector<string> endpoints{
         "http://198.51.100.7:8080",
         "https://itsme.duckdns.org:4300",
         "http://[2001:db8::7]:8080",
@@ -542,16 +555,16 @@ TEST(NodeListTest, OtherHostsAreKeptAsSent) {
 }
 
 TEST(NodeListTest, SourceThatIsNoIpAddressLeavesOutWhatNamesTheSender) {
-    const std::vector<std::string> endpoints{
+    const vector<string> endpoints{
         "http://localhost:4300",
         "http://127.0.0.1:8080",
         "http://198.51.100.7:8080",
     };
 
     EXPECT_EQ(resolved(endpoints, "node.example"),
-              (std::vector<std::string>{"http://198.51.100.7:8080"}));
-    EXPECT_EQ(resolved(endpoints, std::string("203.0.113.42\0", 13)),
-              (std::vector<std::string>{"http://198.51.100.7:8080"}));
+              (vector<string>{"http://198.51.100.7:8080"}));
+    EXPECT_EQ(resolved(endpoints, string("203.0.113.42\0", 13)),
+              (vector<string>{"http://198.51.100.7:8080"}));
 }
 
 TEST(NodeListTest, EndpointsResolvedAlikeKeepTheFirst) {

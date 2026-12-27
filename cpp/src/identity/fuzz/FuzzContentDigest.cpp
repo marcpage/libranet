@@ -15,23 +15,32 @@
 #include "identity/ContentDigest.hpp"
 
 using identity::ContentDigest;
+using std::abort;
+using std::cerr;
+using std::copy_n;
+using std::invalid_argument;
+using std::nullopt;
+using std::optional;
+using std::size_t;
+using std::string;
+using std::uint8_t;
 
 namespace {
 
 // The field input is, or nothing when parse() turns it down.
-std::optional<ContentDigest> parsed(const std::string& input) {
+optional<ContentDigest> parsed(const string& input) {
     try {
         return ContentDigest::parse(input);
-    } catch (const std::invalid_argument&) {
-        return std::nullopt;
+    } catch (const invalid_argument&) {
+        return nullopt;
     }
 }
 
 } // namespace
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    std::string input(size, '\0');
-    std::copy_n(data, size, input.begin());
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    string input(size, '\0');
+    copy_n(data, size, input.begin());
     const auto read = parsed(input);
 
     if (!read) {
@@ -43,8 +52,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const auto text = read->to_string();
 
     if (ContentDigest::parse(text).to_string() != text) {
-        std::cerr << "ContentDigest did not read back what it wrote: " << text << '\n';
-        std::abort();
+        cerr << "ContentDigest did not read back what it wrote: " << text << '\n';
+        abort();
     }
 
     return 0;

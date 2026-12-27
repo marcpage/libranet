@@ -13,6 +13,21 @@
 #include "node/SettingsFile.hpp"
 
 using node::SettingsFile;
+using std::domain_error;
+using std::error_code;
+using std::invalid_argument;
+using std::ios;
+using std::ofstream;
+using std::out_of_range;
+using std::random_device;
+using std::runtime_error;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::to_string;
+using std::vector;
+using std::filesystem::temp_directory_path;
+using testing::UnitTest;
 
 namespace {
 
@@ -29,10 +44,10 @@ constexpr auto example = "local:\n"
                          "  max_storage_bytes: 5000000";
 
 // Whether SettingsFile::parse() turns down text as invalid.
-bool refused(const std::string& text) {
+bool refused(const string& text) {
     try {
         (void)SettingsFile::parse(text);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -40,10 +55,10 @@ bool refused(const std::string& text) {
 }
 
 // A YAML list of count values, written in flow style, as "[x, x, x]".
-std::string list_of(std::size_t count) {
-    std::string list = "[";
+string list_of(size_t count) {
+    string list = "[";
 
-    for (std::size_t index = 0; index < count; ++index) {
+    for (size_t index = 0; index < count; ++index) {
         list += 0 == index ? "x" : ", x";
     }
 
@@ -56,7 +71,7 @@ std::string list_of(std::size_t count) {
 // at once do not share one.
 class ScratchFile {
 public:
-    explicit ScratchFile(std::string_view text);
+    explicit ScratchFile(string_view text);
     ~ScratchFile();
 
     [[nodiscard]] const std::filesystem::path& path() const noexcept;
@@ -70,21 +85,21 @@ private:
     std::filesystem::path m_path;
 };
 
-ScratchFile::ScratchFile(std::string_view text) {
-    const auto* const test = testing::UnitTest::GetInstance()->current_test_info();
-    std::random_device random;
+ScratchFile::ScratchFile(string_view text) {
+    const auto* const test = UnitTest::GetInstance()->current_test_info();
+    random_device random;
 
-    m_path = std::filesystem::temp_directory_path()
-             / (std::string("libranet-") + test->test_suite_name() + "-" + test->name() + "-"
-                + std::to_string(random()) + ".yaml");
+    m_path = temp_directory_path()
+             / (string("libranet-") + test->test_suite_name() + "-" + test->name() + "-"
+                + to_string(random()) + ".yaml");
 
-    std::ofstream file(m_path, std::ios::binary | std::ios::trunc);
+    ofstream file(m_path, ios::binary | ios::trunc);
 
     file << text;
 }
 
 ScratchFile::~ScratchFile() {
-    std::error_code error;
+    error_code error;
 
     std::filesystem::remove(m_path, error);
 }
@@ -95,10 +110,10 @@ const std::filesystem::path& ScratchFile::path() const noexcept {
 
 // What SettingsFile::load() says when it turns the file at path down as
 // invalid, or nothing if it does not.
-std::string load_error(const std::filesystem::path& path) {
+string load_error(const std::filesystem::path& path) {
     try {
         (void)SettingsFile::load(path);
-    } catch (const std::invalid_argument& error) {
+    } catch (const invalid_argument& error) {
         return error.what();
     }
 
@@ -117,8 +132,8 @@ TEST(SettingsFileTest, NamedBySectionAndSetting) {
     const auto settings = SettingsFile::parse(example);
 
     EXPECT_EQ(settings.names(),
-              (std::vector<std::string>{"local.hidden", "network.listen_port", "storage.data_dir",
-                                        "storage.max_storage_bytes"}));
+              (vector<string>{"local.hidden", "network.listen_port", "storage.data_dir",
+                              "storage.max_storage_bytes"}));
     EXPECT_EQ(settings.value("network.listen_port"), "8086");
     EXPECT_EQ(settings.value("storage.data_dir"), "/var/lib/libranet");
     EXPECT_EQ(settings.list("local.hidden"), (SettingsFile::List{".git", "node_modules"}));
@@ -147,15 +162,15 @@ TEST(SettingsFileTest, MissingSettingIsOutOfRange) {
     EXPECT_TRUE(settings.has("network.listen_port"));
     EXPECT_FALSE(settings.has("network.nothing"));
     EXPECT_FALSE(settings.has("network"));
-    EXPECT_THROW((void)settings.value("network.nothing"), std::out_of_range);
-    EXPECT_THROW((void)settings.list("network"), std::out_of_range);
+    EXPECT_THROW((void)settings.value("network.nothing"), out_of_range);
+    EXPECT_THROW((void)settings.list("network"), out_of_range);
 }
 
 TEST(SettingsFileTest, ValueAndListAreToldApart) {
     const auto settings = SettingsFile::parse(example);
 
-    EXPECT_THROW((void)settings.value("local.hidden"), std::domain_error);
-    EXPECT_THROW((void)settings.list("network.listen_port"), std::domain_error);
+    EXPECT_THROW((void)settings.value("local.hidden"), domain_error);
+    EXPECT_THROW((void)settings.list("network.listen_port"), domain_error);
 }
 
 TEST(SettingsFileTest, TextThatIsNotYamlIsRefused) {
@@ -269,14 +284,14 @@ TEST(SettingsFileTest, LoadsAFile) {
 TEST(SettingsFileTest, FileThatCannotBeReadIsRefused) {
     const ScratchFile file(example);
 
-    EXPECT_THROW((void)SettingsFile::load(file.path().string() + ".missing"), std::runtime_error);
-    EXPECT_THROW((void)SettingsFile::load(file.path().parent_path()), std::runtime_error);
+    EXPECT_THROW((void)SettingsFile::load(file.path().string() + ".missing"), runtime_error);
+    EXPECT_THROW((void)SettingsFile::load(file.path().parent_path()), runtime_error);
 }
 
 TEST(SettingsFileTest, FileThatIsNotSettingsIsRefusedByName) {
     const ScratchFile file("a: 1\n");
     const auto error = load_error(file.path());
 
-    EXPECT_NE(error.find(file.path().string()), std::string::npos);
-    EXPECT_NE(error.find("A section must be a mapping of settings: a"), std::string::npos);
+    EXPECT_NE(error.find(file.path().string()), string::npos);
+    EXPECT_NE(error.find("A section must be a mapping of settings: a"), string::npos);
 }

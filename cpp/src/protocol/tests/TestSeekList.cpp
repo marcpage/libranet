@@ -25,9 +25,24 @@ using logger::ILogOutput;
 using logger::Logger;
 using protocol::Body;
 using protocol::SeekList;
+using std::back_inserter;
+using std::cerr;
+using std::invalid_argument;
+using std::make_shared;
+using std::make_unique;
+using std::next;
+using std::ptrdiff_t;
+using std::shared_ptr;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::to_string;
+using std::transform;
+using std::vector;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::Zlib;
+using testing::ExitedWithCode;
 using types::Converter;
 using types::Megabyte;
 
@@ -39,33 +54,33 @@ constexpr auto empty_hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca49
 
 // More than any list here holds once decompressed, as the Python node's
 // storage.max_decompressed_list_bytes is.
-constexpr std::size_t decompressed_limit = 4 * Megabyte;
+constexpr size_t decompressed_limit = 4 * Megabyte;
 
 // text as one zlib stream.
-std::string compressed(std::string_view text) {
+string compressed(string_view text) {
     return Converter::text_of(Zlib::compress(Converter::bytes_of(text), Zlib::max_level));
 }
 
 // The text of the SHA-256 identifier of hash.
-std::string sha256(std::string_view hash) {
-    return "sha256/" + std::string(hash);
+string sha256(string_view hash) {
+    return "sha256/" + string(hash);
 }
 
 // The text of the SHA-256 identifier of hash, as a JSON string.
-std::string quoted(std::string_view hash) {
+string quoted(string_view hash) {
     return '"' + sha256(hash) + '"';
 }
 
 // The list text holds, as JSON.
-SeekList read_text(std::string_view text) {
+SeekList read_text(string_view text) {
     return SeekList::from_body(text, decompressed_limit);
 }
 
 // Whether SeekList::from_body() turns down body as not a seek list.
-bool refused(std::string_view body) {
+bool refused(string_view body) {
     try {
         (void)SeekList::from_body(body, decompressed_limit);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -74,39 +89,39 @@ bool refused(std::string_view body) {
 
 // The text of each entry.
 template<typename Entry>
-std::vector<std::string> texts(const std::vector<Entry>& entries) {
-    std::vector<std::string> result;
+vector<string> texts(const vector<Entry>& entries) {
+    vector<string> result;
 
-    std::transform(entries.begin(), entries.end(), std::back_inserter(result),
-                   [](const Entry& entry) { return entry.to_string(); });
+    transform(entries.begin(), entries.end(), back_inserter(result),
+              [](const Entry& entry) { return entry.to_string(); });
     return result;
 }
 
 // The first count of entries.
 template<typename Entry>
-std::vector<Entry> first(const std::vector<Entry>& entries, std::size_t count) {
-    return {entries.begin(), std::next(entries.begin(), static_cast<std::ptrdiff_t>(count))};
+vector<Entry> first(const vector<Entry>& entries, size_t count) {
+    return {entries.begin(), next(entries.begin(), static_cast<ptrdiff_t>(count))};
 }
 
 // count identifiers, each different: those of the text of 0, 1, 2, and on.
-std::vector<Identifier> identifiers(std::size_t count) {
-    std::vector<Identifier> result;
+vector<Identifier> identifiers(size_t count) {
+    vector<Identifier> result;
     result.reserve(count);
 
-    for (std::size_t index = 0; index < count; ++index) {
-        result.push_back(Identifier::of(Converter::bytes_of(std::to_string(index))));
+    for (size_t index = 0; index < count; ++index) {
+        result.push_back(Identifier::of(Converter::bytes_of(to_string(index))));
     }
 
     return result;
 }
 
 // count prefixes, each different: the whole hashes of identifiers(count).
-std::vector<HashPrefix> prefixes(std::size_t count) {
+vector<HashPrefix> prefixes(size_t count) {
     const auto hashed = identifiers(count);
-    std::vector<HashPrefix> result;
+    vector<HashPrefix> result;
 
-    std::transform(hashed.begin(), hashed.end(), std::back_inserter(result),
-                   [](const Identifier& identifier) {
+    transform(hashed.begin(), hashed.end(), back_inserter(result),
+              [](const Identifier& identifier) {
         return HashPrefix::parse(identifier.hash());
     });
     return result;
@@ -116,32 +131,32 @@ std::vector<HashPrefix> prefixes(std::size_t count) {
 // owns it.
 class KeepingOutput : public ILogOutput {
 public:
-    explicit KeepingOutput(std::shared_ptr<std::vector<std::string>> lines)
+    explicit KeepingOutput(shared_ptr<vector<string>> lines)
         : m_lines(std::move(lines)) {
     }
 
-    void log(std::string_view line) override {
+    void log(string_view line) override {
         m_lines->emplace_back(line);
     }
 
 private:
-    std::shared_ptr<std::vector<std::string>> m_lines;
+    shared_ptr<vector<string>> m_lines;
 };
 
 // Reads text as a list, writes what was logged at Debug and above to
 // stderr, and ends the program, with as many lines as were logged as its
 // status.
-[[noreturn]] void read_and_exit(std::string_view text) {
-    const auto lines = std::make_shared<std::vector<std::string>>();
+[[noreturn]] void read_and_exit(string_view text) {
+    const auto lines = make_shared<vector<string>>();
 
     Logger::remove_all_outputs();
-    Logger::add_output(std::make_unique<KeepingOutput>(lines));
+    Logger::add_output(make_unique<KeepingOutput>(lines));
     Logger::reset_levels(Logger::Level::Debug);
     (void)read_text(text);
     Logger::remove_all_outputs();
 
     for (const auto& line : *lines) {
-        std::cerr << line << '\n';
+        cerr << line << '\n';
     }
 
     std::_Exit(static_cast<int>(lines->size()));
@@ -154,8 +169,8 @@ TEST(SeekListTest, DataAndSearch) {
     const auto list = read_text(R"({"data": [)" + quoted(empty_hash)
                                 + R"(], "search": ["0123456789abcdef"]})");
 
-    EXPECT_EQ(texts(list.data()), std::vector<std::string>{sha256(empty_hash)});
-    EXPECT_EQ(texts(list.search()), std::vector<std::string>{"0123456789abcdef"});
+    EXPECT_EQ(texts(list.data()), vector<string>{sha256(empty_hash)});
+    EXPECT_EQ(texts(list.search()), vector<string>{"0123456789abcdef"});
 }
 
 TEST(SeekListTest, DefaultIsEmpty) {
@@ -175,7 +190,7 @@ TEST(SeekListTest, KindNotNamedIsNoneSought) {
     EXPECT_TRUE(empty.data().empty());
     EXPECT_TRUE(empty.search().empty());
     EXPECT_TRUE(only_search.data().empty());
-    EXPECT_EQ(texts(only_search.search()), std::vector<std::string>{"2cf2"});
+    EXPECT_EQ(texts(only_search.search()), vector<string>{"2cf2"});
 }
 
 // Hashes should be in lower case, but upper case is taken, and kept in
@@ -184,8 +199,8 @@ TEST(SeekListTest, UpperCaseIsKeptInLowerCase) {
     const auto list = read_text(R"({"data": ["sha256/2CF24DBA5FB0A30E26E83B2AC5B9E29E)"
                                 R"(1B161E5C1FA7425E73043362938B9824"], "search": ["2CF2"]})");
 
-    EXPECT_EQ(texts(list.data()), std::vector<std::string>{sha256(hello_hash)});
-    EXPECT_EQ(texts(list.search()), std::vector<std::string>{"2cf2"});
+    EXPECT_EQ(texts(list.data()), vector<string>{sha256(hello_hash)});
+    EXPECT_EQ(texts(list.search()), vector<string>{"2cf2"});
 }
 
 TEST(SeekListTest, NotASeekListIsRefused) {
@@ -206,13 +221,13 @@ TEST(SeekListTest, NotASeekListIsRefused) {
 // nothing more.
 TEST(SeekListTest, EntryThatCannotBeReadIsLeftOut) {
     const auto list = read_text(
-        R"({"data": [1, null, "sha256", "sha256/abc", "md5/)" + std::string(hello_hash)
+        R"({"data": [1, null, "sha256", "sha256/abc", "md5/)" + string(hello_hash)
         + R"(", "/)" + sha256(hello_hash) + R"(", ")" + sha256(hello_hash) + R"(/", )"
         + quoted(empty_hash) + ", [" + quoted(hello_hash) + "]],"
         + R"("search": ["", "xyz", 12, "0x12", "2cf2", ")" + hello_hash + R"(0"]})");
 
-    EXPECT_EQ(texts(list.data()), std::vector<std::string>{sha256(empty_hash)});
-    EXPECT_EQ(texts(list.search()), std::vector<std::string>{"2cf2"});
+    EXPECT_EQ(texts(list.data()), vector<string>{sha256(empty_hash)});
+    EXPECT_EQ(texts(list.search()), vector<string>{"2cf2"});
 }
 
 // What is left out is logged once for the list, for each kind with any left
@@ -222,7 +237,7 @@ TEST(SeekListDeathTest, WhatIsLeftOutIsLoggedOnceForEachKind) {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
 
     EXPECT_EXIT(read_and_exit(R"({"data": [1, 2, "sha256/abc"], "search": ["xyz", "2cf2"]})"),
-                testing::ExitedWithCode(2),
+                ExitedWithCode(2),
                 R"(\[DBG\].*3 of the 3 entries of a seek list's data.*)"
                 R"(\[DBG\].*1 of the 2 entries of a seek list's search)");
 }
@@ -231,7 +246,7 @@ TEST(SeekListDeathTest, NothingLeftOutIsNotLogged) {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
 
     EXPECT_EXIT(read_and_exit(R"({"data": [)" + quoted(hello_hash) + R"(], "search": []})"),
-                testing::ExitedWithCode(0), "");
+                ExitedWithCode(0), "");
 }
 
 // A list may be sent zlib-compressed (HttpApi §10.7.1).
@@ -240,18 +255,18 @@ TEST(SeekListTest, ZlibCompressedIsRead) {
 
     const auto list = SeekList::from_body(compressed(json), decompressed_limit);
 
-    EXPECT_EQ(texts(list.data()), std::vector<std::string>{sha256(hello_hash)});
-    EXPECT_EQ(texts(list.search()), std::vector<std::string>{"2cf2"});
+    EXPECT_EQ(texts(list.data()), vector<string>{sha256(hello_hash)});
+    EXPECT_EQ(texts(list.search()), vector<string>{"2cf2"});
 }
 
 // A small body could expand without bound, so one that holds more than the
 // limit once decompressed is refused.
 TEST(SeekListTest, MoreThanTheLimitDecompressedIsRefused) {
-    constexpr std::string_view json = R"({"data":[],"search":[]})";
+    constexpr string_view json = R"({"data":[],"search":[]})";
     const auto body = compressed(json);
 
     EXPECT_NO_THROW((void)SeekList::from_body(body, json.size()));
-    EXPECT_THROW((void)SeekList::from_body(body, json.size() - 1), std::invalid_argument);
+    EXPECT_THROW((void)SeekList::from_body(body, json.size() - 1), invalid_argument);
 }
 
 TEST(SeekListTest, CompressedNotASeekListIsRefused) {
@@ -279,7 +294,7 @@ TEST(SeekListTest, WrittenAsCompactJson) {
 
 // What is written reads back as the same list, in the same order.
 TEST(SeekListTest, WhatIsWrittenReadsBack) {
-    constexpr std::size_t count = 10;
+    constexpr size_t count = 10;
     const SeekList list(identifiers(count), prefixes(count));
 
     const auto reread = SeekList::from_body(list.body().text, decompressed_limit);
@@ -290,10 +305,10 @@ TEST(SeekListTest, WhatIsWrittenReadsBack) {
 
 // A list whose JSON would not fit is sent compressed, whole where it fits.
 TEST(SeekListTest, CompressedWhereJsonWouldNotFit) {
-    constexpr std::size_t count = 100;
-    constexpr std::size_t limit = 1'000;
+    constexpr size_t count = 100;
+    constexpr size_t limit = 1'000;
     // The same identifier, many times over, compresses to little.
-    const SeekList list(std::vector<Identifier>(count, Identifier("sha256", hello_hash)), {});
+    const SeekList list(vector<Identifier>(count, Identifier("sha256", hello_hash)), {});
 
     const auto body = list.body(limit);
     const auto reread = SeekList::from_body(body.text, decompressed_limit);
@@ -308,8 +323,8 @@ TEST(SeekListTest, CompressedWhereJsonWouldNotFit) {
 // many of each kind as of the other, so that neither crowds the other out,
 // and as many as fit: one more of each would not.
 TEST(SeekListTest, WhatDoesNotFitIsLeftOutFromTheEnd) {
-    constexpr std::size_t count = 100;
-    constexpr std::size_t limit = 2'000;
+    constexpr size_t count = 100;
+    constexpr size_t limit = 2'000;
     const SeekList list(identifiers(count), prefixes(count));
 
     const auto body = list.body(limit);
@@ -329,9 +344,9 @@ TEST(SeekListTest, WhatDoesNotFitIsLeftOutFromTheEnd) {
 // A kind with fewer than fit is kept whole, and the other has the room it
 // leaves.
 TEST(SeekListTest, KindWithFewerIsKeptWhole) {
-    constexpr std::size_t count = 100;
-    constexpr std::size_t fewer = 2;
-    constexpr std::size_t limit = 2'000;
+    constexpr size_t count = 100;
+    constexpr size_t fewer = 2;
+    constexpr size_t limit = 2'000;
     const SeekList list(identifiers(count), prefixes(fewer));
 
     const auto reread = SeekList::from_body(list.body(limit).text, decompressed_limit);
@@ -343,17 +358,17 @@ TEST(SeekListTest, KindWithFewerIsKeptWhole) {
 
 // {"data":[],"search":[]} is 23 bytes, so a limit of 23 holds no list.
 TEST(SeekListTest, LimitTooSmallForAnEmptyListIsRefused) {
-    constexpr std::size_t empty_list_size = 23;
+    constexpr size_t empty_list_size = 23;
     const SeekList list(identifiers(1), prefixes(1));
 
-    EXPECT_THROW((void)list.body(empty_list_size), std::invalid_argument);
+    EXPECT_THROW((void)list.body(empty_list_size), invalid_argument);
     EXPECT_EQ(list.body(empty_list_size + 1).text, R"({"data":[],"search":[]})");
 }
 
 // A list is sent in less than 1 MiB unless told otherwise. One of 20,000
 // identifiers is about 1.4 MiB as JSON, and half that compressed.
 TEST(SeekListTest, WrittenInLessThanOneMebibyte) {
-    constexpr std::size_t count = 20'000;
+    constexpr size_t count = 20'000;
     const SeekList list(identifiers(count), {});
 
     const auto body = list.body();

@@ -8,16 +8,19 @@
 #include "storage/Identifier.hpp"
 
 using fixtures::hello_hash;
+using std::invalid_argument;
+using std::size_t;
+using std::string;
 using storage::HashPrefix;
 using storage::Identifier;
 
 namespace {
 
 // Whether HashPrefix::parse() turns down text as invalid.
-bool refused(const std::string& text) {
+bool refused(const string& text) {
     try {
         (void)HashPrefix::parse(text);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -25,7 +28,7 @@ bool refused(const std::string& text) {
 }
 
 // How many leading bits the prefixes left and right share.
-std::size_t matching_bits(const std::string& left, const std::string& right) {
+size_t matching_bits(const string& left, const string& right) {
     return HashPrefix::parse(left).matching_bits(HashPrefix::parse(right));
 }
 
@@ -58,7 +61,7 @@ TEST(HashPrefixTest, UpperOrMixedCaseIsKeptInLowerCase) {
 
 TEST(HashPrefixTest, EmptyOrLongerThanAHashIsRefused) {
     EXPECT_TRUE(refused(""));
-    EXPECT_TRUE(refused(std::string(hello_hash) + "0"));
+    EXPECT_TRUE(refused(string(hello_hash) + "0"));
 }
 
 TEST(HashPrefixTest, NotHexIsRefused) {
@@ -68,7 +71,7 @@ TEST(HashPrefixTest, NotHexIsRefused) {
     EXPECT_TRUE(refused("0x2c"));
     EXPECT_TRUE(refused("2c.f"));
     EXPECT_TRUE(refused("sha256/2cf2"));
-    EXPECT_TRUE(refused(std::string("2c\0f", 4)));
+    EXPECT_TRUE(refused(string("2c\0f", 4)));
 }
 
 // Each digit two prefixes agree on is four bits, up to as many as the
@@ -111,7 +114,7 @@ TEST(HashPrefixTest, MatchingBitsWithAnIdentifier) {
 
 // Up to the last digit of the hash, which for "hello" is 4.
 TEST(HashPrefixTest, WholeHashMatchesEveryBitOfItsIdentifier) {
-    const std::string hash(hello_hash);
+    const string hash(hello_hash);
     const Identifier identifier("sha256", hash);
     const auto last_differs = hash.substr(0, hash.size() - 1) + "5";
 

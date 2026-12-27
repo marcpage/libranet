@@ -29,6 +29,7 @@ using std::size_t;
 using std::string;
 using std::string_view;
 using std::to_string;
+using std::filesystem::exists;
 using std::filesystem::path;
 using types::Converter;
 using types::Json;
@@ -69,7 +70,7 @@ Store::Values parse_store(string_view text, const string& application) {
 // None when there is no file. Throws std::runtime_error when it cannot be
 // read, or does not hold the store of application, named in lower case.
 Store::Values read_store(const path& file, const string& application) {
-    if (!std::filesystem::exists(file)) {
+    if (!exists(file)) {
         return {};
     }
 

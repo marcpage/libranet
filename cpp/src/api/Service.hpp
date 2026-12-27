@@ -122,6 +122,8 @@ private:
     ClientHandler m_client_handler;
     app::Store m_application_store;
     StoreHandler m_store_handler;
+    // Mistaken: cppcheck loses the constructors in files `using` the class.
+    // cppcheck-suppress uninitMemberVarNoCtor
     SignatureGuard m_guard;
     // For what m_guard is not in front of: applications' stores, and what is
     // answered beneath /config.

@@ -43,6 +43,7 @@ using http::post_method;
 using http::put_method;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using http::Tokens;
 using http::transfer_encoding_header;
 using io::BufferedReader;
@@ -52,7 +53,9 @@ using io::SocketReader;
 using net::Address;
 using net::ISocket;
 using peer::PeerConnection;
+using std::all_of;
 using std::byte;
+using std::current_exception;
 using std::deque;
 using std::errc;
 using std::exception;
@@ -60,11 +63,14 @@ using std::exception_ptr;
 using std::function;
 using std::future;
 using std::invalid_argument;
+using std::make_error_code;
 using std::make_exception_ptr;
+using std::make_unique;
 using std::mutex;
 using std::nullopt;
 using std::optional;
 using std::promise;
+using std::rethrow_exception;
 using std::scoped_lock;
 using std::size_t;
 using std::string;
@@ -74,7 +80,7 @@ using std::thread;
 using std::to_string;
 using std::unique_lock;
 using types::Check;
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 namespace {
 
@@ -93,7 +99,7 @@ PeerConnection::Limits checked(const PeerConnection::Limits& limits) {
 // (RFC 9112 §3.2.1).
 bool is_origin_form(string_view target) {
     return !target.empty() && '/' == target.front()
-           && std::all_of(target.begin(), target.end(), [](char character) {
+           && all_of(target.begin(), target.end(), [](char character) {
         return '!' <= character && character <= '~';
     });
 }
@@ -192,7 +198,7 @@ string reason(const exception_ptr& failure) {
     string what;
 
     try {
-        std::rethrow_exception(failure);
+        rethrow_exception(failure);
     } catch (const exception& error) {
         what = error.what();
     }
@@ -330,7 +336,7 @@ void PeerConnection::_send_all() {
         }
     } catch (const exception& error) {
         lDebug << "Could not send to" << m_address.to_string() + ":" << error.what();
-        _close_for(std::current_exception());
+        _close_for(current_exception());
     }
 }
 
@@ -357,12 +363,12 @@ optional<string> PeerConnection::_next_to_send() {
 // to close; then closes it, and fails the requests still waiting.
 void PeerConnection::_read_all() {
     try {
-        auto receiver = std::make_unique<FunctionReader>([this](byte* data, size_t size) {
+        auto receiver = make_unique<FunctionReader>([this](byte* data, size_t size) {
             return _receive(data, size);
         });
         // One reader for the connection, whose buffer keeps what was sent
         // after one answer, as the next, for the next read.
-        MeteredReader reader(std::make_unique<BufferedReader>(std::move(receiver)),
+        MeteredReader reader(make_unique<BufferedReader>(std::move(receiver)),
                              m_limits.answer.head_bytes);
 
         while (_read_answer(reader)) {
@@ -371,7 +377,7 @@ void PeerConnection::_read_all() {
         _close_for(make_exception_ptr(Closed(m_address.to_string() + " closed the connection")));
     } catch (const exception& error) {
         lDebug << "Could not read from" << m_address.to_string() + ":" << error.what();
-        _close_for(std::current_exception());
+        _close_for(current_exception());
     }
 
     end_connection(*m_socket);
@@ -443,7 +449,7 @@ PeerConnection::Milliseconds PeerConnection::_time_left() const {
     const auto left = m_limits.request_timeout - waited;
 
     if (left.count() <= 0) {
-        throw system_error(std::make_error_code(errc::timed_out),
+        throw system_error(make_error_code(errc::timed_out),
                            m_address.to_string() + " made no progress for "
                                + to_string(m_limits.request_timeout.count()) + " ms");
     }

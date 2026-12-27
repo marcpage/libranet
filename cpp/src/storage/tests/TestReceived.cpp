@@ -13,6 +13,8 @@
 #include "storage/Zlib.hpp"
 #include "types/Converter.hpp"
 
+using fixtures::hello_hash;
+using fixtures::MemorySource;
 using msg::Channel;
 using std::nullopt;
 using std::size_t;
@@ -39,7 +41,7 @@ constexpr size_t enough = 1024;
 constexpr auto abc_hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
 Identifier hello() {
-    return {"sha256", fixtures::hello_hash};
+    return {"sha256", hello_hash};
 }
 
 Identifier node() {
@@ -60,7 +62,7 @@ vector<string> posted_to(Channel& channel) {
 } // namespace
 
 TEST(ReceivedTest, ContentIsStoredAndPostedAsFromItsNode) {
-    const fixtures::MemorySource store;
+    const MemorySource store;
     const auto body = Converter::bytes_of("hello");
     Channel stored(DataStored::name);
 
@@ -71,7 +73,7 @@ TEST(ReceivedTest, ContentIsStoredAndPostedAsFromItsNode) {
 
 // As from a client whose connection carries no verified signature.
 TEST(ReceivedTest, ContentFromNoNodeIsPostedAsFromNone) {
-    const fixtures::MemorySource store;
+    const MemorySource store;
     const auto body = Converter::bytes_of("hello");
     Channel stored(DataStored::name);
 
@@ -80,7 +82,7 @@ TEST(ReceivedTest, ContentFromNoNodeIsPostedAsFromNone) {
 }
 
 TEST(ReceivedTest, CompressedContentIsStoredAsItCame) {
-    const fixtures::MemorySource store;
+    const MemorySource store;
     const auto body = Zlib::compress(Converter::bytes_of("hello"), Zlib::max_level);
     Channel stored(DataStored::name);
 
@@ -91,7 +93,7 @@ TEST(ReceivedTest, CompressedContentIsStoredAsItCame) {
 
 // The body held may be compressed otherwise, and is left as it is.
 TEST(ReceivedTest, ContentAlreadyHeldIsLeftAndNotPosted) {
-    const fixtures::MemorySource store;
+    const MemorySource store;
     const auto held = Zlib::compress(Converter::bytes_of("hello"), Zlib::max_level);
 
     store.put(hello(), held);
@@ -104,7 +106,7 @@ TEST(ReceivedTest, ContentAlreadyHeldIsLeftAndNotPosted) {
 }
 
 TEST(ReceivedTest, WhatIsNotTheContentIsNeitherStoredNorPosted) {
-    const fixtures::MemorySource store;
+    const MemorySource store;
     Channel stored(DataStored::name);
 
     EXPECT_EQ(store_received(store, hello(), Converter::bytes_of("world"), enough, node()),
@@ -115,7 +117,7 @@ TEST(ReceivedTest, WhatIsNotTheContentIsNeitherStoredNorPosted) {
 
 // Whoever sent it is told so, whatever is held.
 TEST(ReceivedTest, WhatIsNotTheContentIsSaidToBeSoThoughTheContentIsHeld) {
-    const fixtures::MemorySource store;
+    const MemorySource store;
 
     store.put(hello(), Converter::bytes_of("hello"));
 
@@ -124,7 +126,7 @@ TEST(ReceivedTest, WhatIsNotTheContentIsSaidToBeSoThoughTheContentIsHeld) {
 }
 
 TEST(ReceivedTest, ContentDecompressingPastTheLimitIsNotStored) {
-    const fixtures::MemorySource store;
+    const MemorySource store;
     const auto content = Converter::bytes_of("hello");
     const auto body = Zlib::compress(content, Zlib::max_level);
 

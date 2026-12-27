@@ -12,23 +12,32 @@
 
 #include "node/SettingsFile.hpp"
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    std::string input(size, '\0');
-    std::copy_n(data, size, input.begin());
-    node::SettingsFile settings;
+using node::SettingsFile;
+using std::abort;
+using std::cerr;
+using std::copy_n;
+using std::invalid_argument;
+using std::size_t;
+using std::string;
+using std::uint8_t;
+
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    string input(size, '\0');
+    copy_n(data, size, input.begin());
+    SettingsFile settings;
 
     try {
-        settings = node::SettingsFile::parse(input);
-    } catch (const std::invalid_argument&) {
+        settings = SettingsFile::parse(input);
+    } catch (const invalid_argument&) {
         return 0;
     }
 
-    const std::string text = settings.to_string();
-    const auto reread = node::SettingsFile::parse(text);
+    const string text = settings.to_string();
+    const auto reread = SettingsFile::parse(text);
 
     if (reread != settings || reread.to_string() != text) {
-        std::cerr << "SettingsFile did not read back what it wrote: " << text << '\n';
-        std::abort();
+        cerr << "SettingsFile did not read back what it wrote: " << text << '\n';
+        abort();
     }
 
     return 0;

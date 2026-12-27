@@ -30,7 +30,9 @@ using http::post_method;
 using http::Problem;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using msg::Channel;
+using peer::Connections;
 using protocol::DialRequest;
 using std::initializer_list;
 using std::invalid_argument;
@@ -42,12 +44,12 @@ using types::Converter;
 using types::Json;
 using web::ConnectionInfo;
 using AddressDialed = DialOutcomes::AddressDialed;
-using DialRequested = peer::Connections::DialRequested;
+using DialRequested = Connections::DialRequested;
 using Outcome = AddressDialed::Outcome;
 
 namespace {
 
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 // The one method the path takes, as Allow names it.
 constexpr initializer_list<string_view> allowed_methods{post_method};

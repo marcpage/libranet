@@ -15,14 +15,24 @@
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    std::string input(size, '\0');
-    std::copy_n(data, size, input.begin());
-    types::Json value;
+using std::abort;
+using std::cerr;
+using std::copy_n;
+using std::invalid_argument;
+using std::size_t;
+using std::string;
+using std::uint8_t;
+using types::Converter;
+using types::Json;
+
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    string input(size, '\0');
+    copy_n(data, size, input.begin());
+    Json value;
 
     try {
-        value = types::Json::parse(input);
-    } catch (const std::invalid_argument&) {
+        value = Json::parse(input);
+    } catch (const invalid_argument&) {
         return 0;
     }
 
@@ -30,18 +40,18 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     constexpr int indented = 2;
 
     for (const int indent : {compact, indented}) {
-        const std::string text = value.dump(indent);
-        const types::Json reread = types::Json::parse(text);
+        const string text = value.dump(indent);
+        const Json reread = Json::parse(text);
 
         if (reread != value || reread.dump(indent) != text) {
-            std::cerr << "Json did not read back what it wrote: " << text << '\n';
-            std::abort();
+            cerr << "Json did not read back what it wrote: " << text << '\n';
+            abort();
         }
 
-        if (types::Converter::is_utf8(text)
-            && types::Json::parse(value.dump_ascii(indent)) != value) {
-            std::cerr << "Json did not read back what it wrote in ASCII: " << text << '\n';
-            std::abort();
+        if (Converter::is_utf8(text)
+            && Json::parse(value.dump_ascii(indent)) != value) {
+            cerr << "Json did not read back what it wrote in ASCII: " << text << '\n';
+            abort();
         }
     }
 

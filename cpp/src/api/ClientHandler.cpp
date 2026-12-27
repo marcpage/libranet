@@ -22,12 +22,13 @@ using http::json_content_type;
 using http::Problem;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using types::Json;
 using web::ConnectionInfo;
 
 namespace {
 
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 } // namespace
 

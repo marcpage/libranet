@@ -14,49 +14,54 @@
 using bundle::Protection;
 using crypto::IEncryptKey;
 using crypto::IHasher;
+using std::byte;
+using std::invalid_argument;
+using std::size_t;
+using std::string;
+using std::string_view;
 using storage::Zlib;
 using types::Converter;
 
 namespace {
 
-using Data = std::vector<std::byte>;
+using Data = std::vector<byte>;
 
 // Enough for a test's bundle to decompress to.
-constexpr std::size_t enough = 1'024;
+constexpr size_t enough = 1'024;
 
 // A bundle, and what the Python node made of it, with its PasswordKey: by a
 // password alone; by one that is not text; and by a username and password
 // beyond ASCII, the second time with an IV of its own.
-constexpr std::string_view bundle_json =
+constexpr string_view bundle_json =
     R"({"contents":["sha256/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"],)"
     R"("metadata":{"size":13}})";
 
-constexpr std::string_view sha256_scheme = "PW-SHA256-AES256-CBC";
-constexpr std::string_view password = "correct horse battery staple";
-constexpr std::string_view password_ciphertext =
+constexpr string_view sha256_scheme = "PW-SHA256-AES256-CBC";
+constexpr string_view password = "correct horse battery staple";
+constexpr string_view password_ciphertext =
     "ac4801e1ea66c15696b4cb58a6aa668ba73e2b077654286ca39f52b1be06071dc4befec80b91f048"
     "391a02e80df1abb15119e16d030d2299db5a504a9837b538aa4cea0ba68eb702cce50da8a58a194b";
-constexpr std::string_view binary_password("\xff\0secret", 8);
-constexpr std::string_view binary_password_ciphertext =
+constexpr string_view binary_password("\xff\0secret", 8);
+constexpr string_view binary_password_ciphertext =
     "2a74758f609072a4fa1261bb640d51f9d8cfae372873467744bd86f58e55863b7bc9ab491b6d209c"
     "6475d95ab7232131743e261533276794a618d6eee01d864cdcf5db9b8f354fdf96e9e18b10857c1d";
 
-constexpr std::string_view argon2id_scheme = "PW-ARGON2ID-AES256-CBC";
+constexpr string_view argon2id_scheme = "PW-ARGON2ID-AES256-CBC";
 constexpr Protection::Credentials user{"Am\u00e9lie", "caf\u00e9 \U0001F3AC"};
-constexpr std::string_view user_ciphertext =
+constexpr string_view user_ciphertext =
     "d4966ea3867958f239e8042268741f61e76fdf729babecf3cf47ca0a78b9be639fa302eb873b101f"
     "f8e9dd82d00652081a503063b6ce308026854526774a5895a04422b0bd02568643b4f3a8c230a720";
-constexpr std::string_view vector_option = "-IV:000102030405060708090a0b0c0d0e0f";
-constexpr std::string_view vector_ciphertext =
+constexpr string_view vector_option = "-IV:000102030405060708090a0b0c0d0e0f";
+constexpr string_view vector_ciphertext =
     "3df4b901e8ed8abd826ce19d3382704a21738ef22cec13899dc97f8965707ce0d742697832544d95"
     "68b43b7cff7e39d7df1e3b47e36b528f387096b265969d482def2fdc543543004ef30751a3d586b7";
 
 // The bytes that lowercase hex names, as text.
-std::string bytes(std::string_view hex) {
-    constexpr std::size_t digits_per_byte = 2;
-    std::string data;
+string bytes(string_view hex) {
+    constexpr size_t digits_per_byte = 2;
+    string data;
 
-    for (std::size_t start = 0; start < hex.size(); start += digits_per_byte) {
+    for (size_t start = 0; start < hex.size(); start += digits_per_byte) {
         data.push_back(
             static_cast<char>(Converter::parse_hex(hex.substr(start, digits_per_byte))));
     }
@@ -65,13 +70,13 @@ std::string bytes(std::string_view hex) {
 }
 
 // ciphertext with descriptor after it, as it is stored.
-std::string stored(const std::string& ciphertext, std::string_view descriptor) {
-    return ciphertext + '\0' + std::string(descriptor);
+string stored(const string& ciphertext, string_view descriptor) {
+    return ciphertext + '\0' + string(descriptor);
 }
 
 // What plaintext is stored as, whatever it is, encrypted by password alone.
-std::string encrypted(std::string_view plaintext, std::string_view descriptor = sha256_scheme,
-                      const Data& vector = {}) {
+string encrypted(string_view plaintext, string_view descriptor = sha256_scheme,
+                 const Data& vector = {}) {
     const auto hash = IHasher::Sha256()->digest(Converter::bytes_of(password));
     const auto key = IEncryptKey::Aes(hash, IEncryptKey::AesMode::Cbc,
                                       IEncryptKey::AesPadding::Pkcs7);
@@ -80,20 +85,20 @@ std::string encrypted(std::string_view plaintext, std::string_view descriptor = 
 }
 
 // text as a zlib stream, in text.
-std::string zlib_of(std::string_view text) {
+string zlib_of(string_view text) {
     return Converter::text_of(Zlib::compress(Converter::bytes_of(text), Zlib::max_level));
 }
 
-std::string opened(std::string_view data, const Protection::Credentials& credentials) {
+string opened(string_view data, const Protection::Credentials& credentials) {
     return Protection::parse(data).open(credentials, enough);
 }
 
 // Whether Protection::parse() turns down data, giving reason among its why.
-bool refused(std::string_view data, const std::string& reason) {
+bool refused(string_view data, const string& reason) {
     try {
         (void)Protection::parse(data);
-    } catch (const std::invalid_argument& error) {
-        return std::string(error.what()).find(reason) != std::string::npos;
+    } catch (const invalid_argument& error) {
+        return string(error.what()).find(reason) != string::npos;
     }
 
     return false;
@@ -101,17 +106,17 @@ bool refused(std::string_view data, const std::string& reason) {
 
 // Whether opening data is refused, giving reason among its why, and not
 // showing the password.
-bool not_opened(std::string_view data, const Protection::Credentials& credentials,
-                const std::string& reason, std::size_t limit = enough) {
+bool not_opened(string_view data, const Protection::Credentials& credentials,
+                const string& reason, size_t limit = enough) {
     const auto protection = Protection::parse(data);
 
     try {
         (void)protection.open(credentials, limit);
-    } catch (const std::invalid_argument& error) {
-        const std::string why = error.what();
+    } catch (const invalid_argument& error) {
+        const string why = error.what();
 
-        return why.find(reason) != std::string::npos
-               && why.find(credentials.password) == std::string::npos;
+        return why.find(reason) != string::npos
+               && why.find(credentials.password) == string::npos;
     }
 
     return false;
@@ -151,14 +156,14 @@ TEST(ProtectionTest, UsernameAndPasswordAreNormalized) {
 }
 
 TEST(ProtectionTest, OpensWithTheIvItNames) {
-    const auto descriptor = std::string(argon2id_scheme) + std::string(vector_option);
+    const auto descriptor = string(argon2id_scheme) + string(vector_option);
 
     EXPECT_EQ(opened(stored(bytes(vector_ciphertext), descriptor), user), bundle_json);
 }
 
 TEST(ProtectionTest, IvIsReadInEitherCase) {
     const auto vector = Converter::bytes_of(bytes("a0b1c2d3e4f5a0b1c2d3e4f5a0b1c2d3"));
-    const auto scheme = std::string(sha256_scheme);
+    const auto scheme = string(sha256_scheme);
 
     EXPECT_EQ(opened(encrypted("{}", scheme + "-IV:a0b1c2d3e4f5a0b1c2d3e4f5a0b1c2d3", vector),
                      {"", password}),
@@ -194,7 +199,7 @@ TEST(ProtectionTest, DecompressesOnlyWithinTheLimit) {
 }
 
 TEST(ProtectionTest, WrongPasswordIsRefused) {
-    const std::string reason = "does not open";
+    const string reason = "does not open";
     const auto data = stored(bytes(password_ciphertext), sha256_scheme);
 
     EXPECT_TRUE(not_opened(data, {"", "wrong password"}, reason));
@@ -206,7 +211,7 @@ TEST(ProtectionTest, WrongPasswordIsRefused) {
 }
 
 TEST(ProtectionTest, WrongUsernameOrPasswordIsRefused) {
-    const std::string reason = "does not open";
+    const string reason = "does not open";
     const auto data = stored(bytes(user_ciphertext), argon2id_scheme);
 
     EXPECT_TRUE(not_opened(data, {"Amelie", user.password}, reason));
@@ -221,17 +226,17 @@ TEST(ProtectionTest, UsernameAndPasswordMustBeUtf8) {
 }
 
 TEST(ProtectionTest, WhatIsNotProtectedIsRefused) {
-    const std::string reason = "must end in a NUL and a descriptor";
+    const string reason = "must end in a NUL and a descriptor";
 
     EXPECT_TRUE(refused("", reason));
     EXPECT_TRUE(refused(bundle_json, reason));
     EXPECT_TRUE(refused(sha256_scheme, reason));
     EXPECT_TRUE(refused(stored("two", stored("zero", "bytes")), reason));
-    EXPECT_TRUE(refused(stored(std::string(bundle_json), "1234"), reason));
+    EXPECT_TRUE(refused(stored(string(bundle_json), "1234"), reason));
 }
 
 TEST(ProtectionTest, OtherSchemesAreRefused) {
-    const std::string reason = "must be PW-SHA256-AES256-CBC or PW-ARGON2ID-AES256-CBC";
+    const string reason = "must be PW-SHA256-AES256-CBC or PW-ARGON2ID-AES256-CBC";
     const auto ciphertext = bytes(password_ciphertext);
 
     EXPECT_TRUE(refused(stored(ciphertext, "PW-SHA512-AES256-CBC"), reason));
@@ -245,19 +250,19 @@ TEST(ProtectionTest, OtherSchemesAreRefused) {
 }
 
 TEST(ProtectionTest, BadIvIsRefused) {
-    const std::string reason = "IV must be 16 bytes in hex";
-    const auto scheme = std::string(sha256_scheme);
+    const string reason = "IV must be 16 bytes in hex";
+    const auto scheme = string(sha256_scheme);
     const auto ciphertext = bytes(password_ciphertext);
 
     EXPECT_TRUE(refused(stored(ciphertext, scheme + "-IV:"), reason));
     EXPECT_TRUE(refused(stored(ciphertext, scheme + "-IV:000102030405060708090a0b0c0d0e"), reason));
     EXPECT_TRUE(
         refused(stored(ciphertext, scheme + "-IV:000102030405060708090a0b0c0d0e0z"), reason));
-    EXPECT_TRUE(refused(stored(ciphertext, scheme + std::string(vector_option) + "00"), reason));
+    EXPECT_TRUE(refused(stored(ciphertext, scheme + string(vector_option) + "00"), reason));
 }
 
 TEST(ProtectionTest, CiphertextMustBeWholeBlocks) {
-    const std::string reason = "must be whole AES blocks";
+    const string reason = "must be whole AES blocks";
     const auto ciphertext = bytes(password_ciphertext);
 
     EXPECT_TRUE(refused(stored("", sha256_scheme), reason));

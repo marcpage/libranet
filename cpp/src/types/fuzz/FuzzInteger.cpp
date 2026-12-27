@@ -12,23 +12,32 @@
 
 #include "types/Integer.hpp"
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    std::string input(size, '\0');
-    std::copy_n(data, size, input.begin());
-    types::Integer value;
+using std::abort;
+using std::cerr;
+using std::copy_n;
+using std::invalid_argument;
+using std::size_t;
+using std::string;
+using std::uint8_t;
+using types::Integer;
+
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    string input(size, '\0');
+    copy_n(data, size, input.begin());
+    Integer value;
 
     try {
-        value = types::Integer(input);
-    } catch (const std::invalid_argument&) {
+        value = Integer(input);
+    } catch (const invalid_argument&) {
         return 0;
     }
 
-    const std::string text = value.to_string();
-    const types::Integer reread(text);
+    const string text = value.to_string();
+    const Integer reread(text);
 
     if (reread != value || reread.to_string() != text) {
-        std::cerr << "Integer did not read back what it wrote: " << text << '\n';
-        std::abort();
+        cerr << "Integer did not read back what it wrote: " << text << '\n';
+        abort();
     }
 
     return 0;

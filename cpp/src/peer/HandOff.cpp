@@ -22,6 +22,7 @@ using http::put_method;
 using http::Request;
 using peer::data_path;
 using peer::PeerSession;
+using std::find_if;
 using std::nullopt;
 using std::optional;
 using std::string;
@@ -80,8 +81,8 @@ optional<Identifier> HandOff::hand_off(const Identifier& identifier) const {
 
     const auto body = Converter::text_of(*stored);
     const auto ranked = PeerSession::ranked(m_peers(), identifier);
-    const auto taker = std::find_if(ranked.begin(), ranked.end(),
-                                    [&identifier, &body](const Session& session) {
+    const auto taker = find_if(ranked.begin(), ranked.end(),
+                               [&identifier, &body](const Session& session) {
         return took(*session, identifier, body);
     });
 

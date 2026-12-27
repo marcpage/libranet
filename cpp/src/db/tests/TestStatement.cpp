@@ -17,12 +17,25 @@ using db::Database;
 using db::SqliteError;
 using db::Statement;
 using fixtures::ScratchDirectory;
+using std::byte;
+using std::domain_error;
+using std::int64_t;
+using std::invalid_argument;
+using std::logic_error;
+using std::nullopt;
+using std::numeric_limits;
+using std::optional;
+using std::out_of_range;
+using std::string;
+using std::string_view;
+using std::chrono::microseconds;
+using std::chrono::milliseconds;
 using namespace std::string_view_literals;
 
 namespace {
 
 // A table of nodes, each id held once, made only if it is missing.
-constexpr std::string_view nodes_schema =
+constexpr string_view nodes_schema =
     "CREATE TABLE IF NOT EXISTS nodes (id TEXT UNIQUE, attempts INTEGER)";
 
 // Whether a statement prepared on database is part way through the rows of
@@ -41,10 +54,10 @@ bool busy(Database& database) {
 }
 
 // Whether Statement turns down sql as not one statement.
-bool refused(Database& database, std::string_view sql) {
+bool refused(Database& database, string_view sql) {
     try {
         const Statement statement(database, sql);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -53,7 +66,7 @@ bool refused(Database& database, std::string_view sql) {
 
 // What Statement says when SQLite cannot prepare sql on database, or
 // nothing if it can.
-std::string prepare_error(Database& database, std::string_view sql) {
+string prepare_error(Database& database, string_view sql) {
     try {
         const Statement statement(database, sql);
     } catch (const SqliteError& error) {
@@ -64,7 +77,7 @@ std::string prepare_error(Database& database, std::string_view sql) {
 }
 
 // What step() says when SQLite cannot run statement, or nothing if it can.
-std::string step_error(Statement& statement) {
+string step_error(Statement& statement) {
     try {
         (void)statement.step();
     } catch (const SqliteError& error) {
@@ -80,7 +93,7 @@ Statement::Data every_byte() {
     Statement::Data data;
 
     for (auto value = 0; value < byte_values; ++value) {
-        data.push_back(static_cast<std::byte>(value));
+        data.push_back(static_cast<byte>(value));
     }
 
     return data;
@@ -89,8 +102,8 @@ Statement::Data every_byte() {
 } // namespace
 
 TEST(StatementTest, StepsThroughRows) {
-    constexpr std::int64_t first_attempts = 3;
-    constexpr std::int64_t second_attempts = 5;
+    constexpr int64_t first_attempts = 3;
+    constexpr int64_t second_attempts = 5;
     const ScratchDirectory directory;
     Database database(directory.database(), nodes_schema);
     Statement insert(database, "INSERT INTO nodes (id, attempts) VALUES (?, ?)");
@@ -111,14 +124,14 @@ TEST(StatementTest, StepsThroughRows) {
 }
 
 TEST(StatementTest, ReadsBackEachKind) {
-    constexpr std::int64_t number = -42;
+    constexpr int64_t number = -42;
     constexpr double measure = 2.5;
-    const Statement::Data content{std::byte{0x00}, std::byte{0xFF}};
+    const Statement::Data content{byte{0x00}, byte{0xFF}};
     const ScratchDirectory directory;
     Database database(directory.database(), nodes_schema);
     Statement statement(database, "SELECT ?, ?, ?, ?, ?");
 
-    statement.bind(number).bind(measure).bind("text").bind(content).bind(std::nullopt);
+    statement.bind(number).bind(measure).bind("text").bind(content).bind(nullopt);
 
     ASSERT_TRUE(statement.step());
     EXPECT_EQ(statement.integer(0), number);
@@ -133,11 +146,11 @@ TEST(StatementTest, ReadsBackEachKind) {
 }
 
 TEST(StatementTest, ReadsBackIntegersAndRealsWhole) {
-    constexpr auto smallest = std::numeric_limits<std::int64_t>::min();
-    constexpr auto largest = std::numeric_limits<std::int64_t>::max();
-    constexpr auto lowest = std::numeric_limits<double>::lowest();
-    constexpr auto tiniest = std::numeric_limits<double>::denorm_min();
-    constexpr auto infinite = std::numeric_limits<double>::infinity();
+    constexpr auto smallest = numeric_limits<int64_t>::min();
+    constexpr auto largest = numeric_limits<int64_t>::max();
+    constexpr auto lowest = numeric_limits<double>::lowest();
+    constexpr auto tiniest = numeric_limits<double>::denorm_min();
+    constexpr auto infinite = numeric_limits<double>::infinity();
     const ScratchDirectory directory;
     Database database(directory.database(), nodes_schema);
     Statement statement(database, "SELECT ?, ?, ?, ?, ?");
@@ -172,7 +185,7 @@ TEST(StatementTest, EmptyTextAndBlobsAreNotNull) {
     Database database(directory.database(), nodes_schema);
     Statement statement(database, "SELECT ?, ?, ?");
 
-    statement.bind(std::string_view()).bind("").bind(Statement::Data());
+    statement.bind(string_view()).bind("").bind(Statement::Data());
 
     ASSERT_TRUE(statement.step());
     EXPECT_FALSE(statement.is_null(0));
@@ -184,12 +197,12 @@ TEST(StatementTest, EmptyTextAndBlobsAreNotNull) {
 }
 
 TEST(StatementTest, BindsOptionalValues) {
-    constexpr std::int64_t number = 7;
+    constexpr int64_t number = 7;
     const ScratchDirectory directory;
     Database database(directory.database(), nodes_schema);
     Statement statement(database, "SELECT ?, ?");
 
-    statement.bind(std::optional<std::int64_t>(number)).bind(std::optional<std::string>());
+    statement.bind(optional<int64_t>(number)).bind(optional<string>());
 
     ASSERT_TRUE(statement.step());
     EXPECT_EQ(statement.integer(0), number);
@@ -199,38 +212,38 @@ TEST(StatementTest, BindsOptionalValues) {
 // A time is held as the milliseconds since the Unix epoch, so it reads back
 // to the millisecond, as an integer.
 TEST(StatementTest, BindsTimesAsMillisecondsSinceTheEpoch) {
-    constexpr std::int64_t count = 1'700'000'000'123;
-    const Statement::Time time(std::chrono::milliseconds(count) + std::chrono::microseconds(456));
+    constexpr int64_t count = 1'700'000'000'123;
+    const Statement::Time time(milliseconds(count) + microseconds(456));
     const ScratchDirectory directory;
     Database database(directory.database(), nodes_schema);
     Statement statement(database, "SELECT ?, ?, ?");
 
-    statement.bind(time).bind(std::optional<Statement::Time>()).bind("text");
+    statement.bind(time).bind(optional<Statement::Time>()).bind("text");
 
     ASSERT_TRUE(statement.step());
     EXPECT_EQ(statement.integer(0), count);
-    EXPECT_EQ(statement.time(0), Statement::Time(std::chrono::milliseconds(count)));
+    EXPECT_EQ(statement.time(0), Statement::Time(milliseconds(count)));
     EXPECT_TRUE(statement.is_null(1));
-    EXPECT_THROW((void)statement.time(2), std::domain_error);
+    EXPECT_THROW((void)statement.time(2), domain_error);
 }
 
 TEST(StatementTest, OptionalTimeIsEmptyForNull) {
-    const Statement::Time time(std::chrono::milliseconds(1'700'000'000'123));
+    const Statement::Time time(milliseconds(1'700'000'000'123));
     const ScratchDirectory directory;
     Database database(directory.database(), nodes_schema);
     Statement statement(database, "SELECT ?, ?, ?");
 
-    statement.bind(time).bind(std::nullopt).bind("text");
+    statement.bind(time).bind(nullopt).bind("text");
 
     ASSERT_TRUE(statement.step());
     EXPECT_EQ(statement.optional_time(0), time);
-    EXPECT_EQ(statement.optional_time(1), std::nullopt);
-    EXPECT_THROW((void)statement.optional_time(2), std::domain_error);
-    EXPECT_THROW((void)statement.optional_time(3), std::out_of_range);
+    EXPECT_EQ(statement.optional_time(1), nullopt);
+    EXPECT_THROW((void)statement.optional_time(2), domain_error);
+    EXPECT_THROW((void)statement.optional_time(3), out_of_range);
 }
 
 TEST(StatementTest, RunsAStatementThatGivesNoRows) {
-    constexpr std::int64_t attempts = 3;
+    constexpr int64_t attempts = 3;
     const ScratchDirectory directory;
     Database database(directory.database(), nodes_schema);
     Statement insert(database, "INSERT INTO nodes (id, attempts) VALUES (?, ?)");
@@ -251,7 +264,7 @@ TEST(StatementTest, RunningAStatementThatGivesARowIsRefused) {
     Statement select(database, "SELECT 1");
     Statement empty(database, "SELECT id FROM nodes");
 
-    EXPECT_THROW(select.run(), std::logic_error);
+    EXPECT_THROW(select.run(), logic_error);
     EXPECT_NO_THROW(empty.run());
 }
 
@@ -260,15 +273,15 @@ TEST(StatementTest, RunFailsAsStepDoes) {
     Database database(directory.database(), nodes_schema);
     Statement insert(database, "INSERT INTO nodes (id) VALUES (?)");
 
-    EXPECT_THROW(insert.run(), std::logic_error);
+    EXPECT_THROW(insert.run(), logic_error);
     insert.bind("taken").run();
     insert.reset();
     EXPECT_THROW(insert.bind("taken").run(), SqliteError);
 }
 
 TEST(StatementTest, ResetRunsAgainWithNewValues) {
-    constexpr std::int64_t first = 1;
-    constexpr std::int64_t second = 2;
+    constexpr int64_t first = 1;
+    constexpr int64_t second = 2;
     const ScratchDirectory directory;
     Database database(directory.database(), nodes_schema);
     Statement statement(database, "SELECT ?");
@@ -282,7 +295,7 @@ TEST(StatementTest, ResetRunsAgainWithNewValues) {
 }
 
 TEST(StatementTest, ResetUnbindsEveryParameter) {
-    constexpr std::int64_t number = 1;
+    constexpr int64_t number = 1;
     const ScratchDirectory directory;
     Database database(directory.database(), nodes_schema);
     Statement statement(database, "SELECT ?");
@@ -290,22 +303,22 @@ TEST(StatementTest, ResetUnbindsEveryParameter) {
     ASSERT_TRUE(statement.bind(number).step());
     statement.reset();
 
-    EXPECT_THROW((void)statement.step(), std::logic_error);
+    EXPECT_THROW((void)statement.step(), logic_error);
 }
 
 TEST(StatementTest, SteppingWithAParameterUnboundIsRefused) {
-    constexpr std::int64_t number = 1;
+    constexpr int64_t number = 1;
     const ScratchDirectory directory;
     Database database(directory.database(), nodes_schema);
     Statement statement(database, "SELECT ?, ?");
 
     statement.bind(number);
 
-    EXPECT_THROW((void)statement.step(), std::logic_error);
+    EXPECT_THROW((void)statement.step(), logic_error);
 }
 
 TEST(StatementTest, BindingPastTheLastParameterIsRefused) {
-    constexpr std::int64_t number = 1;
+    constexpr int64_t number = 1;
     const ScratchDirectory directory;
     Database database(directory.database(), nodes_schema);
     Statement none(database, "SELECT 1");
@@ -313,12 +326,12 @@ TEST(StatementTest, BindingPastTheLastParameterIsRefused) {
 
     one.bind(number);
 
-    EXPECT_THROW(none.bind(number), std::out_of_range);
-    EXPECT_THROW(one.bind(number), std::out_of_range);
+    EXPECT_THROW(none.bind(number), out_of_range);
+    EXPECT_THROW(one.bind(number), out_of_range);
 }
 
 TEST(StatementTest, BindingOnceSteppedIsRefused) {
-    constexpr std::int64_t number = 1;
+    constexpr int64_t number = 1;
     const ScratchDirectory directory;
     Database database(directory.database(), nodes_schema);
     Statement running(database, "SELECT 1 WHERE ? IS NOT NULL");
@@ -327,8 +340,8 @@ TEST(StatementTest, BindingOnceSteppedIsRefused) {
     ASSERT_TRUE(running.bind(number).step());
     ASSERT_FALSE(finished.bind(number).step());
 
-    EXPECT_THROW(running.bind(number), std::logic_error);
-    EXPECT_THROW(finished.bind(number), std::logic_error);
+    EXPECT_THROW(running.bind(number), logic_error);
+    EXPECT_THROW(finished.bind(number), logic_error);
 }
 
 TEST(StatementTest, NaNIsRefused) {
@@ -336,7 +349,7 @@ TEST(StatementTest, NaNIsRefused) {
     Database database(directory.database(), nodes_schema);
     Statement statement(database, "SELECT ?");
 
-    EXPECT_THROW(statement.bind(std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
+    EXPECT_THROW(statement.bind(numeric_limits<double>::quiet_NaN()), invalid_argument);
 }
 
 TEST(StatementTest, OneStatementWithWhitespaceAfterIsPrepared) {
@@ -362,7 +375,7 @@ TEST(StatementTest, SqlThatIsNotOneStatementIsRefused) {
     const ScratchDirectory directory;
     Database database(directory.database(), nodes_schema);
 
-    EXPECT_TRUE(refused(database, std::string_view()));
+    EXPECT_TRUE(refused(database, string_view()));
     EXPECT_TRUE(refused(database, ""));
     EXPECT_TRUE(refused(database, " \n"));
     EXPECT_TRUE(refused(database, ";"));
@@ -391,11 +404,11 @@ TEST(StatementTest, ReadingAnotherKindIsRefused) {
 
     ASSERT_TRUE(statement.step());
 
-    EXPECT_THROW((void)statement.integer(1), std::domain_error);
-    EXPECT_THROW((void)statement.real(0), std::domain_error);
-    EXPECT_THROW((void)statement.text(3), std::domain_error);
-    EXPECT_THROW((void)statement.blob(2), std::domain_error);
-    EXPECT_THROW((void)statement.integer(4), std::domain_error);
+    EXPECT_THROW((void)statement.integer(1), domain_error);
+    EXPECT_THROW((void)statement.real(0), domain_error);
+    EXPECT_THROW((void)statement.text(3), domain_error);
+    EXPECT_THROW((void)statement.blob(2), domain_error);
+    EXPECT_THROW((void)statement.integer(4), domain_error);
 }
 
 TEST(StatementTest, ReadingOutsideTheRowIsRefused) {
@@ -403,12 +416,12 @@ TEST(StatementTest, ReadingOutsideTheRowIsRefused) {
     Database database(directory.database(), nodes_schema);
     Statement statement(database, "SELECT 1");
 
-    EXPECT_THROW((void)statement.is_null(0), std::out_of_range);
+    EXPECT_THROW((void)statement.is_null(0), out_of_range);
     ASSERT_TRUE(statement.step());
-    EXPECT_THROW((void)statement.is_null(-1), std::out_of_range);
-    EXPECT_THROW((void)statement.integer(1), std::out_of_range);
+    EXPECT_THROW((void)statement.is_null(-1), out_of_range);
+    EXPECT_THROW((void)statement.integer(1), out_of_range);
     ASSERT_FALSE(statement.step());
-    EXPECT_THROW((void)statement.integer(0), std::out_of_range);
+    EXPECT_THROW((void)statement.integer(0), out_of_range);
 }
 
 TEST(StatementTest, LabelsItsColumns) {
@@ -428,9 +441,9 @@ TEST(StatementTest, LabelOutsideTheColumnsIsRefused) {
     Statement select(database, "SELECT id AS node FROM nodes");
     Statement insert(database, "INSERT INTO nodes (id) VALUES ('first')");
 
-    EXPECT_THROW((void)select.label(-1), std::out_of_range);
-    EXPECT_THROW((void)select.label(1), std::out_of_range);
-    EXPECT_THROW((void)insert.label(0), std::out_of_range);
+    EXPECT_THROW((void)select.label(-1), out_of_range);
+    EXPECT_THROW((void)select.label(1), out_of_range);
+    EXPECT_THROW((void)insert.label(0), out_of_range);
 }
 
 TEST(StatementTest, FinalizedWhenItGoes) {
@@ -450,7 +463,7 @@ TEST(StatementTest, FinalizedWhenItGoes) {
 }
 
 TEST(StatementTest, MovedStatementRuns) {
-    constexpr std::int64_t number = 7;
+    constexpr int64_t number = 7;
     const ScratchDirectory directory;
     Database database(directory.database(), nodes_schema);
 

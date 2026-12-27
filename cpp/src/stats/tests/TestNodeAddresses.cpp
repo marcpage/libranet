@@ -21,6 +21,18 @@ using fixtures::node;
 using fixtures::own_id;
 using protocol::NodeList;
 using stats::NodeAddresses;
+using std::back_inserter;
+using std::invalid_argument;
+using std::logic_error;
+using std::make_unique;
+using std::pair;
+using std::string;
+using std::string_view;
+using std::to_string;
+using std::transform;
+using std::unique_ptr;
+using std::vector;
+using testing::Test;
 using namespace std::chrono_literals;
 
 namespace {
@@ -31,69 +43,69 @@ using Clock = NodeAddresses::Clock;
 using Limits = NodeAddresses::Limits;
 using Source = NodeAddresses::Source;
 // An entry of a node list, as endpoint and node id.
-using Named = std::pair<std::string, std::string>;
+using Named = pair<string, string>;
 // A candidate, as node id and endpoints.
-using Dialable = std::pair<std::string, std::vector<std::string>>;
+using Dialable = pair<string, vector<string>>;
 
 // SQLite keeps a database of this name in memory, for as long as it is
 // open.
-constexpr std::string_view in_memory = ":memory:";
+constexpr string_view in_memory = ":memory:";
 
 // When the tests' clock starts, in whole seconds, as the table keeps times
 // to the millisecond.
 constexpr auto start = Clock::time_point(1'700'000'000s);
 
 // Endpoints, at addresses set aside for documentation (RFC 5737).
-constexpr std::string_view first = "http://203.0.113.1:4300";
-constexpr std::string_view second = "http://203.0.113.2:4300";
-constexpr std::string_view third = "http://203.0.113.3:4300";
-constexpr std::string_view fourth = "http://203.0.113.4:4300";
-constexpr std::string_view own_endpoint = "http://198.51.100.7:4300";
+constexpr string_view first = "http://203.0.113.1:4300";
+constexpr string_view second = "http://203.0.113.2:4300";
+constexpr string_view third = "http://203.0.113.3:4300";
+constexpr string_view fourth = "http://203.0.113.4:4300";
+constexpr string_view own_endpoint = "http://198.51.100.7:4300";
 
 // A list naming the node of digit at endpoint.
-NodeList list_of(std::string_view endpoint, char digit) {
+NodeList list_of(string_view endpoint, char digit) {
     NodeList list;
 
-    list.add(std::string(endpoint), node(digit));
+    list.add(string(endpoint), node(digit));
     return list;
 }
 
 // The entry naming the node of digit at endpoint.
-Named named(std::string_view endpoint, char digit) {
-    return {std::string(endpoint), node(digit).to_string()};
+Named named(string_view endpoint, char digit) {
+    return {string(endpoint), node(digit).to_string()};
 }
 
 // The candidate dialing the node of digit at endpoints.
-Dialable dialable(char digit, const std::vector<std::string>& endpoints) {
+Dialable dialable(char digit, const vector<string>& endpoints) {
     return {node(digit).to_string(), endpoints};
 }
 
 // The endpoint and node id of each entry of list, in order.
-std::vector<Named> entries_of(const NodeList& list) {
-    std::vector<Named> entries;
+vector<Named> entries_of(const NodeList& list) {
+    vector<Named> entries;
 
-    std::transform(list.entries().begin(), list.entries().end(), std::back_inserter(entries),
-                   [](const NodeList::Entry& entry) {
+    transform(list.entries().begin(), list.entries().end(), back_inserter(entries),
+              [](const NodeList::Entry& entry) {
         return Named(entry.endpoint, entry.node_id.to_string());
     });
     return entries;
 }
 
 // The endpoint of each of addresses, in order.
-std::vector<std::string> endpoints_of(const std::vector<Address>& addresses) {
-    std::vector<std::string> endpoints;
+vector<string> endpoints_of(const vector<Address>& addresses) {
+    vector<string> endpoints;
 
-    std::transform(addresses.begin(), addresses.end(), std::back_inserter(endpoints),
-                   [](const Address& address) { return address.endpoint; });
+    transform(addresses.begin(), addresses.end(), back_inserter(endpoints),
+              [](const Address& address) { return address.endpoint; });
     return endpoints;
 }
 
 // The node id and endpoints of each of candidates, in order.
-std::vector<Dialable> dialable_of(const std::vector<Candidate>& candidates) {
-    std::vector<Dialable> found;
+vector<Dialable> dialable_of(const vector<Candidate>& candidates) {
+    vector<Dialable> found;
 
-    std::transform(candidates.begin(), candidates.end(), std::back_inserter(found),
-                   [](const Candidate& candidate) {
+    transform(candidates.begin(), candidates.end(), back_inserter(found),
+              [](const Candidate& candidate) {
         return Dialable(candidate.node_id.to_string(), candidate.endpoints);
     });
     return found;
@@ -104,7 +116,7 @@ bool refused(Database& database, Limits limits,
              const NodeAddresses::ClockFunction& clock = &Clock::now) {
     try {
         (void)NodeAddresses(database, limits, clock);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -113,7 +125,7 @@ bool refused(Database& database, Limits limits,
 
 // The addresses, in a database in memory, with a clock that stands still
 // until a test moves it on.
-class NodeAddressesTest : public testing::Test {
+class NodeAddressesTest : public Test {
 protected:
     NodeAddressesTest();
 
@@ -129,17 +141,17 @@ protected:
 private:
     Database m_database;
     Clock::time_point m_now = start;
-    std::unique_ptr<NodeAddresses> m_addresses;
+    unique_ptr<NodeAddresses> m_addresses;
 
     [[nodiscard]] NodeAddresses::ClockFunction _clock() const;
 };
 
 NodeAddressesTest::NodeAddressesTest()
     : m_database(in_memory, NodeAddresses::schema)
-    , m_addresses(std::make_unique<NodeAddresses>(m_database, Limits(), _clock())) {}
+    , m_addresses(make_unique<NodeAddresses>(m_database, Limits(), _clock())) {}
 
 void NodeAddressesTest::limit(Limits limits) {
-    m_addresses = std::make_unique<NodeAddresses>(m_database, limits, _clock());
+    m_addresses = make_unique<NodeAddresses>(m_database, limits, _clock());
 }
 
 void NodeAddressesTest::advance(Clock::duration duration) noexcept {
@@ -158,7 +170,7 @@ Address NodeAddressesTest::only_address(char digit) const {
     const auto found = m_addresses->addresses(node(digit));
 
     if (1 != found.size()) {
-        throw std::logic_error("Expected one address, found " + std::to_string(found.size()));
+        throw logic_error("Expected one address, found " + to_string(found.size()));
     }
 
     return found.front();
@@ -187,16 +199,16 @@ TEST_F(NodeAddressesTest, AnAddressLearnedIsNotYetTried) {
 TEST_F(NodeAddressesTest, EachEntryOfAListIsLearned) {
     NodeList list;
 
-    list.add(std::string(first), node('a'));
-    list.add(std::string(second), node('b'));
-    list.add(std::string(third), node('a'));
+    list.add(string(first), node('a'));
+    list.add(string(second), node('b'));
+    list.add(string(third), node('a'));
 
     addresses().record_learned(list, Source::Relayed);
 
     EXPECT_EQ(endpoints_of(addresses().addresses(node('a'))),
-              (std::vector<std::string>{std::string(first), std::string(third)}));
+              (vector<string>{string(first), string(third)}));
     EXPECT_EQ(endpoints_of(addresses().addresses(node('b'))),
-              std::vector<std::string>{std::string(second)});
+              vector<string>{string(second)});
 }
 
 TEST_F(NodeAddressesTest, AnAddressLearnedAgainKeepsTheStrongerSource) {
@@ -307,8 +319,8 @@ TEST_F(NodeAddressesTest, AddressesAreInTheOrderTheyAreTried) {
     // Those that worked, the most recently first, then the most recently
     // learned.
     EXPECT_EQ(endpoints_of(addresses().addresses(node('a'))),
-              (std::vector<std::string>{std::string(first), std::string(third),
-                                        std::string(fourth), std::string(second)}));
+              (vector<string>{string(first), string(third),
+                              string(fourth), string(second)}));
 }
 
 TEST_F(NodeAddressesTest, TheNodeListNamesItsOwnFirstThenTheLastAddressesThatWorked) {
@@ -321,12 +333,12 @@ TEST_F(NodeAddressesTest, TheNodeListNamesItsOwnFirstThenTheLastAddressesThatWor
     advance(1s);
     addresses().record_success(node('d'), fourth);
 
-    const auto list = addresses().node_list(own_id(), {std::string(own_endpoint)});
+    const auto list = addresses().node_list(own_id(), {string(own_endpoint)});
 
     // The node never reached is left out, and d is named at its last.
     EXPECT_EQ(entries_of(list),
-              (std::vector<Named>{named(own_endpoint, '0'), named(fourth, 'd'),
-                                  named(second, 'b'), named(first, 'a')}));
+              (vector<Named>{named(own_endpoint, '0'), named(fourth, 'd'),
+                             named(second, 'b'), named(first, 'a')}));
 }
 
 TEST_F(NodeAddressesTest, TheNodeListLeavesOutANodeWhoseLastAddressFailedSince) {
@@ -338,21 +350,21 @@ TEST_F(NodeAddressesTest, TheNodeListLeavesOutANodeWhoseLastAddressFailedSince) 
     addresses().record_failure(node('b'), third);
     addresses().record_success(node('b'), third);
 
-    const auto list = addresses().node_list(own_id(), {std::string(own_endpoint)});
+    const auto list = addresses().node_list(own_id(), {string(own_endpoint)});
 
     // a is not named at the first, which it has not been reached at since.
     EXPECT_EQ(entries_of(list),
-              (std::vector<Named>{named(own_endpoint, '0'), named(third, 'b')}));
+              (vector<Named>{named(own_endpoint, '0'), named(third, 'b')}));
 }
 
 TEST_F(NodeAddressesTest, TheNodeListNamesThisNodeOnlyAtItsOwnEndpoints) {
     addresses().record_success(own_id(), first);
     addresses().record_success(node('a'), own_endpoint);
 
-    const auto list = addresses().node_list(own_id(), {std::string(own_endpoint)});
+    const auto list = addresses().node_list(own_id(), {string(own_endpoint)});
 
     // An endpoint already named keeps its first entry.
-    EXPECT_EQ(entries_of(list), std::vector<Named>{named(own_endpoint, '0')});
+    EXPECT_EQ(entries_of(list), vector<Named>{named(own_endpoint, '0')});
 }
 
 TEST_F(NodeAddressesTest, CandidatesReachedComeFirstThenTheMostRecentlyLearned) {
@@ -366,10 +378,10 @@ TEST_F(NodeAddressesTest, CandidatesReachedComeFirstThenTheMostRecentlyLearned) 
     addresses().record_learned(list_of(own_endpoint, '0'), Source::Relayed);
 
     EXPECT_EQ(dialable_of(addresses().candidates(own_id())),
-              (std::vector<Dialable>{
-                  dialable('b', {std::string(second), std::string(fourth)}),
-                  dialable('c', {std::string(third)}),
-                  dialable('a', {std::string(first)}),
+              (vector<Dialable>{
+                  dialable('b', {string(second), string(fourth)}),
+                  dialable('c', {string(third)}),
+                  dialable('a', {string(first)}),
               }));
 }
 
@@ -379,7 +391,7 @@ TEST_F(NodeAddressesTest, ANodeIsNoLongerDialedOnceEachAddressFailedTooOften) {
     addresses().record_learned(list_of(second, 'a'), Source::Relayed);
     addresses().record_success(node('b'), third);
 
-    const std::vector<std::pair<char, std::string_view>> failures = {
+    const vector<pair<char, string_view>> failures = {
         {'a', first},
         {'a', first},
         {'a', second},
@@ -393,7 +405,7 @@ TEST_F(NodeAddressesTest, ANodeIsNoLongerDialedOnceEachAddressFailedTooOften) {
 
     // a has an address that has failed only once.
     EXPECT_EQ(dialable_of(addresses().candidates(own_id())),
-              (std::vector<Dialable>{dialable('a', {std::string(first), std::string(second)})}));
+              (vector<Dialable>{dialable('a', {string(first), string(second)})}));
 
     addresses().record_failure(node('a'), second);
 
@@ -414,9 +426,9 @@ TEST_F(NodeAddressesTest, AClockIsNeeded) {
 
 TEST_F(NodeAddressesTest, ASuccessAtWhatIsNoEndpointIsRefused) {
     EXPECT_THROW(addresses().record_success(node('a'), "203.0.113.1:4300"),
-                 std::invalid_argument);
+                 invalid_argument);
     EXPECT_THROW(addresses().record_success(node('a'), "http://203.0.113.1:4300/data"),
-                 std::invalid_argument);
+                 invalid_argument);
     EXPECT_TRUE(addresses().addresses(node('a')).empty());
 }
 
@@ -432,5 +444,5 @@ TEST_F(NodeAddressesTest, ARowOfAnUnknownSourceIsRefused) {
     addresses().record_learned(list_of(first, 'a'), Source::Relayed);
     database().execute("UPDATE node_addresses SET source = 'rumored'");
 
-    EXPECT_THROW((void)addresses().addresses(node('a')), std::invalid_argument);
+    EXPECT_THROW((void)addresses().addresses(node('a')), invalid_argument);
 }

@@ -10,42 +10,48 @@
 
 using bundle::Bundle;
 using bundle::EntryPath;
+using std::get;
+using std::holds_alternative;
+using std::invalid_argument;
+using std::optional;
+using std::string;
+using std::uint64_t;
 
 namespace {
 
-std::string nul() {
-    return std::string(1, '\0');
+string nul() {
+    return string(1, '\0');
 }
 
 // What text holds, as a Kind. Throws std::bad_variant_access when it is
 // another kind.
 template<typename Kind>
-Kind read(const std::string& text) {
-    return std::get<Kind>(Bundle::parse(text).contents());
+Kind read(const string& text) {
+    return get<Kind>(Bundle::parse(text).contents());
 }
 
 // A file with these fields after its two parts, as ", \"sizes\": [1, 2]".
-std::string file_with(const std::string& fields) {
+string file_with(const string& fields) {
     return R"({"contents": ["sha256/aaaa", "sha1/bbbb"])" + fields + "}";
 }
 
 // A file with these fields in its metadata.
-std::string file_recording(const std::string& metadata) {
+string file_recording(const string& metadata) {
     return file_with(R"(, "metadata": {)" + metadata + "}");
 }
 
 // The content type of a file given this one, which is written in JSON.
-std::optional<std::string> content_type(const std::string& text) {
+optional<string> content_type(const string& text) {
     return read<Bundle::File>(file_recording(R"("content_type": ")" + text + "\""))
         .metadata()
         .content_type;
 }
 
 // Why Bundle::parse() turns down text as invalid, or nothing if it does not.
-std::string refusal(const std::string& text) {
+string refusal(const string& text) {
     try {
         (void)Bundle::parse(text);
-    } catch (const std::invalid_argument& error) {
+    } catch (const invalid_argument& error) {
         return error.what();
     }
 
@@ -53,12 +59,12 @@ std::string refusal(const std::string& text) {
 }
 
 // Whether Bundle::parse() turns down text, giving reason among its why.
-bool refused(const std::string& text, const std::string& reason) {
-    return refusal(text).find(reason) != std::string::npos;
+bool refused(const string& text, const string& reason) {
+    return refusal(text).find(reason) != string::npos;
 }
 
 // Whether a file given this content type, written in JSON, is turned down.
-bool content_type_refused(const std::string& text) {
+bool content_type_refused(const string& text) {
     return refused(file_recording(R"("content_type": ")" + text + "\""),
                    "\"content_type\" must be a media type");
 }
@@ -71,7 +77,7 @@ bool content_type_refused(const std::string& text) {
 
 // Its parts' sizes come first: they are what a reader is sent.
 TEST(BundleTest, FileSizeIsWhatIsRecorded) {
-    const auto size_of = [](const std::string& fields) {
+    const auto size_of = [](const string& fields) {
         return read<Bundle::File>(file_with(fields)).size();
     };
 
@@ -135,9 +141,9 @@ TEST(BundleTest, DirectoryHasItsEntries) {
     ASSERT_TRUE(file.has_value());
     ASSERT_TRUE(link.has_value());
     ASSERT_TRUE(marker.has_value());
-    EXPECT_EQ(std::get<Bundle::File>(*file).parts(), Bundle::CasPaths{"sha256/aaaa"});
-    EXPECT_EQ(std::get<Bundle::Symlink>(*link).target(), "../b.txt");
-    EXPECT_TRUE(std::holds_alternative<Bundle::DirectoryMarker>(*marker));
+    EXPECT_EQ(get<Bundle::File>(*file).parts(), Bundle::CasPaths{"sha256/aaaa"});
+    EXPECT_EQ(get<Bundle::Symlink>(*link).target(), "../b.txt");
+    EXPECT_TRUE(holds_alternative<Bundle::DirectoryMarker>(*marker));
     EXPECT_FALSE(directory.entries.at(EntryPath::parse("gone")).has_value());
     EXPECT_EQ(directory.versions, Bundle::CasPaths{"sha256/aaaa"});
     EXPECT_EQ(directory.extensions, (Bundle::CasPaths{"sha256/aaaa", "sha1/bbbb"}));
@@ -172,7 +178,7 @@ TEST(BundleTest, PasswordProtectedIsToldApart) {
 }
 
 TEST(BundleTest, NeitherJsonNorProtectedIsRefused) {
-    const std::string reason = "must be JSON or password-protected";
+    const string reason = "must be JSON or password-protected";
 
     EXPECT_TRUE(refused("", reason));
     EXPECT_TRUE(refused("not json", reason));
@@ -218,7 +224,7 @@ TEST(BundleTest, SizesMustFitTheParts) {
 
 // Three of the largest sizes JSON can give are past what 64 bits hold.
 TEST(BundleTest, SizesPastCountingAreRefused) {
-    const std::string largest = "9223372036854775807";
+    const string largest = "9223372036854775807";
 
     EXPECT_TRUE(refused(R"({"contents": ["a", "b", "c"], "sizes": [)" + largest + "," + largest
                             + "," + largest + "]}",
@@ -262,7 +268,7 @@ TEST(BundleTest, ContentTypeThatIsNoMediaTypeIsRefused) {
 }
 
 TEST(BundleTest, SymlinkTargetIsRelative) {
-    const std::string reason = "target must be a relative path";
+    const string reason = "target must be a relative path";
 
     EXPECT_TRUE(refused(R"({"contents": ""})", reason));
     EXPECT_TRUE(refused(R"({"contents": "/etc/passwd"})", reason));
@@ -285,13 +291,13 @@ TEST(BundleTest, DirectoryPathsMustBeStrings) {
 
 // The rules hold however a file is made.
 TEST(BundleTest, FileChecksItsOwnValues) {
-    constexpr std::uint64_t size = 5;
+    constexpr uint64_t size = 5;
     Bundle::Metadata metadata;
     metadata.size = size;
 
     EXPECT_NO_THROW(Bundle::File({"sha256/aaaa"}, Bundle::Sizes{size}, metadata));
     EXPECT_THROW(Bundle::File({"sha256/aaaa"}, Bundle::Sizes{size + 1}, metadata),
-                 std::invalid_argument);
+                 invalid_argument);
 }
 
 // NOLINTEND(bugprone-unchecked-optional-access)

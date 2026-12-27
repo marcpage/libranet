@@ -5,6 +5,9 @@
 #include "http/Query.hpp"
 
 using http::Query;
+using std::istringstream;
+using std::ostringstream;
+using std::string;
 
 // The tests read optionals after ASSERT_TRUE(x.has_value()), which this
 // check does not follow, or with value(), whose exception gtest reports as
@@ -92,16 +95,16 @@ TEST(QueryTest, StreamOperatorsAndParsing) {
     EXPECT_EQ(query_without_mark.first("key"), "value_only");
 
     // Test serialization output format (to_string)
-    const std::string serialized = query.to_string();
+    const string serialized = query.to_string();
     EXPECT_EQ(serialized, "foo=bar&baz=123");
 
     // Test ostream operator<<
-    std::ostringstream out_stream;
+    ostringstream out_stream;
     out_stream << query;
     EXPECT_EQ(out_stream.str(), "foo=bar&baz=123");
 
     // Test istream operator>>
-    std::istringstream in_stream("alpha=one&beta=two");
+    istringstream in_stream("alpha=one&beta=two");
     Query parsed_stream_query;
     in_stream >> parsed_stream_query;
 
@@ -127,7 +130,7 @@ TEST(QueryTest, EmptyPairsAreSkipped) {
 }
 
 TEST(QueryTest, NothingToStreamIn) {
-    std::istringstream in_stream("");
+    istringstream in_stream("");
     Query query = Query::parse("a=1");
 
     in_stream >> query;

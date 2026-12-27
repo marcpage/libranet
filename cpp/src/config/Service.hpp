@@ -66,6 +66,8 @@ private:
     // Made first, and so let go of last, once no handler waits on them.
     DialOutcomes m_dial_outcomes;
     storage::Arrivals m_arrivals;
+    // Mistaken: cppcheck loses the constructors in files `using` the class.
+    // cppcheck-suppress uninitMemberVarNoCtor
     app::Handler m_application_handler;
     web::ServerThread m_server;
     // Mistaken: cppcheck loses the constructors in files `using` the class.

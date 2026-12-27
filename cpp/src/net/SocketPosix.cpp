@@ -38,8 +38,11 @@ using net::AddrInfoPtr;
 using net::ISocket;
 using net::NameInfo;
 using std::byte;
+using std::clamp;
+using std::generic_category;
 using std::invalid_argument;
 using std::logic_error;
+using std::min;
 using std::numeric_limits;
 using std::optional;
 using std::runtime_error;
@@ -47,6 +50,7 @@ using std::size_t;
 using std::string;
 using std::string_view;
 using std::system_error;
+using std::to_string;
 using std::uint8_t;
 using std::unique_ptr;
 using std::vector;
@@ -65,14 +69,14 @@ constexpr int send_flags = MSG_NOSIGNAL;
 // How many of size bytes one send() or recv() is asked for: what it returns,
 // a ssize_t, can count no more than its maximum.
 size_t countable(size_t size) {
-    return std::min(size, static_cast<size_t>(numeric_limits<ssize_t>::max()));
+    return min(size, static_cast<size_t>(numeric_limits<ssize_t>::max()));
 }
 
 // Reads errno here, not in a default argument, which may be read before the
 // call that condition makes.
 void assert_socket(bool condition, const char* operation) {
     if (!condition) {
-        throw system_error(errno, std::generic_category(), operation);
+        throw system_error(errno, generic_category(), operation);
     }
 }
 
@@ -91,7 +95,7 @@ AddrInfoPtr resolve_address(const Address& address, int flags, int socket_type) 
     hints.ai_protocol = IPPROTO_TCP;
     hints.ai_flags = flags;
 
-    const auto service = std::to_string(address.port());
+    const auto service = to_string(address.port());
     const auto* host = address.host().empty() ? nullptr : address.host().c_str();
 
     addrinfo* result = nullptr;
@@ -152,7 +156,7 @@ int poll_wait(const optional<Clock::time_point>& deadline) {
 
     const auto left = std::chrono::ceil<milliseconds>(*deadline - Clock::now());
 
-    return static_cast<int>(std::clamp<milliseconds::rep>(
+    return static_cast<int>(clamp<milliseconds::rep>(
         left.count(), 0, numeric_limits<int>::max()));
 }
 
@@ -169,7 +173,7 @@ int wait_connected(int socket_fd, ISocket::Milliseconds timeout) {
     socklen_t length = sizeof(error);
 
     if (timeout.count() > 0) {
-        deadline = Clock::now() + std::min(timeout, longest);
+        deadline = Clock::now() + min(timeout, longest);
     }
 
     auto ready = ::poll(&waiting, 1, poll_wait(deadline));
@@ -249,7 +253,7 @@ int first_socket(const AddrInfoPtr& addresses, const char* operation, int error,
         (void)::close(socket_fd);
     }
 
-    throw system_error(error, std::generic_category(), operation);
+    throw system_error(error, generic_category(), operation);
 }
 
 enum class Direction : uint8_t {

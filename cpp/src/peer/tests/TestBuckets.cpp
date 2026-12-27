@@ -11,38 +11,45 @@
 #include "storage/Identifier.hpp"
 
 using peer::Buckets;
+using std::back_inserter;
+using std::invalid_argument;
+using std::set;
+using std::size_t;
+using std::string;
+using std::transform;
+using std::vector;
 using storage::Identifier;
 
 namespace {
 
 // How many buckets each set has with the default sizes: one for each value
 // of four bits.
-constexpr std::size_t default_buckets = 16;
+constexpr size_t default_buckets = 16;
 
 // One more than the most prefix bits, and than the server nodes four bits
 // have buckets for.
-constexpr std::size_t too_many_bits = 17;
-constexpr std::size_t too_many_server_nodes = 17;
+constexpr size_t too_many_bits = 17;
+constexpr size_t too_many_server_nodes = 17;
 
 // The node id whose hash starts with digits, and is zeros after them.
-Identifier node_of(const std::string& digits) {
-    return {"sha256", digits + std::string(Identifier::longest_hash_digits() - digits.size(), '0')};
+Identifier node_of(const string& digits) {
+    return {"sha256", digits + string(Identifier::longest_hash_digits() - digits.size(), '0')};
 }
 
 // The node ids whose hashes start with each of digits, in order.
-std::vector<Identifier> nodes_of(const std::vector<std::string>& digits) {
-    std::vector<Identifier> nodes;
+vector<Identifier> nodes_of(const vector<string>& digits) {
+    vector<Identifier> nodes;
 
     nodes.reserve(digits.size());
-    std::transform(digits.begin(), digits.end(), std::back_inserter(nodes), node_of);
+    transform(digits.begin(), digits.end(), back_inserter(nodes), node_of);
     return nodes;
 }
 
 // Every bucket of a set of the default sizes, lowest first, but filled.
-std::vector<std::size_t> every_bucket_but(const std::set<std::size_t>& filled) {
-    std::vector<std::size_t> buckets;
+vector<size_t> every_bucket_but(const set<size_t>& filled) {
+    vector<size_t> buckets;
 
-    for (std::size_t bucket = 0; bucket < default_buckets; ++bucket) {
+    for (size_t bucket = 0; bucket < default_buckets; ++bucket) {
         if (0 == filled.count(bucket)) {
             buckets.push_back(bucket);
         }
@@ -55,7 +62,7 @@ std::vector<std::size_t> every_bucket_but(const std::set<std::size_t>& filled) {
 bool refused(const Buckets::ExpectedSizes& sizes) {
     try {
         (void)Buckets(node_of("a0"), sizes);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -102,8 +109,8 @@ TEST(BucketsTest, NodesOutsideThisNodesPrimaryBucketHaveNoSecondaryBucket) {
 // 0xb8 is 1011 1000: its first three bits are 5, as 0xa's are, and the two
 // after them are 3.
 TEST(BucketsTest, BitsNeedNotFillADigit) {
-    constexpr std::size_t primary_bits = 3;
-    constexpr std::size_t secondary_bits = 2;
+    constexpr size_t primary_bits = 3;
+    constexpr size_t secondary_bits = 2;
     Buckets::ExpectedSizes sizes;
 
     sizes.min_primary_connections = 1U << primary_bits;
@@ -121,7 +128,7 @@ TEST(BucketsTest, BitsNeedNotFillADigit) {
 }
 
 TEST(BucketsTest, TheWidestBucketsReadEightDigits) {
-    constexpr std::size_t widest = 16;
+    constexpr size_t widest = 16;
     Buckets::ExpectedSizes sizes;
 
     sizes.primary_prefix_bits = widest;
@@ -225,7 +232,7 @@ TEST(BucketsTest, AServerNodeNamedTwiceFillsOneBucket) {
 // A set meant to have fewer server nodes than it has buckets wants none
 // once it has them, though it still has buckets empty.
 TEST(BucketsTest, ASetWithItsServerNodesWantsNoMore) {
-    constexpr std::size_t server_nodes = 4;
+    constexpr size_t server_nodes = 4;
     Buckets::ExpectedSizes sizes;
 
     sizes.min_primary_connections = server_nodes;
@@ -243,14 +250,14 @@ TEST(BucketsTest, ASetWithItsServerNodesWantsNoMore) {
 // own primary bucket.
 TEST(BucketsTest, EveryBucketFilled) {
     const Buckets buckets(node_of("a0"), Buckets::ExpectedSizes{});
-    std::vector<std::string> digits;
+    vector<string> digits;
 
-    for (const auto digit : std::string("0123456789abcdef")) {
+    for (const auto digit : string("0123456789abcdef")) {
         if ('a' != digit) {
-            digits.push_back(std::string(1, digit) + "0");
+            digits.push_back(string(1, digit) + "0");
         }
 
-        digits.push_back(std::string("a") + digit + "1");
+        digits.push_back(string("a") + digit + "1");
     }
 
     digits.emplace_back("a02");
@@ -301,8 +308,8 @@ TEST(BucketsTest, MoreServerNodesThanBucketsAreRefused) {
 TEST(BucketsTest, ANodeIdWithNoHashIsRefused) {
     const Buckets buckets(node_of("a0"), Buckets::ExpectedSizes{});
 
-    EXPECT_THROW((void)Buckets(Identifier(), Buckets::ExpectedSizes{}), std::invalid_argument);
-    EXPECT_THROW((void)buckets.primary_bucket(Identifier()), std::invalid_argument);
-    EXPECT_THROW((void)buckets.secondary_bucket(Identifier()), std::invalid_argument);
-    EXPECT_THROW((void)buckets.gaps({Identifier()}), std::invalid_argument);
+    EXPECT_THROW((void)Buckets(Identifier(), Buckets::ExpectedSizes{}), invalid_argument);
+    EXPECT_THROW((void)buckets.primary_bucket(Identifier()), invalid_argument);
+    EXPECT_THROW((void)buckets.secondary_bucket(Identifier()), invalid_argument);
+    EXPECT_THROW((void)buckets.gaps({Identifier()}), invalid_argument);
 }

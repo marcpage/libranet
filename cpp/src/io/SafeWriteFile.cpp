@@ -21,6 +21,7 @@ using io::SafeWriteFile;
 using std::byte;
 using std::errc;
 using std::error_code;
+using std::generic_category;
 using std::ios;
 using std::logic_error;
 using std::ofstream;
@@ -65,7 +66,7 @@ void make_owner_only(const path& partial) {
 
     if (descriptor < 0) {
         throw runtime_error("Failed to create file: " + partial.string() + ": "
-                            + std::generic_category().message(errno));
+                            + generic_category().message(errno));
     }
 
     // Nothing was written to it to be lost.

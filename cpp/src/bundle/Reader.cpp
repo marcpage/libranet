@@ -27,12 +27,22 @@ using bundle::PartPath;
 using bundle::Protection;
 using bundle::Reader;
 using crypto::IHasher;
+using std::back_inserter;
+using std::count;
+using std::find_if;
+using std::get;
+using std::get_if;
+using std::holds_alternative;
 using std::invalid_argument;
+using std::make_shared;
 using std::nullopt;
 using std::optional;
 using std::scoped_lock;
 using std::size_t;
 using std::string;
+using std::to_string;
+using std::transform;
+using std::visit;
 using storage::IDataSource;
 using storage::Identifier;
 using types::Check;
@@ -47,13 +57,13 @@ using Data = IDataSource::Data;
 // or a password opened is found only with it. The password is hashed, so that
 // none is kept.
 string label_of(const Reader::Name& name, const optional<Credentials>& credentials) {
-    auto label = std::visit([](const auto& named) { return named.to_string(); }, name);
+    auto label = visit([](const auto& named) { return named.to_string(); }, name);
 
     if (credentials) {
         const auto hasher = IHasher::Sha256();
 
         // Its size tells where the username ends.
-        hasher->update(std::to_string(credentials->username.size()) + ":");
+        hasher->update(to_string(credentials->username.size()) + ":");
         hasher->update(credentials->username);
         hasher->update(credentials->password);
         label += " " + hasher->hex_digest();
@@ -75,7 +85,7 @@ optional<Data> stored_content(const IDataSource& store, const Reader::Name& name
     }
 
     auto content = identifier.content_of(*body, limit);
-    const auto* const encrypted = std::get_if<PartPath>(&name);
+    const auto* const encrypted = get_if<PartPath>(&name);
 
     if (content && nullptr != encrypted) {
         content = encrypted->open(*content, limit);
@@ -84,7 +94,7 @@ optional<Data> stored_content(const IDataSource& store, const Reader::Name& name
     // Content stored as it is comes back whatever its size.
     if (!content || content->size() > limit) {
         throw invalid_argument("What is stored does not match its address, or holds over "
-                               + std::to_string(limit) + " bytes: " + identifier.to_string());
+                               + to_string(limit) + " bytes: " + identifier.to_string());
     }
 
     return content;
@@ -96,7 +106,7 @@ optional<Data> stored_content(const IDataSource& store, const Reader::Name& name
 Bundle opened_bundle(const string& text, const optional<Credentials>& credentials, size_t limit) {
     auto bundle = Bundle::parse(text);
 
-    if (!credentials || !std::holds_alternative<Bundle::PasswordProtected>(bundle.contents())) {
+    if (!credentials || !holds_alternative<Bundle::PasswordProtected>(bundle.contents())) {
         return bundle;
     }
 
@@ -127,7 +137,7 @@ optional<Bundle> stored_bundle(const IDataSource& store, const Reader::Name& nam
 // for a path that names nothing the node can read. The path is not shown,
 // since that of an extension stored encrypted has its key.
 Reader::Name extension_name(const string& path) {
-    const auto is_encrypted = std::count(path.begin(), path.end(), '/') > 1;
+    const auto is_encrypted = count(path.begin(), path.end(), '/') > 1;
 
     try {
         return is_encrypted ? Reader::Name(PartPath::parse(path)) : Identifier::parse(path);
@@ -147,12 +157,12 @@ Reader::Result read_directory(const IDataSource& store, const Bundle::Directory&
     const auto& lacked = layers.missing();
 
     if (lacked.empty()) {
-        return std::make_shared<const Reader::Contents>(layers.entries());
+        return make_shared<const Reader::Contents>(layers.entries());
     }
 
     Reader::Missing missing;
-    std::transform(lacked.begin(), lacked.end(), std::back_inserter(missing),
-                   [](const string& path) { return Reader::identifier_of(extension_name(path)); });
+    transform(lacked.begin(), lacked.end(), back_inserter(missing),
+              [](const string& path) { return Reader::identifier_of(extension_name(path)); });
     return missing;
 }
 
@@ -166,20 +176,20 @@ Reader::Result read_bundle(const IDataSource& store, const Reader::Name& name,
 
     const auto& contents = bundle->contents();
 
-    if (const auto* directory = std::get_if<Bundle::Directory>(&contents)) {
+    if (const auto* directory = get_if<Bundle::Directory>(&contents)) {
         return read_directory(store, *directory, credentials, limit);
     }
 
-    if (const auto* file = std::get_if<Bundle::File>(&contents)) {
-        return std::make_shared<const Reader::Contents>(*file);
+    if (const auto* file = get_if<Bundle::File>(&contents)) {
+        return make_shared<const Reader::Contents>(*file);
     }
 
-    const auto* const locked = std::get_if<Bundle::PasswordProtected>(&contents);
+    const auto* const locked = get_if<Bundle::PasswordProtected>(&contents);
 
     // One still protected once it is opened is not a bundle the format allows
     // (BundleSpecification §6).
     if (nullptr != locked && !credentials) {
-        return std::make_shared<const Reader::Contents>(*locked);
+        return make_shared<const Reader::Contents>(*locked);
     }
 
     throw invalid_argument("Neither a file nor a directory bundle: "
@@ -191,11 +201,11 @@ Reader::Result read_bundle(const IDataSource& store, const Reader::Name& name,
 namespace bundle {
 
 const Identifier& Reader::identifier_of(const Name& name) {
-    if (const auto* encrypted = std::get_if<PartPath>(&name)) {
+    if (const auto* encrypted = get_if<PartPath>(&name)) {
         return encrypted->identifier();
     }
 
-    return std::get<Identifier>(name);
+    return get<Identifier>(name);
 }
 
 Reader::Reader(IDataSource::Ptr store, Limits limits)
@@ -216,7 +226,7 @@ Reader::Result Reader::read(const Name& name, const optional<Credentials>& crede
     // Read without the lock held, so that a slow read does not hold up others.
     auto result = read_bundle(*m_store, name, credentials, m_limits.bundle_bytes);
 
-    if (const auto* contents = std::get_if<ContentsPtr>(&result)) {
+    if (const auto* contents = get_if<ContentsPtr>(&result)) {
         _cache(label, *contents);
     }
 
@@ -226,8 +236,8 @@ Reader::Result Reader::read(const Name& name, const optional<Credentials>& crede
 Reader::ContentsPtr Reader::_find_cached(const string& label) {
     const scoped_lock lock(m_mutex);
     const auto found =
-        std::find_if(m_cached.begin(), m_cached.end(),
-                     [&label](const auto& cached) { return cached.label == label; });
+        find_if(m_cached.begin(), m_cached.end(),
+                [&label](const auto& cached) { return cached.label == label; });
 
     if (found == m_cached.end()) {
         return nullptr;

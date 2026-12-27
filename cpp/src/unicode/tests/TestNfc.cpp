@@ -4,15 +4,17 @@
 
 #include "unicode/Nfc.hpp"
 
+using std::invalid_argument;
+using std::string;
 using unicode::Nfc;
 
 namespace {
 
 // Whether Nfc::normalize() turns down text as invalid.
-bool refused(const std::string& text) {
+bool refused(const string& text) {
     try {
         (void)Nfc::normalize(text);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -20,7 +22,7 @@ bool refused(const std::string& text) {
 }
 
 // Whether Nfc::normalize() gives text back as it is.
-bool kept(const std::string& text) {
+bool kept(const string& text) {
     return Nfc::normalize(text) == text;
 }
 
@@ -76,7 +78,7 @@ TEST(NfcTest, CaseAndWhiteSpaceAreKept) {
 }
 
 TEST(NfcTest, NulIsKept) {
-    const std::string nul(1, '\0');
+    const string nul(1, '\0');
 
     EXPECT_EQ(Nfc::normalize("e\u0301" + nul + "e\u0301"), "\u00e9" + nul + "\u00e9");
 }

@@ -27,23 +27,30 @@ using logger::ILogOutput;
 using logger::Logger;
 using msg::Channel;
 using peer::PeerConnection;
+using std::all_of;
+using std::any_of;
 using std::async;
+using std::byte;
 using std::future;
 using std::future_status;
 using std::launch;
 using std::make_shared;
 using std::make_unique;
 using std::mutex;
+using std::nullopt;
 using std::optional;
 using std::promise;
 using std::runtime_error;
 using std::scoped_lock;
 using std::set;
 using std::shared_ptr;
+using std::size_t;
 using std::string;
 using std::string_view;
 using std::vector;
+using std::chrono::steady_clock;
 using storage::Identifier;
+using testing::Test;
 using namespace std::chrono_literals;
 using AddressDialed = DialOutcomes::AddressDialed;
 using Milliseconds = DialOutcomes::Milliseconds;
@@ -65,19 +72,19 @@ PeerConnection::Limits brief() {
 
 // A node reached, as a dial's outcome names it.
 Identifier node_reached() {
-    return Identifier::of({std::byte{'n'}, std::byte{'o'}, std::byte{'d'}, std::byte{'e'}});
+    return Identifier::of({byte{'n'}, byte{'o'}, byte{'d'}, byte{'e'}});
 }
 
 // What peer::Connections posts once the dial dial_id names is over.
 void post_outcome(const string& dial_id, Outcome outcome,
-                  optional<Identifier> node_id = std::nullopt, string detail = "") {
+                  optional<Identifier> node_id = nullopt, string detail = "") {
     Channel::post(AddressDialed::name,
                   AddressDialed{dial_id, outcome, std::move(node_id), std::move(detail)});
 }
 
 // Whether dial_id is 16 random bytes in hex, as the Python node's are.
 bool is_dial_id(const string& dial_id) {
-    constexpr std::size_t hex_digits = 32;
+    constexpr size_t hex_digits = 32;
 
     return hex_digits == dial_id.size()
            && string::npos == dial_id.find_first_not_of("0123456789abcdef");
@@ -122,7 +129,7 @@ private:
 };
 
 // Each test keeps what is logged.
-class DialOutcomesTest : public testing::Test {
+class DialOutcomesTest : public Test {
 protected:
     void SetUp() override {
         Logger::remove_all_outputs();
@@ -138,7 +145,7 @@ protected:
     [[nodiscard]] bool logged(string_view text) const {
         const scoped_lock lock(*m_guard);
 
-        return std::any_of(m_lines->begin(), m_lines->end(), [text](const string& line) {
+        return any_of(m_lines->begin(), m_lines->end(), [text](const string& line) {
             return string::npos != line.find(text);
         });
     }
@@ -189,7 +196,7 @@ TEST_F(DialOutcomesTest, OutcomeNamingNoNodeIsHandedOn) {
     DialOutcomes outcomes(python_limits());
 
     const auto dialed = outcomes.await([](const string& dial_id) {
-        post_outcome(dial_id, Outcome::Unreached, std::nullopt, "connection refused");
+        post_outcome(dial_id, Outcome::Unreached, nullopt, "connection refused");
     });
 
     ASSERT_TRUE(dialed.has_value());
@@ -206,7 +213,7 @@ TEST_F(DialOutcomesTest, EachRequestIsGivenADialIdOfItsOwn) {
         (void)outcomes.await([&asked](const string& dial_id) { asked.push_back(dial_id); });
     }
 
-    EXPECT_TRUE(std::all_of(asked.begin(), asked.end(), is_dial_id));
+    EXPECT_TRUE(all_of(asked.begin(), asked.end(), is_dial_id));
     EXPECT_EQ(set<string>(asked.begin(), asked.end()).size(), 3U);
 }
 
@@ -222,7 +229,7 @@ TEST_F(DialOutcomesTest, RequestsWaitingAtOnceAreEachHandedTheirOwn) {
     const auto second_id = second_asked.get_future().get();
 
     post_outcome(second_id, Outcome::AlreadyConnected, node_reached());
-    post_outcome(first_id, Outcome::Unreached, std::nullopt, "first");
+    post_outcome(first_id, Outcome::Unreached, nullopt, "first");
 
     ASSERT_EQ(first.wait_for(patience), future_status::ready);
     ASSERT_EQ(second.wait_for(patience), future_status::ready);
@@ -242,13 +249,13 @@ TEST_F(DialOutcomesTest, RequestsWaitingAtOnceAreEachHandedTheirOwn) {
 TEST_F(DialOutcomesTest, NothingComingInTimeIsNothing) {
     DialOutcomes outcomes(brief(), brief_report);
     auto asked = false;
-    const auto started = std::chrono::steady_clock::now();
+    const auto started = steady_clock::now();
 
     const auto dialed = outcomes.await([&asked](const string& /*dial_id*/) { asked = true; });
 
     EXPECT_TRUE(asked);
     EXPECT_FALSE(dialed.has_value());
-    EXPECT_GE(std::chrono::steady_clock::now() - started, outcomes.wait_time());
+    EXPECT_GE(steady_clock::now() - started, outcomes.wait_time());
 }
 
 // Outcomes are heard in the order posted, so the one no request waits for

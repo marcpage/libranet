@@ -34,8 +34,10 @@ using std::future;
 using std::invalid_argument;
 using std::nullopt;
 using std::optional;
+using std::remove_if;
 using std::shared_ptr;
 using std::size_t;
+using std::stable_sort;
 using std::string;
 using std::string_view;
 using std::unique_ptr;
@@ -174,10 +176,10 @@ vector<shared_ptr<PeerSession>> PeerSession::ranked(vector<shared_ptr<PeerSessio
         return !session || !session->is_open();
     };
 
-    sessions.erase(std::remove_if(sessions.begin(), sessions.end(), is_closed), sessions.end());
-    std::stable_sort(sessions.begin(), sessions.end(),
-                     [&prefix](const shared_ptr<PeerSession>& left,
-                               const shared_ptr<PeerSession>& right) {
+    sessions.erase(remove_if(sessions.begin(), sessions.end(), is_closed), sessions.end());
+    stable_sort(sessions.begin(), sessions.end(),
+                [&prefix](const shared_ptr<PeerSession>& left,
+                          const shared_ptr<PeerSession>& right) {
         const auto left_bits = prefix.matching_bits(left->node_id());
         const auto right_bits = prefix.matching_bits(right->node_id());
 

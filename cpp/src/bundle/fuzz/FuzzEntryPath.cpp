@@ -14,31 +14,38 @@
 #include "bundle/EntryPath.hpp"
 
 using bundle::EntryPath;
+using std::abort;
+using std::cerr;
+using std::copy_n;
+using std::invalid_argument;
+using std::size_t;
+using std::string;
+using std::uint8_t;
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    std::string input(size, '\0');
-    std::copy_n(data, size, input.begin());
-    std::string text;
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    string input(size, '\0');
+    copy_n(data, size, input.begin());
+    string text;
 
     try {
         text = EntryPath::parse(input).to_string();
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return 0;
     }
 
     if (text != input || EntryPath::parse(text).to_string() != text) {
-        std::cerr << "EntryPath did not read back what it wrote: " << text << '\n';
-        std::abort();
+        cerr << "EntryPath did not read back what it wrote: " << text << '\n';
+        abort();
     }
 
     // With a separator around it, its first and last segments are found as the
     // rest are.
     const auto enclosed = "/" + text + "/";
 
-    if (enclosed.find("//") != std::string::npos || enclosed.find("/./") != std::string::npos
-        || enclosed.find("/../") != std::string::npos) {
-        std::cerr << "EntryPath took a segment it must refuse: " << text << '\n';
-        std::abort();
+    if (enclosed.find("//") != string::npos || enclosed.find("/./") != string::npos
+        || enclosed.find("/../") != string::npos) {
+        cerr << "EntryPath took a segment it must refuse: " << text << '\n';
+        abort();
     }
 
     return 0;

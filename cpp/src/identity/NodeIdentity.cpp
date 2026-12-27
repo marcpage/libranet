@@ -30,8 +30,11 @@ using std::optional;
 using std::string;
 using std::string_view;
 using std::uintmax_t;
+using std::filesystem::exists;
+using std::filesystem::file_size;
 using std::filesystem::path;
 using std::filesystem::perms;
+using std::filesystem::status;
 using storage::IDataSource;
 using storage::Identifier;
 using types::Converter;
@@ -51,11 +54,11 @@ constexpr uintmax_t most_key_file_size = 64 * Kilobyte;
 // std::invalid_argument when it holds far more than a key, and
 // std::runtime_error when it cannot be read.
 optional<string> read_key_file(const path& key_file) {
-    if (!std::filesystem::exists(key_file)) {
+    if (!exists(key_file)) {
         return nullopt;
     }
 
-    const auto size = std::filesystem::file_size(key_file);
+    const auto size = file_size(key_file);
 
     if (size > most_key_file_size) {
         throw invalid_argument("The node's key file holds far more than a key: "
@@ -70,7 +73,7 @@ optional<string> read_key_file(const path& key_file) {
 // already. Throws std::filesystem::filesystem_error when it cannot.
 void restrict_to_owner(const path& key_file) {
     constexpr auto others = perms::group_all | perms::others_all;
-    const auto permissions = std::filesystem::status(key_file).permissions();
+    const auto permissions = status(key_file).permissions();
 
     if (perms::none == (permissions & others)) {
         return;

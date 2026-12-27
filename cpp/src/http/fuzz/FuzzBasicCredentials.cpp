@@ -15,17 +15,26 @@
 #include "crypto/Base64.hpp"
 #include "http/BasicCredentials.hpp"
 
+using crypto::Base64;
 using http::BasicCredentials;
+using std::abort;
+using std::cerr;
+using std::copy_n;
+using std::nullopt;
+using std::optional;
+using std::size_t;
+using std::string;
+using std::uint8_t;
 
 namespace {
 
 // The username and password, joined by a ':', that field gives, if it gives
 // any, once they are known to be written as a field read back the same.
-std::optional<std::string> read_back(const std::string& field) {
+optional<string> read_back(const string& field) {
     const auto read = BasicCredentials::parse(field);
 
     if (!read) {
-        return std::nullopt;
+        return nullopt;
     }
 
     const auto text = read->to_string();
@@ -33,8 +42,8 @@ std::optional<std::string> read_back(const std::string& field) {
 
     if (!reread || reread->username() != read->username()
         || reread->password() != read->password() || reread->to_string() != text) {
-        std::cerr << "BasicCredentials did not read back what it wrote: " << text << '\n';
-        std::abort();
+        cerr << "BasicCredentials did not read back what it wrote: " << text << '\n';
+        abort();
     }
 
     return read->user_pass();
@@ -42,18 +51,18 @@ std::optional<std::string> read_back(const std::string& field) {
 
 } // namespace
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    std::string input(size, '\0');
-    std::copy_n(data, size, input.begin());
-    const auto encoded = "Basic " + crypto::Base64::encode(input);
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    string input(size, '\0');
+    copy_n(data, size, input.begin());
+    const auto encoded = "Basic " + Base64::encode(input);
 
     (void)read_back(input);
 
     const auto user_pass = read_back(encoded);
 
     if (user_pass && *user_pass != input) {
-        std::cerr << "BasicCredentials did not read what was encoded: " << encoded << '\n';
-        std::abort();
+        cerr << "BasicCredentials did not read what was encoded: " << encoded << '\n';
+        abort();
     }
 
     return 0;

@@ -24,6 +24,11 @@
 
 using logger::ILogOutput;
 using logger::Logger;
+using std::future_status;
+using std::promise;
+using std::string;
+using std::string_view;
+using std::chrono::seconds;
 #endif
 
 using fixtures::answer_to;
@@ -32,6 +37,11 @@ using http::Request;
 using http::Response;
 using net::Address;
 using net::ISocket;
+using std::byte;
+using std::invalid_argument;
+using std::make_unique;
+using std::size_t;
+using std::vector;
 using web::ConnectionInfo;
 using web::Server;
 using web::ServerThread;
@@ -52,7 +62,7 @@ void answer_hello(const Request& /*request*/, Response& response,
 // keeps open for another.
 ISocket::Ptr kept_open_by(const Address& address) {
     auto connection = connect_when_listening(address);
-    std::vector<std::byte> start_of_answer(1);
+    vector<byte> start_of_answer(1);
 
     connection->send_all("GET / HTTP/1.1\r\n\r\n");
     EXPECT_TRUE(connection->receive(start_of_answer));
@@ -62,8 +72,8 @@ ISocket::Ptr kept_open_by(const Address& address) {
 // Reads connection until the server ends it. Throws std::system_error once
 // it has waited too long for that.
 void read_to_end(ISocket& connection) {
-    constexpr std::size_t read_size = 4'096;
-    std::vector<std::byte> buffer(read_size);
+    constexpr size_t read_size = 4'096;
+    vector<byte> buffer(read_size);
 
     while (connection.receive(buffer)) {
         buffer.resize(read_size);
@@ -91,7 +101,7 @@ TEST(ServerThreadTest, HoldsTheServerToItsLimits) {
     limits.connections = 0;
 
     EXPECT_THROW(const ServerThread refused("test server", any_port(), limits),
-                 std::invalid_argument);
+                 invalid_argument);
 }
 
 TEST(ServerThreadTest, StopEndsEachConnection) {
@@ -116,7 +126,7 @@ TEST(ServerThreadTest, StopsAgainWithoutHarm) {
 }
 
 TEST(ServerThreadTest, StopsAsItGoes) {
-    auto server = std::make_unique<ServerThread>("test server", any_port());
+    auto server = make_unique<ServerThread>("test server", any_port());
 
     server->start();
 
@@ -128,7 +138,7 @@ TEST(ServerThreadTest, StopsAsItGoes) {
 }
 
 TEST(ServerThreadTest, GoesWithoutBeingStarted) {
-    auto server = std::make_unique<ServerThread>("test server", any_port());
+    auto server = make_unique<ServerThread>("test server", any_port());
 
     EXPECT_NO_THROW(server.reset());
 }
@@ -140,18 +150,18 @@ namespace {
 // Gives the first line logged that says a server stopped.
 class StopOutput : public ILogOutput {
 public:
-    explicit StopOutput(std::promise<std::string> line)
+    explicit StopOutput(promise<string> line)
         : m_line(std::move(line)) {}
 
-    void log(std::string_view line) override {
-        if (!m_given && std::string_view::npos != line.find(" stopped: ")) {
+    void log(string_view line) override {
+        if (!m_given && string_view::npos != line.find(" stopped: ")) {
             m_given = true;
-            m_line.set_value(std::string(line));
+            m_line.set_value(string(line));
         }
     }
 
 private:
-    std::promise<std::string> m_line;
+    promise<string> m_line;
     bool m_given = false;
 };
 
@@ -160,13 +170,13 @@ private:
 // Linux binds two sockets to a port while neither listens, and once one does,
 // the other cannot. macOS does not bind the second.
 TEST(ServerThreadTest, LogsWhyTheServerItNamesStopped) {
-    constexpr auto log_timeout = std::chrono::seconds(30);
+    constexpr auto log_timeout = seconds(30);
     ServerThread first("first server", any_port());
     ServerThread second("second server", first.local_address());
-    std::promise<std::string> promise;
-    auto line = promise.get_future();
+    promise<string> stopped;
+    auto line = stopped.get_future();
 
-    Logger::add_output(std::make_unique<StopOutput>(std::move(promise)));
+    Logger::add_output(make_unique<StopOutput>(std::move(stopped)));
     Logger::reset_levels(Logger::Level::Error);
     first.start();
     (void)connect_when_listening(first.local_address());
@@ -176,8 +186,8 @@ TEST(ServerThreadTest, LogsWhyTheServerItNamesStopped) {
 
     Logger::remove_all_outputs();
 
-    ASSERT_EQ(status, std::future_status::ready);
-    EXPECT_NE(line.get().find("The second server stopped: "), std::string::npos);
+    ASSERT_EQ(status, future_status::ready);
+    EXPECT_NE(line.get().find("The second server stopped: "), string::npos);
 }
 
 #endif // __linux__

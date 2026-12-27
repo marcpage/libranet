@@ -35,8 +35,11 @@ using msg::Channel;
 using msg::IMessage;
 using msg::value_of;
 using net::Address;
+using peer::Connections;
 using peer::PeerConnection;
+using std::byte;
 using std::mutex;
+using std::nullopt;
 using std::optional;
 using std::scoped_lock;
 using std::string;
@@ -47,7 +50,7 @@ using types::Json;
 using web::ConnectionInfo;
 using namespace std::chrono_literals;
 using AddressDialed = DialOutcomes::AddressDialed;
-using DialRequested = peer::Connections::DialRequested;
+using DialRequested = Connections::DialRequested;
 using Outcome = AddressDialed::Outcome;
 
 // The tests take DialRequested, which the handler posts from another file,
@@ -72,7 +75,7 @@ constexpr DialOutcomes::Milliseconds brief_report = 5ms;
 
 // A node reached, as a dial's outcome names it.
 Identifier node_reached() {
-    return Identifier::of({std::byte{'n'}, std::byte{'o'}, std::byte{'d'}, std::byte{'e'}});
+    return Identifier::of({byte{'n'}, byte{'o'}, byte{'d'}, byte{'e'}});
 }
 
 // A request for target, by method, with body, of content_type, unless none
@@ -132,7 +135,7 @@ string detail_of(const Response& response) {
 // over, with an outcome, and keeps each endpoint asked for.
 class Dialer {
 public:
-    explicit Dialer(Outcome outcome, optional<Identifier> node_id = std::nullopt,
+    explicit Dialer(Outcome outcome, optional<Identifier> node_id = nullopt,
                     string detail = "")
         : m_outcome(outcome)
         , m_node_id(std::move(node_id))
@@ -316,7 +319,7 @@ TEST(ConnectHandlerTest, ThisNodesOwnAddressIsAConflict) {
 
 TEST(ConnectHandlerTest, NoNodeReachedIsABadGatewaySayingWhy) {
     DialOutcomes outcomes(python_limits());
-    const Dialer dialer(Outcome::Unreached, std::nullopt, "connection refused");
+    const Dialer dialer(Outcome::Unreached, nullopt, "connection refused");
 
     const auto response = answer_to(outcomes, post_address(endpoint));
 
