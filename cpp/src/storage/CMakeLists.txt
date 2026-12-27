@@ -2,7 +2,11 @@ find_package(ZLIB REQUIRED)
 
 add_library(libranet_storage STATIC
     Arrivals.cpp
+    DataDir.cpp
+    HashPrefix.cpp
+    Identifier.cpp
     Manager.cpp
+    MemorySource.cpp
     Received.cpp
     SearchAnswers.cpp
     Zlib.cpp

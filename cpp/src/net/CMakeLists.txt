@@ -1,7 +1,10 @@
 add_library(libranet_net STATIC
+    Address.cpp
     AddressPosix.cpp
+    IpAddress.cpp
     IpAddressPosix.cpp
     ISocket.cpp
+    LookupPosix.cpp
     SocketPosix.cpp
 )
 add_library(libranet::net ALIAS libranet_net)

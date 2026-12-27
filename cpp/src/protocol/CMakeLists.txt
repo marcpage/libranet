@@ -2,6 +2,8 @@ add_library(libranet_protocol STATIC
     Body.cpp
     DialRequest.cpp
     NodeList.cpp
+    SearchResults.cpp
+    SeekList.cpp
 )
 add_library(libranet::protocol ALIAS libranet_protocol)
 target_include_directories(libranet_protocol PUBLIC ${PROJECT_SOURCE_DIR}/src)

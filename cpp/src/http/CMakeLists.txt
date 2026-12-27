@@ -1,5 +1,15 @@
 add_library(libranet_http STATIC
+    BasicCredentials.cpp
+    ByteRange.cpp
+    Headers.cpp
     MediaTypes.cpp
+    Problem.cpp
+    Query.cpp
+    Request.cpp
+    Response.cpp
+    ResponseCode.cpp
+    StructuredField.cpp
+    Url.cpp
 )
 add_library(libranet::http ALIAS libranet_http)
 target_include_directories(libranet_http PUBLIC ${PROJECT_SOURCE_DIR}/src)

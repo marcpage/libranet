@@ -8,6 +8,10 @@
 #include "crypto/IEncryptKey.hpp"
 #include "types/Converter.hpp"
 
+#if __APPLE__
+#include "crypto/AesOpenSsl.hpp"
+#endif
+
 using crypto::IEncryptKey;
 using std::byte;
 using std::fill;
@@ -56,8 +60,6 @@ using MakeAes = IEncryptKey::Ptr (*)(const IEncryptKey::Data& key, AesMode mode,
                                      AesPadding padding);
 
 #if __APPLE__
-#include "crypto/AesOpenSsl.hpp"
-
 IEncryptKey::Ptr make_open_ssl(const IEncryptKey::Data& key, AesMode mode, AesPadding padding) {
     return std::make_unique<crypto::AesOpenSsl>(key, mode, padding);
 }

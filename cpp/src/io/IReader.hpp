@@ -1,14 +1,11 @@
 #pragma once
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
-
-#include "types/Constants.hpp"
 
 namespace io {
 
@@ -43,65 +40,5 @@ public:
 protected:
     IReader() = default;
 };
-
-// Reads a piece at a time, so that a size larger than the input takes no
-// more memory than the input has.
-inline std::vector<std::byte> IReader::read_exact(std::size_t size) {
-    std::vector<std::byte> result;
-    std::vector<std::byte> piece;
-
-    while (result.size() < size) {
-        piece.resize(std::min(types::piece_size, size - result.size()));
-
-        const auto read = read_some(piece.data(), piece.size());
-
-        if (!read || 0 == *read) {
-            break;
-        }
-
-        result.insert(result.end(), piece.begin(),
-                      piece.begin() + static_cast<std::ptrdiff_t>(*read));
-    }
-
-    return result;
-}
-
-inline std::string IReader::read_until(char delimiter) {
-    std::string result;
-    const auto target = static_cast<std::byte>(delimiter);
-
-    while (true) {
-        std::byte single_byte{};
-        const auto read = read_some(&single_byte, 1);
-
-        if (!read || 0 == *read) {
-            break;
-        }
-
-        result.push_back(static_cast<char>(single_byte));
-
-        if (single_byte == target) {
-            break;
-        }
-    }
-
-    return result;
-}
-
-inline std::optional<std::string> IReader::read_line(EolAction eol_action) {
-    std::string raw = read_until('\n');
-
-    if (!raw.empty() && '\n' == raw.back()) {
-        raw.pop_back();
-    } else if (EolAction::MustHaveEol == eol_action) {
-        return std::nullopt;
-    }
-
-    if (!raw.empty() && '\r' == raw.back()) {
-        raw.pop_back();
-    }
-
-    return raw;
-}
 
 } // namespace io

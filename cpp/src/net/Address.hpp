@@ -1,12 +1,9 @@
 #pragma once
 
 #include <cstdint>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
-
-#include "types/Converter.hpp"
 
 namespace net {
 
@@ -31,56 +28,5 @@ private:
     // cppcheck-suppress uninitMemberVarNoCtor
     Port m_port;
 };
-
-inline Address Address::parse(std::string_view endpoint) {
-    // Look for the last colon to separate host and port (handles IPv6 vs IPv4)
-    const auto position = endpoint.rfind(':');
-
-    if (std::string_view::npos == position) {
-        throw std::invalid_argument("Invalid address format, missing port");
-    }
-
-    std::string_view host = endpoint.substr(0, position);
-    const std::string_view port_text = endpoint.substr(position + 1);
-
-    // Strip brackets if it's an IPv6 address like [::1]:80
-    if (!host.empty() && '[' == host.front() && ']' == host.back()) {
-        host = host.substr(1, host.size() - 2);
-    }
-
-    // Only the brackets around an IPv6 address: in a host they would be
-    // written as if they were those.
-    if (host.find_first_of("[]") != std::string_view::npos) {
-        throw std::invalid_argument("Invalid address format, brackets in the host");
-    }
-
-    try {
-        return {host, types::Converter::parse_decimal<Port>(port_text)};
-    } catch (const std::invalid_argument&) {
-        throw std::invalid_argument("Invalid address format, port is not a number");
-    } catch (const std::out_of_range&) {
-        throw std::invalid_argument("Invalid address format, port out of range");
-    }
-}
-
-inline Address::Address(std::string_view host, Port port)
-    : m_host(host), m_port(port) {}
-
-inline const std::string& Address::host() const noexcept {
-    return m_host;
-}
-
-inline Address::Port Address::port() const noexcept {
-    return m_port;
-}
-
-inline std::string Address::to_string() const {
-    // Basic formatting handling IPv6 vs IPv4 layout if needed
-    if (m_host.find(':') != std::string::npos) {
-        return "[" + m_host + "]:" + std::to_string(m_port);
-    }
-
-    return m_host + ":" + std::to_string(m_port);
-}
 
 } // namespace net

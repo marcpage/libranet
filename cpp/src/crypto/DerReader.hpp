@@ -1,10 +1,7 @@
 #pragma once
 
 #include <cstddef>
-#include <stdexcept>
 #include <vector>
-
-#include "types/Constants.hpp"
 
 namespace crypto {
 
@@ -50,64 +47,5 @@ private:
     [[nodiscard]] static std::size_t _read_length(const Data& der, std::size_t& offset,
                                                   std::size_t limit);
 };
-
-inline DerReader::Element DerReader::read(const Data& der, std::size_t& offset,
-                                          std::size_t limit, std::byte tag) {
-    if (limit > der.size() || offset >= limit || der.at(offset) != tag) {
-        throw std::invalid_argument("Not the DER element expected");
-    }
-
-    auto start = offset + 1;
-    const auto size = _read_length(der, start, limit);
-
-    if (limit - start < size) {
-        throw std::invalid_argument("The DER element is cut short");
-    }
-
-    const Element element{offset, start, start + size};
-
-    offset = element.end;
-    return element;
-}
-
-// The length at offset, which must end by limit, and moves offset past it.
-inline std::size_t DerReader::_read_length(const Data& der, std::size_t& offset,
-                                           std::size_t limit) {
-    if (offset >= limit) {
-        throw std::invalid_argument("The DER element is cut short");
-    }
-
-    const auto first = std::to_integer<std::size_t>(der.at(offset));
-
-    ++offset;
-
-    if (first < long_length) {
-        return first;
-    }
-
-    const auto length_bytes = first - long_length;
-
-    // 0x80 alone is BER's indefinite length, which DER has not. The length
-    // must need every byte given, and the long form at all.
-    if (0 == length_bytes || length_bytes > most_length_bytes || limit - offset < length_bytes
-        || der.at(offset) == std::byte{0x00}) {
-        throw std::invalid_argument("Not a DER length");
-    }
-
-    std::size_t length = 0;
-
-    for (std::size_t index = 0; index < length_bytes; ++index) {
-        length = (length << types::bits_per_byte)
-                 | std::to_integer<std::size_t>(der.at(offset + index));
-    }
-
-    offset += length_bytes;
-
-    if (length < long_length) {
-        throw std::invalid_argument("Not a DER length");
-    }
-
-    return length;
-}
 
 } // namespace crypto

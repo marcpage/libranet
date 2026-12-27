@@ -2,6 +2,7 @@ add_library(libranet_msg STATIC
     AsyncChannel.cpp
     Channel.cpp
     Jobs.cpp
+    Timer.cpp
 )
 add_library(libranet::msg ALIAS libranet_msg)
 target_include_directories(libranet_msg PUBLIC ${PROJECT_SOURCE_DIR}/src)

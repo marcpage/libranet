@@ -2,6 +2,8 @@ add_library(libranet_logger STATIC
     DefaultFormatter.cpp
     FileOutput.cpp
     Logger.cpp
+    StdErrOutput.cpp
+    StdOutOutput.cpp
     StreamOutput.cpp
     SysLogOutput.cpp
 )
