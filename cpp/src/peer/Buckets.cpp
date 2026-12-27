@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "storage/Identifier.hpp"
+#include "types/Check.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
@@ -28,6 +29,7 @@ using std::uint64_t;
 using std::vector;
 using storage::Identifier;
 using types::bits_per_hex_digit;
+using types::Check;
 using types::Converter;
 
 namespace {
@@ -37,21 +39,13 @@ size_t bucket_count(size_t bits) {
     return size_t{1} << bits;
 }
 
-// Throws invalid_argument, naming setting, for bits that are not 1 to
-// ExpectedSizes::max_prefix_bits.
-void check_prefix_bits(size_t bits, const string& setting) {
-    if (bits < 1 || bits > Buckets::ExpectedSizes::max_prefix_bits) {
-        throw invalid_argument(setting + " is not 1 to "
-                               + to_string(Buckets::ExpectedSizes::max_prefix_bits) + ": "
-                               + to_string(bits));
-    }
-}
-
 // sizes, once checked. Throws invalid_argument, naming the setting, for sizes
 // a node cannot spread its server nodes by, as the Python node refuses them.
 Buckets::ExpectedSizes checked(const Buckets::ExpectedSizes& sizes) {
-    check_prefix_bits(sizes.primary_prefix_bits, "peers.bucket_prefix_bits");
-    check_prefix_bits(sizes.secondary_prefix_bits, "peers.neighborhood_prefix_bits");
+    (void)Check::within(sizes.primary_prefix_bits, size_t{1},
+                        Buckets::ExpectedSizes::max_prefix_bits, "peers.bucket_prefix_bits");
+    (void)Check::within(sizes.secondary_prefix_bits, size_t{1},
+                        Buckets::ExpectedSizes::max_prefix_bits, "peers.neighborhood_prefix_bits");
 
     const auto primary_buckets = bucket_count(sizes.primary_prefix_bits);
 

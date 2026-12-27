@@ -16,6 +16,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Zlib.hpp"
+#include "types/Check.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 
@@ -31,6 +32,7 @@ using std::string_view;
 using storage::IDataSource;
 using storage::Identifier;
 using storage::Zlib;
+using types::Check;
 using types::Converter;
 using types::Json;
 
@@ -163,16 +165,8 @@ Json json_of(const std::map<EntryPath, Bundle::File>& files) {
 namespace bundle {
 
 Builder::Builder(IDataSource::Ptr store, size_t max_object_bytes)
-    : m_store(std::move(store))
-    , m_max_object_bytes(max_object_bytes) {
-    if (!m_store) {
-        throw invalid_argument("A bundle's builder needs a store");
-    }
-
-    if (0 == m_max_object_bytes) {
-        throw invalid_argument("A bundle's parts must hold at least one byte");
-    }
-}
+    : m_store(Check::present(std::move(store), "A bundle builder's store"))
+    , m_max_object_bytes(Check::positive(max_object_bytes, "storage.max_object_bytes")) {}
 
 void Builder::add(const string& path, const Data& content) {
     const auto reason = reason_to_skip(path);

@@ -5,17 +5,16 @@
 #include <iterator>
 #include <mutex>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "HashPrefix.hpp"
 #include "Identifier.hpp"
+#include "types/Check.hpp"
 #include "types/Constants.hpp"
 
 using std::equal;
-using std::invalid_argument;
 using std::make_move_iterator;
 using std::min;
 using std::nullopt;
@@ -31,6 +30,7 @@ using storage::HashPrefix;
 using storage::Identifier;
 using storage::SearchAnswers;
 using types::bits_per_hex_digit;
+using types::Check;
 using types::hex_digits;
 
 namespace {
@@ -139,18 +139,10 @@ vector<Identifier> held_matching(const SearchAnswers::Held& held,
 namespace storage {
 
 SearchAnswers::SearchAnswers(Held held, size_t min_bits, Milliseconds ttl, ClockFunction clock)
-    : m_held(std::move(held))
+    : m_held(Check::present(std::move(held), "The search of what the node holds"))
     , m_min_bits(min_bits)
-    , m_ttl(ttl)
-    , m_clock(std::move(clock)) {
-    if (!m_held || !m_clock) {
-        throw invalid_argument("Searches need what the node holds, and the time");
-    }
-
-    if (m_ttl <= Milliseconds::zero()) {
-        throw invalid_argument("An answer must be kept for more than no time");
-    }
-}
+    , m_ttl(Check::positive(ttl, "storage.search_cache_ttl_seconds"))
+    , m_clock(Check::present(std::move(clock), "The clock of SearchAnswers")) {}
 
 vector<Identifier> SearchAnswers::answer(const HashPrefix& prefix) {
     auto kept = _kept(prefix);

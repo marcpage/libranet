@@ -2,7 +2,6 @@
 
 #include <filesystem>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -34,6 +33,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/SearchAnswered.hpp"
 #include "storage/SearchAnswers.hpp"
+#include "types/Check.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "web/ConnectionInfo.hpp"
@@ -61,7 +61,6 @@ using msg::IMessage;
 using msg::Message;
 using msg::value_of;
 using net::Address;
-using std::invalid_argument;
 using std::make_shared;
 using std::shared_ptr;
 using std::string;
@@ -74,6 +73,7 @@ using storage::IDataSource;
 using storage::SearchAnswered;
 using storage::SearchAnswers;
 using types::applications_path;
+using types::Check;
 using types::client_path;
 using types::config_api_path;
 using types::config_listen_host;
@@ -349,11 +349,7 @@ const vector<string>& Service::own_endpoints() const noexcept {
 }
 
 void Service::set_config_port(Address::Port new_config_port) {
-    if (0 == new_config_port) {
-        throw invalid_argument("/config's port must not be 0");
-    }
-
-    m_config_port = new_config_port;
+    m_config_port = Check::positive(new_config_port, "/config's port");
 }
 
 } // namespace api

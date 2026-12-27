@@ -4,12 +4,12 @@
 #include <cstddef>
 #include <iterator>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "IReader.hpp"
+#include "types/Check.hpp"
 
 namespace io {
 
@@ -38,16 +38,8 @@ private:
 };
 
 inline BufferedReader::BufferedReader(IReader::Ptr upstream, std::size_t buffer_size)
-    : m_upstream(std::move(upstream))
-    , m_buffer(buffer_size) {
-    if (!m_upstream) {
-        throw std::invalid_argument("BufferedReader requires a non-null upstream reader");
-    }
-
-    if (0 == buffer_size) {
-        throw std::invalid_argument("BufferedReader buffer_size must be greater than zero");
-    }
-}
+    : m_upstream(types::Check::present(std::move(upstream), "A BufferedReader's upstream reader"))
+    , m_buffer(types::Check::positive(buffer_size, "A BufferedReader's buffer size")) {}
 
 inline std::size_t BufferedReader::buffered_bytes() const noexcept {
     return m_end - m_position;

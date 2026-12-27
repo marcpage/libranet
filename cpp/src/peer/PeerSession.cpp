@@ -20,6 +20,7 @@
 #include "net/Address.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Check.hpp"
 
 using http::Request;
 using http::Response;
@@ -41,6 +42,7 @@ using std::unique_ptr;
 using std::vector;
 using storage::HashPrefix;
 using storage::Identifier;
+using types::Check;
 
 namespace {
 
@@ -103,14 +105,10 @@ namespace peer {
 
 PeerSession::PeerSession(unique_ptr<PeerConnection> connection, Identifier node_id,
                          MessageSigner signer, MessageVerifier verifier)
-    : m_connection(std::move(connection))
+    : m_connection(Check::present(std::move(connection), "A session's connection"))
     , m_node_id(std::move(node_id))
     , m_signer(std::move(signer))
     , m_verifier(std::move(verifier)) {
-    if (!m_connection) {
-        throw invalid_argument("A session needs a connection to the node");
-    }
-
     if (m_node_id.hash().empty()) {
         throw invalid_argument("A session needs the id of the node");
     }

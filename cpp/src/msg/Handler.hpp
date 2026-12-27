@@ -1,7 +1,6 @@
 #pragma once
 
 #include <functional>
-#include <stdexcept>
 #include <string>
 #include <typeindex>
 #include <typeinfo>
@@ -9,6 +8,7 @@
 
 #include "IMessage.hpp"
 #include "Message.hpp"
+#include "types/Check.hpp"
 
 namespace msg {
 
@@ -52,9 +52,7 @@ Handler Handler::of(Function<Type> function) {
 
 template<typename Type>
 Handler Handler::of(std::string name, Function<Type> function) {
-    if (nullptr == function) {
-        throw std::invalid_argument("A handler needs a function");
-    }
+    function = types::Check::present(std::move(function), "A handler's function");
 
     auto unwrap = [function = std::move(function)](const IMessage::Ptr& message) {
         if (const auto* const value = value_of<Type>(message)) {

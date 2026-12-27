@@ -3,8 +3,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
-#include <stdexcept>
 #include <vector>
+
+#include "types/Check.hpp"
 
 namespace peer {
 
@@ -15,9 +16,7 @@ template<typename Item>
                                                      std::size_t run_length) {
     std::vector<std::vector<Item>> runs;
 
-    if (0 == run_length) {
-        throw std::invalid_argument("A run holds at least one item");
-    }
+    (void)types::Check::positive(run_length, "The most items in a run");
 
     for (std::size_t start = 0; start < items.size(); start += run_length) {
         const auto first = std::next(items.begin(), static_cast<std::ptrdiff_t>(start));

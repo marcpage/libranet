@@ -1,7 +1,6 @@
 #include "MessageSigner.hpp"
 
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -12,6 +11,7 @@
 #include "identity/ContentDigest.hpp"
 #include "identity/NodeIdentity.hpp"
 #include "identity/SignatureBase.hpp"
+#include "types/Check.hpp"
 
 using http::Request;
 using http::Response;
@@ -19,10 +19,10 @@ using http::StructuredField;
 using identity::ContentDigest;
 using identity::NodeIdentity;
 using identity::SignatureBase;
-using std::invalid_argument;
 using std::nullopt;
 using std::string;
 using std::string_view;
+using types::Check;
 
 namespace {
 
@@ -54,11 +54,7 @@ namespace identity {
 
 MessageSigner::MessageSigner(const NodeIdentity& identity, ClockFunction clock)
     : m_identity(&identity)
-    , m_clock(std::move(clock)) {
-    if (!m_clock) {
-        throw invalid_argument("MessageSigner needs a clock");
-    }
-}
+    , m_clock(Check::present(std::move(clock), "A MessageSigner's clock")) {}
 
 void MessageSigner::sign(Request& request) const {
     sign_as(*m_identity, m_clock(), request);

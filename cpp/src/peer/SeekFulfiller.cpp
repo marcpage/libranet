@@ -29,6 +29,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/SearchAnswers.hpp"
+#include "types/Check.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
@@ -48,12 +49,12 @@ using std::set;
 using std::shared_ptr;
 using std::size_t;
 using std::string;
-using std::to_string;
 using std::vector;
 using storage::HashPrefix;
 using storage::IDataSource;
 using storage::Identifier;
 using storage::SearchAnswers;
+using types::Check;
 using types::Converter;
 using types::json_content_type;
 using types::octet_stream_content_type;
@@ -65,37 +66,12 @@ namespace {
 
 using Matches = map<string, vector<Identifier>>; // By prefix
 
-// store, once it is known to be one. Throws invalid_argument for none.
-IDataSource::Ptr checked(IDataSource::Ptr store) {
-    if (!store) {
-        throw invalid_argument("A seek fulfiller needs a store to put and name what it holds from");
-    }
-
-    return store;
-}
-
 // settings, once each is known to be one that can be worked with. Throws
 // invalid_argument, naming the setting, for one that cannot.
 peer::SeekFulfiller::Settings checked(const peer::SeekFulfiller::Settings& settings) {
-    if (settings.refresh <= peer::SeekFulfiller::Milliseconds::zero()) {
-        throw invalid_argument("peers.seek_refresh_seconds must be more than zero: "
-                               + to_string(settings.refresh.count()) + " ms");
-    }
-
-    if (0 == settings.pipeline_depth) {
-        throw invalid_argument("peers.pipeline_depth must be at least 1");
-    }
-
+    (void)Check::positive(settings.refresh, "peers.seek_refresh_seconds");
+    (void)Check::positive(settings.pipeline_depth, "peers.pipeline_depth");
     return settings;
-}
-
-// clock, once it is known to be a function. Throws invalid_argument for none.
-peer::SeekFulfiller::ClockFunction checked(peer::SeekFulfiller::ClockFunction clock) {
-    if (!clock) {
-        throw invalid_argument("A seek fulfiller needs the time");
-    }
-
-    return clock;
 }
 
 // What store holds whose hash begins with a prefix, for a search of it.
@@ -163,9 +139,9 @@ Matches matches_of(SearchAnswers& found, const vector<HashPrefix>& searches,
 namespace peer {
 
 SeekFulfiller::SeekFulfiller(IDataSource::Ptr store, const Settings& settings, ClockFunction clock)
-    : m_store(checked(std::move(store)))
+    : m_store(Check::present(std::move(store), "A seek fulfiller's store"))
     , m_settings(checked(settings))
-    , m_clock(checked(std::move(clock)))
+    , m_clock(Check::present(std::move(clock), "A seek fulfiller's clock"))
     , m_found(held_in(m_store), m_settings.search_min_bits, m_settings.refresh, m_clock) {}
 
 optional<SeekList> SeekFulfiller::seek_list_in(const Response& answer,

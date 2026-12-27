@@ -315,7 +315,7 @@ TEST(DataHandlerTest, NegativeRetryAfterIsRefused) {
         const DataHandler refused(store, types::max_decompressed_content_size, -1s);
         FAIL() << "A retry after of -1s was taken";
     } catch (const std::invalid_argument& error) {
-        EXPECT_STREQ(error.what(), "network.retry_after_seconds is less than zero");
+        EXPECT_STREQ(error.what(), "network.retry_after_seconds must be at least 0 ms: -1000 ms");
     }
 }
 
@@ -330,8 +330,9 @@ TEST(DataHandlerTest, BodyBytesItCannotUseAreRefused) {
                                       DataHandler::default_retry_after, nullptr, body_bytes);
             FAIL() << "Body bytes of " << body_bytes << " were taken";
         } catch (const std::invalid_argument& error) {
-            EXPECT_EQ(std::string(error.what()), "storage.max_object_bytes is not from 1 to "
-                                                     + std::to_string(DataHandler::max_body_bytes));
+            EXPECT_EQ(std::string(error.what()), "storage.max_object_bytes must be from 1 to "
+                                                     + std::to_string(DataHandler::max_body_bytes)
+                                                     + ": " + std::to_string(body_bytes));
         }
     }
 }

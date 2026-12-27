@@ -18,6 +18,7 @@
 #include "crypto/IHasher.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Check.hpp"
 #include "types/Converter.hpp"
 
 using bundle::Bundle;
@@ -34,6 +35,7 @@ using std::size_t;
 using std::string;
 using storage::IDataSource;
 using storage::Identifier;
+using types::Check;
 using types::Converter;
 
 namespace {
@@ -197,16 +199,10 @@ const Identifier& Reader::identifier_of(const Name& name) {
 }
 
 Reader::Reader(IDataSource::Ptr store, Limits limits)
-    : m_store(std::move(store))
+    : m_store(Check::present(std::move(store), "A bundle reader's store"))
     , m_limits(limits) {
-    if (!m_store) {
-        throw invalid_argument("Bundles are read from a store, and none was given");
-    }
-
-    if (0 == m_limits.bundle_bytes || 0 == m_limits.cached_bundles) {
-        throw invalid_argument("The most bytes a bundle holds, and the most bundles cached, "
-                               "must be at least 1");
-    }
+    (void)Check::positive(m_limits.bundle_bytes, "storage.max_decompressed_bundle_bytes");
+    (void)Check::positive(m_limits.cached_bundles, "storage.max_cached_bundles");
 }
 
 Reader::Result Reader::read(const Name& name, const optional<Credentials>& credentials) {

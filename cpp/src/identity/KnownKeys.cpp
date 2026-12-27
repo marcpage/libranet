@@ -10,6 +10,7 @@
 #include "crypto/Ed25519OpenSsl.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Check.hpp"
 #include "types/Converter.hpp"
 
 using identity::KnownKeys;
@@ -22,6 +23,7 @@ using std::scoped_lock;
 using std::string;
 using storage::IDataSource;
 using storage::Identifier;
+using types::Check;
 using types::Converter;
 
 namespace {
@@ -107,11 +109,8 @@ optional<Key> read_key(const IDataSource& store, mutex& guard, Keys& keys,
 
 namespace identity {
 
-KnownKeys::KnownKeys(IDataSource::Ptr store) : m_store(std::move(store)) {
-    if (!m_store) {
-        throw invalid_argument("Known keys are read from a store, and none was given");
-    }
-}
+KnownKeys::KnownKeys(IDataSource::Ptr store)
+    : m_store(Check::present(std::move(store), "The store of KnownKeys")) {}
 
 optional<KnownKeys::Key> KnownKeys::key(const Identifier& node_id) {
     auto found = kept_key(m_mutex, m_keys, node_id);

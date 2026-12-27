@@ -18,6 +18,7 @@
 #include "storage/DataRequested.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Check.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
@@ -38,6 +39,7 @@ using storage::DataNotFound;
 using storage::DataRequested;
 using storage::IDataSource;
 using storage::Identifier;
+using types::Check;
 using types::Converter;
 using types::Json;
 using types::json_content_type;
@@ -54,22 +56,6 @@ constexpr string_view allowed_methods = "GET";
 
 // What an identifier names never changes (HttpApi §20).
 constexpr string_view cached_for_good = "public, max-age=31536000, immutable";
-
-IDataSource::Ptr checked(IDataSource::Ptr store) {
-    if (!store) {
-        throw invalid_argument("Signed content is read from a store, and none was given");
-    }
-
-    return store;
-}
-
-Milliseconds checked(Milliseconds retry_after_ms) {
-    if (retry_after_ms < Milliseconds::zero()) {
-        throw invalid_argument("The time to ask again after is less than zero");
-    }
-
-    return retry_after_ms;
-}
 
 // The "{algorithm}/{hash}" request names, not yet checked, when its path is
 // /data/signed/{algorithm}/{hash}, neither part empty; nothing otherwise.
@@ -186,9 +172,10 @@ namespace api {
 
 SignedHandler::SignedHandler(IDataSource::Ptr store, size_t content_bytes,
                              Milliseconds retry_after_ms)
-    : m_store(checked(std::move(store)))
+    : m_store(Check::present(std::move(store), "A SignedHandler's store"))
     , m_content_bytes(content_bytes)
-    , m_retry_after_ms(checked(retry_after_ms)) {}
+    , m_retry_after_ms(Check::at_least(retry_after_ms, Milliseconds::zero(),
+                                       "network.retry_after_seconds")) {}
 
 void SignedHandler::operator()(const Request& request, Response& response,
                                const ConnectionInfo& connection) const {

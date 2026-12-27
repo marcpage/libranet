@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "IReader.hpp"
+#include "types/Check.hpp"
 
 namespace io {
 
@@ -34,12 +35,8 @@ private:
 };
 
 inline MeteredReader::MeteredReader(IReader::Ptr upstream, std::size_t max_bytes)
-    : m_upstream(std::move(upstream))
-    , m_max_bytes(max_bytes) {
-    if (!m_upstream) {
-        throw std::invalid_argument("MeteredReader requires a non-null upstream reader");
-    }
-}
+    : m_upstream(types::Check::present(std::move(upstream), "A MeteredReader's upstream reader"))
+    , m_max_bytes(max_bytes) {}
 
 inline void MeteredReader::reset(std::size_t max_bytes) noexcept {
     m_max_bytes = max_bytes;

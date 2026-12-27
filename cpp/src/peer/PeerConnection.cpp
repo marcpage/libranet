@@ -29,6 +29,7 @@
 #include "logger/Logger.hpp"
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
+#include "types/Check.hpp"
 
 using http::Headers;
 using http::Request;
@@ -62,6 +63,7 @@ using std::system_error;
 using std::thread;
 using std::to_string;
 using std::unique_lock;
+using types::Check;
 using Status = http::ResponseCode::Status;
 
 namespace {
@@ -72,16 +74,8 @@ constexpr string_view line_end = "\r\n";
 // limits, once checked. Throws invalid_argument, naming the setting, for a
 // timeout that is not positive, as the Python node refuses one.
 PeerConnection::Limits checked(const PeerConnection::Limits& limits) {
-    if (limits.connect_timeout.count() <= 0) {
-        throw invalid_argument("peers.connect_timeout_seconds is not positive: "
-                               + to_string(limits.connect_timeout.count()) + " ms");
-    }
-
-    if (limits.request_timeout.count() <= 0) {
-        throw invalid_argument("peers.request_timeout_seconds is not positive: "
-                               + to_string(limits.request_timeout.count()) + " ms");
-    }
-
+    (void)Check::positive(limits.connect_timeout, "peers.connect_timeout_seconds");
+    (void)Check::positive(limits.request_timeout, "peers.request_timeout_seconds");
     return limits;
 }
 

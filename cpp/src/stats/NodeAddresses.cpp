@@ -13,6 +13,7 @@
 #include "db/Statement.hpp"
 #include "protocol/NodeList.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Check.hpp"
 
 using db::Database;
 using db::Statement;
@@ -28,6 +29,7 @@ using std::to_string;
 using std::uint8_t;
 using std::vector;
 using storage::Identifier;
+using types::Check;
 
 namespace {
 
@@ -193,13 +195,6 @@ void check_endpoint(const Identifier& node_id, string_view endpoint) {
     (void)NodeList(node_id, {string(endpoint)});
 }
 
-// Throws invalid_argument for a limit less than 1, naming the setting.
-void check_limit(int64_t limit, string_view setting) {
-    if (limit < 1) {
-        throw invalid_argument(string(setting) + " must be at least 1: " + to_string(limit));
-    }
-}
-
 } // namespace
 
 namespace stats {
@@ -207,13 +202,9 @@ namespace stats {
 NodeAddresses::NodeAddresses(Database& database, Limits limits, ClockFunction clock)
     : m_database(&database)
     , m_limits(limits)
-    , m_clock(std::move(clock)) {
-    check_limit(m_limits.max_address_failures, "stats.max_address_failures");
-    check_limit(m_limits.max_node_failures, "stats.max_node_failures");
-
-    if (!m_clock) {
-        throw invalid_argument("NodeAddresses needs a clock");
-    }
+    , m_clock(Check::present(std::move(clock), "The clock of NodeAddresses")) {
+    (void)Check::positive(m_limits.max_address_failures, "stats.max_address_failures");
+    (void)Check::positive(m_limits.max_node_failures, "stats.max_node_failures");
 }
 
 void NodeAddresses::record_learned(const NodeList& list, Source source) {

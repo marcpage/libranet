@@ -1,7 +1,6 @@
 #include "Sought.hpp"
 
 #include <chrono>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -12,18 +11,18 @@
 #include "protocol/SeekList.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Check.hpp"
 
 using db::Database;
 using db::Statement;
 using protocol::SeekList;
 using stats::Sought;
-using std::invalid_argument;
 using std::string;
 using std::string_view;
-using std::to_string;
 using std::vector;
 using storage::HashPrefix;
 using storage::Identifier;
+using types::Check;
 
 namespace {
 
@@ -103,17 +102,8 @@ namespace stats {
 
 Sought::Sought(Database& database, Milliseconds entry_ttl, ClockFunction clock)
     : m_database(&database)
-    , m_entry_ttl(entry_ttl)
-    , m_clock(std::move(clock)) {
-    if (m_entry_ttl <= Milliseconds::zero()) {
-        throw invalid_argument("stats.seek_entry_ttl_seconds must be more than zero: "
-                               + to_string(m_entry_ttl.count()) + " ms");
-    }
-
-    if (!m_clock) {
-        throw invalid_argument("Sought needs a clock");
-    }
-}
+    , m_entry_ttl(Check::positive(entry_ttl, "stats.seek_entry_ttl_seconds"))
+    , m_clock(Check::present(std::move(clock), "The clock of Sought")) {}
 
 bool Sought::seek(const Identifier& identifier) {
     return seek_entry(*m_database, data_kind, identifier.to_string(), m_clock(), m_entry_ttl);

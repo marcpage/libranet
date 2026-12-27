@@ -21,6 +21,7 @@
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/SearchAnswered.hpp"
+#include "types/Check.hpp"
 #include "types/Constants.hpp"
 
 using http::Request;
@@ -45,6 +46,7 @@ using std::vector;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::SearchAnswered;
+using types::Check;
 using types::search_path_prefix;
 using types::search_relays_header;
 
@@ -60,18 +62,10 @@ constexpr size_t least_passes = 2;
 // settings, once checked. Throws invalid_argument, naming the setting, for
 // one the Python node refuses.
 PeerSearch::Settings checked(const PeerSearch::Settings& settings) {
-    if (settings.passes < least_passes) {
-        throw invalid_argument("peers.search_passes is less than " + to_string(least_passes));
-    }
-
-    if (settings.pass_interval < Milliseconds::zero()) {
-        throw invalid_argument("network.retry_after_seconds is less than zero");
-    }
-
-    if (settings.hold <= Milliseconds::zero()) {
-        throw invalid_argument("peers.broadcast_hold_seconds is not more than zero");
-    }
-
+    (void)Check::at_least(settings.passes, least_passes, "peers.search_passes");
+    (void)Check::at_least(settings.pass_interval, Milliseconds::zero(),
+                          "network.retry_after_seconds");
+    (void)Check::positive(settings.hold, "peers.broadcast_hold_seconds");
     return settings;
 }
 
@@ -155,11 +149,7 @@ namespace peer {
 
 PeerSearch::PeerSearch(const Settings& settings, ClockFunction clock)
     : m_settings(checked(settings))
-    , m_clock(std::move(clock)) {
-    if (!m_clock) {
-        throw invalid_argument("A search of the peers needs the time");
-    }
-}
+    , m_clock(Check::present(std::move(clock), "The clock of a search of the peers")) {}
 
 bool PeerSearch::start(const HashPrefix& prefix, const optional<Asker>& asker) {
     const auto& key = prefix.to_string();

@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <stdexcept>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -11,12 +10,12 @@
 #include "db/Database.hpp"
 #include "db/Statement.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Check.hpp"
 
 using db::Database;
 using db::Statement;
 using stats::ContentUses;
 using std::int64_t;
-using std::invalid_argument;
 using std::nullopt;
 using std::optional;
 using std::size_t;
@@ -24,6 +23,7 @@ using std::string_view;
 using std::uint8_t;
 using std::vector;
 using storage::Identifier;
+using types::Check;
 
 namespace {
 
@@ -93,11 +93,7 @@ namespace stats {
 
 ContentUses::ContentUses(Database& database, ClockFunction clock)
     : m_database(&database)
-    , m_clock(std::move(clock)) {
-    if (!m_clock) {
-        throw invalid_argument("ContentUses needs a clock");
-    }
-}
+    , m_clock(Check::present(std::move(clock), "The clock of ContentUses")) {}
 
 void ContentUses::record_stored(const Identifier& identifier, size_t size) {
     Statement statement(*m_database, stored_sql);

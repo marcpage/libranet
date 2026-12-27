@@ -21,6 +21,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Received.hpp"
+#include "types/Check.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "web/ConnectionInfo.hpp"
@@ -44,6 +45,7 @@ using storage::IDataSource;
 using storage::Identifier;
 using storage::Received;
 using storage::store_received;
+using types::Check;
 using types::Converter;
 using types::data_path_prefix;
 using types::octet_stream_content_type;
@@ -137,26 +139,6 @@ optional<Identifier> identifier_of(DataPath path, const Request& request, Respon
     }
 }
 
-// retry_after, once checked, as the Python node checks it.
-Milliseconds checked(Milliseconds retry_after) {
-    if (retry_after < Milliseconds::zero()) {
-        throw invalid_argument("network.retry_after_seconds is less than zero");
-    }
-
-    return retry_after;
-}
-
-// body_bytes, once checked, as the Python node checks it, though at least
-// as large as an object the protocol allows.
-size_t checked_body_bytes(size_t body_bytes) {
-    if (0 == body_bytes || body_bytes > api::DataHandler::max_body_bytes) {
-        throw invalid_argument("storage.max_object_bytes is not from 1 to "
-                               + to_string(api::DataHandler::max_body_bytes));
-    }
-
-    return body_bytes;
-}
-
 // Answers 413 for a body of size bytes, larger than the limit a PUT may
 // have.
 void answer_too_large(size_t size, size_t limit, Response& response) {
@@ -232,9 +214,10 @@ DataHandler::DataHandler(IDataSource::Ptr store, size_t content_bytes, Milliseco
                          IsHeldOff is_held_off, size_t body_bytes, Handler read_into)
     : m_store(std::move(store))
     , m_content_bytes(content_bytes)
-    , m_retry_after(checked(retry_after))
+    , m_retry_after(Check::at_least(retry_after, Milliseconds::zero(),
+                                    "network.retry_after_seconds"))
     , m_is_held_off(std::move(is_held_off))
-    , m_body_bytes(checked_body_bytes(body_bytes))
+    , m_body_bytes(Check::within(body_bytes, size_t{1}, max_body_bytes, "storage.max_object_bytes"))
     , m_read_into(std::move(read_into)) {}
 
 void DataHandler::operator()(const Request& request, Response& response,

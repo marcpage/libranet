@@ -20,6 +20,7 @@
 #include "storage/DataRequested.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Check.hpp"
 
 using bundle::Bundle;
 using bundle::FileReader;
@@ -41,6 +42,7 @@ using storage::DataNotFound;
 using storage::DataRequested;
 using storage::IDataSource;
 using storage::Identifier;
+using types::Check;
 
 namespace {
 
@@ -52,11 +54,10 @@ constexpr FileReader::Milliseconds shortest_retry_ms(250);
 // settings, asking again no sooner than it may. Throws invalid_argument for a
 // negative time.
 FileReader::Settings usable(FileReader::Settings settings) {
-    if (settings.part_wait_ms.count() < 0 || settings.retry_after_ms.count() < 0) {
-        throw invalid_argument("The time to wait for a part, and to ask again for it, "
-                               "must not be negative");
-    }
-
+    (void)Check::at_least(settings.part_wait_ms, FileReader::Milliseconds::zero(),
+                          "network.app_wait_seconds");
+    (void)Check::at_least(settings.retry_after_ms, FileReader::Milliseconds::zero(),
+                          "network.retry_after_seconds");
     settings.retry_after_ms = std::max(settings.retry_after_ms, shortest_retry_ms);
     return settings;
 }
@@ -127,14 +128,10 @@ namespace bundle {
 FileReader::FileReader(const Bundle::File& file, const optional<Span>& span,
                        IDataSource::Ptr store, Arrivals& arrivals, const Settings& settings)
     : m_size(file.size())
-    , m_store(std::move(store))
+    , m_store(Check::present(std::move(store), "The store of a file's parts"))
     , m_arrivals(&arrivals)
     , m_settings(usable(settings))
     , m_is_whole(!span || (0 == span->start && m_size == span->stop)) {
-    if (!m_store) {
-        throw invalid_argument("A file's parts need a store to be read from");
-    }
-
     if (span) {
         check_span(file, *span);
         m_size = span->stop - span->start;

@@ -19,6 +19,7 @@
 #include "storage/HashPrefix.hpp"
 #include "storage/SearchAnswered.hpp"
 #include "storage/SearchAnswers.hpp"
+#include "types/Check.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "web/ConnectionInfo.hpp"
@@ -39,6 +40,7 @@ using std::string_view;
 using storage::HashPrefix;
 using storage::SearchAnswered;
 using storage::SearchAnswers;
+using types::Check;
 using types::Converter;
 using types::search_path_prefix;
 using types::search_relays_header;
@@ -120,14 +122,6 @@ optional<SearchResults> named_in(const Request& request, size_t limit, Response&
     }
 }
 
-shared_ptr<SearchAnswers> checked(shared_ptr<SearchAnswers> answers) {
-    if (!answers) {
-        throw invalid_argument("A SearchHandler needs the answers to give");
-    }
-
-    return answers;
-}
-
 // What is known now that matches prefix, best first, and tells the node's
 // other parts of the search, so that they search its peers too, as far as
 // the node that asked allows.
@@ -171,7 +165,7 @@ void answer_post(size_t decompressed_bytes, const HashPrefix& prefix, const Requ
 namespace api {
 
 SearchHandler::SearchHandler(shared_ptr<SearchAnswers> answers, size_t decompressed_bytes)
-    : m_answers(checked(std::move(answers)))
+    : m_answers(Check::present(std::move(answers), "A SearchHandler's answers"))
     , m_decompressed_bytes(decompressed_bytes) {}
 
 void SearchHandler::operator()(const Request& request, Response& response,

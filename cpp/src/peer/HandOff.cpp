@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -13,19 +12,20 @@
 #include "logger/Logger.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Check.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
 using http::Request;
 using peer::data_path;
 using peer::PeerSession;
-using std::invalid_argument;
 using std::nullopt;
 using std::optional;
 using std::string;
 using std::string_view;
 using storage::IDataSource;
 using storage::Identifier;
+using types::Check;
 using types::Converter;
 using types::octet_stream_content_type;
 
@@ -65,16 +65,8 @@ bool took(PeerSession& session, const Identifier& identifier, const string& body
 namespace peer {
 
 HandOff::HandOff(IDataSource::Ptr store, Peers peers)
-    : m_store(std::move(store))
-    , m_peers(std::move(peers)) {
-    if (!m_store) {
-        throw invalid_argument("A hand-off needs the store that holds what it offers");
-    }
-
-    if (!m_peers) {
-        throw invalid_argument("A hand-off needs the peers to offer it to");
-    }
-}
+    : m_store(Check::present(std::move(store), "A hand-off's store"))
+    , m_peers(Check::present(std::move(peers), "A hand-off's peers")) {}
 
 optional<Identifier> HandOff::hand_off(const Identifier& identifier) const {
     const auto stored = m_store->get(identifier);

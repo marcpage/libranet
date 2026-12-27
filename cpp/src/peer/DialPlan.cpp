@@ -6,20 +6,19 @@
 #include <iterator>
 #include <optional>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "Buckets.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Check.hpp"
 #include "types/ExpiringMap.hpp"
 
 using peer::Buckets;
 using peer::DialPlan;
 using std::function;
 using std::inserter;
-using std::invalid_argument;
 using std::optional;
 using std::set;
 using std::size_t;
@@ -27,6 +26,7 @@ using std::string;
 using std::transform;
 using std::vector;
 using storage::Identifier;
+using types::Check;
 using types::ExpiringMap;
 
 namespace {
@@ -40,18 +40,11 @@ using Resting = ExpiringMap<string>;
 // it.
 using Place = function<optional<size_t>(const Identifier&)>;
 
-// Throws invalid_argument, naming setting, for a rest that is not more than
-// zero, as the Python node refuses one.
-void check_rest(Milliseconds rest, const string& setting) {
-    if (rest <= Milliseconds::zero()) {
-        throw invalid_argument(setting + " is not more than zero");
-    }
-}
-
-// rests, once checked.
+// rests, once checked. Throws invalid_argument, naming the setting, for a
+// rest that is not more than zero, as the Python node refuses one.
 DialPlan::Rests checked(const DialPlan::Rests& rests) {
-    check_rest(rests.retry_delay, "peers.retry_delay_seconds");
-    check_rest(rests.turned_away_rest, "peers.turned_away_rest_seconds");
+    (void)Check::positive(rests.retry_delay, "peers.retry_delay_seconds");
+    (void)Check::positive(rests.turned_away_rest, "peers.turned_away_rest_seconds");
     return rests;
 }
 
@@ -110,11 +103,7 @@ DialPlan::DialPlan(const Identifier& own_id, const Buckets::ExpectedSizes& sizes
     : m_buckets(own_id, sizes)
     , m_own_id(own_id.to_string())
     , m_rests(checked(rests))
-    , m_clock(std::move(clock)) {
-    if (!m_clock) {
-        throw invalid_argument("A dial plan needs the time");
-    }
-}
+    , m_clock(Check::present(std::move(clock), "A dial plan's clock")) {}
 
 vector<Candidate> DialPlan::to_dial(const vector<Candidate>& candidates,
                                     const vector<Identifier>& server_ids) const {

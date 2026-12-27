@@ -2,13 +2,13 @@
 
 #include <cstddef>
 #include <optional>
-#include <stdexcept>
 #include <utility>
 
 #include "io/IReader.hpp"
 #include "net/Address.hpp"
 #include "net/IpAddress.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Check.hpp"
 
 namespace web {
 
@@ -113,10 +113,7 @@ inline void ConnectionInfo::close_after_answer() noexcept {
 }
 
 inline void ConnectionInfo::send_body(io::IReader::Ptr reader, std::size_t length) {
-    if (!reader) {
-        throw std::invalid_argument("A body read as it is sent needs a reader");
-    }
-
+    reader = types::Check::present(std::move(reader), "The reader of a body read as it is sent");
     m_body = Body{std::move(reader), length};
 }
 
