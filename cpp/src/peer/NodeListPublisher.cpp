@@ -78,7 +78,7 @@ bool post(const Post& bound) {
 
         lWarn << "A node list of" << told << "was answered" << answer.status_code();
     } catch (const exception& error) {
-        lInfo << "Could not post a node list of" << told << ":" << error.what();
+        lInfo << "Could not post a node list of" << told + ":" << error.what();
     }
 
     return false;

@@ -101,7 +101,7 @@ optional<Response> answer_from(PeerSession& session, const Request& request) {
 
         return std::move(answers.at(0));
     } catch (const PeerSession::Ended& error) {
-        lDebug << "Could not ask" << session.node_id().to_string() << "to search:" << error;
+        lDebug << "Could not ask" << session.node_id().to_string() << "to search:" << error.what();
     }
 
     return nullopt;
@@ -120,7 +120,8 @@ optional<vector<Identifier>> results_in(const Response& answer, const Identifier
     try {
         return SearchResults::from_body(answer.body(), list_bytes).results();
     } catch (const invalid_argument& error) {
-        lDebug << "Leaving out the answer of" << node_id.to_string() << "to a search:" << error;
+        lDebug << "Leaving out the answer of" << node_id.to_string()
+               << "to a search:" << error.what();
         return nullopt;
     }
 }

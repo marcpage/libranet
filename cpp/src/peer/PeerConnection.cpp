@@ -161,7 +161,7 @@ optional<Response> read_final(MeteredReader& reader, const Response::Limits& lim
     auto answer = Response::read(reader, limits);
 
     while (answer && answer->code().is_informational()) {
-        if (answer->code() == Status::SwitchingProtocols) {
+        if (Status::SwitchingProtocols == answer->code()) {
             throw invalid_argument("The node switched protocols, which nothing asked for");
         }
 

@@ -170,7 +170,7 @@ bool closes(const Received& received, const Response& response, const Connection
 
 // Whether an answer with the code has no body (RFC 9110 §6.4.1).
 bool is_bodiless(const ResponseCode& code) {
-    return code.is_informational() || code == Status::NoContent || code == Status::NotModified;
+    return code.is_informational() || Status::NoContent == code || Status::NotModified == code;
 }
 
 // The length of the body to send: read_body's, or else the response's own.
@@ -234,7 +234,7 @@ void log_answer(const Received& received, const Response& response, const ReadBo
 // the loopback address, for a listener bound to every address.
 Address wake_address(const ISocket::Ptr& listener) {
     if (!listener) {
-        throw runtime_error("Failed to bind socket on the given address.");
+        throw runtime_error("Failed to bind socket on the given address");
     }
 
     auto bound = listener->local_address();
