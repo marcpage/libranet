@@ -304,6 +304,10 @@ things set an object’s retention priority:
 - **Size:** the larger it is, the higher. A small object is quicker to fetch
   again and to move to another node.
 
+A file being served counts as a request for each of its parts, from when the
+response first asks for the part, those it reads ahead included (HTTP API
+§13.2). Otherwise the parts of a film could be let go of as it plays.
+
 How the four are weighed against each other is up to the node. Weighing them
 together means content in frequent use can be kept even when it matches few
 bits, and content matching many bits can still go when nothing uses it.
@@ -341,6 +345,11 @@ flowchart TD
     nextpeer --> accepted
     more -->|no| keep["Keep it"]
 ```
+
+Content that is part of the node's own software, as the applications it ships
+are (§5.2), is not in its storage. The node serves it to peers and finds it in
+searches as it does any other content, but it is never evicted, and does not
+count toward the storage limits.
 
 Content the node has shunned (§4.11) is not evicted, since the node does not
 keep it: it is deleted at once, and pushed to no peer.
