@@ -23,6 +23,12 @@ using io::MeteredReader;
 using io::SocketReader;
 using net::Address;
 using net::ISocket;
+using std::invalid_argument;
+using std::make_unique;
+using std::size_t;
+using std::string;
+using std::to_string;
+using std::chrono::seconds;
 
 TEST(ResponseTest, ConstructorsAndAccessors) {
     constexpr auto not_found_code = 404;
@@ -96,10 +102,10 @@ TEST(ResponseTest, Serialization) {
     response.set_reason_phrase("Created");
     response.headers().set("Connection", "close");
 
-    const std::string serialized = response.to_string();
+    const string serialized = response.to_string();
 
     // Status line + headers + blank line + body (empty)
-    const std::string expected =
+    const string expected =
         "HTTP/1.1 201 Created\r\n"
         "Connection: close\r\n"
         "\r\n";
@@ -197,7 +203,7 @@ TEST(ResponseTest, ReadTakesOneResponseAtATime) {
 // A response is read off a socket as it arrives, and what arrived after it
 // is read as the next.
 TEST(ResponseTest, ReadFromASocket) {
-    constexpr auto timeout = std::chrono::seconds(5);
+    constexpr auto timeout = seconds(5);
     auto listener = ISocket::bind(Address("127.0.0.1", 0));
 
     ASSERT_NE(listener, nullptr);
@@ -218,7 +224,7 @@ TEST(ResponseTest, ReadFromASocket) {
         "\r\n");
     server->shutdown();
 
-    MeteredReader reader(std::make_unique<BufferedReader>(std::make_unique<SocketReader>(*client)),
+    MeteredReader reader(make_unique<BufferedReader>(make_unique<SocketReader>(*client)),
                          0);
     const Response::Limits limits{};
 
@@ -302,9 +308,9 @@ TEST(ResponseTest, ReadOfABodilessStatusIgnoresItsLength) {
 }
 
 TEST(ResponseTest, ReadOfABodyLongerThanOnePiece) {
-    constexpr std::size_t body_bytes = 100'000;
-    const std::string body(body_bytes, 'x');
-    auto reader = connection_of("HTTP/1.1 200 OK\r\nContent-Length: " + std::to_string(body_bytes)
+    constexpr size_t body_bytes = 100'000;
+    const string body(body_bytes, 'x');
+    auto reader = connection_of("HTTP/1.1 200 OK\r\nContent-Length: " + to_string(body_bytes)
                                 + "\r\n\r\n" + body);
 
     const auto response = Response::read(reader, Response::Limits{});
@@ -316,7 +322,7 @@ TEST(ResponseTest, ReadOfABodyLongerThanOnePiece) {
 // A length far past what arrives leaves nothing read, without first taking
 // that much memory.
 TEST(ResponseTest, ReadOfALengthFarPastTheBodyIsNothing) {
-    constexpr std::size_t body_bytes = 99'999'999'999;
+    constexpr size_t body_bytes = 99'999'999'999;
     auto reader = connection_of("HTTP/1.1 200 OK\r\nContent-Length: 99999999999\r\n\r\npartial");
 
     EXPECT_FALSE(
@@ -345,7 +351,7 @@ TEST(ResponseTest, ReadOfABadStatusLineThrows) {
     for (const auto* const text : {"\r\n\r\n", "HTTP/1.1\r\n\r\n", "HTTP/1.1 OK 200\r\n\r\n"}) {
         auto reader = connection_of(text);
 
-        EXPECT_THROW((void)Response::read(reader, Response::Limits{}), std::invalid_argument)
+        EXPECT_THROW((void)Response::read(reader, Response::Limits{}), invalid_argument)
             << text;
     }
 }
@@ -354,10 +360,10 @@ TEST(ResponseTest, ReadOfABadStatusLineThrows) {
 // the body ends in doubt.
 TEST(ResponseTest, ReadOfALengthNotDigitsThrows) {
     for (const auto* const length : {"", "five", "-5", "+5", "5 5", "5, 5", "0x5"}) {
-        auto reader = connection_of(std::string("HTTP/1.1 200 OK\r\nContent-Length: ") + length
+        auto reader = connection_of(string("HTTP/1.1 200 OK\r\nContent-Length: ") + length
                                     + "\r\n\r\nhello");
 
-        EXPECT_THROW((void)Response::read(reader, Response::Limits{}), std::invalid_argument)
+        EXPECT_THROW((void)Response::read(reader, Response::Limits{}), invalid_argument)
             << length;
     }
 }
@@ -372,14 +378,14 @@ TEST(ResponseTest, ReadOfATransferEncodingThrows) {
         "\r\n"
         "5\r\nhello\r\n0\r\n\r\n");
 
-    EXPECT_THROW((void)Response::read(reader, Response::Limits{}), std::invalid_argument);
+    EXPECT_THROW((void)Response::read(reader, Response::Limits{}), invalid_argument);
 }
 
 // A header line is turned down as Headers turns it down.
 TEST(ResponseTest, ReadOfABadHeaderLineThrows) {
     auto reader = connection_of("HTTP/1.1 200 OK\r\nno colon here\r\n\r\n");
 
-    EXPECT_THROW((void)Response::read(reader, Response::Limits{}), std::invalid_argument);
+    EXPECT_THROW((void)Response::read(reader, Response::Limits{}), invalid_argument);
 }
 
 // Nor is a line with a CR within it read.
@@ -387,14 +393,14 @@ TEST(ResponseTest, ReadOfACarriageReturnWithinALineThrows) {
     auto status_line = connection_of("HTTP/1.1 200 O\rK\r\n\r\n");
     auto header = connection_of("HTTP/1.1 200 OK\r\nContent-Length: 1\r0\r\n\r\n");
 
-    EXPECT_THROW((void)Response::read(status_line, Response::Limits{}), std::invalid_argument);
-    EXPECT_THROW((void)Response::read(header, Response::Limits{}), std::invalid_argument);
+    EXPECT_THROW((void)Response::read(status_line, Response::Limits{}), invalid_argument);
+    EXPECT_THROW((void)Response::read(header, Response::Limits{}), invalid_argument);
 }
 
 // The status line and headers may take as many bytes as the limit allows,
 // line ends included, and no more.
 TEST(ResponseTest, ReadOfAHeadLongerThanTheLimitThrows) {
-    const std::string head = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
+    const string head = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
     auto fits = connection_of(head);
     auto too_long = connection_of(head);
     auto line_too_long = connection_of(head);
@@ -407,8 +413,8 @@ TEST(ResponseTest, ReadOfAHeadLongerThanTheLimitThrows) {
 
 // A body larger than the limit is turned down before any of it is read.
 TEST(ResponseTest, ReadOfABodyLargerThanTheLimitThrowsBeforeReadingIt) {
-    constexpr std::size_t body_bytes = 6;
-    const std::string head = "HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n";
+    constexpr size_t body_bytes = 6;
+    const string head = "HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n";
     auto fits = connection_of(head + "hello!");
     auto too_large = connection_of(head + "hello!");
 

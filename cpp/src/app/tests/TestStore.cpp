@@ -19,17 +19,32 @@
 using app::Store;
 using fixtures::read_file;
 using fixtures::write_file;
+using std::async;
+using std::error_code;
+using std::future;
 using std::invalid_argument;
+using std::launch;
+using std::none_of;
+using std::random_device;
 using std::runtime_error;
+using std::size_t;
 using std::string;
 using std::string_view;
+using std::to_string;
+using std::vector;
+using std::filesystem::create_directories;
+using std::filesystem::exists;
+using std::filesystem::is_empty;
 using std::filesystem::path;
+using std::filesystem::remove_all;
+using std::filesystem::temp_directory_path;
+using testing::Test;
 using types::Json;
 using types::Megabyte;
 
 namespace {
 
-constexpr std::size_t max_store_size = 1 * Megabyte;
+constexpr size_t max_store_size = 1 * Megabyte;
 
 // "movie" and "/", hashed as `printf movie | shasum -a 256` does.
 constexpr auto movie_file = "8a6ba32c9bed6ce703f999f9af6ec23686d44e144e4da572d94c8daca4a9cbab.json";
@@ -40,19 +55,19 @@ constexpr auto object_etag =
     "\"sha256-721ef82f2d6c0997bffb7a8ab3f40f8fb45b0b52ce2af3afa6b0f05efbdc317f\"";
 
 // Arrays, each in the one before, depth of them.
-Json nested(std::size_t depth) {
+Json nested(size_t depth) {
     return Json::parse(string(depth, '[') + string(depth, ']'));
 }
 
 // Each test has a data directory of its own, removed as the test ends. Its
 // name holds a random number, so that two runs of the tests at once do not
 // share one.
-class StoreTest : public testing::Test {
+class StoreTest : public Test {
 protected:
     void TearDown() override {
-        std::error_code error;
+        error_code error;
 
-        std::filesystem::remove_all(m_data_dir, error);
+        remove_all(m_data_dir, error);
     }
 
     [[nodiscard]] path directory() const {
@@ -79,8 +94,8 @@ protected:
     }
 
 private:
-    path m_data_dir = std::filesystem::temp_directory_path()
-                      / ("libranet-StoreTest-" + std::to_string(std::random_device()()));
+    path m_data_dir = temp_directory_path()
+                      / ("libranet-StoreTest-" + to_string(random_device()()));
     Store m_store{m_data_dir, max_store_size};
 
     template<typename Function>
@@ -99,7 +114,7 @@ private:
 
 TEST_F(StoreTest, HoldsNothingUntilAValueIsPut) {
     EXPECT_TRUE(store().values("movie").empty());
-    EXPECT_FALSE(std::filesystem::exists(directory()));
+    EXPECT_FALSE(exists(directory()));
 }
 
 TEST_F(StoreTest, KeepsAValueInAFileNamedByTheHashOfTheApplication) {
@@ -165,7 +180,7 @@ TEST_F(StoreTest, AStoreHoldingNothingHasNoFile) {
 
     EXPECT_TRUE(store().remove({"movie", "last"}));
 
-    EXPECT_TRUE(std::filesystem::is_empty(directory()));
+    EXPECT_TRUE(is_empty(directory()));
     EXPECT_TRUE(store().values("movie").empty());
 }
 
@@ -199,7 +214,7 @@ TEST_F(StoreTest, AFileItCannotReadIsAnErrorAndNeverSavedOver) {
 }
 
 TEST_F(StoreTest, ADirectoryInPlaceOfAFileIsAnError) {
-    std::filesystem::create_directories(store().file("movie"));
+    create_directories(store().file("movie"));
 
     EXPECT_THROW((void)store().values("movie"), runtime_error);
     EXPECT_THROW(store().put({"movie", "last"}, 1), runtime_error);
@@ -266,7 +281,7 @@ TEST_F(StoreTest, AValueIsRemovedFromAStorePastALimitSinceLowered) {
 // The parser reads arrays 128 deep, and the file holds a value two deeper
 // than it is.
 TEST_F(StoreTest, AValueTooDeepToReadBackIsRefused) {
-    constexpr std::size_t deepest = 126;
+    constexpr size_t deepest = 126;
 
     store().put({"movie", "last"}, nested(deepest));
 
@@ -276,17 +291,17 @@ TEST_F(StoreTest, AValueTooDeepToReadBackIsRefused) {
 
 TEST_F(StoreTest, ValuesPutAtOnceAreAllKept) {
     constexpr int writers = 16;
-    std::vector<std::future<bool>> puts;
+    vector<future<bool>> puts;
 
     puts.reserve(writers);
 
     for (int writer = 0; writer < writers; ++writer) {
-        puts.push_back(std::async(std::launch::async, [this, writer] {
-            return store().put({"movie", std::to_string(writer)}, writer);
+        puts.push_back(async(launch::async, [this, writer] {
+            return store().put({"movie", to_string(writer)}, writer);
         }));
     }
 
-    EXPECT_TRUE(std::none_of(puts.begin(), puts.end(),
-                             [](std::future<bool>& put) { return put.get(); }));
+    EXPECT_TRUE(none_of(puts.begin(), puts.end(),
+                        [](future<bool>& put) { return put.get(); }));
     EXPECT_EQ(store().values("movie").size(), 16U);
 }

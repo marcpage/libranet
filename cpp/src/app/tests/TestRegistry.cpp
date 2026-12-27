@@ -12,6 +12,10 @@
 
 using app::Registry;
 using app::Shipped;
+using std::invalid_argument;
+using std::set;
+using std::string;
+using std::string_view;
 using storage::Identifier;
 using types::Converter;
 using namespace std::string_literals;
@@ -19,7 +23,7 @@ using namespace std::string_literals;
 namespace {
 
 // A bundle's id, another for each text.
-Identifier bundle_of(std::string_view text) {
+Identifier bundle_of(string_view text) {
     return Identifier::of(Converter::bytes_of(text));
 }
 
@@ -33,10 +37,10 @@ Registry three_applications() {
 }
 
 // Whether an application of this name is refused.
-bool refused(const std::string& name) {
+bool refused(const string& name) {
     try {
         const Registry made({{name, bundle_of("any")}});
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -45,14 +49,14 @@ bool refused(const std::string& name) {
 
 // The name of the application path leads to, a space, and the path within it.
 // "none" when it leads to none.
-std::string place_in(const Registry& applications, std::string_view path) {
+string place_in(const Registry& applications, string_view path) {
     const auto place = applications.place_of(path);
 
     return place ? place->name + " " + place->path : "none";
 }
 
 // The same of a path on /config's port.
-std::string config_place_in(const Registry& applications, std::string_view path) {
+string config_place_in(const Registry& applications, string_view path) {
     const auto place = applications.config_place_of(path);
 
     return place ? place->name + " " + place->path : "none";
@@ -103,7 +107,7 @@ TEST(RegistryTest, RefusesReservedNamesButConfig) {
 
 TEST(RegistryTest, RefusesNamesThatDifferOnlyInCase) {
     EXPECT_THROW(Registry({{"movie", bundle_of("one")}, {"Movie", bundle_of("two")}}),
-                 std::invalid_argument);
+                 invalid_argument);
 }
 
 TEST(RegistryTest, PlaceHasItsApplication) {
@@ -145,7 +149,7 @@ TEST(RegistryTest, RootApplicationHasWhatNamesNoOther) {
 }
 
 TEST(RegistryTest, NoApplicationHasAReservedPath) {
-    const std::set<std::string> paths{
+    const set<string> paths{
         "/data",
         "/data/nosuch",
         "/web/",
@@ -186,7 +190,7 @@ TEST(RegistryTest, ConfigsPortHasTheConfigApplication) {
 }
 
 TEST(RegistryTest, ConfigsPortHasNoPathOfItsApi) {
-    const std::set<std::string> paths{
+    const set<string> paths{
         "/config/api",
         "/config/api/",
         "/config/api/node",
@@ -199,7 +203,7 @@ TEST(RegistryTest, ConfigsPortHasNoPathOfItsApi) {
 }
 
 TEST(RegistryTest, ConfigsPortHasNoOtherApplication) {
-    const std::set<std::string> paths{"", "/", "/movie/", "/data/nosuch", "/configuration"};
+    const set<string> paths{"", "/", "/movie/", "/data/nosuch", "/configuration"};
 
     for (const auto& path : paths) {
         EXPECT_EQ(config_place_in(three_applications(), path), "none") << path;

@@ -20,15 +20,24 @@
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 
+using bundle::Builder;
 using bundle::Bundle;
 using bundle::EntryPath;
+using std::back_inserter;
+using std::int64_t;
 using std::invalid_argument;
 using std::logic_error;
+using std::map;
+using std::min;
+using std::next;
 using std::nullopt;
 using std::optional;
 using std::size_t;
 using std::string;
 using std::string_view;
+using std::to_string;
+using std::transform;
+using std::uint64_t;
 using storage::IDataSource;
 using storage::Identifier;
 using storage::Zlib;
@@ -38,7 +47,7 @@ using types::Json;
 
 namespace {
 
-using Data = bundle::Builder::Data;
+using Data = Builder::Data;
 
 // MARK: Paths
 
@@ -83,8 +92,8 @@ Identifier store_object(const Data& content, const IDataSource& store, size_t ma
     const auto& body = compressed.size() < content.size() ? compressed : content;
 
     if (body.size() > max_object_bytes) {
-        throw logic_error(std::to_string(content.size()) + " bytes do not fit in "
-                          + std::to_string(max_object_bytes) + ", even compressed");
+        throw logic_error(to_string(content.size()) + " bytes do not fit in "
+                          + to_string(max_object_bytes) + ", even compressed");
     }
 
     store.put(identifier, body);
@@ -97,9 +106,9 @@ Bundle::File store_file(const Data& content, const IDataSource& store, size_t ma
     Bundle::Sizes sizes;
 
     for (size_t offset = 0; offset < content.size(); offset += max_object_bytes) {
-        const auto size = std::min(content.size() - offset, max_object_bytes);
-        const auto begin = std::next(content.begin(), static_cast<Data::difference_type>(offset));
-        const auto end = std::next(begin, static_cast<Data::difference_type>(size));
+        const auto size = min(content.size() - offset, max_object_bytes);
+        const auto begin = next(content.begin(), static_cast<Data::difference_type>(offset));
+        const auto end = next(begin, static_cast<Data::difference_type>(size));
 
         parts.push_back(store_object(Data(begin, end), store, max_object_bytes).to_string());
         sizes.push_back(size);
@@ -115,8 +124,8 @@ Bundle::File store_file(const Data& content, const IDataSource& store, size_t ma
 
 // MARK: JSON
 
-Json json_of(std::uint64_t size) {
-    return static_cast<std::int64_t>(size);
+Json json_of(uint64_t size) {
+    return static_cast<int64_t>(size);
 }
 
 // Only what store_file() records is written.
@@ -140,15 +149,15 @@ Json json_of(const Bundle::File& file) {
     if (file.sizes()) {
         Json::Array sizes;
 
-        std::transform(file.sizes()->begin(), file.sizes()->end(), std::back_inserter(sizes),
-                       [](std::uint64_t size) { return json_of(size); });
+        transform(file.sizes()->begin(), file.sizes()->end(), back_inserter(sizes),
+                  [](uint64_t size) { return json_of(size); });
         object.emplace("sizes", std::move(sizes));
     }
 
     return object;
 }
 
-Json json_of(const std::map<EntryPath, Bundle::File>& files) {
+Json json_of(const map<EntryPath, Bundle::File>& files) {
     Json::Object contents;
     Json::Object directory;
 

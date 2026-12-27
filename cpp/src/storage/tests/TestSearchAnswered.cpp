@@ -6,6 +6,8 @@
 #include "storage/Identifier.hpp"
 #include "storage/SearchAnswered.hpp"
 
+using std::string;
+using std::vector;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::SearchAnswered;
@@ -20,15 +22,15 @@ constexpr auto node_hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410
 } // namespace
 
 TEST(SearchAnsweredTest, SaysWhatFromWhere) {
-    const std::vector<Identifier> results{Identifier("sha256", hello_hash)};
+    const vector<Identifier> results{Identifier("sha256", hello_hash)};
     const SearchAnswered answered{
         HashPrefix::parse("2CF2"),
         Identifier("sha256", node_hash),
         results,
     };
 
-    EXPECT_EQ(std::string(answered),
+    EXPECT_EQ(string(answered),
               "2cf2 from sha256/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad, "
               "1 results");
-    EXPECT_EQ(std::string(SearchAnswered::name), "data.search_answered");
+    EXPECT_EQ(string(SearchAnswered::name), "data.search_answered");
 }

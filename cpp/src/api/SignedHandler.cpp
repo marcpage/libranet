@@ -28,6 +28,7 @@
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
 
+using api::SignedHandler;
 using bundle::SignedBundle;
 using http::cache_control_header;
 using http::get_method;
@@ -35,6 +36,7 @@ using http::json_content_type;
 using http::Problem;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using http::signed_path_prefix;
 using msg::Channel;
 using std::initializer_list;
@@ -44,6 +46,7 @@ using std::optional;
 using std::size_t;
 using std::string;
 using std::string_view;
+using std::to_string;
 using storage::DataNotFound;
 using storage::DataRequested;
 using storage::IDataSource;
@@ -55,8 +58,8 @@ using web::ConnectionInfo;
 
 namespace {
 
-using Milliseconds = api::SignedHandler::Milliseconds;
-using Status = http::ResponseCode::Status;
+using Milliseconds = SignedHandler::Milliseconds;
+using Status = ResponseCode::Status;
 
 // The methods /data/signed/{algorithm}/{hash} takes, as Allow names them.
 constexpr initializer_list<string_view> allowed_methods{get_method};
@@ -124,7 +127,7 @@ SignedBundle bundle_in(const IDataSource::Data& body, const Identifier& identifi
 
     if (!content) {
         throw invalid_argument("What is stored does not match its address, or holds over "
-                               + std::to_string(limit) + " bytes");
+                               + to_string(limit) + " bytes");
     }
 
     const auto text = Converter::text_of(*content);

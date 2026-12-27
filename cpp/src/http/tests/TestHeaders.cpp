@@ -18,21 +18,29 @@ using http::content_length_header;
 using http::content_type_header;
 using http::Headers;
 using io::LimitExceeded;
+using std::invalid_argument;
+using std::nullopt;
+using std::optional;
+using std::ostringstream;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::vector;
 
 namespace {
 
 // The headers at the start of text, or nothing if it ends before they do.
-std::optional<Headers> headers_of(const std::string& text) {
+optional<Headers> headers_of(const string& text) {
     StringReader reader(text);
 
     return Headers::read(reader);
 }
 
 // Whether Headers::read() turns down text as invalid.
-bool refused(const std::string& text) {
+bool refused(const string& text) {
     try {
         (void)headers_of(text);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -40,14 +48,14 @@ bool refused(const std::string& text) {
 }
 
 // Whether a Content-Length of length is turned down as not a length.
-bool length_refused(const std::string& length) {
+bool length_refused(const string& length) {
     Headers headers;
 
     headers.set("Content-Length", length);
 
     try {
         (void)headers.body_length(Headers::default_body_bytes);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -63,7 +71,7 @@ bool length_refused(const std::string& length) {
 
 // Names and values are given as views, as the names of headers are constants.
 TEST(HeadersTest, NamesAndValuesAreViews) {
-    constexpr std::string_view longer = "application/json; charset=utf-8";
+    constexpr string_view longer = "application/json; charset=utf-8";
     const auto media_type = longer.substr(0, longer.find(';'));
     Headers headers;
 
@@ -127,9 +135,9 @@ TEST(HeadersTest, EqualityAndSerialization) {
     EXPECT_TRUE(headers != recased_headers);
 
     // Test serialization output format
-    const std::string serialized = headers.to_string();
+    const string serialized = headers.to_string();
     // Headers are stored in sorted order due to std::map
-    const std::string expected = "Content-Length: 1024\r\nServer: CustomCppServer\r\n\r\n";
+    const string expected = "Content-Length: 1024\r\nServer: CustomCppServer\r\n\r\n";
     EXPECT_EQ(serialized, expected);
 }
 
@@ -195,8 +203,8 @@ TEST(HeadersTest, HelperUtilities) {
     EXPECT_FALSE(Headers::is_continuation_line("Normal-Header: value"));
 
     // Parse single header line
-    std::string key;
-    std::string value;
+    string key;
+    string value;
     const bool success = Headers::parse_header_line("Content-Type:   text/html ", key, value);
     EXPECT_TRUE(success);
     EXPECT_EQ(key, "Content-Type");
@@ -227,7 +235,7 @@ TEST(HeadersTest, ContinuationAddsNoSpaces) {
 TEST(HeadersTest, MissingHeaderIsNothing) {
     const Headers headers;
 
-    EXPECT_EQ(headers.get("Host"), std::nullopt);
+    EXPECT_EQ(headers.get("Host"), nullopt);
 }
 
 TEST(HeadersTest, HasAnOptionItsListNames) {
@@ -286,7 +294,7 @@ TEST(HeadersTest, EmptyLineContinuesNothing) {
 TEST(HeadersTest, WrittenToAStream) {
     Headers headers;
     headers.set("Host", "localhost");
-    std::ostringstream out_stream;
+    ostringstream out_stream;
 
     out_stream << headers;
 
@@ -307,11 +315,11 @@ TEST(HeadersTest, ContinuationOfAMissingHeaderIsRefused) {
     Headers headers;
 
     EXPECT_THROW((void)Headers::add_header_line(" more", "Host", headers),
-                 std::invalid_argument);
+                 invalid_argument);
 }
 
 TEST(HeadersTest, BodyLengthIsTheContentLength) {
-    constexpr std::size_t most_bytes = 5;
+    constexpr size_t most_bytes = 5;
     Headers headers;
 
     EXPECT_EQ(headers.body_length(most_bytes), 0U);
@@ -346,8 +354,8 @@ TEST(HeadersTest, BodyLengthWithATransferEncodingIsRefused) {
 
 // The last field holds the rest of the text, spaces and all.
 TEST(HeadersTest, SplitSpaces) {
-    constexpr std::size_t three_fields = 3;
-    using Fields = std::vector<std::string_view>;
+    constexpr size_t three_fields = 3;
+    using Fields = vector<string_view>;
 
     EXPECT_EQ(Headers::split_spaces("GET / HTTP/1.1 extra", three_fields),
               (Fields{"GET", "/", "HTTP/1.1 extra"}));

@@ -16,19 +16,23 @@
 #include "IDataSource.hpp"
 #include "Identifier.hpp"
 
+using std::accumulate;
+using std::any_of;
 using std::invalid_argument;
+using std::make_shared;
 using std::nullopt;
 using std::optional;
 using std::set;
 using std::string;
 using std::uintmax_t;
 using std::filesystem::directory_iterator;
+using std::filesystem::exists;
 using std::filesystem::path;
 
 namespace storage {
 
 Manager::Ptr Manager::create() {
-    return std::make_shared<Manager>();
+    return make_shared<Manager>();
 }
 
 void Manager::add(path directory) {
@@ -40,7 +44,7 @@ void Manager::add(IDataSource::Ptr source) {
 }
 
 void Manager::scan(const path& directory) {
-    if (!std::filesystem::exists(directory)) {
+    if (!exists(directory)) {
         return;
     }
 
@@ -52,8 +56,8 @@ void Manager::scan(const path& directory) {
 }
 
 bool Manager::has(const Identifier& identifier) const {
-    return std::any_of(m_sources.begin(), m_sources.end(),
-                       [&identifier](const auto& store) {
+    return any_of(m_sources.begin(), m_sources.end(),
+                  [&identifier](const auto& store) {
         return store->has(identifier);
     });
 }
@@ -89,8 +93,8 @@ bool Manager::remove(const Identifier& identifier) const {
 }
 
 uintmax_t Manager::size() const {
-    return std::accumulate(m_sources.begin(), m_sources.end(), uintmax_t{0},
-                           [](uintmax_t total, const auto& store) {
+    return accumulate(m_sources.begin(), m_sources.end(), uintmax_t{0},
+                      [](uintmax_t total, const auto& store) {
         return total + store->size();
     });
 }

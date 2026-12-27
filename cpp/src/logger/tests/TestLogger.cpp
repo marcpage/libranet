@@ -22,6 +22,8 @@ using logger::ILogFormatter;
 using logger::ILogOutput;
 using logger::Logger;
 using std::exception;
+using std::make_shared;
+using std::make_unique;
 using std::mutex;
 using std::numeric_limits;
 using std::ostringstream;
@@ -33,9 +35,13 @@ using std::size_t;
 using std::string;
 using std::string_view;
 using std::thread;
+using std::to_string;
 using std::uint32_t;
 using std::uint64_t;
 using std::vector;
+using testing::Test;
+using testing::internal::CaptureStderr;
+using testing::internal::GetCapturedStderr;
 
 namespace {
 
@@ -117,7 +123,7 @@ class ThreadFormatter : public MessageFormatter {
 public:
     [[nodiscard]] string format([[maybe_unused]] string_view message, size_t thread,
                                 [[maybe_unused]] const Logger& logger) const override {
-        return std::to_string(thread);
+        return to_string(thread);
     }
 
     using MessageFormatter::format;
@@ -126,12 +132,12 @@ public:
 // Each test starts with every line shown, written by a MessageFormatter to
 // a KeepingOutput, with values padded, and ends with the Logger as it is
 // before any is set.
-class LoggerTest : public testing::Test {
+class LoggerTest : public Test {
 protected:
     void SetUp() override {
         Logger::remove_all_outputs();
-        Logger::add_output(std::make_unique<KeepingOutput>(m_kept));
-        Logger::set_formatter(std::make_unique<MessageFormatter>());
+        Logger::add_output(make_unique<KeepingOutput>(m_kept));
+        Logger::set_formatter(make_unique<MessageFormatter>());
         Logger::reset_levels(Logger::Level::Trace);
         Logger::set_inserter_spacing(Logger::InserterSpacing::Pad);
     }
@@ -147,7 +153,7 @@ protected:
     }
 
 private:
-    shared_ptr<KeptLines> m_kept = std::make_shared<KeptLines>();
+    shared_ptr<KeptLines> m_kept = make_shared<KeptLines>();
 };
 
 // Whether a Debug line from file is shown, when pattern is all that shows
@@ -363,7 +369,7 @@ TEST_F(LoggerTest, MacrosSayWhereTheLineWasLogged) {
     const auto written = lines();
     ASSERT_EQ(written.size(), 1U);
     EXPECT_NE(written.at(0).find("[WRN]"), string::npos) << written.at(0);
-    const auto where = "TestLogger.cpp:" + std::to_string(line) + "][TestBody][full] Disk\n";
+    const auto where = "TestLogger.cpp:" + to_string(line) + "][TestBody][full] Disk\n";
     EXPECT_NE(written.at(0).find(where), string::npos) << written.at(0);
 }
 
@@ -376,9 +382,9 @@ TEST_F(LoggerTest, NullOutputIsLeftOut) {
 }
 
 TEST_F(LoggerTest, OutputThatFailsIsReportedAndRemoved) {
-    const auto attempts = std::make_shared<KeptLines>();
+    const auto attempts = make_shared<KeptLines>();
 
-    Logger::add_output(std::make_unique<FailingOutput>(attempts));
+    Logger::add_output(make_unique<FailingOutput>(attempts));
     lInfo << "first";
     lInfo << "second";
 
@@ -389,26 +395,26 @@ TEST_F(LoggerTest, OutputThatFailsIsReportedAndRemoved) {
 TEST_F(LoggerTest, WithNoOutputLinesGoToStderr) {
     Logger::remove_all_outputs();
 
-    testing::internal::CaptureStderr();
+    CaptureStderr();
     lInfo << "to stderr";
 
-    EXPECT_EQ(testing::internal::GetCapturedStderr(), "to stderr");
+    EXPECT_EQ(GetCapturedStderr(), "to stderr");
 }
 
 TEST_F(LoggerTest, AfterEveryOutputFailsLinesGoToStderr) {
-    const auto attempts = std::make_shared<KeptLines>();
+    const auto attempts = make_shared<KeptLines>();
 
     Logger::remove_all_outputs();
-    Logger::add_output(std::make_unique<FailingOutput>(attempts));
-    testing::internal::CaptureStderr();
+    Logger::add_output(make_unique<FailingOutput>(attempts));
+    CaptureStderr();
     lInfo << "lost";
     lInfo << "to stderr";
 
-    EXPECT_EQ(testing::internal::GetCapturedStderr(), string(failure_report) + "to stderr");
+    EXPECT_EQ(GetCapturedStderr(), string(failure_report) + "to stderr");
 }
 
 TEST_F(LoggerTest, EachThreadHasAnIndexOfItsOwn) {
-    Logger::set_formatter(std::make_unique<ThreadFormatter>());
+    Logger::set_formatter(make_unique<ThreadFormatter>());
 
     lInfo << "first";
     lInfo << "second";
@@ -429,7 +435,7 @@ TEST_F(LoggerTest, EveryLineFromManyThreadsIsWrittenWhole) {
 
     for (auto number = 0; number < thread_count; ++number) {
         for (auto line = 0; line < lines_each; ++line) {
-            expected.insert("thread " + std::to_string(number) + " line " + std::to_string(line));
+            expected.insert("thread " + to_string(number) + " line " + to_string(line));
         }
 
         threads.emplace_back([number] {

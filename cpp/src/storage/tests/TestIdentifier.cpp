@@ -22,15 +22,28 @@
 using fixtures::hello_hash;
 using fixtures::KeepingOutput;
 using logger::Logger;
+using std::byte;
+using std::cerr;
+using std::invalid_argument;
+using std::make_shared;
+using std::make_unique;
+using std::nullopt;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::toupper;
+using std::transform;
+using std::vector;
 using storage::Identifier;
 using storage::Zlib;
+using testing::ExitedWithCode;
 using types::Converter;
 using types::Json;
 
 namespace {
 
 // Enough for a test's content to decompress to.
-constexpr std::size_t enough = 1'024;
+constexpr size_t enough = 1'024;
 
 // data as a zlib stream, compressed as much as zlib can.
 Identifier::Data zlib_of(const Identifier::Data& data) {
@@ -43,10 +56,10 @@ bool finds_nothing(const Identifier& identifier, const Identifier::Data& body) {
 }
 
 // Whether Identifier::parse() turns down text as invalid.
-bool refused(const std::string& text) {
+bool refused(const string& text) {
     try {
         (void)Identifier::parse(text);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -54,14 +67,14 @@ bool refused(const std::string& text) {
 }
 
 // What Identifier::from_text() makes of text, as text, or "nothing".
-std::string read_from(std::string_view text) {
+string read_from(string_view text) {
     const auto identifier = Identifier::from_text(text);
 
     return identifier ? identifier->to_string() : "nothing";
 }
 
 // What Identifier::from_json() makes of value, as text, or "nothing".
-std::string made_from(const Json& value) {
+string made_from(const Json& value) {
     const auto identifier = Identifier::from_json(value);
 
     return identifier ? identifier->to_string() : "nothing";
@@ -73,9 +86,9 @@ bool names_none(const Json& value) {
 }
 
 // text, with its letters in upper case.
-std::string upper_case(std::string text) {
-    std::transform(text.begin(), text.end(), text.begin(), [](char character) {
-        return static_cast<char>(std::toupper(static_cast<unsigned char>(character)));
+string upper_case(string text) {
+    transform(text.begin(), text.end(), text.begin(), [](char character) {
+        return static_cast<char>(toupper(static_cast<unsigned char>(character)));
     });
     return text;
 }
@@ -84,23 +97,23 @@ std::string upper_case(std::string text) {
 // many lines as were logged as its status.
 template<typename Function>
 [[noreturn]] void run_and_exit(Function run) {
-    const auto lines = std::make_shared<std::vector<std::string>>();
+    const auto lines = make_shared<vector<string>>();
 
     Logger::remove_all_outputs();
-    Logger::add_output(std::make_unique<KeepingOutput>(lines));
+    Logger::add_output(make_unique<KeepingOutput>(lines));
     Logger::reset_levels(Logger::Level::Warning);
     run();
     Logger::remove_all_outputs();
 
     for (const auto& line : *lines) {
-        std::cerr << line << '\n';
+        cerr << line << '\n';
     }
 
     std::_Exit(static_cast<int>(lines->size()));
 }
 
 // Refuses the text of each identifier, as run_and_exit() runs it.
-[[noreturn]] void refuse_and_exit(const std::vector<std::string>& texts) {
+[[noreturn]] void refuse_and_exit(const vector<string>& texts) {
     run_and_exit([&texts] {
         for (const auto& text : texts) {
             (void)refused(text);
@@ -128,11 +141,11 @@ TEST(IdentifierTest, AlgorithmAndHash) {
 
     EXPECT_EQ(identifier.algorithm(), "sha256");
     EXPECT_EQ(identifier.hash(), hello_hash);
-    EXPECT_EQ(identifier.to_string(), std::string("sha256/") + hello_hash);
+    EXPECT_EQ(identifier.to_string(), string("sha256/") + hello_hash);
 }
 
 TEST(IdentifierTest, FromText) {
-    const auto identifier = Identifier::parse(std::string("sha256/") + hello_hash);
+    const auto identifier = Identifier::parse(string("sha256/") + hello_hash);
 
     EXPECT_EQ(identifier.algorithm(), "sha256");
     EXPECT_EQ(identifier.hash(), hello_hash);
@@ -141,7 +154,7 @@ TEST(IdentifierTest, FromText) {
 // Text names an identifier and nothing more, with no slash before the
 // algorithm and nothing after the hash.
 TEST(IdentifierTest, TextWithMoreThanAnAlgorithmAndAHashIsRefused) {
-    const std::string hash(hello_hash);
+    const string hash(hello_hash);
 
     EXPECT_TRUE(refused("/sha256/" + hash));
     EXPECT_TRUE(refused("//sha256/" + hash));
@@ -151,7 +164,7 @@ TEST(IdentifierTest, TextWithMoreThanAnAlgorithmAndAHashIsRefused) {
 }
 
 TEST(IdentifierTest, FromTextOrNothing) {
-    const std::string hash(hello_hash);
+    const string hash(hello_hash);
 
     EXPECT_EQ(read_from("sha256/" + hash), "sha256/" + hash);
     EXPECT_EQ(read_from("sha256/" + upper_case(hash)), "sha256/" + hash);
@@ -166,13 +179,13 @@ TEST(IdentifierTest, FromTextOrNothing) {
 // The algorithm is found whether or not it is supported, and whatever the
 // hash is, but only in text that is an algorithm and a hash.
 TEST(IdentifierTest, AlgorithmInText) {
-    EXPECT_EQ(Identifier::algorithm_in(std::string("sha256/") + hello_hash), "sha256");
+    EXPECT_EQ(Identifier::algorithm_in(string("sha256/") + hello_hash), "sha256");
     EXPECT_EQ(Identifier::algorithm_in("md5/0123"), "md5");
-    EXPECT_EQ(Identifier::algorithm_in(""), std::nullopt);
-    EXPECT_EQ(Identifier::algorithm_in("md5"), std::nullopt);
-    EXPECT_EQ(Identifier::algorithm_in("/0123"), std::nullopt);
-    EXPECT_EQ(Identifier::algorithm_in("/md5/0123"), std::nullopt);
-    EXPECT_EQ(Identifier::algorithm_in("md5/0123/more"), std::nullopt);
+    EXPECT_EQ(Identifier::algorithm_in(""), nullopt);
+    EXPECT_EQ(Identifier::algorithm_in("md5"), nullopt);
+    EXPECT_EQ(Identifier::algorithm_in("/0123"), nullopt);
+    EXPECT_EQ(Identifier::algorithm_in("/md5/0123"), nullopt);
+    EXPECT_EQ(Identifier::algorithm_in("md5/0123/more"), nullopt);
 }
 
 TEST(IdentifierTest, TextWithoutAHashIsRefused) {
@@ -186,20 +199,20 @@ TEST(IdentifierTest, TextWithoutAHashIsRefused) {
 // An algorithm names a directory in a store, so ".." would reach the
 // directory above it (issue #782).
 TEST(IdentifierTest, UnsupportedAlgorithmIsRefused) {
-    const std::string hash(hello_hash);
+    const string hash(hello_hash);
 
     EXPECT_TRUE(refused("../" + hash));
     EXPECT_TRUE(refused("./" + hash));
     EXPECT_TRUE(refused("/../" + hash));
     EXPECT_TRUE(refused("md5/" + hash));
     EXPECT_TRUE(refused("sha2560/" + hash));
-    EXPECT_THROW((void)Identifier("..", hash), std::invalid_argument);
+    EXPECT_THROW((void)Identifier("..", hash), invalid_argument);
 }
 
 // A SHA-256 hash is 64 hex digits, two for each byte of its digest
 // (HttpApi §5.4).
 TEST(IdentifierTest, HashThatIsNotHexOfTheDigestsLengthIsRefused) {
-    const std::string hash(hello_hash);
+    const string hash(hello_hash);
 
     EXPECT_TRUE(refused("sha256/abc123"));
     EXPECT_TRUE(refused("sha256/" + hash.substr(1)));
@@ -208,7 +221,7 @@ TEST(IdentifierTest, HashThatIsNotHexOfTheDigestsLengthIsRefused) {
     EXPECT_TRUE(refused("sha256/" + hash.substr(1) + "."));
     EXPECT_TRUE(refused("sha256/" + hash.substr(1) + " "));
     EXPECT_TRUE(refused("sha256/" + hash.substr(2) + "0x"));
-    EXPECT_THROW((void)Identifier("sha256", ".."), std::invalid_argument);
+    EXPECT_THROW((void)Identifier("sha256", ".."), invalid_argument);
 }
 
 // SHA-256, the only algorithm supported, has the longest hash.
@@ -227,7 +240,7 @@ TEST(IdentifierTest, OnlySha256IsSupported) {
 // Hashes should be in lower case, but upper and mixed case are taken, and
 // kept in lower case (HttpApi §5.4).
 TEST(IdentifierTest, HashInUpperOrMixedCaseIsKeptInLowerCase) {
-    const std::string hash(hello_hash);
+    const string hash(hello_hash);
     const auto mixed = hash.substr(0, 32) + upper_case(hash.substr(32));
 
     const auto upper = Identifier::parse("sha256/" + upper_case(hash));
@@ -243,40 +256,40 @@ TEST(IdentifierTest, HashInUpperOrMixedCaseIsKeptInLowerCase) {
 // test runs in a program of its own, which has logged nothing before.
 TEST(IdentifierDeathTest, OnlyTheFirstUnsupportedAlgorithmIsLogged) {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
-    const std::string hash(hello_hash);
+    const string hash(hello_hash);
 
     EXPECT_EXIT(refuse_and_exit({"md5/" + hash, "md5/" + hash, "sha512/" + hash}),
-                testing::ExitedWithCode(1), R"(\[WRN\].*hash algorithm md5)");
+                ExitedWithCode(1), R"(\[WRN\].*hash algorithm md5)");
 }
 
 // A hash that is not valid is no sign of an algorithm the node lacks.
 TEST(IdentifierDeathTest, HashThatIsNotValidIsNotLogged) {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
 
-    EXPECT_EXIT(refuse_and_exit({"sha256/abc123", "sha256"}), testing::ExitedWithCode(0), "");
+    EXPECT_EXIT(refuse_and_exit({"sha256/abc123", "sha256"}), ExitedWithCode(0), "");
 }
 
 // Nor is text that is not an algorithm and a hash, whatever it starts with.
 TEST(IdentifierDeathTest, TextWithMoreThanAnAlgorithmAndAHashIsNotLogged) {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
-    const std::string hash(hello_hash);
+    const string hash(hello_hash);
 
     EXPECT_EXIT(refuse_and_exit({"/md5/" + hash, "md5/" + hash + "/more", "md5"}),
-                testing::ExitedWithCode(0), "");
+                ExitedWithCode(0), "");
 }
 
 // JSON text with no algorithm before its slash names none the node lacks.
 TEST(IdentifierDeathTest, JsonWithNoAlgorithmIsNotLogged) {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
-    const auto text = std::string("/sha256/") + hello_hash;
+    const auto text = string("/sha256/") + hello_hash;
 
-    EXPECT_EXIT(read_and_exit(Json(text)), testing::ExitedWithCode(0), "");
+    EXPECT_EXIT(read_and_exit(Json(text)), ExitedWithCode(0), "");
 }
 
 // An identifier in JSON, as a list or a search answer names one, is a
 // string of an algorithm and a hash (HttpApi §6.1).
 TEST(IdentifierTest, FromJson) {
-    const std::string hash(hello_hash);
+    const string hash(hello_hash);
 
     EXPECT_EQ(made_from("sha256/" + hash), "sha256/" + hash);
     EXPECT_EQ(made_from("sha256/" + upper_case(hash)), "sha256/" + hash);
@@ -292,7 +305,7 @@ TEST(IdentifierTest, JsonThatIsNoStringIsNothing) {
 
 // A string in JSON is read as any other text is.
 TEST(IdentifierTest, JsonTextThatNamesNoIdentifierIsNothing) {
-    const std::string hash(hello_hash);
+    const string hash(hello_hash);
 
     EXPECT_TRUE(names_none(""));
     EXPECT_TRUE(names_none("sha256"));
@@ -356,7 +369,7 @@ TEST(IdentifierTest, ContentAsItIsIsNotLimited) {
 }
 
 TEST(IdentifierTest, CompressedContentPastTheLimitIsNothing) {
-    const auto content = Converter::bytes_of(std::string(enough, 'x'));
+    const auto content = Converter::bytes_of(string(enough, 'x'));
     const auto identifier = Identifier::of(content);
     const auto compressed = zlib_of(content);
 
@@ -372,7 +385,7 @@ TEST(IdentifierTest, OtherContentIsNothing) {
     const auto compressed = zlib_of(Converter::bytes_of("hello"));
     auto with_more = compressed;
 
-    with_more.push_back(std::byte{0});
+    with_more.push_back(byte{0});
 
     EXPECT_TRUE(finds_nothing(identifier, Converter::bytes_of("world")));
     EXPECT_TRUE(finds_nothing(identifier, Converter::bytes_of("hello!")));
@@ -392,7 +405,7 @@ TEST(IdentifierTest, DefaultNamesNoContent) {
 
 TEST(IdentifierTest, CopyAndMove) {
     Identifier original("sha256", hello_hash);
-    const auto text = std::string("sha256/") + hello_hash;
+    const auto text = string("sha256/") + hello_hash;
 
     Identifier copy(original);
     Identifier assigned;

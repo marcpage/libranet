@@ -34,12 +34,44 @@ using fixtures::read_request;
 using http::Request;
 using http::Response;
 using io::IReader;
+using io::LimitExceeded;
 using io::SocketReader;
 using logger::ILogOutput;
 using logger::Logger;
 using net::Address;
 using net::ISocket;
 using peer::PeerConnection;
+using std::all_of;
+using std::any_of;
+using std::back_inserter;
+using std::errc;
+using std::error_code;
+using std::exception;
+using std::function;
+using std::future;
+using std::future_status;
+using std::generate_n;
+using std::initializer_list;
+using std::invalid_argument;
+using std::make_error_code;
+using std::make_shared;
+using std::make_unique;
+using std::mutex;
+using std::runtime_error;
+using std::scoped_lock;
+using std::shared_ptr;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::system_error;
+using std::thread;
+using std::to_string;
+using std::unique_ptr;
+using std::vector;
+using std::chrono::seconds;
+using std::chrono::steady_clock;
+using std::this_thread::sleep_for;
+using testing::Test;
 using std::chrono_literals::operator""ms;
 
 namespace {
@@ -47,7 +79,7 @@ namespace {
 // How long to wait, at most, for what a test waits on, so that a test fails
 // rather than waits forever when it does not come; and how long between
 // looks.
-constexpr auto patience = std::chrono::seconds(10);
+constexpr auto patience = seconds(10);
 constexpr auto look_interval = 5ms;
 
 // A request timeout short enough for a test to wait out.
@@ -55,9 +87,9 @@ constexpr auto short_timeout = 100ms;
 
 // An answer of 200 OK with the body, and the headers, each ended with a
 // CRLF.
-std::string ok(const std::string& body, const std::string& headers = "") {
-    return "HTTP/1.1 200 OK\r\n" + headers + std::string(length_line)
-           + std::to_string(body.size()) + "\r\n\r\n" + body;
+string ok(const string& body, const string& headers = "") {
+    return "HTTP/1.1 200 OK\r\n" + headers + string(length_line)
+           + to_string(body.size()) + "\r\n\r\n" + body;
 }
 
 // Waits until the connection closes.
@@ -73,7 +105,7 @@ void wait_for_end(ISocket& socket) {
 // it has played it.
 class StandInNode {
 public:
-    using Part = std::function<void(ISocket& connection)>;
+    using Part = function<void(ISocket& connection)>;
 
     explicit StandInNode(Part part);
     ~StandInNode();
@@ -87,19 +119,19 @@ public:
 
 private:
     ISocket::Ptr m_listener;
-    std::thread m_thread;
+    thread m_thread;
 };
 
 StandInNode::StandInNode(Part part)
     : m_listener(ISocket::bind(Address("127.0.0.1", 0))) {
     m_listener->listen(1);
-    m_thread = std::thread([this, part = std::move(part)] {
+    m_thread = thread([this, part = std::move(part)] {
         try {
             const auto connection = m_listener->accept();
 
             connection->set_receive_timeout(patience);
             part(*connection);
-        } catch (const std::exception& error) {
+        } catch (const exception& error) {
             ADD_FAILURE() << "The node failed to play its part: " << error.what();
         }
     });
@@ -116,11 +148,11 @@ Address StandInNode::address() const {
 // The node's part: it reads count requests, and only then answers each, in
 // turn, with its text as the body; then it waits for this node to close
 // the connection.
-StandInNode::Part reads_then_echoes(std::size_t count) {
+StandInNode::Part reads_then_echoes(size_t count) {
     return [count](ISocket& connection) {
-        std::vector<std::string> requests;
+        vector<string> requests;
 
-        std::generate_n(std::back_inserter(requests), count, [&connection] {
+        generate_n(back_inserter(requests), count, [&connection] {
             return read_request(connection).value_or("");
         });
 
@@ -134,9 +166,9 @@ StandInNode::Part reads_then_echoes(std::size_t count) {
 
 // The node's part: it reads count requests, and closes the connection
 // without answering.
-StandInNode::Part reads_then_closes(std::size_t count) {
+StandInNode::Part reads_then_closes(size_t count) {
     return [count](ISocket& connection) {
-        for (std::size_t index = 0; index < count; ++index) {
+        for (size_t index = 0; index < count; ++index) {
             (void)read_request(connection);
         }
     };
@@ -144,9 +176,9 @@ StandInNode::Part reads_then_closes(std::size_t count) {
 
 // The node's part: it reads count requests, sends what it is given, and
 // waits for this node to close the connection.
-StandInNode::Part reads_then_sends(std::size_t count, std::string answers) {
+StandInNode::Part reads_then_sends(size_t count, string answers) {
     return [count, answers = std::move(answers)](ISocket& connection) {
-        for (std::size_t index = 0; index < count; ++index) {
+        for (size_t index = 0; index < count; ++index) {
             (void)read_request(connection);
         }
 
@@ -156,8 +188,8 @@ StandInNode::Part reads_then_sends(std::size_t count, std::string answers) {
 }
 
 // A request with the method, target, and body.
-Request request(const std::string& method, const std::string& target,
-                const std::string& body = "") {
+Request request(const string& method, const string& target,
+                const string& body = "") {
     Request made;
 
     made.set_method(method);
@@ -168,9 +200,9 @@ Request request(const std::string& method, const std::string& target,
 
 // The answer to come, once it has come. Throws, failing the test, if it
 // takes longer than a test waits, and what it fails with if it fails.
-Response answer_of(std::future<Response>& answer) {
-    if (std::future_status::ready != answer.wait_for(patience)) {
-        throw std::runtime_error("No answer came");
+Response answer_of(future<Response>& answer) {
+    if (future_status::ready != answer.wait_for(patience)) {
+        throw runtime_error("No answer came");
     }
 
     return answer.get();
@@ -178,10 +210,10 @@ Response answer_of(std::future<Response>& answer) {
 
 // Whether the connection closes before a test gives up on it.
 bool closes(const PeerConnection& connection) {
-    const auto deadline = std::chrono::steady_clock::now() + patience;
+    const auto deadline = steady_clock::now() + patience;
 
-    while (connection.is_open() && std::chrono::steady_clock::now() < deadline) {
-        std::this_thread::sleep_for(look_interval);
+    while (connection.is_open() && steady_clock::now() < deadline) {
+        sleep_for(look_interval);
     }
 
     return !connection.is_open();
@@ -191,7 +223,7 @@ bool closes(const PeerConnection& connection) {
 bool refused(PeerConnection& connection, Request turned_down) {
     try {
         (void)connection.send(std::move(turned_down));
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -208,33 +240,33 @@ PeerConnection::Limits waiting(PeerConnection::Milliseconds timeout) {
 
 // The lines the log writes, from any thread.
 struct KeptLines {
-    std::mutex lock;
-    std::vector<std::string> lines;
+    mutex lock;
+    vector<string> lines;
 };
 
 // Keeps each line it is given, behind a lock, as a connection logs from
 // threads of its own.
 class LockedOutput : public ILogOutput {
 public:
-    explicit LockedOutput(std::shared_ptr<KeptLines> kept)
+    explicit LockedOutput(shared_ptr<KeptLines> kept)
         : m_kept(std::move(kept)) {}
 
-    void log(std::string_view line) override {
-        const std::scoped_lock guard(m_kept->lock);
+    void log(string_view line) override {
+        const scoped_lock guard(m_kept->lock);
 
         m_kept->lines.emplace_back(line);
     }
 
 private:
-    std::shared_ptr<KeptLines> m_kept;
+    shared_ptr<KeptLines> m_kept;
 };
 
 // Each test keeps what is logged at Info and above.
-class LoggedPeerConnectionTest : public testing::Test {
+class LoggedPeerConnectionTest : public Test {
 protected:
     void SetUp() override {
         Logger::remove_all_outputs();
-        Logger::add_output(std::make_unique<LockedOutput>(m_kept));
+        Logger::add_output(make_unique<LockedOutput>(m_kept));
         Logger::reset_levels(Logger::Level::Info);
     }
 
@@ -243,19 +275,19 @@ protected:
     }
 
     // Whether a line logged has each of texts.
-    [[nodiscard]] bool logged(std::initializer_list<std::string> texts) const {
-        const std::scoped_lock guard(m_kept->lock);
+    [[nodiscard]] bool logged(initializer_list<string> texts) const {
+        const scoped_lock guard(m_kept->lock);
 
-        return std::any_of(m_kept->lines.begin(), m_kept->lines.end(),
-                           [texts](const std::string& line) {
-            return std::all_of(texts.begin(), texts.end(), [&line](const std::string& text) {
-                return std::string::npos != line.find(text);
+        return any_of(m_kept->lines.begin(), m_kept->lines.end(),
+                      [texts](const string& line) {
+            return all_of(texts.begin(), texts.end(), [&line](const string& text) {
+                return string::npos != line.find(text);
             });
         });
     }
 
 private:
-    std::shared_ptr<KeptLines> m_kept = std::make_shared<KeptLines>();
+    shared_ptr<KeptLines> m_kept = make_shared<KeptLines>();
 };
 
 } // namespace
@@ -339,7 +371,7 @@ TEST(PeerConnectionTest, UnreadableAnswerFailsEveryRequest) {
     auto first = connection.send(request("GET", "/first"));
     auto second = connection.send(request("GET", "/second"));
 
-    EXPECT_THROW((void)answer_of(first), std::invalid_argument);
+    EXPECT_THROW((void)answer_of(first), invalid_argument);
     EXPECT_THROW((void)answer_of(second), PeerConnection::Closed);
     EXPECT_FALSE(connection.is_open());
 }
@@ -353,7 +385,7 @@ TEST(PeerConnectionTest, AnswerTooLargeFails) {
     PeerConnection connection(node.address(), limits);
     auto answer = connection.send(request("GET", "/large"));
 
-    EXPECT_THROW((void)answer_of(answer), io::LimitExceeded);
+    EXPECT_THROW((void)answer_of(answer), LimitExceeded);
 }
 
 TEST(PeerConnectionTest, AnswerNothingAskedForCloses) {
@@ -383,8 +415,8 @@ TEST(PeerConnectionTest, NoAnswerWithinTheRequestTimeoutFails) {
     try {
         (void)answer_of(answer);
         ADD_FAILURE() << "An answer came";
-    } catch (const std::system_error& error) {
-        EXPECT_EQ(error.code(), std::make_error_code(std::errc::timed_out));
+    } catch (const system_error& error) {
+        EXPECT_EQ(error.code(), make_error_code(errc::timed_out));
     }
 
     EXPECT_FALSE(connection.is_open());
@@ -397,7 +429,7 @@ TEST(PeerConnectionTest, IdleConnectionStaysOpen) {
     const StandInNode node(reads_then_echoes(1));
     PeerConnection connection(node.address(), waiting(short_timeout));
 
-    std::this_thread::sleep_for(idle);
+    sleep_for(idle);
 
     ASSERT_TRUE(connection.is_open());
 
@@ -450,8 +482,8 @@ TEST(PeerConnectionTest, TimeoutsMustBePositive) {
     no_connect.connect_timeout = 0ms;
     no_request.request_timeout = -1ms;
 
-    EXPECT_THROW((void)PeerConnection(nowhere, no_connect), std::invalid_argument);
-    EXPECT_THROW((void)PeerConnection(nowhere, no_request), std::invalid_argument);
+    EXPECT_THROW((void)PeerConnection(nowhere, no_connect), invalid_argument);
+    EXPECT_THROW((void)PeerConnection(nowhere, no_request), invalid_argument);
 }
 
 // A listener that takes no connection holds as many as its queue has room
@@ -461,23 +493,23 @@ TEST(PeerConnectionTest, ConnectTimesOut) {
     constexpr auto most_tries = 16;
     const auto listener = ISocket::bind(Address("127.0.0.1", 0));
     PeerConnection::Limits limits;
-    std::vector<std::unique_ptr<PeerConnection>> held;
-    std::error_code failure;
+    vector<unique_ptr<PeerConnection>> held;
+    error_code failure;
 
     limits.connect_timeout = short_timeout;
     listener->listen(1);
 
     for (auto tries = 0; tries < most_tries && !failure; ++tries) {
         try {
-            held.push_back(std::make_unique<PeerConnection>(listener->local_address(), limits));
-        } catch (const std::system_error& error) {
+            held.push_back(make_unique<PeerConnection>(listener->local_address(), limits));
+        } catch (const system_error& error) {
             failure = error.code();
         }
     }
 
     // Some systems, such as macOS 27, answer a connect past the full queue
     // at once and then reset it, so none waits to time out.
-    if (failure != std::errc::timed_out) {
+    if (failure != errc::timed_out) {
         GTEST_SKIP() << "A connect past the full queue was answered, not left to time out: "
                      << failure.message();
     }
@@ -492,8 +524,8 @@ TEST_F(LoggedPeerConnectionTest, AnswerIsLogged) {
 
     auto got = connection.send(request("GET", "/data?x=1"));
     auto put = connection.send(request("PUT", "/data/a", "hello"));
-    const auto got_bytes = std::to_string(answer_of(got).body().size());
-    const auto put_bytes = std::to_string(answer_of(put).body().size());
+    const auto got_bytes = to_string(answer_of(got).body().size());
+    const auto put_bytes = to_string(answer_of(put).body().size());
 
     EXPECT_TRUE(logged({"[NFO]", where + " answered GET /data?x=1: 200, " + got_bytes + " bytes"}));
     EXPECT_TRUE(logged({where + " answered PUT /data/a: 200, " + put_bytes + " bytes"}));

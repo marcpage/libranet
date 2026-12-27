@@ -20,6 +20,13 @@ using peer::Buckets;
 using peer::DialPlan;
 using protocol::NodeList;
 using stats::NodeAddresses;
+using std::back_inserter;
+using std::invalid_argument;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::transform;
+using std::vector;
 using storage::Identifier;
 using namespace std::chrono_literals;
 
@@ -28,54 +35,54 @@ namespace {
 using Candidate = DialPlan::Candidate;
 
 // An endpoint, at an address set aside for documentation (RFC 5737).
-constexpr std::string_view endpoint = "http://203.0.113.1:4300";
+constexpr string_view endpoint = "http://203.0.113.1:4300";
 
 // Another, for a second address in one test.
-constexpr std::string_view other_endpoint = "http://203.0.113.2:4300";
+constexpr string_view other_endpoint = "http://203.0.113.2:4300";
 
 // SQLite keeps a database of this name in memory, for as long as it is
 // open.
-constexpr std::string_view in_memory = ":memory:";
+constexpr string_view in_memory = ":memory:";
 
 // The node id whose hash starts with digits, and is zeros after them.
-Identifier node_of(const std::string& digits) {
-    return {"sha256", digits + std::string(Identifier::longest_hash_digits() - digits.size(), '0')};
+Identifier node_of(const string& digits) {
+    return {"sha256", digits + string(Identifier::longest_hash_digits() - digits.size(), '0')};
 }
 
 // The node ids whose hashes start with each of digits, in order.
-std::vector<Identifier> nodes_of(const std::vector<std::string>& digits) {
-    std::vector<Identifier> nodes;
+vector<Identifier> nodes_of(const vector<string>& digits) {
+    vector<Identifier> nodes;
 
     nodes.reserve(digits.size());
-    std::transform(digits.begin(), digits.end(), std::back_inserter(nodes), node_of);
+    transform(digits.begin(), digits.end(), back_inserter(nodes), node_of);
     return nodes;
 }
 
 // A candidate for each of digits, in order, each at endpoint.
-std::vector<Candidate> candidates_of(const std::vector<std::string>& digits) {
+vector<Candidate> candidates_of(const vector<string>& digits) {
     const auto nodes = nodes_of(digits);
-    std::vector<Candidate> candidates;
+    vector<Candidate> candidates;
 
     candidates.reserve(nodes.size());
-    std::transform(nodes.begin(), nodes.end(), std::back_inserter(candidates),
-                   [](const Identifier& node_id) {
-        return Candidate{node_id, {std::string(endpoint)}};
+    transform(nodes.begin(), nodes.end(), back_inserter(candidates),
+              [](const Identifier& node_id) {
+        return Candidate{node_id, {string(endpoint)}};
     });
     return candidates;
 }
 
 // The node id, as text, of each of candidates, in order.
-std::vector<std::string> ids_of(const std::vector<Candidate>& candidates) {
-    std::vector<std::string> node_ids;
+vector<string> ids_of(const vector<Candidate>& candidates) {
+    vector<string> node_ids;
 
     node_ids.reserve(candidates.size());
-    std::transform(candidates.begin(), candidates.end(), std::back_inserter(node_ids),
-                   [](const Candidate& candidate) { return candidate.node_id.to_string(); });
+    transform(candidates.begin(), candidates.end(), back_inserter(node_ids),
+              [](const Candidate& candidate) { return candidate.node_id.to_string(); });
     return node_ids;
 }
 
 // The node id, as text, of the node of each of digits, in order.
-std::vector<std::string> ids_named(const std::vector<std::string>& digits) {
+vector<string> ids_named(const vector<string>& digits) {
     return ids_of(candidates_of(digits));
 }
 
@@ -109,7 +116,7 @@ bool refused(const Buckets::ExpectedSizes& sizes, const DialPlan::Rests& rests,
              const DialPlan::ClockFunction& clock) {
     try {
         (void)DialPlan(node_of("a0"), sizes, rests, clock);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -133,7 +140,7 @@ TEST(DialPlanTest, TheFirstCandidateInEachEmptyBucketIsDialed) {
 
     EXPECT_EQ(ids_of(chosen), ids_named({"10", "3f", "f0"}));
     ASSERT_FALSE(chosen.empty());
-    EXPECT_EQ(chosen.front().endpoints, std::vector<std::string>{std::string(endpoint)});
+    EXPECT_EQ(chosen.front().endpoints, vector<string>{string(endpoint)});
 }
 
 TEST(DialPlanTest, NoCandidatesDialsNone) {
@@ -174,7 +181,7 @@ TEST(DialPlanTest, ServerNodesAndThisNodeAreNotDialed) {
 }
 
 TEST(DialPlanTest, ASetWithItsServerNodesDialsNoMore) {
-    constexpr std::size_t server_nodes = 2;
+    constexpr size_t server_nodes = 2;
     const StoppedClock clock;
     Buckets::ExpectedSizes sizes;
 
@@ -254,13 +261,13 @@ TEST(DialPlanTest, WhileANodeRestsTheNextInItsBucketIsDialed) {
 // 1f is dialed for bucket 1 ahead of 11, which was learned of later and
 // never reached.
 TEST(DialPlanTest, ANodeReachedBeforeIsDialedAheadOfOneNeverReached) {
-    Database database(std::string(in_memory), NodeAddresses::schema);
+    Database database(string(in_memory), NodeAddresses::schema);
     NodeAddresses addresses(database, NodeAddresses::Limits{});
     NodeList learned;
     const StoppedClock clock;
     const auto plan = plan_of(clock);
 
-    learned.add(std::string(other_endpoint), node_of("11"));
+    learned.add(string(other_endpoint), node_of("11"));
     addresses.record_success(node_of("1f"), endpoint);
     addresses.record_learned(learned, NodeAddresses::Source::Advertised);
 
@@ -292,8 +299,8 @@ TEST(DialPlanTest, ANodeIdWithNoHashIsRefused) {
 
     EXPECT_THROW((void)DialPlan(Identifier(), Buckets::ExpectedSizes{}, DialPlan::Rests{},
                                 clock.function()),
-                 std::invalid_argument);
-    EXPECT_THROW((void)plan.to_dial({{Identifier(), {std::string(endpoint)}}}, {}),
-                 std::invalid_argument);
-    EXPECT_THROW((void)plan.to_dial({}, {Identifier()}), std::invalid_argument);
+                 invalid_argument);
+    EXPECT_THROW((void)plan.to_dial({{Identifier(), {string(endpoint)}}}, {}),
+                 invalid_argument);
+    EXPECT_THROW((void)plan.to_dial({}, {Identifier()}), invalid_argument);
 }

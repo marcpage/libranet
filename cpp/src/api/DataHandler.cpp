@@ -29,6 +29,7 @@
 #include "types/Converter.hpp"
 #include "web/ConnectionInfo.hpp"
 
+using api::DataHandler;
 using http::data_path_prefix;
 using http::get_method;
 using http::octet_stream_content_type;
@@ -39,6 +40,7 @@ using http::Response;
 using http::ResponseCode;
 using msg::Channel;
 using std::array;
+using std::find;
 using std::initializer_list;
 using std::invalid_argument;
 using std::nullopt;
@@ -60,8 +62,8 @@ using namespace std::string_view_literals;
 
 namespace {
 
-using IsHeldOff = api::DataHandler::IsHeldOff;
-using Milliseconds = api::DataHandler::Milliseconds;
+using IsHeldOff = DataHandler::IsHeldOff;
+using Milliseconds = DataHandler::Milliseconds;
 using Status = ResponseCode::Status;
 
 // The algorithm and hash a path names, not yet checked.
@@ -122,7 +124,7 @@ optional<DataPath> data_path(const Request& request) {
     const auto hash = rest.substr(0, hash_end).substr(slash + 1);
 
     if (hash.empty()
-        || std::find(endpoint_names.begin(), endpoint_names.end(), algorithm)
+        || find(endpoint_names.begin(), endpoint_names.end(), algorithm)
                != endpoint_names.end()) {
         return nullopt;
     }

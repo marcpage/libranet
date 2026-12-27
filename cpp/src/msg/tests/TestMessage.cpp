@@ -8,6 +8,9 @@
 
 using msg::IMessage;
 using msg::Message;
+using std::make_unique;
+using std::string;
+using std::unique_ptr;
 
 // These tests name the built-in integer types, long and long long among
 // them: a Message keeps its value's exact type, and callers post those types,
@@ -35,7 +38,7 @@ TEST(MessageTest, ConstructionAndValue) {
     EXPECT_EQ(double_message.to_string().find("3.14"), 0U);
 
     // String-like types
-    const Message<std::string> string_message(std::string("hello"));
+    const Message<string> string_message(string("hello"));
     EXPECT_EQ(string_message.value(), "hello");
     EXPECT_EQ(string_message.to_string(), "hello");
 
@@ -44,15 +47,15 @@ TEST(MessageTest, ConstructionAndValue) {
     EXPECT_EQ(char_pointer_message.to_string(), "world");
 
     // Move construction
-    std::string original = "move-me";
-    const Message<std::string> moved(std::move(original));
+    string original = "move-me";
+    const Message<string> moved(std::move(original));
     EXPECT_EQ(moved.value(), "move-me");
     EXPECT_EQ(moved.to_string(), "move-me");
 }
 
 TEST(MessageTest, ToStringDispatch) {
     // is_constructible_v path
-    const Message<std::string> string_message("constructible");
+    const Message<string> string_message("constructible");
     EXPECT_EQ(string_message.to_string(), "constructible");
 
     // is_arithmetic_v path
@@ -72,15 +75,15 @@ TEST(MessageTest, ToStringDispatch) {
 
 TEST(MessageTest, Polymorphism) {
     constexpr auto int_value = 42;
-    std::unique_ptr<IMessage> int_message = std::make_unique<Message<int>>(int_value);
+    unique_ptr<IMessage> int_message = make_unique<Message<int>>(int_value);
     EXPECT_EQ(int_message->to_string(), "42");
 
-    std::unique_ptr<IMessage> text_message = std::make_unique<Message<std::string>>("polymorphic");
+    unique_ptr<IMessage> text_message = make_unique<Message<string>>("polymorphic");
     EXPECT_EQ(text_message->to_string(), "polymorphic");
 
     constexpr auto long_value = -100L;
     // NOLINTNEXTLINE(google-runtime-int)
-    std::unique_ptr<IMessage> long_message = std::make_unique<Message<long>>(long_value);
+    unique_ptr<IMessage> long_message = make_unique<Message<long>>(long_value);
     EXPECT_EQ(long_message->to_string(), "-100");
 
     // Value access still requires the concrete type
@@ -96,7 +99,7 @@ TEST(MessageTest, EdgeCases) {
     EXPECT_EQ(zero.value(), 0);
 
     // Empty string
-    const Message<std::string> empty("");
+    const Message<string> empty("");
     EXPECT_TRUE(empty.to_string().empty());
     EXPECT_TRUE(empty.value().empty());
 
@@ -109,5 +112,5 @@ TEST(MessageTest, EdgeCases) {
     // Negative zero-ish (for floating point)
     const Message<double> negative_zero(-0.0);
     // std::to_string(-0.0) is typically "-0.000000"
-    EXPECT_NE(negative_zero.to_string().find('0'), std::string::npos);
+    EXPECT_NE(negative_zero.to_string().find('0'), string::npos);
 }

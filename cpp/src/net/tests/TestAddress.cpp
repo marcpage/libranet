@@ -9,6 +9,11 @@
 
 using net::Address;
 using net::IpAddress;
+using std::invalid_argument;
+using std::runtime_error;
+using std::string;
+using std::string_view;
+using std::vector;
 
 namespace {
 
@@ -21,10 +26,10 @@ constexpr auto highest_port = 65'535;
 
 // What Address::parse() says of endpoint as it turns it down, or nothing
 // when it does not.
-std::string refusal_of(std::string_view endpoint) {
+string refusal_of(string_view endpoint) {
     try {
         (void)Address::parse(endpoint);
-    } catch (const std::invalid_argument& error) {
+    } catch (const invalid_argument& error) {
         return error.what();
     }
 
@@ -95,7 +100,7 @@ TEST(AddressTest, FormattingToString) {
 
 TEST(AddressTest, ParsingExceptions) {
     // Missing colon / port delimiter
-    EXPECT_THROW((void)Address::parse("127.0.0.1"), std::invalid_argument);
+    EXPECT_THROW((void)Address::parse("127.0.0.1"), invalid_argument);
 
     // Invalid non-numeric port
     EXPECT_EQ(refusal_of("127.0.0.1:abc"), "Invalid address format, port is not a number");
@@ -104,29 +109,29 @@ TEST(AddressTest, ParsingExceptions) {
     EXPECT_EQ(refusal_of("127.0.0.1:"), "Invalid address format, port is not a number");
 
     // Empty string
-    EXPECT_THROW((void)Address::parse(""), std::invalid_argument);
+    EXPECT_THROW((void)Address::parse(""), invalid_argument);
 }
 
 TEST(AddressTest, PortOutOfRange) {
     // Too large for a port, too large for an int, and negative: none wrap
     // around to some other port.
-    EXPECT_THROW((void)Address::parse("127.0.0.1:65536"), std::invalid_argument);
-    EXPECT_THROW((void)Address::parse("127.0.0.1:99999999999"), std::invalid_argument);
-    EXPECT_THROW((void)Address::parse("127.0.0.1:-1"), std::invalid_argument);
+    EXPECT_THROW((void)Address::parse("127.0.0.1:65536"), invalid_argument);
+    EXPECT_THROW((void)Address::parse("127.0.0.1:99999999999"), invalid_argument);
+    EXPECT_THROW((void)Address::parse("127.0.0.1:-1"), invalid_argument);
     EXPECT_EQ(Address::parse("127.0.0.1:65535").port(), 65'535);
 }
 
 TEST(AddressTest, BracketsOnlyAroundIpv6) {
-    EXPECT_THROW((void)Address::parse("[[]]:4"), std::invalid_argument);
-    EXPECT_THROW((void)Address::parse("[::1:80"), std::invalid_argument);
-    EXPECT_THROW((void)Address::parse("exa]mple.com:80"), std::invalid_argument);
+    EXPECT_THROW((void)Address::parse("[[]]:4"), invalid_argument);
+    EXPECT_THROW((void)Address::parse("[::1:80"), invalid_argument);
+    EXPECT_THROW((void)Address::parse("exa]mple.com:80"), invalid_argument);
     EXPECT_EQ(Address::parse("[::1]:80").host(), "::1");
 }
 
 TEST(AddressTest, Resolve) {
     // 1. Resolve loopback address
     const Address first("127.0.0.1", http_port);
-    const std::vector<std::string> resolved_ips = first.resolve();
+    const vector<string> resolved_ips = first.resolve();
 
     // Should resolve to at least one entry (e.g., "127.0.0.1" or loopback
     // representation)
@@ -134,13 +139,13 @@ TEST(AddressTest, Resolve) {
 
     // 2. Resolve localhost hostname
     const Address second("localhost", http_port);
-    const std::vector<std::string> resolved_local = second.resolve();
+    const vector<string> resolved_local = second.resolve();
     EXPECT_FALSE(resolved_local.empty());
 
     // 3. Test that resolving a non-existent or invalid host throws a
     // runtime_error
     const Address third("this-host-definitely-does-not-exist-12345.invalid", http_port);
-    EXPECT_THROW((void)third.resolve(), std::runtime_error);
+    EXPECT_THROW((void)third.resolve(), runtime_error);
 }
 
 TEST(AddressTest, ResolveGivesTheNumericAddressFirst) {
@@ -161,7 +166,7 @@ TEST(AddressTest, LocalAddressesAreNumericWithoutAScope) {
 }
 
 TEST(AddressTest, LocalAddresses) {
-    const std::vector<std::string> addresses = Address::local_addresses();
+    const vector<string> addresses = Address::local_addresses();
 
     // A machine should at least have loopback addresses (like 127.0.0.1 or
     // ::1) active

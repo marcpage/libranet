@@ -36,17 +36,29 @@ using bundle::FileReader;
 using bundle::Layers;
 using bundle::PartPath;
 using bundle::Reader;
+using fixtures::MemorySource;
 using http::Request;
 using http::Response;
 using msg::Channel;
 using net::Address;
+using std::errc;
+using std::holds_alternative;
+using std::make_error_code;
+using std::make_shared;
+using std::make_unique;
+using std::map;
+using std::optional;
 using std::string;
 using std::string_view;
+using std::system_error;
+using std::uint64_t;
+using std::unique_ptr;
 using storage::Arrivals;
 using storage::DataNotFound;
 using storage::DataRequested;
 using storage::IDataSource;
 using storage::Identifier;
+using testing::Test;
 using types::Converter;
 using web::BundlePaths;
 using web::ConnectionInfo;
@@ -67,7 +79,7 @@ Identifier id_of(string_view content) {
 }
 
 // A file whose one part is text, recorded as size bytes long.
-Bundle::File text_file(std::uint64_t size = text.size()) {
+Bundle::File text_file(uint64_t size = text.size()) {
     return {{id_of(text).to_string()}, Bundle::Sizes{size}, {}};
 }
 
@@ -98,16 +110,16 @@ string place_of(const string& path) {
 }
 
 // Fails to read anything, as a failing disk does.
-class FailingSource : public fixtures::MemorySource {
+class FailingSource : public MemorySource {
 public:
-    [[nodiscard]] std::optional<Data> get(const Identifier& /*identifier*/) const override {
-        throw std::system_error(std::make_error_code(std::errc::io_error));
+    [[nodiscard]] optional<Data> get(const Identifier& /*identifier*/) const override {
+        throw system_error(make_error_code(errc::io_error));
     }
 };
 
 // Each test has a store of its own, holding nothing, and waits for nothing it
 // lacks.
-class BundlePathsTest : public testing::Test {
+class BundlePathsTest : public Test {
 protected:
     // Reads from store from now on.
     void read_from(IDataSource::Ptr store) {
@@ -115,7 +127,7 @@ protected:
 
         parts.part_wait_ms = 0ms;
         m_store = std::move(store);
-        m_paths = std::make_unique<BundlePaths>(m_store, m_arrivals, Reader::Limits{}, parts);
+        m_paths = make_unique<BundlePaths>(m_store, m_arrivals, Reader::Limits{}, parts);
     }
 
     [[nodiscard]] Identifier put(string_view content) const {
@@ -149,20 +161,20 @@ protected:
     }
 
     void SetUp() override {
-        read_from(std::make_shared<fixtures::MemorySource>());
+        read_from(make_shared<MemorySource>());
     }
 
 private:
     Arrivals m_arrivals;
     IDataSource::Ptr m_store;
-    std::unique_ptr<BundlePaths> m_paths;
+    unique_ptr<BundlePaths> m_paths;
     Response m_response;
 };
 
 } // namespace
 
 TEST_F(BundlePathsTest, PathLeadsToAFileOrADirectory) {
-    const std::map<string, string> places{
+    const map<string, string> places{
         {"docs/page.html", "a file at docs/page.html"},
         {"latest/page.html", "a file at docs/page.html"},
         {"page", "a file at docs/page.html"},
@@ -195,7 +207,7 @@ TEST_F(BundlePathsTest, ContentsAreReadAndPostedAsRequested) {
     const auto held = contents(bundle);
 
     ASSERT_NE(held, nullptr);
-    EXPECT_TRUE(std::holds_alternative<Layers::Entries>(*held));
+    EXPECT_TRUE(holds_alternative<Layers::Entries>(*held));
     EXPECT_EQ(requested.next<DataRequested>(0ms).value().identifier.to_string(),
               bundle.to_string());
 }
@@ -204,7 +216,7 @@ TEST_F(BundlePathsTest, ContentsAreReadAndPostedAsRequested) {
 TEST_F(BundlePathsTest, EncryptedBundleIsPostedByItsIdentifierAlone) {
     const auto stored = id_of("ciphertext");
     const auto bundle =
-        PartPath::parse(stored.to_string() + "/AES256-CBC/" + std::string(64, 'b'));
+        PartPath::parse(stored.to_string() + "/AES256-CBC/" + string(64, 'b'));
     Channel requested(DataRequested::name);
     Channel not_found(DataNotFound::name);
 
@@ -240,7 +252,7 @@ TEST_F(BundlePathsTest, FileIsSentFromItsParts) {
 
 // Each handler answers for it in its own way.
 TEST_F(BundlePathsTest, WhatTheNodeCannotReadIsUnusable) {
-    constexpr std::uint64_t wrong_size = 1;
+    constexpr uint64_t wrong_size = 1;
     const auto bundle = put("not a bundle");
     (void)put(text);
 
@@ -251,8 +263,8 @@ TEST_F(BundlePathsTest, WhatTheNodeCannotReadIsUnusable) {
 
 // The bundle is no worse for it, so it is not what is refused.
 TEST_F(BundlePathsTest, StoreThatFailsIsNotTheBundlesFault) {
-    read_from(std::make_shared<FailingSource>());
+    read_from(make_shared<FailingSource>());
 
-    EXPECT_THROW((void)contents(id_of("a bundle")), std::system_error);
-    EXPECT_THROW((void)sent(text_file()), std::system_error);
+    EXPECT_THROW((void)contents(id_of("a bundle")), system_error);
+    EXPECT_THROW((void)sent(text_file()), system_error);
 }

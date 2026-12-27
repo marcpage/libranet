@@ -5,15 +5,17 @@
 #include "bundle/EntryPath.hpp"
 
 using bundle::EntryPath;
+using std::invalid_argument;
+using std::string;
 
 namespace {
 
 // Why EntryPath::parse() turns down text as invalid, or nothing if it does
 // not.
-std::string refusal(const std::string& text) {
+string refusal(const string& text) {
     try {
         (void)EntryPath::parse(text);
-    } catch (const std::invalid_argument& error) {
+    } catch (const invalid_argument& error) {
         return error.what();
     }
 
@@ -21,12 +23,12 @@ std::string refusal(const std::string& text) {
 }
 
 // Whether EntryPath::parse() turns down text, giving reason among its why.
-bool refused(const std::string& text, const std::string& reason) {
-    return refusal(text).find(reason) != std::string::npos;
+bool refused(const string& text, const string& reason) {
+    return refusal(text).find(reason) != string::npos;
 }
 
 // Whether EntryPath::parse() takes text, and keeps it as it is.
-bool kept(const std::string& text) {
+bool kept(const string& text) {
     return EntryPath::parse(text).to_string() == text;
 }
 
@@ -55,7 +57,7 @@ TEST(EntryPathTest, OtherCharactersAreKept) {
 }
 
 TEST(EntryPathTest, EmptySegmentIsRefused) {
-    const std::string reason = "must not be empty";
+    const string reason = "must not be empty";
 
     EXPECT_TRUE(refused("", reason));
     EXPECT_TRUE(refused("/", reason));
@@ -65,7 +67,7 @@ TEST(EntryPathTest, EmptySegmentIsRefused) {
 }
 
 TEST(EntryPathTest, DotSegmentIsRefused) {
-    const std::string reason = "\".\" segment";
+    const string reason = "\".\" segment";
 
     EXPECT_TRUE(refused(".", reason));
     EXPECT_TRUE(refused("./docs", reason));
@@ -74,7 +76,7 @@ TEST(EntryPathTest, DotSegmentIsRefused) {
 }
 
 TEST(EntryPathTest, ParentSegmentIsRefused) {
-    const std::string reason = "\"..\" segment";
+    const string reason = "\"..\" segment";
 
     EXPECT_TRUE(refused("..", reason));
     EXPECT_TRUE(refused("../docs", reason));
@@ -83,7 +85,7 @@ TEST(EntryPathTest, ParentSegmentIsRefused) {
 }
 
 TEST(EntryPathTest, NulIsRefused) {
-    const std::string nul(1, '\0');
+    const string nul(1, '\0');
 
     EXPECT_TRUE(refused(nul, "NUL"));
     EXPECT_TRUE(refused("docs/a" + nul + "b", "NUL"));

@@ -28,6 +28,7 @@ using std::string;
 using std::string_view;
 using std::uint32_t;
 using std::vector;
+using std::filesystem::exists;
 using std::filesystem::path;
 using types::Converter;
 using types::Kilobyte;
@@ -59,7 +60,7 @@ IPasswordHasher::Ptr password_hasher() {
 optional<string> read_hash(const path& file) {
     // Looked for before it is opened: a file that fails to open may be one
     // another request has made since.
-    if (!std::filesystem::exists(file)) {
+    if (!exists(file)) {
         return nullopt;
     }
 
@@ -69,7 +70,7 @@ optional<string> read_hash(const path& file) {
         hash = FileReader(file).read_exact(most_file_size + 1);
     } catch (const runtime_error&) {
         // Removed since it was looked for.
-        if (!std::filesystem::exists(file)) {
+        if (!exists(file)) {
             return nullopt;
         }
 

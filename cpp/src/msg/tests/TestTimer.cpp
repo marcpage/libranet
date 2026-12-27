@@ -13,6 +13,12 @@
 using msg::Channel;
 using msg::Message;
 using msg::Timer;
+using std::invalid_argument;
+using std::make_unique;
+using std::uint64_t;
+using std::chrono::hours;
+using std::chrono::steady_clock;
+using std::this_thread::sleep_for;
 using namespace std::chrono_literals;
 
 namespace {
@@ -24,7 +30,7 @@ namespace {
 constexpr auto tick_timeout = 5s;
 
 // An interval no test runs long enough to see the end of.
-constexpr auto never = std::chrono::hours(1);
+constexpr auto never = hours(1);
 
 // How long a test watches for a tick that should not come.
 constexpr auto quiet_time = 20ms;
@@ -39,7 +45,7 @@ TEST(TimerTest, TicksInOrder) {
     Channel channel("test.timer.ticks");
     const Timer timer("test.timer.ticks", 1ms);
 
-    for (std::uint64_t expected = 1; expected <= 3; ++expected) {
+    for (uint64_t expected = 1; expected <= 3; ++expected) {
         const auto tick = channel.next<Timer::Tick>(tick_timeout);
         ASSERT_TRUE(tick.has_value());
         EXPECT_EQ(tick->name, "test.timer.ticks");
@@ -51,21 +57,21 @@ TEST(TimerTest, TicksAnIntervalApart) {
     constexpr auto interval = 20ms;
     constexpr auto ticks = 3;
     Channel channel("test.timer.apart");
-    const auto start = std::chrono::steady_clock::now();
+    const auto start = steady_clock::now();
     const Timer timer("test.timer.apart", interval);
 
     for (auto tick = 0; tick < ticks; ++tick) {
         ASSERT_TRUE(channel.next<Timer::Tick>(tick_timeout).has_value());
     }
 
-    EXPECT_GE(std::chrono::steady_clock::now() - start, ticks * interval);
+    EXPECT_GE(steady_clock::now() - start, ticks * interval);
 }
 
 TEST(TimerTest, NoTickBeforeTheInterval) {
     const Channel channel("test.timer.early");
     const Timer timer("test.timer.early", never);
 
-    std::this_thread::sleep_for(quiet_time);
+    sleep_for(quiet_time);
     EXPECT_TRUE(channel.empty());
 }
 
@@ -80,10 +86,10 @@ TEST(TimerTest, PostsOnlyUnderItsName) {
 
 TEST(TimerTest, StopsAtOnce) {
     Timer timer("test.timer.stop", never);
-    const auto start = std::chrono::steady_clock::now();
+    const auto start = steady_clock::now();
 
     timer.stop();
-    EXPECT_LT(std::chrono::steady_clock::now() - start, tick_timeout);
+    EXPECT_LT(steady_clock::now() - start, tick_timeout);
 }
 
 TEST(TimerTest, NoTicksOnceStopped) {
@@ -97,12 +103,12 @@ TEST(TimerTest, NoTicksOnceStopped) {
         static_cast<void>(channel.next_message());
     }
 
-    std::this_thread::sleep_for(quiet_time);
+    sleep_for(quiet_time);
     EXPECT_TRUE(channel.empty());
 }
 
 TEST(TimerTest, StopTwiceThenDestroy) {
-    const auto timer = std::make_unique<Timer>("test.timer.twice", 1ms);
+    const auto timer = make_unique<Timer>("test.timer.twice", 1ms);
 
     timer->stop();
     timer->stop();
@@ -120,13 +126,13 @@ TEST(TimerTest, DestructorStops) {
         static_cast<void>(channel.next_message());
     }
 
-    std::this_thread::sleep_for(quiet_time);
+    sleep_for(quiet_time);
     EXPECT_TRUE(channel.empty());
 }
 
 TEST(TimerTest, IntervalMustBePositive) {
-    EXPECT_THROW((void)Timer("test.timer.zero", 0ms), std::invalid_argument);
-    EXPECT_THROW((void)Timer("test.timer.negative", -1ms), std::invalid_argument);
+    EXPECT_THROW((void)Timer("test.timer.zero", 0ms), invalid_argument);
+    EXPECT_THROW((void)Timer("test.timer.negative", -1ms), invalid_argument);
 }
 
 TEST(TimerTest, TickToString) {

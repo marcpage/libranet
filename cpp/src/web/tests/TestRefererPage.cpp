@@ -8,6 +8,7 @@
 #include "web/RefererPage.hpp"
 
 using http::Request;
+using std::invalid_argument;
 using std::string;
 using std::string_view;
 using std::vector;
@@ -45,7 +46,7 @@ Request request_with(string_view host, string_view referer) {
 string refusal_of(string_view host, string_view referer) {
     try {
         (void)RefererPage::of(request_with(host, referer));
-    } catch (const std::invalid_argument& error) {
+    } catch (const invalid_argument& error) {
         return error.what();
     }
 

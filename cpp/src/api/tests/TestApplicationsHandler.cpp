@@ -16,9 +16,12 @@
 
 using api::ApplicationsHandler;
 using app::Registry;
+using http::applications_path;
 using http::Request;
 using http::Response;
 using net::Address;
+using std::string;
+using std::string_view;
 using storage::Identifier;
 using types::Converter;
 using types::Json;
@@ -27,11 +30,11 @@ using web::ConnectionInfo;
 namespace {
 
 // The host and port the node is reached at, and its root application's page.
-constexpr std::string_view node_host = "127.0.0.1:8080";
-constexpr std::string_view root_page = "http://127.0.0.1:8080/";
+constexpr string_view node_host = "127.0.0.1:8080";
+constexpr string_view root_page = "http://127.0.0.1:8080/";
 
 // The bundle the tests serve name from, a different one for each.
-Identifier bundle_of(std::string_view name) {
+Identifier bundle_of(string_view name) {
     return Identifier::of(Converter::bytes_of(name));
 }
 
@@ -48,8 +51,8 @@ const Registry& registry() {
 
 // What a handler listing applications answers method of uri with, on a
 // connection from another machine, carrying referer unless it is empty.
-Response answer(const Registry& applications, std::string method, std::string uri,
-                std::string_view referer) {
+Response answer(const Registry& applications, string method, string uri,
+                string_view referer) {
     const ConnectionInfo connection(Address("192.0.2.1", 50'000), Address("198.51.100.1", 8'080));
     Request request;
     Response response;
@@ -69,8 +72,8 @@ Response answer(const Registry& applications, std::string method, std::string ur
 }
 
 // What it answers a GET of the list with.
-Response list_for(std::string_view referer) {
-    return answer(registry(), "GET", std::string(http::applications_path), referer);
+Response list_for(string_view referer) {
+    return answer(registry(), "GET", string(applications_path), referer);
 }
 
 } // namespace
@@ -96,7 +99,7 @@ TEST(ApplicationsHandlerTest, ListsEachNameWithItsBundleAndThoseTrusted) {
 }
 
 TEST(ApplicationsHandlerTest, ListsNoneWhenNoneAreServed) {
-    const auto response = answer(Registry({}), "GET", std::string(http::applications_path),
+    const auto response = answer(Registry({}), "GET", string(applications_path),
                                  "http://127.0.0.1:8080/chaos/");
 
     EXPECT_EQ(response.status_code(), 200);
@@ -105,7 +108,7 @@ TEST(ApplicationsHandlerTest, ListsNoneWhenNoneAreServed) {
 
 TEST(ApplicationsHandlerTest, AnswersAnyPageOfTheNodes) {
     for (const auto* const page : {"/", "/movie/", "/movie/index.html?q=1", "/chaos/"}) {
-        EXPECT_EQ(list_for("http://" + std::string(node_host) + page).status_code(), 200)
+        EXPECT_EQ(list_for("http://" + string(node_host) + page).status_code(), 200)
             << page;
     }
 }
@@ -128,7 +131,7 @@ TEST(ApplicationsHandlerTest, RefusesARequestFromNoPageOfTheNodes) {
 TEST(ApplicationsHandlerTest, TakesOnlyGet) {
     for (const auto* const method : {"HEAD", "POST", "PUT", "DELETE"}) {
         const auto response =
-            answer(registry(), method, std::string(http::applications_path), root_page);
+            answer(registry(), method, string(applications_path), root_page);
 
         EXPECT_EQ(response.status_code(), 405) << method;
         EXPECT_EQ(response.headers().get("Allow", ""), "GET") << method;

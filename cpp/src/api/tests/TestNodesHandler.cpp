@@ -30,6 +30,7 @@
 using api::NodesHandler;
 using fixtures::problem_type;
 using fixtures::request_of;
+using http::nodes_path;
 using http::Request;
 using http::Response;
 using msg::Channel;
@@ -38,9 +39,20 @@ using protocol::Body;
 using protocol::NodeList;
 using stats::NodeAddresses;
 using stats::Recorder;
+using std::back_inserter;
+using std::invalid_argument;
+using std::map;
+using std::pair;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::to_string;
+using std::transform;
+using std::vector;
 using storage::Identifier;
 using storage::Zlib;
 using types::Converter;
+using types::max_decompressed_list_size;
 using web::ConnectionInfo;
 using namespace std::chrono_literals;
 
@@ -53,27 +65,27 @@ namespace {
 
 using NodesReceived = Recorder::NodesReceived;
 using Source = NodeAddresses::Source;
-using Sources = std::map<std::string, Source>;
+using Sources = map<string, Source>;
 // An entry of a node list, as endpoint and node id.
-using Named = std::pair<std::string, std::string>;
+using Named = pair<string, string>;
 
 // Where a connection came from: an address set aside for documentation
 // (RFC 5737), and a port the system might pick for a client.
-constexpr std::string_view remote_host = "203.0.113.42";
+constexpr string_view remote_host = "203.0.113.42";
 constexpr Address::Port remote_port = 50'000;
 
 // The address of this machine the connection reached: another set aside for
 // documentation, and the port a node might listen on.
-constexpr std::string_view local_host = "198.51.100.1";
+constexpr string_view local_host = "198.51.100.1";
 constexpr Address::Port local_port = 8'080;
 
 // This node's own endpoint, as it names itself when it does not know the
 // address it is reached at (HttpApi §10.1).
-constexpr std::string_view own_endpoint = "http://localhost:4300";
+constexpr string_view own_endpoint = "http://localhost:4300";
 
 // The id of a node whose hash is digit, over and over.
 Identifier node(char digit) {
-    return {"sha256", std::string(Identifier::longest_hash_digits(), digit)};
+    return {"sha256", string(Identifier::longest_hash_digits(), digit)};
 }
 
 // This node's own id, and the id of the peer that sends it a list.
@@ -86,47 +98,47 @@ Identifier peer_id() {
 }
 
 // A list naming each node of digit at the endpoint beside it.
-NodeList list_of(const std::vector<std::pair<std::string_view, char>>& entries) {
+NodeList list_of(const vector<pair<string_view, char>>& entries) {
     NodeList list;
 
     for (const auto& [endpoint, digit] : entries) {
-        list.add(std::string(endpoint), node(digit));
+        list.add(string(endpoint), node(digit));
     }
 
     return list;
 }
 
 // The entries of list, in order.
-std::vector<Named> named_in(const NodeList& list) {
-    std::vector<Named> named;
+vector<Named> named_in(const NodeList& list) {
+    vector<Named> named;
 
-    std::transform(list.entries().begin(), list.entries().end(), std::back_inserter(named),
-                   [](const NodeList::Entry& entry) {
+    transform(list.entries().begin(), list.entries().end(), back_inserter(named),
+              [](const NodeList::Entry& entry) {
         return Named(entry.endpoint, entry.node_id.to_string());
     });
     return named;
 }
 
 // The entry naming the node of digit at endpoint.
-Named named(std::string_view endpoint, char digit) {
-    return {std::string(endpoint), node(digit).to_string()};
+Named named(string_view endpoint, char digit) {
+    return {string(endpoint), node(digit).to_string()};
 }
 
 // A handler serving this node's own endpoint.
 NodesHandler own_handler() {
-    return {own_id(), {std::string(own_endpoint)}};
+    return {own_id(), {string(own_endpoint)}};
 }
 
-Request get(std::string uri = std::string(http::nodes_path)) {
+Request get(string uri = string(nodes_path)) {
     return request_of("GET", std::move(uri));
 }
 
-Request post(std::string body) {
-    return request_of("POST", std::string(http::nodes_path), std::move(body));
+Request post(string body) {
+    return request_of("POST", string(nodes_path), std::move(body));
 }
 
 // A connection from host, carrying the signature of the peer.
-ConnectionInfo peer_connection(std::string_view host = remote_host) {
+ConnectionInfo peer_connection(string_view host = remote_host) {
     ConnectionInfo connection(Address(host, remote_port), Address(local_host, local_port));
 
     connection.set_node(peer_id());
@@ -180,12 +192,12 @@ TEST(NodesHandlerTest, ServesTheListItIsGiven) {
 // A list whose JSON is too large to send is served compressed, within
 // 1 MiB (HttpApi §10.6).
 TEST(NodesHandlerTest, ServesALargeListCompressed) {
-    constexpr std::size_t count = 10'000;
+    constexpr size_t count = 10'000;
     auto handler = own_handler();
     NodeList nodes;
 
-    for (std::size_t index = 0; index < count; ++index) {
-        nodes.add("http://node-" + std::to_string(index) + ".example:4300", node('2'));
+    for (size_t index = 0; index < count; ++index) {
+        nodes.add("http://node-" + to_string(index) + ".example:4300", node('2'));
     }
 
     handler.set_list(nodes);
@@ -202,8 +214,8 @@ TEST(NodesHandlerTest, ServesALargeListCompressed) {
 // The list served is sent in fewer bytes than the handler is told, leaving
 // out the entries at its end that do not fit.
 TEST(NodesHandlerTest, ServesTheListWithinTheBytesItIsGiven) {
-    constexpr std::size_t served_bytes = 64;
-    NodesHandler handler(own_id(), {std::string(own_endpoint)}, types::max_decompressed_list_size,
+    constexpr size_t served_bytes = 64;
+    NodesHandler handler(own_id(), {string(own_endpoint)}, max_decompressed_list_size,
                          served_bytes);
     const auto nodes = list_of({{own_endpoint, '0'}, {"http://192.0.2.5:4300", '2'}});
 
@@ -260,7 +272,7 @@ TEST(NodesHandlerTest, PostedListIsResolvedAndPosted) {
     EXPECT_EQ(response.status_code(), 202);
     EXPECT_TRUE(response.body().empty());
     ASSERT_TRUE(posted.has_value());
-    EXPECT_EQ(named_in(posted->nodes), (std::vector<Named>{
+    EXPECT_EQ(named_in(posted->nodes), (vector<Named>{
                                            named("http://192.0.2.5:4300", '2'),
                                            named("http://198.51.100.7:4300", '1'),
                                            named("http://203.0.113.42:4300", '1'),
@@ -285,15 +297,15 @@ TEST(NodesHandlerTest, CompressedListIsRead) {
     EXPECT_EQ(response.status_code(), 202);
     ASSERT_TRUE(posted.has_value());
     EXPECT_EQ(named_in(posted->nodes),
-              (std::vector<Named>{named("http://192.0.2.5:4300", '2')}));
+              (vector<Named>{named("http://192.0.2.5:4300", '2')}));
 }
 
 // A compressed list that holds more than the handler takes once
 // decompressed is refused, and not posted. One sent as it is is held to
 // none.
 TEST(NodesHandlerTest, ListTooLargeOnceDecompressedIsInvalid) {
-    constexpr std::size_t list_bytes = 16;
-    const NodesHandler handler(own_id(), {std::string(own_endpoint)}, list_bytes);
+    constexpr size_t list_bytes = 16;
+    const NodesHandler handler(own_id(), {string(own_endpoint)}, list_bytes);
     Channel received(NodesReceived::name);
     const auto sent = list_of({{"http://192.0.2.5:4300", '2'}});
     const auto compressed = Zlib::compress(Converter::bytes_of(sent.to_string()), Zlib::max_level);
@@ -319,7 +331,7 @@ TEST(NodesHandlerTest, LoopbackEndpointFromThisMachineIsKeptAsSent) {
 
     ASSERT_TRUE(posted.has_value());
     EXPECT_EQ(named_in(posted->nodes),
-              (std::vector<Named>{named("http://127.0.0.1:4301", '1')}));
+              (vector<Named>{named("http://127.0.0.1:4301", '1')}));
     EXPECT_EQ(posted->sources, (Sources{{"http://127.0.0.1:4301", Source::Advertised}}));
 }
 
@@ -337,7 +349,7 @@ TEST(NodesHandlerTest, ListFromNoNodeWasRelayed) {
     EXPECT_EQ(response.status_code(), 202);
     ASSERT_TRUE(posted.has_value());
     EXPECT_EQ(named_in(posted->nodes),
-              (std::vector<Named>{named("http://203.0.113.42:4300", '1')}));
+              (vector<Named>{named("http://203.0.113.42:4300", '1')}));
     EXPECT_TRUE(posted->sources.empty());
 }
 
@@ -363,9 +375,9 @@ TEST(NodesHandlerTest, BodyThatIsNoListIsInvalid) {
 }
 
 TEST(NodesHandlerTest, RefusesAnOwnEndpointThatIsNone) {
-    EXPECT_THROW((void)NodesHandler(own_id(), {"localhost:4300"}), std::invalid_argument);
+    EXPECT_THROW((void)NodesHandler(own_id(), {"localhost:4300"}), invalid_argument);
     EXPECT_THROW((void)NodesHandler(own_id(), {"http://localhost:4300/data"}),
-                 std::invalid_argument);
+                 invalid_argument);
 }
 
 // NOLINTEND(bugprone-unchecked-optional-access)

@@ -76,6 +76,9 @@ using std::size_t;
 using std::string;
 using std::to_string;
 using std::vector;
+using std::chrono::duration_cast;
+using std::chrono::milliseconds;
+using std::chrono::seconds;
 using std::filesystem::create_directories;
 using std::filesystem::path;
 using storage::IDataSource;
@@ -85,7 +88,7 @@ using web::Server;
 
 namespace {
 
-using Milliseconds = std::chrono::milliseconds;
+using Milliseconds = milliseconds;
 using Zero = SettingsReader::Zero;
 
 // The settings named more than once, as the Python node names them. Each other
@@ -305,10 +308,10 @@ vector<string> config_hosts(SettingsReader& settings) {
 // them (HttpApi §5.2).
 Milliseconds retry_after(SettingsReader& settings, Milliseconds fallback) {
     const auto fallback_seconds =
-        std::chrono::duration_cast<std::chrono::seconds>(fallback).count();
+        duration_cast<seconds>(fallback).count();
 
-    return std::chrono::seconds(settings.whole(retry_after_setting, fallback_seconds, 0,
-                                               SettingsReader::most_seconds));
+    return seconds(settings.whole(retry_after_setting, fallback_seconds, 0,
+                                  SettingsReader::most_seconds));
 }
 
 // How old a signature may be.
@@ -422,7 +425,7 @@ SeekFulfiller::Settings fulfiller_settings(SettingsReader& settings,
 
     if (fulfiller.refresh >= idle_timeout) {
         throw invalid_argument(string(seek_refresh_setting) + ": must be less than the "
-                               + to_string(std::chrono::duration_cast<std::chrono::seconds>(
+                               + to_string(duration_cast<seconds>(
                                                idle_timeout)
                                                .count())
                                + " seconds a connection may be idle");

@@ -12,6 +12,7 @@
 using http::Tokens;
 using std::array;
 using std::find_if;
+using std::min;
 using std::optional;
 using std::string;
 using std::string_view;
@@ -262,7 +263,7 @@ bool skip(string_view& text, char expected) {
 // Moves text past the characters it starts with that are among characters.
 // Whether there were any comes back.
 bool skip_all(string_view& text, string_view characters) {
-    const auto count = std::min(text.find_first_not_of(characters), text.size());
+    const auto count = min(text.find_first_not_of(characters), text.size());
 
     text.remove_prefix(count);
     return count > 0;

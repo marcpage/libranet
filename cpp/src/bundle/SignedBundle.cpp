@@ -33,11 +33,13 @@ using std::runtime_error;
 using std::size_t;
 using std::string;
 using std::string_view;
+using std::to_string;
 using std::vector;
 using storage::IDataSource;
 using storage::Identifier;
 using types::Converter;
 using types::Json;
+using types::Kilobyte;
 
 namespace {
 
@@ -48,7 +50,7 @@ constexpr string_view hash_algorithm = "sha256";
 constexpr int min_rsa_bits = 2'048;
 
 // 64 KiB, as for a node's key: far more than either kind's PEM.
-constexpr size_t max_key_size = 64 * types::Kilobyte;
+constexpr size_t max_key_size = 64 * Kilobyte;
 
 // MARK: Fields
 
@@ -98,7 +100,7 @@ void check_public_key(string_view pem) {
     const auto key = OpenSslDer::read_public_key(der);
 
     if (1 == EVP_PKEY_is_a(key.get(), "RSA") && EVP_PKEY_get_bits(key.get()) < min_rsa_bits) {
-        throw invalid_argument("An RSA key of under " + std::to_string(min_rsa_bits) + " bits");
+        throw invalid_argument("An RSA key of under " + to_string(min_rsa_bits) + " bits");
     }
 }
 

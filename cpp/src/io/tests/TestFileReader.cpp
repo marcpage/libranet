@@ -20,7 +20,23 @@
 using fixtures::write_file;
 using io::FileReader;
 using io::IReader;
+using std::array;
+using std::byte;
+using std::error_code;
+using std::make_unique;
+using std::next;
+using std::nullopt;
+using std::random_device;
+using std::runtime_error;
+using std::size_t;
+using std::string;
+using std::to_string;
+using std::filesystem::create_directories;
+using std::filesystem::remove_all;
+using std::filesystem::temp_directory_path;
+using testing::UnitTest;
 using types::Converter;
+using types::piece_size;
 
 namespace {
 
@@ -31,19 +47,19 @@ namespace {
 class ScratchDirectory {
 public:
     ScratchDirectory() {
-        const auto* const test = testing::UnitTest::GetInstance()->current_test_info();
-        std::random_device random;
+        const auto* const test = UnitTest::GetInstance()->current_test_info();
+        random_device random;
 
-        m_path = std::filesystem::temp_directory_path()
-                 / (std::string("libranet-") + test->test_suite_name() + "-" + test->name() + "-"
-                    + std::to_string(random()));
-        std::filesystem::create_directories(m_path);
+        m_path = temp_directory_path()
+                 / (string("libranet-") + test->test_suite_name() + "-" + test->name() + "-"
+                    + to_string(random()));
+        create_directories(m_path);
     }
 
     ~ScratchDirectory() {
-        std::error_code error;
+        error_code error;
 
-        std::filesystem::remove_all(m_path, error);
+        remove_all(m_path, error);
     }
 
     [[nodiscard]] const std::filesystem::path& path() const noexcept {
@@ -61,11 +77,11 @@ private:
 
 // Each byte from 0 to 255, so that none is changed on the way, and so that
 // what is read is not mistaken for text.
-std::string every_byte() {
-    constexpr std::size_t byte_values = 256;
-    std::string text(byte_values, '\0');
+string every_byte() {
+    constexpr size_t byte_values = 256;
+    string text(byte_values, '\0');
 
-    for (std::size_t value = 0; value < byte_values; ++value) {
+    for (size_t value = 0; value < byte_values; ++value) {
         text.at(value) = static_cast<char>(value);
     }
 
@@ -98,8 +114,8 @@ TEST(FileReaderTest, ReadAllReadsAFileOfManyPieces) {
     const ScratchDirectory directory;
     const auto path = directory.path() / "file";
 
-    for (const auto size : {types::piece_size, (2 * types::piece_size) + 3}) {
-        const std::string text(size, '$');
+    for (const auto size : {piece_size, (2 * piece_size) + 3}) {
+        const string text(size, '$');
 
         write_file(path, text);
 
@@ -118,24 +134,24 @@ TEST(FileReaderTest, ReadAllReadsWhatIsLeft) {
     EXPECT_EQ(reader.read_line(IReader::EolAction::MustHaveEol), "first");
     EXPECT_EQ(reader.read_all(), "second\nthird");
     EXPECT_EQ(reader.read_all(), "");
-    EXPECT_EQ(reader.read_some(nullptr, 0), std::size_t{0});
+    EXPECT_EQ(reader.read_some(nullptr, 0), size_t{0});
 }
 
 TEST(FileReaderTest, ReadSomeReadsToTheEndThenNothing) {
     const ScratchDirectory directory;
     const auto path = directory.path() / "file";
-    std::array<std::byte, 3> data{};
+    array<byte, 3> data{};
 
     write_file(path, "hello");
 
     FileReader reader(path);
 
-    EXPECT_EQ(reader.read_some(data.data(), data.size()), std::size_t{3});
+    EXPECT_EQ(reader.read_some(data.data(), data.size()), size_t{3});
     EXPECT_EQ(Converter::text_of({data.begin(), data.end()}), "hel");
-    EXPECT_EQ(reader.read_some(data.data(), data.size()), std::size_t{2});
-    EXPECT_EQ(Converter::text_of({data.begin(), std::next(data.begin(), 2)}), "lo");
-    EXPECT_EQ(reader.read_some(data.data(), data.size()), std::nullopt);
-    EXPECT_EQ(reader.read_some(data.data(), data.size()), std::nullopt);
+    EXPECT_EQ(reader.read_some(data.data(), data.size()), size_t{2});
+    EXPECT_EQ(Converter::text_of({data.begin(), next(data.begin(), 2)}), "lo");
+    EXPECT_EQ(reader.read_some(data.data(), data.size()), nullopt);
+    EXPECT_EQ(reader.read_some(data.data(), data.size()), nullopt);
 }
 
 // Asked for nothing, it reads nothing, even at the end of the file.
@@ -147,7 +163,7 @@ TEST(FileReaderTest, ReadSomeOfNothingReadsNothing) {
 
     FileReader reader(path);
 
-    EXPECT_EQ(reader.read_some(nullptr, 0), std::size_t{0});
+    EXPECT_EQ(reader.read_some(nullptr, 0), size_t{0});
 }
 
 // As any other IReader, through the methods it has from IReader.
@@ -157,14 +173,14 @@ TEST(FileReaderTest, ReadsAsAnIReader) {
 
     write_file(path, "line\nfield;rest of it");
 
-    const IReader::Ptr reader = std::make_unique<FileReader>(path);
+    const IReader::Ptr reader = make_unique<FileReader>(path);
 
     EXPECT_EQ(reader->read_line(IReader::EolAction::MustHaveEol), "line");
     EXPECT_EQ(reader->read_until(';'), "field;");
     EXPECT_EQ(Converter::text_of(reader->read_exact(4)), "rest");
     EXPECT_EQ(Converter::text_of(reader->read_exact(100)), " of it");
     EXPECT_EQ(reader->read_line(IReader::EolAction::MayHaveEol), "");
-    EXPECT_EQ(reader->read_line(IReader::EolAction::MustHaveEol), std::nullopt);
+    EXPECT_EQ(reader->read_line(IReader::EolAction::MustHaveEol), nullopt);
 }
 
 TEST(FileReaderTest, AMissingFileIsRefused) {
@@ -172,14 +188,14 @@ TEST(FileReaderTest, AMissingFileIsRefused) {
 
     // Mistaken: it is made only to see that making it throws.
     // cppcheck-suppress unusedScopedObject
-    EXPECT_THROW(FileReader(directory.path() / "missing"), std::runtime_error);
+    EXPECT_THROW(FileReader(directory.path() / "missing"), runtime_error);
 }
 
 // Not read as an empty file, as some systems would.
 TEST(FileReaderTest, ADirectoryIsRefused) {
     const ScratchDirectory directory;
 
-    EXPECT_THROW(FileReader(directory.path()), std::runtime_error);
+    EXPECT_THROW(FileReader(directory.path()), runtime_error);
 }
 
 // What it reads is the file as it was opened, though the file be removed.

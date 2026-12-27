@@ -5,6 +5,9 @@
 #include "http/Url.hpp"
 
 using http::Url;
+using std::istringstream;
+using std::ostringstream;
+using std::string;
 
 // The tests read optionals after ASSERT_TRUE(x.has_value()), which this
 // check does not follow, or with value(), whose exception gtest reports as
@@ -141,20 +144,20 @@ TEST(UrlTest, PortValidationAndEffectivePorts) {
 }
 
 TEST(UrlTest, UrlEncodingAndDecoding) {
-    const std::string raw = "hello world/test?foo=bar+baz";
+    const string raw = "hello world/test?foo=bar+baz";
 
     // 1. UriComponent Context
-    const std::string encoded_uri = Url::encode(raw, Url::EncodeContext::UriComponent);
+    const string encoded_uri = Url::encode(raw, Url::EncodeContext::UriComponent);
     EXPECT_EQ(encoded_uri, "hello%20world%2Ftest%3Ffoo%3Dbar%2Bbaz");
     EXPECT_EQ(Url::decode(encoded_uri, Url::EncodeContext::UriComponent), raw);
 
     // 2. FormUrl Context
-    const std::string encoded_form = Url::encode(raw, Url::EncodeContext::FormUrl);
+    const string encoded_form = Url::encode(raw, Url::EncodeContext::FormUrl);
     EXPECT_EQ(encoded_form, "hello+world%2Ftest%3Ffoo%3Dbar%2Bbaz");
     EXPECT_EQ(Url::decode(encoded_form, Url::EncodeContext::FormUrl), raw);
 
     // 3. Custom allowed characters overload test
-    const std::string custom_encoded = Url::encode("path/to/resource", "/", false);
+    const string custom_encoded = Url::encode("path/to/resource", "/", false);
     EXPECT_EQ(custom_encoded, "path/to/resource");
 }
 
@@ -207,7 +210,7 @@ TEST(UrlTest, ParentEndingInSlashHasEveryPathStartingWithIt) {
 
 TEST(UrlTest, EncodeNonAsciiBytes) {
     // "é" in UTF-8 is the bytes C3 A9, each encoded as two hex digits
-    const std::string e_acute = "\xC3\xA9";
+    const string e_acute = "\xC3\xA9";
 
     EXPECT_EQ(Url::encode(e_acute, Url::EncodeContext::UriComponent), "%C3%A9");
     EXPECT_EQ(Url::encode(e_acute, Url::EncodeContext::FormUrl), "%C3%A9");
@@ -303,11 +306,11 @@ TEST(UrlTest, UrlAppend) {
 }
 
 TEST(UrlTest, SerializationAndReconstruction) {
-    const std::string original_text = "https://user:pass@example.com:8443/search?q=cpp#top";
+    const string original_text = "https://user:pass@example.com:8443/search?q=cpp#top";
     auto parsed = Url::parse(original_text);
     ASSERT_TRUE(parsed.has_value());
 
-    const std::string serialized = parsed.value().to_string();
+    const string serialized = parsed.value().to_string();
     EXPECT_EQ(serialized, original_text);
 }
 
@@ -315,11 +318,11 @@ TEST(UrlTest, StreamOperatorsAndParsing) {
     auto url = Url::parse("ftp://files.example.com/pub/file.txt");
     ASSERT_TRUE(url.has_value());
 
-    std::ostringstream out_stream;
+    ostringstream out_stream;
     out_stream << url.value();
     EXPECT_EQ(out_stream.str(), "ftp://files.example.com/pub/file.txt");
 
-    std::istringstream in_stream("http://test.org/index.html?ref=home");
+    istringstream in_stream("http://test.org/index.html?ref=home");
     Url stream_url;
     in_stream >> stream_url;
 
@@ -332,7 +335,7 @@ TEST(UrlTest, StreamOperatorsAndParsing) {
     EXPECT_TRUE(ref_value.has_value());
     EXPECT_EQ(ref_value, "home");
 
-    std::istringstream bad_stream("");
+    istringstream bad_stream("");
     Url bad_url;
     bad_stream >> bad_url;
     EXPECT_TRUE(bad_stream.fail());
@@ -434,7 +437,7 @@ TEST(UrlTest, HostSetWithBracketsNotAroundItAll) {
 }
 
 TEST(UrlTest, UnreadableUrlStreamedIn) {
-    std::istringstream in_stream("http://[bad/");
+    istringstream in_stream("http://[bad/");
     Url url;
 
     in_stream >> url;

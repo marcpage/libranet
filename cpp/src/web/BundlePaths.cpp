@@ -52,9 +52,16 @@ using http::Problem;
 using http::range_header;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using msg::Channel;
+using std::all_of;
+using std::get;
+using std::get_if;
+using std::holds_alternative;
 using std::invalid_argument;
 using std::make_unique;
+using std::max;
+using std::min;
 using std::nullopt;
 using std::optional;
 using std::runtime_error;
@@ -62,6 +69,8 @@ using std::size_t;
 using std::string;
 using std::string_view;
 using std::system_error;
+using std::to_string;
+using std::uint64_t;
 using std::unique_ptr;
 using std::vector;
 using storage::Arrivals;
@@ -76,7 +85,7 @@ using web::ConnectionInfo;
 namespace {
 
 using Entries = Layers::Entries;
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 using Unusable = BundlePaths::Unusable;
 
 constexpr char separator = '/';
@@ -119,7 +128,7 @@ bool leads_on(const Entries& entries, const string& directory) {
 const Bundle::File* file_at(const Entries& entries, const string& path) {
     const auto entry = path.empty() ? entries.end() : entries.find(EntryPath::parse(path));
 
-    return entry == entries.end() ? nullptr : std::get_if<Bundle::File>(&entry->second);
+    return entry == entries.end() ? nullptr : get_if<Bundle::File>(&entry->second);
 }
 
 // Follows a path through a directory bundle's entries as POSIX does: a
@@ -196,7 +205,7 @@ private:
             return leads_on(*m_entries, m_reached);
         }
 
-        const auto* const link = std::get_if<Bundle::Symlink>(&entry->second);
+        const auto* const link = get_if<Bundle::Symlink>(&entry->second);
 
         if (nullptr != link) {
             m_reached.resize(directory_size);
@@ -204,7 +213,7 @@ private:
         }
 
         // A path that goes on past a file leads nowhere.
-        return m_pending.empty() || !std::holds_alternative<Bundle::File>(entry->second);
+        return m_pending.empty() || !holds_alternative<Bundle::File>(entry->second);
     }
 
     [[nodiscard]] bool _climb() {
@@ -267,7 +276,7 @@ void offer_ranges(const Bundle::File& file, const optional<string>& entity_tag,
 // Answers 416 for a range that holds none of a file's bytes.
 void answer_unsatisfiable(const ByteRange& range, Response& response) {
     Problem(Status::RangeNotSatisfiable, "The range asked for holds none of the file's "
-                                             + std::to_string(range.file_size()) + " bytes.")
+                                             + to_string(range.file_size()) + " bytes.")
         .answer(response);
     response.headers().set(content_range_header, range.content_range());
 }
@@ -358,7 +367,7 @@ Reader::ContentsPtr BundlePaths::contents(const Reader::Name& bundle, Clock::tim
     try {
         auto result = m_reader.read(bundle);
 
-        while (const auto* missing = std::get_if<Reader::Missing>(&result)) {
+        while (const auto* missing = get_if<Reader::Missing>(&result)) {
             if (!_await(*missing, deadline)) {
                 Problem::answer_unavailable("The bundle is not all stored here yet; it is being "
                                             "looked for.",
@@ -370,7 +379,7 @@ Reader::ContentsPtr BundlePaths::contents(const Reader::Name& bundle, Clock::tim
             result = m_reader.read(bundle);
         }
 
-        return std::get<Reader::ContentsPtr>(std::move(result));
+        return get<Reader::ContentsPtr>(std::move(result));
     } catch (const invalid_argument& error) {
         throw Unusable(error.what());
     }
@@ -399,7 +408,7 @@ void BundlePaths::answer_file(const Bundle::File& file, const string& path,
     }
 
     // A file of no parts holds nothing, whether or not that is recorded.
-    const auto size = file.parts().empty() ? optional<std::uint64_t>(0) : reader->size();
+    const auto size = file.parts().empty() ? optional<uint64_t>(0) : reader->size();
 
     if (!size) {
         throw Unusable("The file's bundle does not record its size, which the node needs to "
@@ -415,15 +424,15 @@ void BundlePaths::answer_file(const Bundle::File& file, const string& path,
 // in the store again comes back: when they are all there, or it is time to ask
 // for them again, but not past deadline, nor once the node is stopping.
 bool BundlePaths::_await(const Reader::Missing& missing, Clock::time_point deadline) {
-    const auto ask_again = Clock::now() + std::max(m_parts.retry_after_ms, shortest_retry_ms);
-    const auto until = std::min(deadline, ask_again);
+    const auto ask_again = Clock::now() + max(m_parts.retry_after_ms, shortest_retry_ms);
+    const auto until = min(deadline, ask_again);
 
     for (const auto& identifier : missing) {
         Channel::post(DataNotFound{identifier});
     }
 
     const auto all_came =
-        std::all_of(missing.begin(), missing.end(), [this, until](const Identifier& identifier) {
+        all_of(missing.begin(), missing.end(), [this, until](const Identifier& identifier) {
         return m_arrivals->await(identifier, until, [this, &identifier] {
             return m_store->get(identifier).has_value();
         });

@@ -17,7 +17,9 @@ using http::config_api_path;
 using http::config_path;
 using http::Url;
 using std::array;
+using std::find;
 using std::invalid_argument;
+using std::min;
 using std::nullopt;
 using std::optional;
 using std::string;
@@ -33,7 +35,7 @@ constexpr array<string_view, 4> reserved_names{"data", "web", "chaos", Registry:
 
 // Whether name, in lower case, is reserved.
 bool is_reserved(string_view name) {
-    return std::find(reserved_names.begin(), reserved_names.end(), name) != reserved_names.end();
+    return find(reserved_names.begin(), reserved_names.end(), name) != reserved_names.end();
 }
 
 bool is_segment(string_view name) {
@@ -62,7 +64,7 @@ struct SplitPath {
 
 SplitPath split(string_view path) {
     const auto name_start = 0 == path.find(separator) ? 1U : 0U;
-    const auto name_end = std::min(path.find(separator, name_start), path.size());
+    const auto name_end = min(path.find(separator, name_start), path.size());
 
     return {
         Converter::lower_case(path.substr(name_start, name_end - name_start)),

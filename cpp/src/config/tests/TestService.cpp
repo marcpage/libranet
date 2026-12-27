@@ -47,6 +47,9 @@ using config::NotOffered;
 using config::Service;
 using fixtures::answer_to;
 using fixtures::connect_when_listening;
+using fixtures::MemorySource;
+using fixtures::ScratchDirectory;
+using fixtures::write_file;
 using http::authorization_header;
 using http::BasicCredentials;
 using http::config_listen_host;
@@ -56,19 +59,40 @@ using logger::Logger;
 using msg::Channel;
 using net::Address;
 using net::ISocket;
+using peer::Connections;
+using std::any_of;
+using std::async;
+using std::byte;
+using std::invalid_argument;
+using std::launch;
+using std::make_shared;
+using std::make_unique;
+using std::mutex;
+using std::nullopt;
 using std::optional;
+using std::scoped_lock;
+using std::shared_ptr;
+using std::size_t;
 using std::string;
 using std::string_view;
+using std::system_error;
+using std::to_string;
+using std::unique_ptr;
 using std::vector;
+using std::chrono::milliseconds;
+using std::chrono::seconds;
+using std::chrono::steady_clock;
+using std::filesystem::exists;
 using storage::DataNotFound;
 using storage::IDataSource;
 using storage::Identifier;
+using testing::Test;
 using types::Converter;
 using types::Json;
 using types::Kilobyte;
 using types::Megabyte;
-using AddressDialed = peer::Connections::AddressDialed;
-using DialRequested = peer::Connections::DialRequested;
+using AddressDialed = Connections::AddressDialed;
+using DialRequested = Connections::DialRequested;
 
 // The tests take these, which the service posts from other files, so nothing
 // here would make their messages' virtual to_string(), which next<>() casts
@@ -82,7 +106,7 @@ using Port = Address::Port;
 using Settings = Service::Settings;
 
 // How long to wait, at most, for the service to post a message.
-constexpr auto wait_timeout = std::chrono::seconds(30);
+constexpr auto wait_timeout = seconds(30);
 
 // A main port for the tests that name /config's port, so that it is not used.
 constexpr Port main_port = 8'080;
@@ -111,7 +135,7 @@ Address main_at(Port port) {
 }
 
 // Those the node list names the node at.
-std::vector<string> own_endpoints() {
+vector<string> own_endpoints() {
     return {string(own_endpoint)};
 }
 
@@ -189,7 +213,7 @@ string post_address_with(string_view address, string_view headers) {
 
     return "POST /config/api/connections HTTP/1.1\r\n" + string(headers)
            + "Content-Type: application/json\r\nConnection: close\r\nContent-Length: "
-           + std::to_string(body.size()) + "\r\n\r\n" + body;
+           + to_string(body.size()) + "\r\n\r\n" + body;
 }
 
 // A POST asking for address to be dialed, from a page of /config, giving the
@@ -259,39 +283,39 @@ Port below(Port port) {
 
 // The lines the log writes, from any thread.
 struct KeptLines {
-    std::mutex lock;
-    std::vector<string> lines;
+    mutex lock;
+    vector<string> lines;
 };
 
 // Keeps each line it is given, behind a lock, as the service logs from a
 // thread of its own.
 class LockedOutput : public ILogOutput {
 public:
-    explicit LockedOutput(std::shared_ptr<KeptLines> kept)
+    explicit LockedOutput(shared_ptr<KeptLines> kept)
         : m_kept(std::move(kept)) {}
 
     void log(string_view line) override {
-        const std::scoped_lock guard(m_kept->lock);
+        const scoped_lock guard(m_kept->lock);
 
         m_kept->lines.emplace_back(line);
     }
 
 private:
-    std::shared_ptr<KeptLines> m_kept;
+    shared_ptr<KeptLines> m_kept;
 };
 
 // Each test has a data directory, holding the node's key, whose public key
 // is in a store, and a service with a port the system picked. It keeps what
 // is logged.
-class ConfigServiceTest : public testing::Test {
+class ConfigServiceTest : public Test {
 protected:
     void SetUp() override {
         Logger::remove_all_outputs();
-        Logger::add_output(std::make_unique<LockedOutput>(m_kept));
+        Logger::add_output(make_unique<LockedOutput>(m_kept));
         Logger::reset_levels(Logger::Level::Info);
-        m_service = std::make_unique<Service>(m_identity, m_registry, m_store, data_dir(),
-                                              main_at(main_port), own_endpoints(),
-                                              settings_with(any_port));
+        m_service = make_unique<Service>(m_identity, m_registry, m_store, data_dir(),
+                                         main_at(main_port), own_endpoints(),
+                                         settings_with(any_port));
     }
 
     void TearDown() override {
@@ -320,7 +344,7 @@ protected:
     }
 
     [[nodiscard]] bool captured() const {
-        return std::filesystem::exists(data_dir() / "config-credential");
+        return exists(data_dir() / "config-credential");
     }
 
     // Whether the service signed answer as the node.
@@ -330,17 +354,17 @@ protected:
 
     // Whether a line the log wrote holds text.
     [[nodiscard]] bool logged(string_view text) const {
-        const std::scoped_lock guard(m_kept->lock);
+        const scoped_lock guard(m_kept->lock);
 
-        return std::any_of(m_kept->lines.begin(), m_kept->lines.end(),
-                           [text](const string& line) {
+        return any_of(m_kept->lines.begin(), m_kept->lines.end(),
+                      [text](const string& line) {
             return string::npos != line.find(text);
         });
     }
 
     // Each line the log wrote, one after another.
     [[nodiscard]] string log_text() const {
-        const std::scoped_lock guard(m_kept->lock);
+        const scoped_lock guard(m_kept->lock);
         string text;
 
         for (const auto& line : m_kept->lines) {
@@ -355,12 +379,12 @@ protected:
     }
 
 private:
-    fixtures::ScratchDirectory m_directory;
-    std::shared_ptr<fixtures::MemorySource> m_store = std::make_shared<fixtures::MemorySource>();
+    ScratchDirectory m_directory;
+    shared_ptr<MemorySource> m_store = make_shared<MemorySource>();
     NodeIdentity m_identity{m_directory.path() / "node-key.pem", *m_store};
     Registry m_registry{Shipped::BundlesByName{{"config", put_application(m_store)}}};
-    std::shared_ptr<KeptLines> m_kept = std::make_shared<KeptLines>();
-    std::unique_ptr<Service> m_service;
+    shared_ptr<KeptLines> m_kept = make_shared<KeptLines>();
+    unique_ptr<Service> m_service;
 };
 
 } // namespace
@@ -371,7 +395,7 @@ TEST_F(ConfigServiceTest, ListensAtTheLoopbackAddressAlone) {
 }
 
 TEST_F(ConfigServiceTest, LogsWhereConfigIs) {
-    const auto where = "/config is at http://127.0.0.1:" + std::to_string(address().port())
+    const auto where = "/config is at http://127.0.0.1:" + to_string(address().port())
                        + "/config/";
 
     EXPECT_TRUE(logged(where)) << log_text();
@@ -390,7 +414,7 @@ TEST_F(ConfigServiceTest, ListensOnThePortNamed) {
 TEST_F(ConfigServiceTest, TakesTheFirstPortAboveTheMainPortWhenNoneIsNamed) {
     const auto port = free_port();
     const Service above(identity(), registry(), store(), data_dir(), main_at(below(port)),
-                        own_endpoints(), settings_with(std::nullopt));
+                        own_endpoints(), settings_with(nullopt));
 
     EXPECT_EQ(above.local_address().port(), port);
 }
@@ -402,14 +426,14 @@ TEST_F(ConfigServiceTest, PassesOverAPortTaken) {
     const auto taken_port = taken->local_address().port();
     const auto main = below(taken_port);
     const Service above(identity(), registry(), store(), data_dir(), main_at(main),
-                        own_endpoints(), settings_with(std::nullopt));
+                        own_endpoints(), settings_with(nullopt));
     const auto port = above.local_address().port();
 
     EXPECT_GT(port, taken_port);
     EXPECT_EQ((port - main) % Service::port_step, 0);
-    EXPECT_TRUE(logged("Cannot listen for /config on port " + std::to_string(taken_port)))
+    EXPECT_TRUE(logged("Cannot listen for /config on port " + to_string(taken_port)))
         << log_text();
-    EXPECT_TRUE(logged("/config is at http://127.0.0.1:" + std::to_string(port) + "/config/"))
+    EXPECT_TRUE(logged("/config is at http://127.0.0.1:" + to_string(port) + "/config/"))
         << log_text();
 }
 
@@ -420,7 +444,7 @@ TEST_F(ConfigServiceTest, RefusesAPortNamedThatIsTaken) {
     EXPECT_THROW(const Service refused(identity(), registry(), store(), data_dir(),
                                        main_at(main_port), own_endpoints(),
                                        settings_with(taken->local_address().port())),
-                 std::system_error);
+                 system_error);
 }
 
 TEST_F(ConfigServiceTest, RefusesAMainPortLeavingNoPortAboveIt) {
@@ -428,14 +452,14 @@ TEST_F(ConfigServiceTest, RefusesAMainPortLeavingNoPortAboveIt) {
 
     EXPECT_THROW(const Service refused(identity(), registry(), store(), data_dir(),
                                        main_at(above_the_highest_main), own_endpoints(),
-                                       settings_with(std::nullopt)),
-                 std::invalid_argument);
+                                       settings_with(nullopt)),
+                 invalid_argument);
 }
 
 TEST_F(ConfigServiceTest, RefusesANodeNamedAtNoEndpoint) {
     EXPECT_THROW(const Service refused(identity(), registry(), store(), data_dir(),
                                        main_at(main_port), {}, settings_with(any_port)),
-                 std::invalid_argument);
+                 invalid_argument);
 }
 
 TEST_F(ConfigServiceTest, ListsItsEndpoints) {
@@ -554,7 +578,7 @@ TEST_F(ConfigServiceTest, HeadOfThePageHasItsTagAndNoBody) {
     EXPECT_TRUE(has_status(answer, "200 OK")) << answer;
     EXPECT_TRUE(has_header(answer, "ETag", tag)) << answer;
     EXPECT_TRUE(has_header(answer, "Content-Type", "text/html")) << answer;
-    EXPECT_TRUE(has_header(answer, "Content-Length", std::to_string(page.size()))) << answer;
+    EXPECT_TRUE(has_header(answer, "Content-Length", to_string(page.size()))) << answer;
     EXPECT_TRUE(is_signed_by_node(answer)) << answer;
     EXPECT_EQ(body_of(answer), "");
 }
@@ -599,7 +623,7 @@ TEST_F(ConfigServiceTest, ServesItsApiWhetherOrNotTheApplicationCanBeRead) {
     auto settings = settings_with(any_port);
 
     store()->put(unusable, Converter::bytes_of("not a bundle"));
-    settings.parts.part_wait_ms = std::chrono::milliseconds(0);
+    settings.parts.part_wait_ms = milliseconds(0);
 
     for (const auto& unread : {
              Unread{{}, "404 Not Found"},
@@ -629,9 +653,9 @@ TEST_F(ConfigServiceTest, ServesNothingElseBeneathItsEndpoints) {
 
 // Answered as peer::Connections answers once its dial is over.
 TEST_F(ConfigServiceTest, ConnectsToANode) {
-    const auto node = Identifier::of({std::byte{'n'}, std::byte{'o'}, std::byte{'d'}});
+    const auto node = Identifier::of({byte{'n'}, byte{'o'}, byte{'d'}});
     Channel dials(DialRequested::name);
-    auto answer = std::async(std::launch::async, [this] {
+    auto answer = async(launch::async, [this] {
         return answer_to(address(), post_address("http://127.0.0.1:8080"));
     });
     const auto dial = dials.next<DialRequested>(wait_timeout).value_or(DialRequested{});
@@ -661,44 +685,44 @@ TEST_F(ConfigServiceTest, ConnectingIsBehindTheGuard) {
 // A request waits 75 seconds for what came of its dial with the Python
 // node's limits, but is let go at once.
 TEST_F(ConfigServiceTest, StopsWithinFiveSecondsWithARequestWaitingOnADial) {
-    constexpr auto most = std::chrono::seconds(5);
+    constexpr auto most = seconds(5);
     Channel dials(DialRequested::name);
-    const auto answer = std::async(std::launch::async, [this] {
+    const auto answer = async(launch::async, [this] {
         return answer_to(address(), post_address("http://127.0.0.1:8080"));
     });
 
     ASSERT_TRUE(dials.next<DialRequested>(wait_timeout).has_value());
 
-    const auto stopping = std::chrono::steady_clock::now();
+    const auto stopping = steady_clock::now();
 
     stop();
 
-    EXPECT_LT(std::chrono::steady_clock::now() - stopping, most);
+    EXPECT_LT(steady_clock::now() - stopping, most);
     answer.wait();
 }
 
 // A request waits 10 seconds by default for a bundle the store lacks, but is
 // let go at once.
 TEST_F(ConfigServiceTest, StopsWithinFiveSecondsWithARequestWaitingForTheApplication) {
-    constexpr auto most = std::chrono::seconds(5);
+    constexpr auto most = seconds(5);
     const auto missing = Identifier::of(Converter::bytes_of("a bundle not stored"));
     const Registry applications({{"config", missing}});
     Channel sought(DataNotFound::name);
-    auto service = std::make_unique<Service>(identity(), applications, store(), data_dir(),
-                                             main_at(main_port), own_endpoints(),
-                                             settings_with(any_port));
+    auto service = make_unique<Service>(identity(), applications, store(), data_dir(),
+                                        main_at(main_port), own_endpoints(),
+                                        settings_with(any_port));
     const auto answer =
-        std::async(std::launch::async, [service_address = service->local_address()] {
+        async(launch::async, [service_address = service->local_address()] {
         return answer_to(service_address, get("/config/"));
     });
 
     ASSERT_TRUE(sought.next<DataNotFound>(wait_timeout).has_value());
 
-    const auto stopping = std::chrono::steady_clock::now();
+    const auto stopping = steady_clock::now();
 
     service.reset();
 
-    EXPECT_LT(std::chrono::steady_clock::now() - stopping, most);
+    EXPECT_LT(steady_clock::now() - stopping, most);
     answer.wait();
 }
 
@@ -821,16 +845,16 @@ TEST_F(ConfigServiceTest, CapturesANewCredentialOnceTheFileIsRemoved) {
 }
 
 TEST_F(ConfigServiceTest, StopsWithinFiveSecondsWithAClientConnected) {
-    constexpr auto most = std::chrono::seconds(5);
+    constexpr auto most = seconds(5);
     const auto client = connect_when_listening(address());
 
     client->send_all("GET /config/");
 
-    const auto stopping = std::chrono::steady_clock::now();
+    const auto stopping = steady_clock::now();
 
     stop();
 
-    EXPECT_LT(std::chrono::steady_clock::now() - stopping, most);
+    EXPECT_LT(steady_clock::now() - stopping, most);
 }
 
 // Before the credential is looked at, so that none is captured, and signed
@@ -910,9 +934,9 @@ TEST_F(ConfigServiceTest, EveryAnswerCarriesThePolicyAndGrantsNoOtherOrigin) {
 // and when the guard throws, here for a credential file far larger than a
 // hash.
 TEST_F(ConfigServiceTest, TheServersOwnAnswersCarryThePolicy) {
-    constexpr std::size_t large = 64 * Kilobyte;
+    constexpr size_t large = 64 * Kilobyte;
 
-    fixtures::write_file(data_dir() / "config-credential", string(large, '$'));
+    write_file(data_dir() / "config-credential", string(large, '$'));
 
     const vector<string> requests{
         "\r\n",

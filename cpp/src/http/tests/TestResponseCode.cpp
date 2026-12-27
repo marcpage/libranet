@@ -7,30 +7,34 @@
 #include "http/ResponseCode.hpp"
 
 using http::ResponseCode;
+using std::array;
+using std::ostringstream;
+using std::string_view;
+using std::uint16_t;
 using Status = ResponseCode::Status;
 
 namespace {
 
 // Codes at the edges of the classes of codes, which no status names.
-constexpr std::uint16_t below_informational = 99;
-constexpr std::uint16_t last_informational = 199;
-constexpr std::uint16_t last_success = 299;
-constexpr std::uint16_t last_redirection = 399;
-constexpr std::uint16_t last_client_error = 499;
-constexpr std::uint16_t last_server_error = 599;
-constexpr std::uint16_t above_server_error = 600;
+constexpr uint16_t below_informational = 99;
+constexpr uint16_t last_informational = 199;
+constexpr uint16_t last_success = 299;
+constexpr uint16_t last_redirection = 399;
+constexpr uint16_t last_client_error = 499;
+constexpr uint16_t last_server_error = 599;
+constexpr uint16_t above_server_error = 600;
 
 // A status and its reason phrase.
 struct Phrase {
     Status status = Status::Ok;
-    std::string_view phrase;
+    string_view phrase;
 };
 
 // Each status, with the reason phrase the IANA HTTP Status Code Registry
 // gives it from the RFC that defines it, but for three: 413 and 422 keep the
 // names RFC 7231 and RFC 4918 gave them, before RFC 9110 renamed them
 // Content Too Large and Unprocessable Content, and 418 keeps RFC 2324's.
-constexpr std::array phrases{
+constexpr array phrases{
     Phrase{Status::Continue, "Continue"},
     Phrase{Status::SwitchingProtocols, "Switching Protocols"},
     Phrase{Status::Processing, "Processing"},
@@ -165,7 +169,7 @@ TEST(ResponseCodeTest, CustomReasonPhrase) {
 TEST(ResponseCodeTest, ComparisonsAndOutput) {
     const ResponseCode found(Status::NotFound);
     const ResponseCode renamed(Status::NotFound, "Gone Missing");
-    std::ostringstream out_stream;
+    ostringstream out_stream;
 
     out_stream << found;
 

@@ -11,6 +11,14 @@
 
 using net::Address;
 using net::ISocket;
+using std::byte;
+using std::logic_error;
+using std::min;
+using std::runtime_error;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::vector;
 using std::chrono_literals::operator""ms;
 
 namespace {
@@ -20,16 +28,16 @@ namespace {
 // say its addresses.
 class ScriptedSocket : public ISocket {
 public:
-    explicit ScriptedSocket(std::size_t send_limit);
+    explicit ScriptedSocket(size_t send_limit);
 
-    [[nodiscard]] const std::string& sent() const noexcept;
+    [[nodiscard]] const string& sent() const noexcept;
     [[nodiscard]] Milliseconds receive_timeout() const noexcept;
     [[nodiscard]] Milliseconds send_timeout() const noexcept;
 
     void listen(int backlog) override;
     [[nodiscard]] Ptr accept() override;
-    std::size_t send(std::string_view data) override;
-    bool receive(std::vector<std::byte>& buffer) override;
+    size_t send(string_view data) override;
+    bool receive(vector<byte>& buffer) override;
     [[nodiscard]] Address local_address() const override;
     [[nodiscard]] Address remote_address() const override;
     [[nodiscard]] bool is_open() const noexcept override;
@@ -39,16 +47,16 @@ public:
     void close() override;
 
 private:
-    std::size_t m_send_limit;
-    std::string m_sent;
+    size_t m_send_limit;
+    string m_sent;
     Milliseconds m_receive_timeout{};
     Milliseconds m_send_timeout{};
 };
 
-ScriptedSocket::ScriptedSocket(std::size_t send_limit)
+ScriptedSocket::ScriptedSocket(size_t send_limit)
     : m_send_limit(send_limit) {}
 
-const std::string& ScriptedSocket::sent() const noexcept {
+const string& ScriptedSocket::sent() const noexcept {
     return m_sent;
 }
 
@@ -61,30 +69,30 @@ ISocket::Milliseconds ScriptedSocket::send_timeout() const noexcept {
 }
 
 void ScriptedSocket::listen([[maybe_unused]] int backlog) {
-    throw std::logic_error("ScriptedSocket cannot listen");
+    throw logic_error("ScriptedSocket cannot listen");
 }
 
 ISocket::Ptr ScriptedSocket::accept() {
-    throw std::logic_error("ScriptedSocket cannot accept");
+    throw logic_error("ScriptedSocket cannot accept");
 }
 
-std::size_t ScriptedSocket::send(std::string_view data) {
-    const auto count = std::min(data.size(), m_send_limit);
+size_t ScriptedSocket::send(string_view data) {
+    const auto count = min(data.size(), m_send_limit);
 
     m_sent.append(data.substr(0, count));
     return count;
 }
 
-bool ScriptedSocket::receive([[maybe_unused]] std::vector<std::byte>& buffer) {
-    throw std::logic_error("ScriptedSocket cannot receive");
+bool ScriptedSocket::receive([[maybe_unused]] vector<byte>& buffer) {
+    throw logic_error("ScriptedSocket cannot receive");
 }
 
 Address ScriptedSocket::local_address() const {
-    throw std::logic_error("ScriptedSocket has no address");
+    throw logic_error("ScriptedSocket has no address");
 }
 
 Address ScriptedSocket::remote_address() const {
-    throw std::logic_error("ScriptedSocket has no address");
+    throw logic_error("ScriptedSocket has no address");
 }
 
 bool ScriptedSocket::is_open() const noexcept {
@@ -106,7 +114,7 @@ void ScriptedSocket::close() {}
 } // namespace
 
 TEST(ISocketTest, SendAllSendsInPieces) {
-    constexpr std::size_t send_limit = 3;
+    constexpr size_t send_limit = 3;
     ScriptedSocket socket(send_limit);
 
     socket.send_all("hello world");
@@ -117,7 +125,7 @@ TEST(ISocketTest, SendAllSendsInPieces) {
 TEST(ISocketTest, SendAllRefusesWhenNothingIsSent) {
     ScriptedSocket socket(0);
 
-    EXPECT_THROW(socket.send_all("hello"), std::runtime_error);
+    EXPECT_THROW(socket.send_all("hello"), runtime_error);
 }
 
 TEST(ISocketTest, SetTimeoutSetsBoth) {

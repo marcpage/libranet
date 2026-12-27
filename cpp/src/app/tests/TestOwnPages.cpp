@@ -14,6 +14,8 @@
 using app::OwnPages;
 using app::Registry;
 using http::Request;
+using std::invalid_argument;
+using std::map;
 using std::string;
 using std::string_view;
 using storage::Identifier;
@@ -55,7 +57,7 @@ Request request_from(const string& path) {
 string application_at(const string& path) {
     try {
         return OwnPages(registry()).page_of(request_from(path)).application;
-    } catch (const std::invalid_argument& error) {
+    } catch (const invalid_argument& error) {
         return error.what();
     }
 }
@@ -79,7 +81,7 @@ string trusted_refusal_of(const Request& request) {
 } // namespace
 
 TEST(OwnPagesTest, APageIsTheApplicationsItsPathIsServedFrom) {
-    const std::map<string, string> pages{
+    const map<string, string> pages{
         {"/movie/", "movie"},
         {"/movie", "movie"},
         {"/MOVIE/index.html?q=1", "movie"},
@@ -137,7 +139,7 @@ TEST(OwnPagesTest, AnyPageMayAskWhatAnyPageMay) {
 
 TEST(OwnPagesTest, ARequestFromNoPageOfTheNodesIsRefused) {
     const string refused = "This is served only to this node's own pages: ";
-    const std::map<string, string> reasons{
+    const map<string, string> reasons{
         {"", "The request carries no Referer."},
         {"/movie/", "The Referer is not an address of a page served over HTTP."},
         {

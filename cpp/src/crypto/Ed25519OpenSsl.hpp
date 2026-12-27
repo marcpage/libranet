@@ -23,11 +23,16 @@ namespace crypto {
 
 // An Ed25519 key, built on OpenSSL, in PEM as SubjectPublicKeyInfo and PKCS
 // #8. A key of small order is refused (HttpApi §11.2).
+//
+// Mistaken: cppcheck loses the constructors in files `using` the class.
+// cppcheck-suppress noConstructor
 class Ed25519OpenSsl : public ISignKey {
 public:
     using Key = OpenSslKey;
 
     [[nodiscard]] static ISignKey::Ptr create();
+    // On purpose: ISignKey::from_pem() makes a key of either kind.
+    // cppcheck-suppress duplInheritedMember
     [[nodiscard]] static ISignKey::Ptr from_pem(std::string_view pem);
 
     Ed25519OpenSsl();
@@ -74,6 +79,8 @@ private:
     };
 
     Key m_key;
+    // Mistaken: cppcheck loses the constructors in files `using` the class.
+    // cppcheck-suppress uninitMemberVarNoCtor
     bool m_has_private;
 
     [[nodiscard]] static Key _generate();

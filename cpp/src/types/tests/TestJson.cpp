@@ -9,15 +9,24 @@
 
 #include "types/Json.hpp"
 
+using std::domain_error;
+using std::initializer_list;
+using std::invalid_argument;
+using std::numeric_limits;
+using std::ostringstream;
+using std::out_of_range;
+using std::runtime_error;
+using std::size_t;
+using std::string;
 using types::Json;
 
 namespace {
 
 // Whether Json::parse turns down text as invalid.
-bool refused(const std::string& text) {
+bool refused(const string& text) {
     try {
         (void)Json::parse(text);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -63,7 +72,7 @@ TEST(JsonTest, ConstructorsAndTypes) {
 
     // String constructors (const char* and std::string)
     const Json string_json("Hello, World!");
-    const std::string text = "C++17 JSON";
+    const string text = "C++17 JSON";
     const Json std_string_json(text);
 
     EXPECT_TRUE(string_json.is_string());
@@ -162,9 +171,9 @@ TEST(JsonTest, ExceptionsAndTypeSafety) {
 
     try {
         (void)number_json.string();
-    } catch (const std::domain_error&) {
+    } catch (const domain_error&) {
         caught_bad_string_cast = true;
-    } catch (const std::runtime_error&) {
+    } catch (const runtime_error&) {
         caught_bad_string_cast = true;
     }
 
@@ -174,9 +183,9 @@ TEST(JsonTest, ExceptionsAndTypeSafety) {
 
     try {
         (void)number_json.boolean();
-    } catch (const std::domain_error&) {
+    } catch (const domain_error&) {
         caught_bad_bool_cast = true;
-    } catch (const std::runtime_error&) {
+    } catch (const runtime_error&) {
         caught_bad_bool_cast = true;
     }
 
@@ -184,8 +193,8 @@ TEST(JsonTest, ExceptionsAndTypeSafety) {
 
     // Out-of-bounds array access check
     Json array_json = {1, 2, 3};
-    constexpr std::size_t out_of_range_index = 10;
-    EXPECT_THROW((void)array_json.at(out_of_range_index), std::out_of_range);
+    constexpr size_t out_of_range_index = 10;
+    EXPECT_THROW((void)array_json.at(out_of_range_index), out_of_range);
 }
 // NOLINTEND(readability-function-cognitive-complexity)
 
@@ -198,11 +207,11 @@ TEST(JsonTest, SerializationAndStreams) {
     };
 
     // Serialized output test
-    const std::string json_text = user.dump();
+    const string json_text = user.dump();
     EXPECT_FALSE(json_text.empty());
 
     // Stream operator test
-    std::ostringstream out_stream;
+    ostringstream out_stream;
     out_stream << user;
     EXPECT_EQ(out_stream.str(), json_text);
 }
@@ -248,29 +257,29 @@ TEST(JsonTest, ParseValues) {
 
 TEST(JsonTest, NumbersOutOfRange) {
     // Too large for a 64-bit integer, and too large for a double.
-    EXPECT_THROW((void)Json::parse("99999999999999999999"), std::invalid_argument);
-    EXPECT_THROW((void)Json::parse("1e999"), std::invalid_argument);
+    EXPECT_THROW((void)Json::parse("99999999999999999999"), invalid_argument);
+    EXPECT_THROW((void)Json::parse("1e999"), invalid_argument);
 }
 
 TEST(JsonTest, NestingLimit) {
-    constexpr std::size_t deepest = 128;
+    constexpr size_t deepest = 128;
 
-    const std::string deepest_arrays = std::string(deepest, '[') + std::string(deepest, ']');
+    const string deepest_arrays = string(deepest, '[') + string(deepest, ']');
     EXPECT_EQ(Json::parse(deepest_arrays).dump().size(), 2 * deepest);
 
-    const std::string deeper_arrays =
-        std::string(deepest + 1, '[') + std::string(deepest + 1, ']');
-    EXPECT_THROW((void)Json::parse(deeper_arrays), std::invalid_argument);
+    const string deeper_arrays =
+        string(deepest + 1, '[') + string(deepest + 1, ']');
+    EXPECT_THROW((void)Json::parse(deeper_arrays), invalid_argument);
 
     // Objects count as levels too.
-    std::string deeper_objects;
+    string deeper_objects;
 
-    for (std::size_t level = 0; level <= deepest; ++level) {
+    for (size_t level = 0; level <= deepest; ++level) {
         deeper_objects += R"({"a":)";
     }
 
-    deeper_objects += "null" + std::string(deepest + 1, '}');
-    EXPECT_THROW((void)Json::parse(deeper_objects), std::invalid_argument);
+    deeper_objects += "null" + string(deepest + 1, '}');
+    EXPECT_THROW((void)Json::parse(deeper_objects), invalid_argument);
 }
 
 TEST(JsonTest, NumbersNeedDigits) {
@@ -314,13 +323,13 @@ TEST(JsonTest, UnicodeEscapesRefused) {
 
 TEST(JsonTest, ControlCharactersEscaped) {
     // A control character is written as an escape, and read back as itself.
-    const Json control(std::string("\x01"));
+    const Json control(string("\x01"));
     EXPECT_EQ(control.dump(), R"("\u0001")");
     EXPECT_EQ(Json::parse(control.dump()), control);
 }
 
 TEST(JsonTest, EscapesWritten) {
-    const Json text(std::string("\"\\\b\f\n\r\t/"));
+    const Json text(string("\"\\\b\f\n\r\t/"));
 
     EXPECT_EQ(text.dump(), R"("\"\\\b\f\n\r\t/")");
 }
@@ -360,8 +369,8 @@ TEST(JsonTest, AsciiNeedsUtf8) {
     const Json stray_byte("\xff");
     const Json cut_short("\xe2\x82");
 
-    EXPECT_THROW((void)stray_byte.dump_ascii(), std::domain_error);
-    EXPECT_THROW((void)cut_short.dump_ascii(), std::domain_error);
+    EXPECT_THROW((void)stray_byte.dump_ascii(), domain_error);
+    EXPECT_THROW((void)cut_short.dump_ascii(), domain_error);
 }
 
 // An escape JSON does not name is read as the character escaped.
@@ -408,8 +417,8 @@ TEST(JsonTest, NumbersAsReals) {
     constexpr auto number = 7;
 
     EXPECT_DOUBLE_EQ(Json(number).real(), 7.0);
-    EXPECT_THROW((void)Json("seven").real(), std::domain_error);
-    EXPECT_THROW((void)Json("seven").integer(), std::domain_error);
+    EXPECT_THROW((void)Json("seven").real(), domain_error);
+    EXPECT_THROW((void)Json("seven").integer(), domain_error);
 }
 
 TEST(JsonTest, WrongKindOfValueRefused) {
@@ -417,20 +426,20 @@ TEST(JsonTest, WrongKindOfValueRefused) {
     Json value(number);
     const Json& const_value = value;
 
-    EXPECT_THROW((void)value.array(), std::domain_error);
-    EXPECT_THROW((void)value.object(), std::domain_error);
-    EXPECT_THROW((void)const_value.array(), std::domain_error);
-    EXPECT_THROW((void)const_value.object(), std::domain_error);
-    EXPECT_THROW((void)value.size(), std::domain_error);
-    EXPECT_THROW((void)value.empty(), std::domain_error);
-    EXPECT_THROW((void)const_value.at(0), std::domain_error);
-    EXPECT_THROW((void)value.at(0), std::domain_error);
+    EXPECT_THROW((void)value.array(), domain_error);
+    EXPECT_THROW((void)value.object(), domain_error);
+    EXPECT_THROW((void)const_value.array(), domain_error);
+    EXPECT_THROW((void)const_value.object(), domain_error);
+    EXPECT_THROW((void)value.size(), domain_error);
+    EXPECT_THROW((void)value.empty(), domain_error);
+    EXPECT_THROW((void)const_value.at(0), domain_error);
+    EXPECT_THROW((void)value.at(0), domain_error);
     EXPECT_FALSE(value.has("key"));
 }
 
 // Indexing past the end of an array, or into null, grows it with nulls.
 TEST(JsonTest, IndexingGrowsAnArray) {
-    constexpr std::size_t third = 2;
+    constexpr size_t third = 2;
     constexpr auto number = 7;
     Json value;
 
@@ -443,18 +452,18 @@ TEST(JsonTest, IndexingGrowsAnArray) {
 }
 
 TEST(JsonTest, NonFiniteRealsNotWritten) {
-    const Json infinite(std::numeric_limits<double>::infinity());
-    const Json not_a_number(std::numeric_limits<double>::quiet_NaN());
+    const Json infinite(numeric_limits<double>::infinity());
+    const Json not_a_number(numeric_limits<double>::quiet_NaN());
 
-    EXPECT_THROW((void)infinite.dump(), std::domain_error);
-    EXPECT_THROW((void)not_a_number.dump(), std::domain_error);
+    EXPECT_THROW((void)infinite.dump(), domain_error);
+    EXPECT_THROW((void)not_a_number.dump(), domain_error);
 }
 
 // No arguments make null, and arguments that are not all [key, value] pairs
 // make an array: a pair whose key is not a string, a list of one, or a value
 // that is not a list.
 TEST(JsonTest, InitializerListsThatMakeNoObject) {
-    const Json none(std::initializer_list<Json>{});
+    const Json none(initializer_list<Json>{});
     const Json keys_not_strings = {{1, 2}, {3, 4}};
     const Json too_short = {{"a", 1}, {"b"}};
     const Json not_a_list = {{"a", 1}, 1};
@@ -478,10 +487,10 @@ TEST(JsonTest, AtFindsMembers) {
     EXPECT_EQ(value.at("a").integer(), 1);
     EXPECT_EQ(const_value.at("a").integer(), 1);
     EXPECT_EQ(const_value.at("b").at(1).integer(), 3);
-    EXPECT_THROW((void)value.at("c"), std::out_of_range);
-    EXPECT_THROW((void)const_value.at("c"), std::out_of_range);
-    EXPECT_THROW((void)value.at("b").at("a"), std::domain_error);
-    EXPECT_THROW((void)const_value.at("b").at("a"), std::domain_error);
+    EXPECT_THROW((void)value.at("c"), out_of_range);
+    EXPECT_THROW((void)const_value.at("c"), out_of_range);
+    EXPECT_THROW((void)value.at("b").at("a"), domain_error);
+    EXPECT_THROW((void)const_value.at("b").at("a"), domain_error);
 }
 
 TEST(JsonTest, FindGivesTheMemberOrNull) {
@@ -516,11 +525,11 @@ TEST(JsonTest, TryParseGivesTheValueOrNothing) {
 }
 
 TEST(JsonTest, IntegerNamesWhatItNeeds) {
-    std::string message;
+    string message;
 
     try {
         (void)Json("seven").integer();
-    } catch (const std::domain_error& error) {
+    } catch (const domain_error& error) {
         message = error.what();
     }
 

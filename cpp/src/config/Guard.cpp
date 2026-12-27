@@ -45,6 +45,7 @@ using http::Problem;
 using http::referer_header;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using http::sec_fetch_dest_header;
 using http::sec_fetch_mode_header;
 using http::sec_fetch_site_header;
@@ -65,7 +66,7 @@ using web::SiteChecks;
 namespace {
 
 using Handler = Guard::Handler;
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 // What a browser sends with a page another page of the same site opens in a
 // window of its own (W3C Fetch Metadata Request Headers): a page of the same

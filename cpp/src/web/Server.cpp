@@ -55,8 +55,11 @@ using io::MeteredReader;
 using io::SocketReader;
 using net::Address;
 using net::ISocket;
+using std::count_if;
 using std::exception;
 using std::list;
+using std::make_unique;
+using std::min;
 using std::mutex;
 using std::nullopt;
 using std::optional;
@@ -68,6 +71,7 @@ using std::string;
 using std::string_view;
 using std::system_error;
 using std::thread;
+using std::to_string;
 using std::unique_lock;
 using std::unordered_map;
 using std::vector;
@@ -76,8 +80,8 @@ using types::Converter;
 using types::piece_size;
 using web::ConnectionInfo;
 using web::Server;
-using Reason = http::Request::Refused::Reason;
-using Status = http::ResponseCode::Status;
+using Reason = Request::Refused::Reason;
+using Status = ResponseCode::Status;
 
 namespace {
 
@@ -114,7 +118,7 @@ Problem too_large(size_t most_bytes) {
     // names it with `using http::Problem;` (see Problem.hpp).
     // cppcheck-suppress returnDanglingLifetime
     return {Problem::Type::ContentTooLarge, Status::PayloadTooLarge,
-            "The request's body is larger than " + std::to_string(most_bytes)
+            "The request's body is larger than " + to_string(most_bytes)
                 + " bytes, the most the server takes."};
 }
 
@@ -207,7 +211,7 @@ void make_ready(Response& response, ReadBody& read_body, const Received& receive
         response.set_body("");
     }
 
-    headers.set(content_length_header, std::to_string(body_size(response, read_body)));
+    headers.set(content_length_header, to_string(body_size(response, read_body)));
 
     if (head_method == received.request.method()) {
         response.set_body("");
@@ -221,7 +225,7 @@ void make_ready(Response& response, ReadBody& read_body, const Received& receive
 void log_answer(const Received& received, const Response& response, const ReadBody& read_body,
                 const ConnectionInfo& connection) {
     const auto from = connection.remote_address().to_string() + ":";
-    const auto status = std::to_string(response.status_code()) + ",";
+    const auto status = to_string(response.status_code()) + ",";
     const auto bytes = body_size(response, read_body);
 
     if (received.line_read) {
@@ -330,7 +334,7 @@ bool send_body(ISocket& client, const ConnectionInfo::Body& body) {
     size_t sent = 0;
 
     while (sent < body.length) {
-        const auto piece = next_piece(*body.reader, std::min(piece_size, body.length - sent));
+        const auto piece = next_piece(*body.reader, min(piece_size, body.length - sent));
 
         if (piece.empty()) {
             lWarn << "Ended an answer after" << sent << "of the" << body.length
@@ -489,8 +493,8 @@ bool Server::_wait_for_room() {
         unique_lock<mutex> lock(m_mutex);
 
         m_changed.wait(lock, [this] {
-            const auto open = std::count_if(m_connections.begin(), m_connections.end(),
-                                            [](const Client& connection) {
+            const auto open = count_if(m_connections.begin(), m_connections.end(),
+                                       [](const Client& connection) {
                 return nullptr != connection.socket;
             });
 
@@ -561,7 +565,7 @@ void Server::_converse(Client& client) {
         ConnectionInfo connection(socket.remote_address(), socket.local_address());
         // One reader for the connection, whose buffer keeps what was sent
         // after one request, as the next, for the next read.
-        auto buffered = std::make_unique<BufferedReader>(std::make_unique<SocketReader>(socket));
+        auto buffered = make_unique<BufferedReader>(make_unique<SocketReader>(socket));
         MeteredReader reader(std::move(buffered), m_limits.head_bytes);
 
         while (m_running

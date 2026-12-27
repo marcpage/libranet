@@ -13,20 +13,29 @@
 using bundle::Bundle;
 using bundle::EntryPath;
 using bundle::Layers;
+using std::get;
+using std::invalid_argument;
+using std::map;
+using std::nullopt;
+using std::optional;
+using std::runtime_error;
+using std::size_t;
+using std::string;
+using std::to_string;
 
 namespace {
 
 // Paths, each with the one part of the file there, or none where it is hidden.
-using Files = std::map<std::string, std::optional<std::string>>;
+using Files = map<string, optional<string>>;
 
 Bundle::Directory directory(const Files& files, Bundle::CasPaths extensions) {
     Bundle::Directory made;
 
     for (const auto& [path, part] : files) {
-        std::optional<Bundle::Entry> entry;
+        optional<Bundle::Entry> entry;
 
         if (part) {
-            entry = Bundle::File({*part}, std::nullopt, {});
+            entry = Bundle::File({*part}, nullopt, {});
         }
 
         made.entries.emplace(EntryPath::parse(path), std::move(entry));
@@ -39,31 +48,31 @@ Bundle::Directory directory(const Files& files, Bundle::CasPaths extensions) {
 // Bundles by the path naming each, counting how often each is asked for.
 class Store {
 public:
-    void put(const std::string& path, Bundle::Contents contents) {
+    void put(const string& path, Bundle::Contents contents) {
         m_bundles.insert_or_assign(path, Bundle(std::move(contents)));
     }
 
     [[nodiscard]] Layers resolve(const Bundle::Directory& top) {
-        return Layers::resolve(top, [this](const std::string& path) -> std::optional<Bundle> {
+        return Layers::resolve(top, [this](const string& path) -> optional<Bundle> {
             ++m_loads[path];
             const auto found = m_bundles.find(path);
 
-            return found == m_bundles.end() ? std::nullopt : std::optional(found->second);
+            return found == m_bundles.end() ? nullopt : optional(found->second);
         });
     }
 
     // How often path was asked for.
-    [[nodiscard]] std::size_t loads(const std::string& path) const {
+    [[nodiscard]] size_t loads(const string& path) const {
         const auto found = m_loads.find(path);
 
         return found == m_loads.end() ? 0 : found->second;
     }
 
     // Why top cannot be resolved, or nothing if it can.
-    [[nodiscard]] std::string refusal(const Bundle::Directory& top) {
+    [[nodiscard]] string refusal(const Bundle::Directory& top) {
         try {
             (void)resolve(top);
-        } catch (const std::invalid_argument& error) {
+        } catch (const invalid_argument& error) {
             return error.what();
         }
 
@@ -71,8 +80,8 @@ public:
     }
 
 private:
-    std::map<std::string, Bundle> m_bundles;
-    std::map<std::string, std::size_t> m_loads;
+    map<string, Bundle> m_bundles;
+    map<string, size_t> m_loads;
 };
 
 // The files layers has, as directory() takes them. Throws
@@ -81,7 +90,7 @@ Files files_of(const Layers& layers) {
     Files files;
 
     for (const auto& [path, entry] : layers.entries()) {
-        files.emplace(path.to_string(), std::get<Bundle::File>(entry).parts().at(0));
+        files.emplace(path.to_string(), get<Bundle::File>(entry).parts().at(0));
     }
 
     return files;
@@ -89,12 +98,12 @@ Files files_of(const Layers& layers) {
 
 // Puts count bundles in store, each extending the next, with a file in the
 // last. What extends the first comes back.
-Bundle::Directory chain(Store& store, std::size_t count) {
-    for (std::size_t index = 1; index < count; ++index) {
-        store.put(std::to_string(index), directory({}, {std::to_string(index + 1)}));
+Bundle::Directory chain(Store& store, size_t count) {
+    for (size_t index = 1; index < count; ++index) {
+        store.put(to_string(index), directory({}, {to_string(index + 1)}));
     }
 
-    store.put(std::to_string(count), directory({{"last", "part"}}, {}));
+    store.put(to_string(count), directory({{"last", "part"}}, {}));
     return directory({}, {"1"});
 }
 
@@ -150,22 +159,22 @@ TEST(LayersTest, EntryIsReplacedWhateverItsKind) {
     const auto layers = store.resolve(top);
 
     ASSERT_EQ(layers.entries().size(), 1);
-    EXPECT_EQ(std::get<Bundle::Symlink>(layers.entries().begin()->second).target(), "elsewhere");
+    EXPECT_EQ(get<Bundle::Symlink>(layers.entries().begin()->second).target(), "elsewhere");
 }
 
 TEST(LayersTest, NullHidesWhatIsBeneath) {
     Store store;
-    store.put("A", directory({{"old", "a"}, {"older", std::nullopt}, {"kept", "a"}}, {"B"}));
+    store.put("A", directory({{"old", "a"}, {"older", nullopt}, {"kept", "a"}}, {"B"}));
     store.put("B", directory({{"old", "b"}, {"older", "b"}}, {}));
 
-    const auto layers = store.resolve(directory({{"old", std::nullopt}}, {"A"}));
+    const auto layers = store.resolve(directory({{"old", nullopt}}, {"A"}));
 
     EXPECT_EQ(files_of(layers), (Files{{"kept", "a"}}));
 }
 
 TEST(LayersTest, NullDoesNotHideWhatIsAbove) {
     Store store;
-    store.put("A", directory({{"file", std::nullopt}}, {}));
+    store.put("A", directory({{"file", nullopt}}, {}));
 
     EXPECT_EQ(files_of(store.resolve(directory({{"file", "new"}}, {"A"}))),
               (Files{{"file", "new"}}));
@@ -193,11 +202,11 @@ TEST(LayersTest, EveryMissingExtensionIsNamedOnce) {
 }
 
 TEST(LayersTest, ExtensionMustBeADirectory) {
-    const std::string reason = "An extension must be a directory bundle: A";
+    const string reason = "An extension must be a directory bundle: A";
     const auto top = directory({}, {"A"});
     Store store;
 
-    store.put("A", Bundle::File({}, std::nullopt, {}));
+    store.put("A", Bundle::File({}, nullopt, {}));
     EXPECT_EQ(store.refusal(top), reason);
     store.put("A", Bundle::Symlink("elsewhere"));
     EXPECT_EQ(store.refusal(top), reason);
@@ -210,7 +219,7 @@ TEST(LayersTest, ExtensionMustBeADirectory) {
 }
 
 TEST(LayersTest, RefusalDoesNotShowTheKey) {
-    const std::string path = "sha256/aaaa/AES256-CBC/bbbb";
+    const string path = "sha256/aaaa/AES256-CBC/bbbb";
     Store store;
     store.put(path, Bundle::DirectoryMarker{});
 
@@ -219,7 +228,7 @@ TEST(LayersTest, RefusalDoesNotShowTheKey) {
 }
 
 TEST(LayersTest, ReadsAsManyExtensionsAsItMay) {
-    constexpr std::size_t most = 1024;
+    constexpr size_t most = 1024;
     Store store;
     auto top = chain(store, most);
     // Met before, so not counted again.
@@ -229,7 +238,7 @@ TEST(LayersTest, ReadsAsManyExtensionsAsItMay) {
 }
 
 TEST(LayersTest, MoreExtensionsAreRefused) {
-    constexpr std::size_t too_many = 1025;
+    constexpr size_t too_many = 1025;
     Store store;
     const auto top = chain(store, too_many);
 
@@ -238,9 +247,9 @@ TEST(LayersTest, MoreExtensionsAreRefused) {
 }
 
 TEST(LayersTest, WhatLoadThrowsIsLetThrough) {
-    const auto load = [](const std::string& path) -> std::optional<Bundle> {
-        throw std::runtime_error("Cannot read " + path);
+    const auto load = [](const string& path) -> optional<Bundle> {
+        throw runtime_error("Cannot read " + path);
     };
 
-    EXPECT_THROW((void)Layers::resolve(directory({}, {"A"}), load), std::runtime_error);
+    EXPECT_THROW((void)Layers::resolve(directory({}, {"A"}), load), runtime_error);
 }

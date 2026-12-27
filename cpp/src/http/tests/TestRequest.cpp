@@ -14,6 +14,16 @@ using fixtures::connection_of;
 using http::Request;
 using io::IReader;
 using io::MeteredReader;
+using std::byte;
+using std::errc;
+using std::make_error_code;
+using std::make_unique;
+using std::nullopt;
+using std::optional;
+using std::size_t;
+using std::string;
+using std::system_error;
+using std::to_string;
 using Reason = Request::Refused::Reason;
 
 namespace {
@@ -21,15 +31,15 @@ namespace {
 // A reader of a connection that sends nothing before its timeout.
 class FailingReader final : public IReader {
 public:
-    [[nodiscard]] std::optional<std::size_t> read_some(std::byte* /*data*/,
-                                                       std::size_t /*size*/) override {
-        throw std::system_error(std::make_error_code(std::errc::timed_out), "receive");
+    [[nodiscard]] optional<size_t> read_some(byte* /*data*/,
+                                             size_t /*size*/) override {
+        throw system_error(make_error_code(errc::timed_out), "receive");
     }
 };
 
 // How Request::read() refuses text, or nothing if it does not.
-std::optional<Request::Refused> refusal_of(const std::string& text,
-                                           const Request::Limits& limits = {}) {
+optional<Request::Refused> refusal_of(const string& text,
+                                      const Request::Limits& limits = {}) {
     auto reader = connection_of(text);
 
     try {
@@ -38,7 +48,7 @@ std::optional<Request::Refused> refusal_of(const std::string& text,
         return refused;
     }
 
-    return std::nullopt;
+    return nullopt;
 }
 
 } // namespace
@@ -141,10 +151,10 @@ TEST(RequestTest, Serialization) {
     request.set_version("HTTP/1.1");
     request.headers().set("Host", "localhost");
 
-    const std::string serialized = request.to_string();
+    const string serialized = request.to_string();
 
     // Request line + headers + blank line + body (empty)
-    const std::string expected =
+    const string expected =
         "GET /test HTTP/1.1\r\n"
         "Host: localhost\r\n"
         "\r\n";
@@ -199,10 +209,10 @@ TEST(RequestTest, ReadTakesOneRequestAtATime) {
 }
 
 TEST(RequestTest, ReadOfABodyLongerThanOnePiece) {
-    constexpr std::size_t body_bytes = 100'000;
-    const std::string body(body_bytes, 'x');
+    constexpr size_t body_bytes = 100'000;
+    const string body(body_bytes, 'x');
     auto reader = connection_of("POST /upload HTTP/1.1\r\nContent-Length: "
-                                + std::to_string(body_bytes) + "\r\n\r\n" + body);
+                                + to_string(body_bytes) + "\r\n\r\n" + body);
 
     const auto request = Request::read(reader, Request::Limits{});
 
@@ -213,7 +223,7 @@ TEST(RequestTest, ReadOfABodyLongerThanOnePiece) {
 // A length far past what arrives leaves nothing read, without first taking
 // that much memory.
 TEST(RequestTest, ReadOfALengthFarPastTheBodyIsNothing) {
-    constexpr std::size_t body_bytes = 99'999'999'999;
+    constexpr size_t body_bytes = 99'999'999'999;
     auto reader = connection_of("POST / HTTP/1.1\r\nContent-Length: 99999999999\r\n\r\npartial");
 
     EXPECT_FALSE(Request::read(reader, Request::Limits{Request::Limits{}.head_bytes, body_bytes})
@@ -257,7 +267,7 @@ TEST(RequestTest, RefusalOfARequestLineLeavesItOut) {
     const auto refused = refusal_of("GET /secret\r\n\r\n");
 
     ASSERT_TRUE(refused.has_value());
-    EXPECT_EQ(std::string(refused->what()).find("secret"), std::string::npos);
+    EXPECT_EQ(string(refused->what()).find("secret"), string::npos);
 }
 
 // A request refused once its line is read still says what it asked for.
@@ -272,7 +282,7 @@ TEST(RequestTest, ReadOfBadHeadersIsRefused) {
              "Content-Length: -5",
              "Content-Length:",
          }) {
-        const auto refused = refusal_of(std::string("PUT /x HTTP/1.1\r\n") + headers
+        const auto refused = refusal_of(string("PUT /x HTTP/1.1\r\n") + headers
                                         + "\r\n\r\nhello");
 
         ASSERT_TRUE(refused.has_value()) << headers;
@@ -294,8 +304,8 @@ TEST(RequestTest, ReadOfATransferEncodingIsRefused) {
 // The request line and headers may take as many bytes as the limit allows,
 // line ends included, and no more.
 TEST(RequestTest, ReadOfAHeadLongerThanTheLimitIsRefused) {
-    const std::string line = "GET /x HTTP/1.1\r\n";
-    const std::string head = line + "Content-Length: 0\r\n\r\n";
+    const string line = "GET /x HTTP/1.1\r\n";
+    const string head = line + "Content-Length: 0\r\n\r\n";
 
     EXPECT_FALSE(refusal_of(head, {head.size(), 0}).has_value());
 
@@ -313,7 +323,7 @@ TEST(RequestTest, ReadOfAHeadLongerThanTheLimitIsRefused) {
 // A body larger than the limit is refused, as is one whose length is too
 // large to hold.
 TEST(RequestTest, ReadOfABodyLargerThanTheLimitIsRefused) {
-    const std::string head = "PUT /x HTTP/1.1\r\nContent-Length: ";
+    const string head = "PUT /x HTTP/1.1\r\nContent-Length: ";
 
     EXPECT_FALSE(refusal_of(head + "5\r\n\r\nhello", {Request::Limits{}.head_bytes, 5}).has_value());
 
@@ -330,9 +340,9 @@ TEST(RequestTest, ReadOfABodyLargerThanTheLimitIsRefused) {
 // What fails the connection, as a timeout does, is not the request's fault,
 // and is not a refusal.
 TEST(RequestTest, ReadPassesOnWhatFailsTheConnection) {
-    MeteredReader reader(std::make_unique<FailingReader>(), 0);
+    MeteredReader reader(make_unique<FailingReader>(), 0);
 
-    EXPECT_THROW((void)Request::read(reader, Request::Limits{}), std::system_error);
+    EXPECT_THROW((void)Request::read(reader, Request::Limits{}), system_error);
 }
 
 // NOLINTEND(bugprone-unchecked-optional-access)

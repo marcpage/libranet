@@ -43,12 +43,35 @@ using bundle::PartPath;
 using bundle::Reader;
 using crypto::IEncryptKey;
 using crypto::IHasher;
+using fixtures::KeepingOutput;
 using fixtures::request_of;
+using fixtures::ScratchDirectory;
 using http::Request;
 using http::Response;
 using logger::Logger;
 using msg::Channel;
 using net::Address;
+using std::any_of;
+using std::async;
+using std::byte;
+using std::errc;
+using std::invalid_argument;
+using std::launch;
+using std::make_error_code;
+using std::make_shared;
+using std::make_unique;
+using std::nullopt;
+using std::optional;
+using std::pair;
+using std::shared_ptr;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::system_error;
+using std::to_string;
+using std::unique_ptr;
+using std::vector;
+using std::chrono::steady_clock;
 using storage::Arrivals;
 using storage::DataDir;
 using storage::DataNotFound;
@@ -56,6 +79,7 @@ using storage::DataRequested;
 using storage::DataStored;
 using storage::IDataSource;
 using storage::Identifier;
+using testing::Test;
 using types::Converter;
 using types::Json;
 using web::ConnectionInfo;
@@ -76,122 +100,122 @@ constexpr auto patience = 30s;
 constexpr FileReader::Milliseconds usual_retry_after_ms = 5s;
 
 // The parts of the tests' film, and the film.
-constexpr std::string_view first_part = "first part, ";
-constexpr std::string_view second_part = "second part";
-constexpr std::string_view film = "first part, second part";
+constexpr string_view first_part = "first part, ";
+constexpr string_view second_part = "second part";
+constexpr string_view film = "first part, second part";
 
-constexpr std::string_view immutable = "public, max-age=31536000, immutable";
+constexpr string_view immutable = "public, max-age=31536000, immutable";
 constexpr int whole_file = 200;
 constexpr int found = 302;
 constexpr int bad_request = 400;
-constexpr std::string_view unusable_bundle = "https://libranet.org/problems/unusable-bundle";
-constexpr std::string_view invalid_address =
+constexpr string_view unusable_bundle = "https://libranet.org/problems/unusable-bundle";
+constexpr string_view invalid_address =
     "https://libranet.org/problems/invalid-content-address";
 
 // The cipher a bundle stored encrypted is named with, an IV, and how one is
 // named after the cipher.
-constexpr std::string_view cipher = "AES256-CBC";
-constexpr std::string_view iv_hex = "000102030405060708090a0b0c0d0e0f";
-constexpr std::string_view cipher_with_iv = "AES256-CBC-IV:000102030405060708090a0b0c0d0e0f";
+constexpr string_view cipher = "AES256-CBC";
+constexpr string_view iv_hex = "000102030405060708090a0b0c0d0e0f";
+constexpr string_view cipher_with_iv = "AES256-CBC-IV:000102030405060708090a0b0c0d0e0f";
 
 // "a photo", as the Python node imports it encrypted: the identifier the
 // import answers, and what is stored of its file bundle and of its one part.
-constexpr std::string_view photo = "a photo";
-constexpr std::string_view photo_bundle =
+constexpr string_view photo = "a photo";
+constexpr string_view photo_bundle =
     "sha256/5c7e33113f1d030352753cc5f84db1595d0fbfd3245907b270bfcb6cc867d4cd/AES256-CBC/"
     "178005d82263ead3e906cdeaa0bb3f97f33d18a1d56ad76f740fe0011dad6b9e";
-constexpr std::string_view photo_bundle_ciphertext =
+constexpr string_view photo_bundle_ciphertext =
     "af26539ebb4b95982f771223cc2c79de490af60ddffcc1045e400a43df037454d324bbfbd1fc4a76"
     "bfa912a649095f5293bd7c93a1ec3c03093a820d9638b2ffc12ec8c63d34da4b71b1f3b36c94d547"
     "6ad57d8c18a25035f2c498816008315643a9ca82c77beb5dbf1943c81d410a209159bcfa5f00c616"
     "0363b71779b628aa0aaadac8d83444117ccdcb6a6e3c9156119582ba660955ee31d395eaf14836b4"
     "72576264af57fa1b3b54b682fbd614ae57c9c3707337c0aaa0a26881c07bfbca";
-constexpr std::string_view photo_part_ciphertext = "5f8cc1d4795fbb25741baf921ff22c9e";
+constexpr string_view photo_part_ciphertext = "5f8cc1d4795fbb25741baf921ff22c9e";
 
-Identifier id_of(std::string_view text) {
+Identifier id_of(string_view text) {
     return Identifier::of(Converter::bytes_of(text));
 }
 
 // The bytes that lowercase hex names.
-std::vector<std::byte> bytes(std::string_view hex) {
-    constexpr std::size_t digits_per_byte = 2;
-    std::vector<std::byte> data;
+vector<byte> bytes(string_view hex) {
+    constexpr size_t digits_per_byte = 2;
+    vector<byte> data;
 
-    for (std::size_t start = 0; start < hex.size(); start += digits_per_byte) {
+    for (size_t start = 0; start < hex.size(); start += digits_per_byte) {
         data.push_back(
-            static_cast<std::byte>(Converter::parse_hex(hex.substr(start, digits_per_byte))));
+            static_cast<byte>(Converter::parse_hex(hex.substr(start, digits_per_byte))));
     }
 
     return data;
 }
 
 // The key text is encrypted under, in hex (BundleSpecification §7.2).
-std::string key_of(std::string_view text) {
+string key_of(string_view text) {
     return Converter::hex_of(IHasher::Sha256()->digest(Converter::bytes_of(text)));
 }
 
 // What text encrypts to under its key, with the IV vector_hex names, or, for
 // none, one of zeros.
-std::string encrypted(std::string_view text, std::string_view vector_hex = "") {
+string encrypted(string_view text, string_view vector_hex = "") {
     const auto key = IEncryptKey::Aes(bytes(key_of(text)), IEncryptKey::AesMode::Cbc,
                                       IEncryptKey::AesPadding::Pkcs7);
 
     return Converter::text_of(key->encrypt(text, bytes(vector_hex)));
 }
 
-std::string in_quotes(std::string_view text) {
-    return "\"" + std::string(text) + "\"";
+string in_quotes(string_view text) {
+    return "\"" + string(text) + "\"";
 }
 
 // The JSON of a file that joins parts, recorded in full.
-std::string file_json(const std::vector<std::string_view>& parts) {
-    std::string paths;
-    std::string sizes;
-    std::string whole;
+string file_json(const vector<string_view>& parts) {
+    string paths;
+    string sizes;
+    string whole;
 
     for (const auto part : parts) {
-        const std::string comma = paths.empty() ? "" : ", ";
+        const string comma = paths.empty() ? "" : ", ";
 
         paths += comma + in_quotes(id_of(part).to_string());
-        sizes += comma + std::to_string(part.size());
+        sizes += comma + to_string(part.size());
         whole += part;
     }
 
     return R"({"contents": [)" + paths + R"(], "sizes": [)" + sizes
-           + R"(], "metadata": {"size": )" + std::to_string(whole.size())
+           + R"(], "metadata": {"size": )" + to_string(whole.size())
            + R"(, "algorithm": "sha256", "hash": ")" + id_of(whole).hash() + R"("}})";
 }
 
 // How what is stored encrypted as identifier is named with its key.
-std::string with_key(const Identifier& identifier, std::string_view key,
-                     std::string_view named_cipher = cipher) {
-    return identifier.to_string() + "/" + std::string(named_cipher) + "/" + std::string(key);
+string with_key(const Identifier& identifier, string_view key,
+                string_view named_cipher = cipher) {
+    return identifier.to_string() + "/" + string(named_cipher) + "/" + string(key);
 }
 
-std::string film_json() {
+string film_json() {
     return file_json({first_part, second_part});
 }
 
 // The JSON of a file of the film's first part alone, with members, such as its
 // sizes, beside its contents.
-std::string first_part_json(const std::string& members) {
+string first_part_json(const string& members) {
     return R"({"contents": [)" + in_quotes(id_of(first_part).to_string()) + "], " + members + "}";
 }
 
-std::string film_tag() {
+string film_tag() {
     return in_quotes("sha256-" + id_of(film).hash());
 }
 
-std::string link_json(std::string_view target) {
+string link_json(string_view target) {
     return R"({"contents": )" + in_quotes(target) + "}";
 }
 
 // The JSON of a directory of entries, each a path and its JSON, that extends
 // what extensions name.
-std::string directory_json(const std::vector<std::pair<std::string, std::string>>& entries,
-                           const std::vector<Identifier>& extensions = {}) {
-    std::string contents;
-    std::string names;
+string directory_json(const vector<pair<string, string>>& entries,
+                      const vector<Identifier>& extensions = {}) {
+    string contents;
+    string names;
 
     for (const auto& [path, json] : entries) {
         contents += (contents.empty() ? "" : ", ") + in_quotes(path) + ": " + json;
@@ -205,7 +229,7 @@ std::string directory_json(const std::vector<std::pair<std::string, std::string>
 }
 
 // A directory of a film, a playlist, and links to them.
-std::string library_json() {
+string library_json() {
     return directory_json({
         {"Film (2001)/film.mp4", film_json()},
         {"Film (2001)/extras/trailer.mp4", R"({"contents": []})"},
@@ -221,11 +245,11 @@ std::string library_json() {
 // Fails to read anything it does not hold, as a failing disk does.
 class FailingSource : public fixtures::MemorySource {
 public:
-    [[nodiscard]] std::optional<Data> get(const Identifier& identifier) const override {
+    [[nodiscard]] optional<Data> get(const Identifier& identifier) const override {
         auto data = MemorySource::get(identifier);
 
         if (!data) {
-            throw std::system_error(std::make_error_code(std::errc::io_error));
+            throw system_error(make_error_code(errc::io_error));
         }
 
         return data;
@@ -237,7 +261,7 @@ class KeptLog {
 public:
     KeptLog() {
         Logger::remove_all_outputs();
-        Logger::add_output(std::make_unique<fixtures::KeepingOutput>(m_lines));
+        Logger::add_output(make_unique<KeepingOutput>(m_lines));
         Logger::reset_levels(Logger::Level::Debug);
     }
 
@@ -250,21 +274,21 @@ public:
     KeptLog(KeptLog&&) = delete;
     KeptLog& operator=(KeptLog&&) = delete;
 
-    [[nodiscard]] bool shows(std::string_view text) const {
-        return std::any_of(m_lines->begin(), m_lines->end(), [text](const std::string& line) {
-            return line.find(text) != std::string::npos;
+    [[nodiscard]] bool shows(string_view text) const {
+        return any_of(m_lines->begin(), m_lines->end(), [text](const string& line) {
+            return line.find(text) != string::npos;
         });
     }
 
 private:
-    std::shared_ptr<std::vector<std::string>> m_lines =
-        std::make_shared<std::vector<std::string>>();
+    shared_ptr<vector<string>> m_lines =
+        make_shared<vector<string>>();
 };
 
 // What was answered: its head, and the body it sends, whichever way.
 class Answer {
 public:
-    Answer(Response response, std::string body, std::size_t length)
+    Answer(Response response, string body, size_t length)
         : m_response(std::move(response))
         , m_body(std::move(body))
         , m_length(length) {}
@@ -274,27 +298,27 @@ public:
     }
 
     // The header name, or "" when there is none.
-    [[nodiscard]] std::string header(std::string_view name) const {
-        return std::string(m_response.headers().get(name, ""));
+    [[nodiscard]] string header(string_view name) const {
+        return string(m_response.headers().get(name, ""));
     }
 
-    [[nodiscard]] const std::string& body() const noexcept {
+    [[nodiscard]] const string& body() const noexcept {
         return m_body;
     }
 
     // How long it says a body sent as it is read is.
-    [[nodiscard]] std::size_t length() const noexcept {
+    [[nodiscard]] size_t length() const noexcept {
         return m_length;
     }
 
-    [[nodiscard]] std::string problem() const {
+    [[nodiscard]] string problem() const {
         return Json::parse(m_body).at("type").string();
     }
 
 private:
     Response m_response;
-    std::string m_body;
-    std::size_t m_length;
+    string m_body;
+    size_t m_length;
 };
 
 // A connection from a client, as the server would hand over.
@@ -307,14 +331,14 @@ ConnectionInfo connection() {
 
 // Each test has a store in a directory of its own, holding nothing, and a
 // handler that waits for nothing it lacks.
-class BundleReadHandlerTest : public testing::Test {
+class BundleReadHandlerTest : public Test {
 protected:
     // Stores text, telling whoever waits for it.
-    Identifier put(std::string_view text) const {
+    Identifier put(string_view text) const {
         auto identifier = id_of(text);
 
         m_store->put(identifier, Converter::bytes_of(text));
-        Channel::post(DataStored::name, DataStored{identifier, std::nullopt, text.size()});
+        Channel::post(DataStored::name, DataStored{identifier, nullopt, text.size()});
         return identifier;
     }
 
@@ -327,7 +351,7 @@ protected:
 
     // Stores the library encrypted, and the film's parts as they are, and names
     // it with its key.
-    [[nodiscard]] std::string put_encrypted_library() const {
+    [[nodiscard]] string put_encrypted_library() const {
         (void)put(first_part);
         (void)put(second_part);
         return with_key(put(encrypted(library_json())), key_of(library_json()));
@@ -337,8 +361,8 @@ protected:
     // retry_after_ms.
     void wait_for(FileReader::Milliseconds wait_ms,
                   FileReader::Milliseconds retry_after_ms = usual_retry_after_ms) {
-        m_handler = std::make_unique<BundleReadHandler>(m_store, m_arrivals, Reader::Limits{},
-                                                        parts(wait_ms, retry_after_ms));
+        m_handler = make_unique<BundleReadHandler>(m_store, m_arrivals, Reader::Limits{},
+                                                   parts(wait_ms, retry_after_ms));
     }
 
     [[nodiscard]] static FileReader::Settings parts(FileReader::Milliseconds wait_ms,
@@ -359,7 +383,7 @@ protected:
         const auto sent = client.take_body();
 
         if (!sent) {
-            return {response, std::string(response.body()), 0};
+            return {response, string(response.body()), 0};
         }
 
         // The server reads no body for a HEAD.
@@ -370,22 +394,22 @@ protected:
         return {response, std::move(body), sent->length};
     }
 
-    [[nodiscard]] Answer answer_to(const std::string& method, const std::string& uri) const {
+    [[nodiscard]] Answer answer_to(const string& method, const string& uri) const {
         return answer_to(request_of(method, uri));
     }
 
-    [[nodiscard]] Answer read(const Identifier& bundle, const std::string& path) const {
+    [[nodiscard]] Answer read(const Identifier& bundle, const string& path) const {
         return read(bundle.to_string(), path);
     }
 
-    [[nodiscard]] Answer read(const std::string& bundle, const std::string& path) const {
+    [[nodiscard]] Answer read(const string& bundle, const string& path) const {
         return answer_to("GET", "/data/" + bundle + "/" + path);
     }
 
     // What answers a file bundle's own file being read with a Range of range,
     // and an If-Range of if_range unless that is empty.
-    [[nodiscard]] Answer read_range(const Identifier& bundle, const std::string& range,
-                                    const std::string& if_range = "") const {
+    [[nodiscard]] Answer read_range(const Identifier& bundle, const string& range,
+                                    const string& if_range = "") const {
         auto request = request_of("GET", "/data/" + bundle.to_string() + "/");
 
         request.headers().set("Range", range);
@@ -405,13 +429,13 @@ protected:
     }
 
     // Where a read is redirected to, in bundle, or its status when it is not.
-    [[nodiscard]] std::string redirect(const Identifier& bundle, const std::string& path) const {
+    [[nodiscard]] string redirect(const Identifier& bundle, const string& path) const {
         const auto answer = read(bundle, path);
         const auto location = answer.header("Location");
         const auto root = "/data/" + bundle.to_string() + "/";
 
         if (found != answer.status() || 0 != location.rfind(root, 0)) {
-            return std::to_string(answer.status()) + " " + location;
+            return to_string(answer.status()) + " " + location;
         }
 
         return location.substr(root.size());
@@ -426,10 +450,10 @@ protected:
     }
 
 private:
-    fixtures::ScratchDirectory m_directory;
+    ScratchDirectory m_directory;
     IDataSource::Ptr m_store = DataDir::create(m_directory.path());
     Arrivals m_arrivals;
-    std::unique_ptr<BundleReadHandler> m_handler = std::make_unique<BundleReadHandler>(
+    unique_ptr<BundleReadHandler> m_handler = make_unique<BundleReadHandler>(
         m_store, m_arrivals, Reader::Limits{}, parts(0ms, usual_retry_after_ms));
 };
 
@@ -442,9 +466,9 @@ void expect_sandboxed(const Answer& answer) {
 }
 
 // Whether answer is a 400 with problem, which does not show key.
-bool is_refusal(const Answer& answer, std::string_view problem, std::string_view key) {
+bool is_refusal(const Answer& answer, string_view problem, string_view key) {
     return bad_request == answer.status() && problem == answer.problem()
-           && answer.body().find(key) == std::string::npos;
+           && answer.body().find(key) == string::npos;
 }
 
 // Whether answer is the whole film, as though no range of it was asked for.
@@ -478,7 +502,7 @@ TEST_F(BundleReadHandlerTest, BundlesOwnContentTypeIsSent) {
         {{"song.mp4", R"({"contents": [], "metadata": {"content_type": "audio/mp4"}})"}}));
 
     EXPECT_EQ(read(bundle, "song.mp4").header("Content-Type"), "audio/mp4");
-    EXPECT_NE(read(bundle, "").body().find(R"("content_type":"audio/mp4")"), std::string::npos);
+    EXPECT_NE(read(bundle, "").body().find(R"("content_type":"audio/mp4")"), string::npos);
 }
 
 TEST_F(BundleReadHandlerTest, FileBundlesOwnFileIsAtTheEmptyPath) {
@@ -523,7 +547,7 @@ TEST_F(BundleReadHandlerTest, FileThatCannotBeReadIsUnusable) {
         {"no size", R"({"contents": [)" + part + "]}"},
     }));
 
-    for (const std::string path : {"algorithm", "size", "no%20size"}) {
+    for (const string path : {"algorithm", "size", "no%20size"}) {
         const auto answer = read(bundle, path);
 
         EXPECT_EQ(answer.status(), 400) << path;
@@ -534,7 +558,7 @@ TEST_F(BundleReadHandlerTest, FileThatCannotBeReadIsUnusable) {
 
 // The bundle is no worse for it, so it is not what is refused.
 TEST_F(BundleReadHandlerTest, StoreThatFailsIsNotTheBundlesFault) {
-    const auto store = std::make_shared<FailingSource>();
+    const auto store = make_shared<FailingSource>();
     const auto bundle = id_of(film_json());
     store->put(bundle, Converter::bytes_of(film_json()));
     BundleReadHandler handler(store, arrivals(), Reader::Limits{},
@@ -543,7 +567,7 @@ TEST_F(BundleReadHandlerTest, StoreThatFailsIsNotTheBundlesFault) {
     auto client = connection();
     Response response;
 
-    EXPECT_THROW(handler(request, response, client), std::system_error);
+    EXPECT_THROW(handler(request, response, client), system_error);
 }
 
 // MARK: Ranges
@@ -604,7 +628,7 @@ TEST_F(BundleReadHandlerTest, RangePastTheEndIsNotSatisfiable) {
 TEST_F(BundleReadHandlerTest, RangeItDoesNotSendIsIgnored) {
     const auto bundle = put_film();
 
-    for (const std::string range : {"bytes=0-1,3-4", "lines=0-1", "bytes=first", ""}) {
+    for (const string range : {"bytes=0-1,3-4", "lines=0-1", "bytes=first", ""}) {
         EXPECT_TRUE(is_whole_film(read_range(bundle, range))) << range;
     }
 }
@@ -618,7 +642,7 @@ TEST_F(BundleReadHandlerTest, IfRangeMustBeTheFilesTagExactly) {
              in_quotes("sha256-" + id_of("another").hash()),
              "W/" + film_tag(),
              id_of(film).hash(),
-             std::string("Fri, 25 Dec 2026 00:00:00 GMT"),
+             string("Fri, 25 Dec 2026 00:00:00 GMT"),
          }) {
         EXPECT_TRUE(is_whole_film(read_range(bundle, "bytes=0-4", tag))) << tag;
     }
@@ -662,7 +686,7 @@ TEST_F(BundleReadHandlerTest, HeadIsSentNoRange) {
 // What a bundle gives as its file's hash may be any text, which must not
 // reach a header unchecked, even where the range alone could be sent.
 TEST_F(BundleReadHandlerTest, RangeOfAFileWhoseHashCannotBeReadIsUnusable) {
-    const std::string sizes = R"("sizes": [12], "metadata": )";
+    const string sizes = R"("sizes": [12], "metadata": )";
     const auto unknown = sizes + R"({"algorithm": "blake3", "hash": "aa"})";
     const auto injected = sizes + R"({"algorithm": "sha256", "hash": "aa\r\nSet-Cookie: a=b"})";
     (void)put(first_part);
@@ -715,7 +739,7 @@ TEST_F(BundleReadHandlerTest, EmptyDirectoryHasARoot) {
 }
 
 TEST_F(BundleReadHandlerTest, SizeTooLargeForAJsonIntegerIsLeftOut) {
-    const std::string vast = R"({"contents": ["sha256/aa", "sha256/bb"],
+    const string vast = R"({"contents": ["sha256/aa", "sha256/bb"],
         "sizes": [9223372036854775807, 1]})";
     const auto bundle = put(directory_json({{"vast", vast}}));
 
@@ -723,7 +747,7 @@ TEST_F(BundleReadHandlerTest, SizeTooLargeForAJsonIntegerIsLeftOut) {
 }
 
 TEST_F(BundleReadHandlerTest, ExtensionsAreReadInto) {
-    const std::string file = R"({"contents": []})";
+    const string file = R"({"contents": []})";
     const auto extension = put(directory_json({{"beneath.txt", file}}));
     const auto bundle = put(directory_json({{"top.txt", file}}, {extension}));
 
@@ -733,7 +757,7 @@ TEST_F(BundleReadHandlerTest, ExtensionsAreReadInto) {
 TEST_F(BundleReadHandlerTest, WhatIsNotThereIsNotFound) {
     const auto bundle = put_library();
 
-    const std::vector<std::string> paths = {
+    const vector<string> paths = {
         "nothing",
         "Film",
         "Film%20(2001)/film.mp4/more",
@@ -766,7 +790,7 @@ TEST_F(BundleReadHandlerTest, SymlinkIsRedirectedToWhereItLeads) {
 }
 
 TEST_F(BundleReadHandlerTest, SymlinkThatLeadsNowhereIsNotFound) {
-    const std::string long_target(5'000, '.');
+    const string long_target(5'000, '.');
     const auto bundle = put(directory_json({
         {"file", R"({"contents": []})"},
         {"loop", link_json("loop")},
@@ -779,7 +803,7 @@ TEST_F(BundleReadHandlerTest, SymlinkThatLeadsNowhereIsNotFound) {
         {long_target + "x", R"({"contents": []})"},
     }));
 
-    for (const std::string path :
+    for (const string path :
          {"loop", "there", "outside", "dangling", "dangling/file", "past", "long"}) {
         EXPECT_EQ(read(bundle, path).status(), 404) << path;
     }
@@ -813,7 +837,7 @@ TEST_F(BundleReadHandlerTest, PhotoThePythonNodeImportedEncryptedIsSent) {
     store()->put(PartPath::parse(photo_bundle).identifier(), bytes(photo_bundle_ciphertext));
     store()->put(Identifier::of(bytes(photo_part_ciphertext)), bytes(photo_part_ciphertext));
 
-    const auto answer = read(std::string(photo_bundle), "");
+    const auto answer = read(string(photo_bundle), "");
 
     EXPECT_EQ(answer.status(), 200);
     EXPECT_EQ(answer.body(), photo);
@@ -862,8 +886,8 @@ TEST_F(BundleReadHandlerTest, EncryptedBundleMayNameAnIv) {
 // HttpApi §12.1: only a cipher the node knows, as written, and a key after it
 // name a bundle stored encrypted.
 TEST_F(BundleReadHandlerTest, PathWithNoCipherAndKeyIsAnEntrys) {
-    const std::string key(64, 'b');
-    const std::string file = R"({"contents": []})";
+    const string key(64, 'b');
+    const string file = R"({"contents": []})";
     const auto bundle = put(directory_json({
         {"AES256-CBC/" + key, file},
         {"AES256-CBCX/" + key, file},
@@ -872,8 +896,8 @@ TEST_F(BundleReadHandlerTest, PathWithNoCipherAndKeyIsAnEntrys) {
     }));
 
     for (const auto& path : {
-             std::string("AES256-CBC"),
-             std::string("AES256-CBC/"),
+             string("AES256-CBC"),
+             string("AES256-CBC/"),
              "AES256%2DCBC/" + key,
              "AES256-CBCX/" + key,
              "aes256-cbc/" + key,
@@ -889,7 +913,7 @@ TEST_F(BundleReadHandlerTest, PathWithNoCipherAndKeyIsAnEntrys) {
 
 TEST_F(BundleReadHandlerTest, KeyOrIvThatCannotBeReadIsRefusedWithoutShowingTheKey) {
     const KeptLog log;
-    const std::string key(64, 'b');
+    const string key(64, 'b');
     const auto part_of_key = key.substr(1);
     const auto bundle = id_of("ciphertext");
     Channel requested(DataRequested::name);
@@ -916,7 +940,7 @@ TEST_F(BundleReadHandlerTest, KeyOrIvThatCannotBeReadIsRefusedWithoutShowingTheK
 // MARK: Refusals
 
 TEST_F(BundleReadHandlerTest, WhatIsNotABundleIsUnusable) {
-    for (const std::string text :
+    for (const string text :
          {"hello", R"({"contents": "a link"})", R"({"contents": "", "signature": ""})"}) {
         const auto answer = read(put(text), "");
 
@@ -936,7 +960,7 @@ TEST_F(BundleReadHandlerTest, PasswordProtectedBundleIsForbidden) {
 }
 
 TEST_F(BundleReadHandlerTest, InvalidIdentifierIsRefused) {
-    for (const std::string uri : {"/data/sha256/xyz/", "/data/blake3/aa/index.html"}) {
+    for (const string uri : {"/data/sha256/xyz/", "/data/blake3/aa/index.html"}) {
         const auto answer = answer_to("GET", uri);
 
         EXPECT_EQ(answer.status(), 400) << uri;
@@ -946,7 +970,7 @@ TEST_F(BundleReadHandlerTest, InvalidIdentifierIsRefused) {
 }
 
 TEST_F(BundleReadHandlerTest, OtherPathsAreNotFound) {
-    for (const std::string uri : {"/data", "/data/sha256", "/data/sha256/aa", "/movie/a/b"}) {
+    for (const string uri : {"/data", "/data/sha256", "/data/sha256/aa", "/movie/a/b"}) {
         EXPECT_EQ(answer_to("GET", uri).status(), 404) << uri;
     }
 }
@@ -963,11 +987,11 @@ TEST_F(BundleReadHandlerTest, SettingsItCannotUseAreRefused) {
     const Reader::Limits limits;
 
     EXPECT_THROW(BundleReadHandler(nullptr, arrivals(), limits, parts(0ms, 0ms)),
-                 std::invalid_argument);
+                 invalid_argument);
     EXPECT_THROW(BundleReadHandler(store(), arrivals(), limits, parts(-1ms, 0ms)),
-                 std::invalid_argument);
+                 invalid_argument);
     EXPECT_THROW(BundleReadHandler(store(), arrivals(), limits, parts(0ms, -1ms)),
-                 std::invalid_argument);
+                 invalid_argument);
 }
 
 // MARK: What the store lacks
@@ -1035,10 +1059,10 @@ TEST_F(BundleReadHandlerTest, RequestWaitsForWhatIsLacked) {
     Channel not_found(DataNotFound::name);
     wait_for(patience);
 
-    auto answer = std::async(std::launch::async,
-                             [this, &top] { return read(id_of(top), "film.mp4"); });
+    auto answer = async(launch::async,
+                        [this, &top] { return read(id_of(top), "film.mp4"); });
 
-    for (const auto text : {std::string_view(top), std::string_view(extension), first_part}) {
+    for (const auto text : {string_view(top), string_view(extension), first_part}) {
         const auto lacked = not_found.next<DataNotFound>(patience);
 
         EXPECT_EQ(lacked.value().identifier.to_string(), id_of(text).to_string());
@@ -1057,7 +1081,7 @@ TEST_F(BundleReadHandlerTest, WhatIsLackedIsAskedForAgain) {
     Channel not_found(DataNotFound::name);
     wait_for(patience, 0ms);
 
-    auto answer = std::async(std::launch::async, [this, &bundle] { return read(bundle, ""); });
+    auto answer = async(launch::async, [this, &bundle] { return read(bundle, ""); });
 
     EXPECT_TRUE(not_found.next<DataNotFound>(patience).has_value());
     EXPECT_TRUE(not_found.next<DataNotFound>(patience).has_value());
@@ -1069,15 +1093,15 @@ TEST_F(BundleReadHandlerTest, WhatIsLackedIsAskedForAgain) {
 TEST_F(BundleReadHandlerTest, WaitingRequestIsLetGoAsTheNodeStops) {
     Channel not_found(DataNotFound::name);
     wait_for(patience, patience);
-    const auto start = std::chrono::steady_clock::now();
+    const auto start = steady_clock::now();
 
-    auto answer = std::async(std::launch::async, [this] { return read(id_of("bundle"), ""); });
+    auto answer = async(launch::async, [this] { return read(id_of("bundle"), ""); });
 
     EXPECT_TRUE(not_found.next<DataNotFound>(patience).has_value());
     arrivals().stop();
 
     EXPECT_EQ(answer.get().status(), 503);
-    EXPECT_LT(std::chrono::steady_clock::now() - start, patience);
+    EXPECT_LT(steady_clock::now() - start, patience);
 }
 
 // NOLINTEND(bugprone-unchecked-optional-access)

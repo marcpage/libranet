@@ -18,10 +18,13 @@ using node::SettingsReader;
 using std::domain_error;
 using std::exception;
 using std::invalid_argument;
+using std::isfinite;
+using std::llround;
 using std::nullopt;
 using std::optional;
 using std::out_of_range;
 using std::size_t;
+using std::stod;
 using std::string;
 using std::to_string;
 using std::uintmax_t;
@@ -80,19 +83,19 @@ SettingsReader::Milliseconds SettingsReader::seconds(const string& name, Millise
     size_t used = 0;
 
     try {
-        number = std::stod(value, &used);
+        number = stod(value, &used);
     } catch (const exception&) {
         throw refused();
     }
 
-    if (used != value.size() || !std::isfinite(number) || number < 0.0
+    if (used != value.size() || !isfinite(number) || number < 0.0
         || number > static_cast<double>(most_seconds)
         || (Zero::Refused == zero && number <= 0.0)) {
         throw refused();
     }
 
     const Milliseconds duration(
-        static_cast<Milliseconds::rep>(std::llround(number * milliseconds_per_second)));
+        static_cast<Milliseconds::rep>(llround(number * milliseconds_per_second)));
 
     if (Zero::Refused == zero && duration <= Milliseconds::zero()) {
         throw invalid_argument(name + ": must be at least 0.001 seconds, not '" + value + "'");

@@ -5,11 +5,13 @@
 #include "peer/Runs.hpp"
 
 using peer::runs_of;
+using std::invalid_argument;
+using std::vector;
 
 namespace {
 
-using Items = std::vector<int>;
-using Runs = std::vector<Items>;
+using Items = vector<int>;
+using Runs = vector<Items>;
 
 } // namespace
 
@@ -30,5 +32,5 @@ TEST(RunsTest, NoItemsAreNoRuns) {
 }
 
 TEST(RunsTest, RunLengthOfZeroIsRefused) {
-    EXPECT_THROW((void)runs_of(Items{1}, 0), std::invalid_argument);
+    EXPECT_THROW((void)runs_of(Items{1}, 0), invalid_argument);
 }

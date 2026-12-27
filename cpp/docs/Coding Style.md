@@ -212,11 +212,22 @@ then its data members, then its methods.
 - **A file includes every header it uses a name from, and no other.**
   `clang-tidy`'s `misc-include-cleaner` checks it, but for the operating
   system's own headers, which differ from one system to the next.
-- **Library code spells out where each name comes from**: `std::string`,
-  `other::Clock`. A test or fuzzer may bring a name in with a
-  using-declaration, after its includes: `using example::RecordStore;`. A
-  using-directive, `using namespace`, is only for a namespace of literals,
-  `using namespace std::chrono_literals;`, which
+- **A `.cpp` file brings names in with using-declarations**, after its
+  includes, and then uses them bare: `using std::string;`,
+  `using other::Clock;`. That goes for library code, tests, and fuzzers, and
+  for the file's own class: `using example::RecordStore;`.
+- **A `.cpp` file spells a name out where there is a reason to**:
+  `std::move` and `std::forward`, which Clang warns about when they are bare;
+  a name that something else in the file also has, as a variable, a member
+  function, a C function, or another library's class may; a name that only
+  code for one platform uses; and a template that is explicitly
+  instantiated, which C++ wants qualified.
+- **A header spells out where each name comes from**: `std::string`,
+  `other::Clock`. A using-declaration there would reach every file that
+  includes it. The examples in this guide spell names out too, to show where
+  they come from.
+- **A using-directive, `using namespace`, is only for a namespace of
+  literals**, `using namespace std::chrono_literals;`, which
   `google-build-using-namespace` checks.
 
 ### 3.4 Blank Lines

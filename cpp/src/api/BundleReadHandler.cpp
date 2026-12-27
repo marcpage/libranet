@@ -45,20 +45,29 @@ using http::content_security_policy_header;
 using http::data_path_prefix;
 using http::get_method;
 using http::head_method;
+using http::json_content_type;
 using http::location_header;
 using http::MediaTypes;
 using http::Problem;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using http::Url;
 using http::x_content_type_options_header;
+using std::get_if;
+using std::holds_alternative;
+using std::int64_t;
 using std::invalid_argument;
 using std::logic_error;
+using std::min;
 using std::nullopt;
+using std::numeric_limits;
 using std::optional;
 using std::size_t;
 using std::string;
 using std::string_view;
+using std::uint64_t;
+using std::visit;
 using storage::Arrivals;
 using storage::IDataSource;
 using storage::Identifier;
@@ -69,7 +78,7 @@ using web::ConnectionInfo;
 namespace {
 
 using Entries = Layers::Entries;
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 constexpr char separator = '/';
 
@@ -93,7 +102,7 @@ size_t key_size(string_view text) {
     }
 
     const auto key_start = cipher_end + 1;
-    const auto key_end = std::min(text.find(separator, key_start), text.size());
+    const auto key_end = min(text.find(separator, key_start), text.size());
 
     return key_start == key_end ? 0 : key_end;
 }
@@ -128,7 +137,7 @@ optional<RequestPath> request_path(const Request& request) {
         return RequestPath{identifier, key, after};
     }
 
-    return RequestPath{identifier, key, after.substr(std::min(key.size() + 1, after.size()))};
+    return RequestPath{identifier, key, after.substr(min(key.size() + 1, after.size()))};
 }
 
 // The bundle path names, or none when it names none that is valid, having
@@ -212,7 +221,7 @@ void answer_nothing_there(Response& response) {
 // bundle's name is not percent-encoded, as the ":" before an IV would be, since
 // its cipher is read as written (HttpApi §12.1).
 void answer_moved(const Reader::Name& bundle, const string& path, Response& response) {
-    const auto name = std::visit([](const auto& named) { return named.to_string(); }, bundle);
+    const auto name = visit([](const auto& named) { return named.to_string(); }, bundle);
     Url location;
 
     location.set_path(path);
@@ -223,15 +232,15 @@ void answer_moved(const Reader::Name& bundle, const string& path, Response& resp
 
 // How a listing describes entry, called name.
 Json described(const Bundle::Entry& entry, const string& name) {
-    constexpr auto most_size = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+    constexpr auto most_size = static_cast<uint64_t>(numeric_limits<int64_t>::max());
     Json::Object members;
 
-    if (const auto* file = std::get_if<Bundle::File>(&entry)) {
+    if (const auto* file = get_if<Bundle::File>(&entry)) {
         const auto size = file->size();
 
         // Sizes may add up to more than a JSON integer is read as.
         if (size && *size <= most_size) {
-            members["size"] = static_cast<std::int64_t>(*size);
+            members["size"] = static_cast<int64_t>(*size);
         }
 
         members["type"] = "file";
@@ -239,13 +248,13 @@ Json described(const Bundle::Entry& entry, const string& name) {
         return members;
     }
 
-    if (const auto* link = std::get_if<Bundle::Symlink>(&entry)) {
+    if (const auto* link = get_if<Bundle::Symlink>(&entry)) {
         members["type"] = "symlink";
         members["target"] = link->target();
         return members;
     }
 
-    if (std::holds_alternative<Bundle::DirectoryMarker>(entry)) {
+    if (holds_alternative<Bundle::DirectoryMarker>(entry)) {
         members["type"] = "directory";
         return members;
     }
@@ -276,7 +285,7 @@ void answer_listing(const Entries& entries, const string& directory, Response& r
     Json::Object body;
 
     body["entries"] = std::move(listed);
-    response.answer(Status::Ok, http::json_content_type, Json(std::move(body)).dump());
+    response.answer(Status::Ok, json_content_type, Json(std::move(body)).dump());
 }
 
 } // namespace
@@ -358,12 +367,12 @@ optional<BundleReadHandler::Target> BundleReadHandler::_target_of(const Request&
 void BundleReadHandler::_answer_contents(const Reader::Contents& contents, const Target& target,
                                          const Request& request, Response& response,
                                          ConnectionInfo& connection) const {
-    if (const auto* entries = std::get_if<Entries>(&contents)) {
+    if (const auto* entries = get_if<Entries>(&contents)) {
         _answer_entry(*entries, target, request, response, connection);
         return;
     }
 
-    if (const auto* file = std::get_if<Bundle::File>(&contents)) {
+    if (const auto* file = get_if<Bundle::File>(&contents)) {
         if (target.path.empty()) {
             m_paths.answer_file(*file, target.path, request, target.deadline, response,
                                 connection);
@@ -374,7 +383,7 @@ void BundleReadHandler::_answer_contents(const Reader::Contents& contents, const
         return;
     }
 
-    if (std::holds_alternative<Bundle::PasswordProtected>(contents)) {
+    if (holds_alternative<Bundle::PasswordProtected>(contents)) {
         Problem(Status::Forbidden, "The bundle is password-protected, and is not read into.")
             .answer(response);
         return;

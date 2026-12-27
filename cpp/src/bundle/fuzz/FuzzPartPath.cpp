@@ -16,34 +16,43 @@
 #include "types/Converter.hpp"
 
 using bundle::PartPath;
+using std::abort;
+using std::cerr;
+using std::copy_n;
+using std::invalid_argument;
+using std::size_t;
+using std::string;
+using std::uint8_t;
+using types::Converter;
+using types::Megabyte;
 
 namespace {
 
 // Hex digits enough for a SHA-256 hash, or a key.
-constexpr std::size_t digest_digits = 64;
+constexpr size_t digest_digits = 64;
 
-void check_parse(const std::string& input) {
-    std::string text;
+void check_parse(const string& input) {
+    string text;
 
     try {
         text = PartPath::parse(input).to_string();
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return;
     }
 
     if (PartPath::parse(text).to_string() != text) {
-        std::cerr << "PartPath did not read back what it wrote: " << text << '\n';
-        std::abort();
+        cerr << "PartPath did not read back what it wrote: " << text << '\n';
+        abort();
     }
 }
 
-void check_open(const PartPath& path, const std::string& input) {
+void check_open(const PartPath& path, const string& input) {
     // Far more than the fuzzer's inputs, of a few KiB, hold.
-    constexpr std::size_t limit = 1 * types::Megabyte;
+    constexpr size_t limit = 1 * Megabyte;
 
     try {
-        (void)path.open(types::Converter::bytes_of(input), limit);
-    } catch (const std::invalid_argument&) {
+        (void)path.open(Converter::bytes_of(input), limit);
+    } catch (const invalid_argument&) {
         // Not a ciphertext of the part, as nearly no input is.
         return;
     }
@@ -51,13 +60,13 @@ void check_open(const PartPath& path, const std::string& input) {
 
 } // namespace
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    std::string input(size, '\0');
-    std::copy_n(data, size, input.begin());
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    string input(size, '\0');
+    copy_n(data, size, input.begin());
 
     // The input is tried as a whole path, and as the cipher alone of one that
     // is otherwise right, since it seldom makes up a hash and a key.
-    const std::string digest(digest_digits, 'a');
+    const string digest(digest_digits, 'a');
     const auto start = "sha256/" + digest + "/";
 
     check_parse(input);

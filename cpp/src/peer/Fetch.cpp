@@ -44,6 +44,8 @@ using std::exception;
 using std::function;
 using std::invalid_argument;
 using std::map;
+using std::max;
+using std::min;
 using std::nullopt;
 using std::optional;
 using std::out_of_range;
@@ -260,11 +262,11 @@ Clock::time_point Search::start_next_pass(const vector<Session>& peers, Clock::t
         const auto due = m_due.find(session->node_id().to_string());
 
         if (due != m_due.end()) {
-            resume = std::max(resume, due->second);
+            resume = max(resume, due->second);
         }
     }
 
-    return std::min(resume, now + m_settings.retry_after);
+    return min(resume, now + m_settings.retry_after);
 }
 
 bool Search::has_asked() const noexcept {

@@ -25,12 +25,16 @@ using crypto::IHasher;
 using crypto::IPasswordHasher;
 using std::byte;
 using std::invalid_argument;
+using std::logic_error;
 using std::runtime_error;
 using std::size_t;
 using std::string;
 using std::string_view;
+using std::to_string;
+using std::uint32_t;
 using storage::Zlib;
 using types::Converter;
+using types::hex_digits;
 using types::Json;
 using unicode::Nfc;
 
@@ -117,9 +121,9 @@ Data vector_of(string_view option) {
     const auto hex = Converter::lower_case(option.substr(vector_prefix.size()));
 
     if (hex.size() != block_size * digits_per_byte
-        || hex.find_first_not_of(types::hex_digits) != string::npos) {
+        || hex.find_first_not_of(hex_digits) != string::npos) {
         throw invalid_argument("A password-protected bundle's IV must be "
-                               + std::to_string(block_size) + " bytes in hex");
+                               + to_string(block_size) + " bytes in hex");
     }
 
     Data vector;
@@ -147,9 +151,9 @@ Data sha256_key(const Credentials& credentials) {
 // password that is not UTF-8.
 Data argon2id_key(const Credentials& credentials) {
     // RFC 9106 §4's second recommended setting.
-    constexpr std::uint32_t memory_kib = 65'536;
-    constexpr std::uint32_t passes = 3;
-    constexpr std::uint32_t lanes = 4;
+    constexpr uint32_t memory_kib = 65'536;
+    constexpr uint32_t passes = 3;
+    constexpr uint32_t lanes = 4;
     constexpr string_view salt_prefix = "libranet-user:";
 
     const auto salted = string(salt_prefix) + Nfc::normalize(credentials.username);
@@ -167,7 +171,7 @@ Data key_of(Derivation derivation, const Credentials& credentials) {
         case Derivation::Argon2id: return argon2id_key(credentials);
     }
 
-    throw std::logic_error("A key cannot be derived in an unknown way");
+    throw logic_error("A key cannot be derived in an unknown way");
 }
 
 // MARK: Contents
@@ -241,7 +245,7 @@ string Protection::open(const Credentials& credentials, size_t limit) const {
     if (!decompressed) {
         throw invalid_argument("The username or password does not open the bundle, or it holds "
                                "over "
-                               + std::to_string(limit) + " bytes");
+                               + to_string(limit) + " bytes");
     }
 
     return Converter::text_of(*decompressed);

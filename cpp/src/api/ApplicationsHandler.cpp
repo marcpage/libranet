@@ -24,6 +24,7 @@ using http::json_content_type;
 using http::Problem;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using std::initializer_list;
 using std::string_view;
 using types::Json;
@@ -31,7 +32,7 @@ using web::ConnectionInfo;
 
 namespace {
 
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 // The methods /data/applications takes, as Allow names them.
 constexpr initializer_list<string_view> allowed_methods{get_method};

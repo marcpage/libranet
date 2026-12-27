@@ -16,6 +16,7 @@ using fixtures::write_file;
 using node::SeedReader;
 using node::SettingsFile;
 using node::SettingsReader;
+using std::invalid_argument;
 using std::string;
 using std::string_view;
 using std::filesystem::path;
@@ -45,7 +46,7 @@ string option_refusal(const string& given) {
 
     try {
         (void)SeedReader::read(settings, {given});
-    } catch (const std::invalid_argument& error) {
+    } catch (const invalid_argument& error) {
         return error.what();
     }
 
@@ -59,7 +60,7 @@ string file_refusal(const path& file) {
 
     try {
         (void)SeedReader::read(settings, {});
-    } catch (const std::invalid_argument& error) {
+    } catch (const invalid_argument& error) {
         return error.what();
     }
 

@@ -49,6 +49,7 @@ using http::post_method;
 using http::put_method;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using http::seek_path;
 using identity::KnownKeys;
 using identity::MessageSigner;
@@ -64,7 +65,10 @@ using peer::runs_of;
 using peer::SeekFulfiller;
 using protocol::NodeList;
 using protocol::SeekList;
+using stats::NodeAddresses;
 using stats::Recorder;
+using std::back_inserter;
+using std::copy_if;
 using std::invalid_argument;
 using std::nullopt;
 using std::optional;
@@ -73,6 +77,7 @@ using std::shared_ptr;
 using std::size_t;
 using std::string;
 using std::string_view;
+using std::transform;
 using std::unique_ptr;
 using std::vector;
 using storage::DataStored;
@@ -82,8 +87,8 @@ using storage::Received;
 using storage::store_received;
 using types::Check;
 using types::Converter;
-using Source = stats::NodeAddresses::Source;
-using Status = http::ResponseCode::Status;
+using Source = NodeAddresses::Source;
+using Status = ResponseCode::Status;
 using Unauthenticated = PeerSession::Unauthenticated;
 
 namespace {
@@ -247,14 +252,14 @@ void ask_for(PeerSession& session, const vector<Identifier>& sought, const IData
              size_t depth, size_t content_bytes) {
     vector<Identifier> lacked;
 
-    std::copy_if(sought.begin(), sought.end(), std::back_inserter(lacked),
-                 [&store](const Identifier& identifier) { return !store.has(identifier); });
+    copy_if(sought.begin(), sought.end(), back_inserter(lacked),
+            [&store](const Identifier& identifier) { return !store.has(identifier); });
 
     for (const auto& run : runs_of(lacked, depth)) {
         vector<Request> gets;
 
-        std::transform(run.begin(), run.end(), std::back_inserter(gets),
-                       [](const Identifier& identifier) {
+        transform(run.begin(), run.end(), back_inserter(gets),
+                  [](const Identifier& identifier) {
             return Request::make(get_method, data_path(identifier));
         });
 

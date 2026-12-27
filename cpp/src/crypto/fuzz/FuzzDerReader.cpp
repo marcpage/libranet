@@ -15,17 +15,26 @@
 #include "types/Constants.hpp"
 
 using crypto::DerReader;
+using std::abort;
+using std::cerr;
+using std::invalid_argument;
+using std::next;
+using std::ptrdiff_t;
+using std::size_t;
+using std::transform;
+using std::uint8_t;
+using types::bits_per_byte;
 
 namespace {
 
 // How many bytes the tag and the length of an element take, with size bytes of
 // contents.
-std::size_t header_size(std::size_t size) {
-    constexpr std::size_t longest_short_length = 0x7F;
-    std::size_t header = 2;
+size_t header_size(size_t size) {
+    constexpr size_t longest_short_length = 0x7F;
+    size_t header = 2;
 
     if (size > longest_short_length) {
-        for (; size > 0; size >>= types::bits_per_byte) {
+        for (; size > 0; size >>= bits_per_byte) {
             ++header;
         }
     }
@@ -35,27 +44,27 @@ std::size_t header_size(std::size_t size) {
 
 // Stops the program if element, read at offset, is not all within the input,
 // in the form DER has for it.
-void check(const DerReader::Element& element, std::size_t offset, std::size_t size) {
+void check(const DerReader::Element& element, size_t offset, size_t size) {
     if (element.begin != offset || element.start < element.begin || element.end < element.start
         || element.end > size) {
-        std::cerr << "An element that is not within the input\n";
-        std::abort();
+        cerr << "An element that is not within the input\n";
+        abort();
     }
 
     if (element.start - element.begin != header_size(element.end - element.start)) {
-        std::cerr << "An element whose length is not in its shortest form\n";
-        std::abort();
+        cerr << "An element whose length is not in its shortest form\n";
+        abort();
     }
 }
 
 } // namespace
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     DerReader::Data input(size);
-    std::transform(data, std::next(data, static_cast<std::ptrdiff_t>(size)), input.begin(),
-                   [](std::uint8_t byte) { return static_cast<std::byte>(byte); });
+    transform(data, next(data, static_cast<ptrdiff_t>(size)), input.begin(),
+              [](uint8_t byte) { return static_cast<std::byte>(byte); });
 
-    std::size_t offset = 0;
+    size_t offset = 0;
 
     // Each element after the one before it, whatever its tag.
     while (offset < size) {
@@ -63,13 +72,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
         try {
             check(DerReader::read(input, offset, size, input.at(begin)), begin, size);
-        } catch (const std::invalid_argument&) {
+        } catch (const invalid_argument&) {
             return 0;
         }
 
         if (offset <= begin) {
-            std::cerr << "An element read without moving past it\n";
-            std::abort();
+            cerr << "An element read without moving past it\n";
+            abort();
         }
     }
 

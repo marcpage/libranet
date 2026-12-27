@@ -14,8 +14,17 @@
 #include "types/Constants.hpp"
 
 using eviction::Scorer;
+using std::int64_t;
+using std::invalid_argument;
+using std::nullopt;
+using std::optional;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::vector;
 using storage::HashPrefix;
 using storage::Identifier;
+using types::Megabyte;
 using namespace std::chrono_literals;
 
 namespace {
@@ -23,7 +32,7 @@ namespace {
 using Clock = Scorer::Clock;
 
 // The hash of the tests' node id, which is all content is matched against.
-constexpr std::string_view node_hash =
+constexpr string_view node_hash =
     "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b";
 
 // When the tests score content.
@@ -32,45 +41,45 @@ constexpr auto now = Clock::time_point(1'000'000s);
 // Scored against a node whose content held went unused 100 s at most, was
 // asked for 10 times at most, and matches the node id by 16 bits at most.
 constexpr auto longest_unused = 100s;
-constexpr std::int64_t most_requests = 10;
-constexpr std::size_t most_bits = 16;
+constexpr int64_t most_requests = 10;
+constexpr size_t most_bits = 16;
 
 // A hex digit is four bits, the top one first.
-constexpr std::size_t bits_per_digit = 4;
+constexpr size_t bits_per_digit = 4;
 constexpr unsigned int top_bit = 0x8U;
 
 // The largest an object may be (HighLevelDesign §4.3), and twice that.
-constexpr std::size_t largest = types::Megabyte;
-constexpr std::size_t twice_largest = 2 * types::Megabyte;
+constexpr size_t largest = Megabyte;
+constexpr size_t twice_largest = 2 * Megabyte;
 
 // A small object, as against one of 1 MiB.
-constexpr std::size_t small = 1'000;
+constexpr size_t small = 1'000;
 
 // Asked for now and then, often, or more than any object held.
-constexpr std::int64_t some_requests = 3;
-constexpr std::int64_t many_requests = 9;
-constexpr std::int64_t more_than_most_requests = most_requests + 5;
+constexpr int64_t some_requests = 3;
+constexpr int64_t many_requests = 9;
+constexpr int64_t more_than_most_requests = most_requests + 5;
 
 // Unused half as long as the longest, and used a minute after now.
 constexpr auto half_unused = 50s;
 constexpr auto after_now = 60s;
 
 // The bits a node's own key matches of its id, but for the last.
-constexpr std::size_t all_but_one_bit = 255;
+constexpr size_t all_but_one_bit = 255;
 
 // How near a score is to the one expected: within this fraction of it, or
 // within this of 1.
 constexpr double tolerance = 1e-5;
 
 Identifier node_id() {
-    return {"sha256", std::string(node_hash)};
+    return {"sha256", string(node_hash)};
 }
 
 // The identifier whose hash shares exactly bits leading bits with the node
 // id's: its own, with the next bit flipped.
-Identifier sharing(std::size_t bits) {
-    constexpr std::string_view digits = "0123456789abcdef";
-    std::string hash(node_hash);
+Identifier sharing(size_t bits) {
+    constexpr string_view digits = "0123456789abcdef";
+    string hash(node_hash);
     auto& digit = hash.at(bits / bits_per_digit);
     const auto value = static_cast<unsigned int>(digits.find(digit))
                        ^ (top_bit >> (bits % bits_per_digit));
@@ -90,10 +99,10 @@ Scorer scoring() {
 
 // The score of an object of size bytes, asked for requests times, last used
 // at last_used, and sharing bits with the node id.
-double score_of(std::size_t size,
-                std::int64_t requests,
-                std::optional<Clock::time_point> last_used,
-                std::size_t bits) {
+double score_of(size_t size,
+                int64_t requests,
+                optional<Clock::time_point> last_used,
+                size_t bits) {
     return scoring().of(sharing(bits), size, requests, last_used);
 }
 
@@ -160,7 +169,7 @@ TEST(ScorerTest, AnExtremeOfZeroLeavesItsFactorAtOne) {
 }
 
 TEST(ScorerTest, WhenLastUsedIsUnknownItCountsAsUnusedLongest) {
-    EXPECT_NEAR(score_of(1, 0, std::nullopt, 0), 1.0, tolerance);
+    EXPECT_NEAR(score_of(1, 0, nullopt, 0), 1.0, tolerance);
 }
 
 TEST(ScorerTest, AFactorBeyondItsExtremeIsKeptWithinItsRange) {
@@ -201,17 +210,17 @@ TEST(ScorerTest, ASmallObjectNoLongerInUseGoesBeforeALargeOne) {
 }
 
 TEST(ScorerTest, MatchingMoreBitsKeepsContentLonger) {
-    std::vector<double> scores;
+    vector<double> scores;
 
-    for (std::size_t bits = 0; bits < most_bits; bits += bits_per_digit) {
+    for (size_t bits = 0; bits < most_bits; bits += bits_per_digit) {
         scores.push_back(score_of(small, some_requests, now - half_unused, bits));
     }
 
-    for (std::size_t index = 1; index < scores.size(); ++index) {
+    for (size_t index = 1; index < scores.size(); ++index) {
         EXPECT_GT(scores.at(index - 1), scores.at(index));
     }
 }
 
 TEST(ScorerTest, ANodeIdWithNoHashIsRefused) {
-    EXPECT_THROW((void)Scorer(Identifier(), now, Scorer::Extremes{}), std::invalid_argument);
+    EXPECT_THROW((void)Scorer(Identifier(), now, Scorer::Extremes{}), invalid_argument);
 }

@@ -27,8 +27,13 @@ using bundle::FileReader;
 using bundle::PartPath;
 using crypto::IHasher;
 using msg::Channel;
+using std::back_inserter;
 using std::byte;
+using std::copy_n;
 using std::invalid_argument;
+using std::max;
+using std::min;
+using std::next;
 using std::nullopt;
 using std::optional;
 using std::ptrdiff_t;
@@ -36,6 +41,8 @@ using std::runtime_error;
 using std::size_t;
 using std::string;
 using std::string_view;
+using std::to_string;
+using std::transform;
 using std::uint64_t;
 using storage::Arrivals;
 using storage::DataNotFound;
@@ -58,7 +65,7 @@ FileReader::Settings usable(FileReader::Settings settings) {
                           "network.app_wait_seconds");
     (void)Check::at_least(settings.retry_after_ms, FileReader::Milliseconds::zero(),
                           "network.retry_after_seconds");
-    settings.retry_after_ms = std::max(settings.retry_after_ms, shortest_retry_ms);
+    settings.retry_after_ms = max(settings.retry_after_ms, shortest_retry_ms);
     return settings;
 }
 
@@ -87,9 +94,9 @@ void check_span(const Bundle::File& file, const FileReader::Span& span) {
     const auto file_size = file.size().value_or(0);
 
     if (span.start > span.stop || span.stop > file_size) {
-        throw invalid_argument("A span must be within the file's " + std::to_string(file_size)
-                               + " bytes: " + std::to_string(span.start) + " up to "
-                               + std::to_string(span.stop));
+        throw invalid_argument("A span must be within the file's " + to_string(file_size)
+                               + " bytes: " + to_string(span.start) + " up to "
+                               + to_string(span.stop));
     }
 }
 
@@ -115,7 +122,7 @@ Data content_of(const Identifier& identifier, const optional<PartPath>& encrypte
 
     if (!content) {
         throw invalid_argument("A part's stored bytes do not match its address, or hold over "
-                               + std::to_string(limit) + " bytes: " + identifier.to_string());
+                               + to_string(limit) + " bytes: " + identifier.to_string());
     }
 
     return encrypted ? encrypted->open(*content, limit) : *std::move(content);
@@ -183,9 +190,9 @@ optional<size_t> FileReader::read_some(byte* data, size_t size) {
         }
     }
 
-    const auto count = std::min(size, m_part.size() - m_position);
+    const auto count = min(size, m_part.size() - m_position);
 
-    std::copy_n(std::next(m_part.begin(), static_cast<ptrdiff_t>(m_position)), count, data);
+    copy_n(next(m_part.begin(), static_cast<ptrdiff_t>(m_position)), count, data);
     m_position += count;
     return count;
 }
@@ -194,8 +201,8 @@ optional<size_t> FileReader::read_some(byte* data, size_t size) {
 void FileReader::_add_pieces(const Bundle::File& file) {
     const auto& paths = file.parts();
 
-    std::transform(paths.begin(), paths.end(), std::back_inserter(m_pieces),
-                   [](const string& path) {
+    transform(paths.begin(), paths.end(), back_inserter(m_pieces),
+              [](const string& path) {
         auto encrypted = encrypted_part(path);
         auto identifier = identifier_of(path, encrypted);
 
@@ -214,8 +221,8 @@ void FileReader::_add_pieces(const Bundle::File& file, const Bundle::Sizes& size
 
         if (part_size > 0 && part_stop > span.start) {
             const auto& path = file.parts().at(index);
-            const auto held_start = std::max(span.start, part_start) - part_start;
-            const auto held_stop = std::min(span.stop, part_stop) - part_start;
+            const auto held_start = max(span.start, part_start) - part_start;
+            const auto held_stop = min(span.stop, part_stop) - part_start;
             const Span held{held_start, held_stop};
 
             auto encrypted = encrypted_part(path);
@@ -245,8 +252,8 @@ bool FileReader::_next_part(Clock::time_point deadline) {
         part = content_of(piece.identifier, piece.encrypted, *body, m_settings.part_bytes);
 
         if (piece.size && part.size() != *piece.size) {
-            throw invalid_argument("A part is " + std::to_string(part.size())
-                                   + " bytes, not its size, " + std::to_string(*piece.size) + ": "
+            throw invalid_argument("A part is " + to_string(part.size())
+                                   + " bytes, not its size, " + to_string(*piece.size) + ": "
                                    + piece.identifier.to_string());
         }
 
@@ -279,7 +286,7 @@ optional<FileReader::Data> FileReader::_fetch(const Identifier& identifier,
             return body;
         }
 
-        const auto until = std::min(deadline, _ask(identifier));
+        const auto until = min(deadline, _ask(identifier));
         const auto arrived = m_arrivals->await(identifier, until, [this, &identifier, &body] {
             body = m_store->get(identifier);
             return body.has_value();
@@ -303,7 +310,7 @@ optional<FileReader::Data> FileReader::_fetch(const Identifier& identifier,
 // so that none of a file being read is let go of.
 void FileReader::_ask_ahead() {
     const auto after_next = m_pieces.size() - m_next - 1;
-    const auto stop = m_next + 1 + std::min(m_settings.read_ahead_parts, after_next);
+    const auto stop = m_next + 1 + min(m_settings.read_ahead_parts, after_next);
 
     for (auto index = m_next; index < stop; ++index) {
         const auto& identifier = m_pieces.at(index).identifier;
@@ -343,7 +350,7 @@ void FileReader::_check_file(const Data& part) {
 
     if (m_size && (total > *m_size || (is_last && total < *m_size))) {
         throw invalid_argument("A file's parts do not add up to its size, "
-                               + std::to_string(*m_size) + " bytes");
+                               + to_string(*m_size) + " bytes");
     }
 
     if (m_hasher) {

@@ -28,11 +28,13 @@ using http::Problem;
 using http::put_method;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using identity::MessageSigner;
 using identity::MessageVerifier;
 using std::invalid_argument;
 using std::mutex;
 using std::optional;
+using std::prev;
 using std::scoped_lock;
 using std::size_t;
 using std::string;
@@ -43,7 +45,7 @@ using web::ConnectionInfo;
 
 namespace {
 
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 // Whether request sends what must be attributed to a node, and so must be
 // signed: an upload, or a published list (HandshakeProtocol §2.1).
@@ -145,7 +147,7 @@ size_t SignatureGuard::_attempt(const Identifier& node_id) {
 
     if (found == m_signers.end()) {
         m_attempts.emplace_back(key, 0);
-        found = m_signers.emplace(key, std::prev(m_attempts.end())).first;
+        found = m_signers.emplace(key, prev(m_attempts.end())).first;
     } else {
         m_attempts.splice(m_attempts.end(), m_attempts, found->second);
     }

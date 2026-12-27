@@ -38,6 +38,19 @@ using fixtures::unsigned_connection;
 using http::Request;
 using http::Response;
 using msg::Channel;
+using std::invalid_argument;
+using std::make_shared;
+using std::map;
+using std::nullopt;
+using std::optional;
+using std::pair;
+using std::shared_ptr;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::to_string;
+using std::uintmax_t;
+using std::vector;
 using storage::DataNotFound;
 using storage::DataRequested;
 using storage::DataStored;
@@ -47,6 +60,7 @@ using storage::Identifier;
 using storage::Zlib;
 using types::Converter;
 using types::Json;
+using types::max_decompressed_content_size;
 using web::ConnectionInfo;
 using namespace std::chrono_literals;
 
@@ -60,13 +74,13 @@ template class msg::Message<DataRequested>;
 namespace {
 
 // "hello", and its SHA-256 digest, as `shasum -a 256` gives it.
-constexpr std::string_view hello = "hello";
-constexpr std::string_view hello_hash =
+constexpr string_view hello = "hello";
+constexpr string_view hello_hash =
     "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 
 // The id of a node, the identifier of its public key (HttpApi §11.2): here
 // the SHA-256 of "abc" (FIPS 180-2 B.1).
-constexpr std::string_view node_hash =
+constexpr string_view node_hash =
     "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
 // A store that keeps what it is given in memory, by identifier. put() is
@@ -74,25 +88,25 @@ constexpr std::string_view node_hash =
 class MemoryStore : public IDataSource {
 public:
     [[nodiscard]] bool has(const Identifier& identifier) const override;
-    [[nodiscard]] std::optional<Data> get(const Identifier& identifier) const override;
+    [[nodiscard]] optional<Data> get(const Identifier& identifier) const override;
     void put(const Identifier& identifier, const Data& body) const override;
     [[nodiscard]] bool remove(const Identifier& identifier) const override;
-    [[nodiscard]] std::uintmax_t size() const override;
+    [[nodiscard]] uintmax_t size() const override;
     [[nodiscard]] Identifiers starting_with(const HashPrefix& prefix) const override;
 
 private:
-    mutable std::map<std::string, Data> m_data;
+    mutable map<string, Data> m_data;
 };
 
 bool MemoryStore::has(const Identifier& identifier) const {
     return m_data.find(identifier.to_string()) != m_data.end();
 }
 
-std::optional<IDataSource::Data> MemoryStore::get(const Identifier& identifier) const {
+optional<IDataSource::Data> MemoryStore::get(const Identifier& identifier) const {
     const auto found = m_data.find(identifier.to_string());
 
     if (found == m_data.end()) {
-        return std::nullopt;
+        return nullopt;
     }
 
     return found->second;
@@ -106,8 +120,8 @@ bool MemoryStore::remove(const Identifier& identifier) const {
     return m_data.erase(identifier.to_string()) > 0;
 }
 
-std::uintmax_t MemoryStore::size() const {
-    std::uintmax_t total = 0;
+uintmax_t MemoryStore::size() const {
+    uintmax_t total = 0;
 
     for (const auto& [name, body] : m_data) {
         total += body.size();
@@ -124,29 +138,29 @@ MemoryStore::starting_with([[maybe_unused]] const HashPrefix& prefix) const {
 
 // The identifier of hello, and the path that names it.
 Identifier hello_id() {
-    return {"sha256", std::string(hello_hash)};
+    return {"sha256", string(hello_hash)};
 }
 
-std::string hello_path() {
-    return "/data/sha256/" + std::string(hello_hash);
+string hello_path() {
+    return "/data/sha256/" + string(hello_hash);
 }
 
 // hello, zlib-compressed.
-std::string compressed_hello() {
+string compressed_hello() {
     return Converter::text_of(Zlib::compress(Converter::bytes_of(hello), Zlib::max_level));
 }
 
-Request get(std::string uri) {
+Request get(string uri) {
     return request_of("GET", std::move(uri));
 }
 
-Request put(std::string uri, std::string body) {
+Request put(string uri, string body) {
     return request_of("PUT", std::move(uri), std::move(body));
 }
 
 // Says each search is held off, and keeps the text of each identifier it is
 // asked of.
-DataHandler::IsHeldOff all_held_off(std::shared_ptr<std::vector<std::string>> asked) {
+DataHandler::IsHeldOff all_held_off(shared_ptr<vector<string>> asked) {
     return [asked = std::move(asked)](const Identifier& identifier) {
         asked->push_back(identifier.to_string());
         return true;
@@ -160,7 +174,7 @@ DataHandler::IsHeldOff all_held_off(std::shared_ptr<std::vector<std::string>> as
 // NOLINTBEGIN(bugprone-unchecked-optional-access)
 
 TEST(DataHandlerTest, HeldContentIsServed) {
-    const auto store = std::make_shared<MemoryStore>();
+    const auto store = make_shared<MemoryStore>();
     const DataHandler handler(store);
     store->put(hello_id(), Converter::bytes_of(hello));
 
@@ -173,7 +187,7 @@ TEST(DataHandlerTest, HeldContentIsServed) {
 
 // Content stored compressed is served as it was stored (HttpApi §5.1).
 TEST(DataHandlerTest, CompressedContentIsServedAsStored) {
-    const auto store = std::make_shared<MemoryStore>();
+    const auto store = make_shared<MemoryStore>();
     const DataHandler handler(store);
     store->put(hello_id(), Converter::bytes_of(compressed_hello()));
 
@@ -186,7 +200,7 @@ TEST(DataHandlerTest, CompressedContentIsServedAsStored) {
 // A hash in upper case names the same content (HttpApi §5.4), and a query
 // does not change what the path names.
 TEST(DataHandlerTest, UpperCaseHashAndQueryAreTaken) {
-    const auto store = std::make_shared<MemoryStore>();
+    const auto store = make_shared<MemoryStore>();
     const DataHandler handler(store);
     const auto upper_case =
         get("/data/sha256/2CF24DBA5FB0A30E26E83B2AC5B9E29E1B161E5C1FA7425E73043362938B9824");
@@ -200,7 +214,7 @@ TEST(DataHandlerTest, UpperCaseHashAndQueryAreTaken) {
 // in Retry-After and in the problem, and not to keep the answer (HttpApi
 // §5.2, §17.2, §20).
 TEST(DataHandlerTest, ContentNotHeldIsUnavailable) {
-    const DataHandler handler(std::make_shared<MemoryStore>());
+    const DataHandler handler(make_shared<MemoryStore>());
     Channel not_found(DataNotFound::name);
 
     const auto response = answer(handler, get(hello_path()));
@@ -215,15 +229,15 @@ TEST(DataHandlerTest, ContentNotHeldIsUnavailable) {
     EXPECT_EQ(problem.at("status").integer(), 503);
     EXPECT_EQ(problem.at("retry_after").integer(), 5);
     ASSERT_TRUE(posted.has_value());
-    EXPECT_EQ(posted->identifier.to_string(), "sha256/" + std::string(hello_hash));
+    EXPECT_EQ(posted->identifier.to_string(), "sha256/" + string(hello_hash));
     EXPECT_TRUE(not_found.empty());
 }
 
 // The client is told to ask again after network.retry_after_seconds.
 TEST(DataHandlerTest, ContentNotHeldIsRetriedAfterTheSettingsSay) {
-    const auto store = std::make_shared<MemoryStore>();
-    const DataHandler later(store, types::max_decompressed_content_size, 30s);
-    const DataHandler at_once(store, types::max_decompressed_content_size, 0s);
+    const auto store = make_shared<MemoryStore>();
+    const DataHandler later(store, max_decompressed_content_size, 30s);
+    const DataHandler at_once(store, max_decompressed_content_size, 0s);
 
     const auto response = answer(later, get(hello_path()));
     const auto immediate = answer(at_once, get(hello_path()));
@@ -239,20 +253,20 @@ TEST(DataHandlerTest, ContentNotHeldIsRetriedAfterTheSettingsSay) {
 // Retry-After carries whole seconds, so a retry after with a fraction of
 // one is rounded up, and the client never asks sooner.
 TEST(DataHandlerTest, ContentNotHeldIsRetriedAfterWholeSeconds) {
-    const auto store = std::make_shared<MemoryStore>();
+    const auto store = make_shared<MemoryStore>();
 
     for (const auto& [retry_after, told] :
-         std::vector<std::pair<DataHandler::Milliseconds, std::string>>{
+         vector<pair<DataHandler::Milliseconds, string>>{
              {1ms, "1"},
              {1'500ms, "2"},
              {2'000ms, "2"},
          }) {
-        const DataHandler handler(store, types::max_decompressed_content_size, retry_after);
+        const DataHandler handler(store, max_decompressed_content_size, retry_after);
 
         const auto response = answer(handler, get(hello_path()));
 
         EXPECT_EQ(response.headers().get("Retry-After"), told) << retry_after.count() << " ms";
-        EXPECT_EQ(std::to_string(Json::parse(response.body()).at("retry_after").integer()), told)
+        EXPECT_EQ(to_string(Json::parse(response.body()).at("retry_after").integer()), told)
             << retry_after.count() << " ms";
     }
 }
@@ -261,8 +275,8 @@ TEST(DataHandlerTest, ContentNotHeldIsRetriedAfterWholeSeconds) {
 // so it is not found (HttpApi §5.3), and not posted as needed; but it is
 // posted as asked for.
 TEST(DataHandlerTest, ContentHeldOffIsNotFound) {
-    const auto asked = std::make_shared<std::vector<std::string>>();
-    const DataHandler handler(std::make_shared<MemoryStore>(), types::max_decompressed_content_size,
+    const auto asked = make_shared<vector<string>>();
+    const DataHandler handler(make_shared<MemoryStore>(), max_decompressed_content_size,
                               DataHandler::default_retry_after, all_held_off(asked));
     Channel not_found(DataNotFound::name);
     Channel requested(DataRequested::name);
@@ -273,7 +287,7 @@ TEST(DataHandlerTest, ContentHeldOffIsNotFound) {
     EXPECT_EQ(response.headers().get("Content-Type"), "application/problem+json");
     EXPECT_FALSE(response.headers().has("Retry-After"));
     EXPECT_EQ(problem_type(response), "about:blank");
-    EXPECT_EQ(*asked, std::vector<std::string>{hello_id().to_string()});
+    EXPECT_EQ(*asked, vector<string>{hello_id().to_string()});
     EXPECT_TRUE(not_found.empty());
     EXPECT_TRUE(requested.next<DataRequested>(0ms).has_value());
 }
@@ -282,7 +296,7 @@ TEST(DataHandlerTest, ContentHeldOffIsNotFound) {
 // captures nothing, so that moving it cannot throw.
 TEST(DataHandlerTest, OnlyContentHeldOffIsNotFound) {
     const auto world_id = Identifier::of(Converter::bytes_of("world"));
-    const DataHandler handler(std::make_shared<MemoryStore>(), types::max_decompressed_content_size,
+    const DataHandler handler(make_shared<MemoryStore>(), max_decompressed_content_size,
                               DataHandler::default_retry_after,
                               [](const Identifier& identifier) {
         return identifier.hash() == hello_hash;
@@ -295,9 +309,9 @@ TEST(DataHandlerTest, OnlyContentHeldOffIsNotFound) {
 // Content held is served whether or not a search for it would be held off,
 // which is not asked.
 TEST(DataHandlerTest, HeldContentIsServedWhileHeldOff) {
-    const auto store = std::make_shared<MemoryStore>();
-    const auto asked = std::make_shared<std::vector<std::string>>();
-    const DataHandler handler(store, types::max_decompressed_content_size,
+    const auto store = make_shared<MemoryStore>();
+    const auto asked = make_shared<vector<string>>();
+    const DataHandler handler(store, max_decompressed_content_size,
                               DataHandler::default_retry_after, all_held_off(asked));
     store->put(hello_id(), Converter::bytes_of(hello));
 
@@ -309,12 +323,12 @@ TEST(DataHandlerTest, HeldContentIsServedWhileHeldOff) {
 }
 
 TEST(DataHandlerTest, NegativeRetryAfterIsRefused) {
-    const auto store = std::make_shared<MemoryStore>();
+    const auto store = make_shared<MemoryStore>();
 
     try {
-        const DataHandler refused(store, types::max_decompressed_content_size, -1s);
+        const DataHandler refused(store, max_decompressed_content_size, -1s);
         FAIL() << "A retry after of -1s was taken";
-    } catch (const std::invalid_argument& error) {
+    } catch (const invalid_argument& error) {
         EXPECT_STREQ(error.what(), "network.retry_after_seconds must be at least 0 ms: -1000 ms");
     }
 }
@@ -322,23 +336,23 @@ TEST(DataHandlerTest, NegativeRetryAfterIsRefused) {
 // Each limit on a body the Python node's storage.max_object_bytes would
 // refuse is refused, as is one larger than the protocol allows.
 TEST(DataHandlerTest, BodyBytesItCannotUseAreRefused) {
-    const auto store = std::make_shared<MemoryStore>();
+    const auto store = make_shared<MemoryStore>();
 
-    for (const auto body_bytes : {std::size_t{0}, DataHandler::max_body_bytes + 1}) {
+    for (const auto body_bytes : {size_t{0}, DataHandler::max_body_bytes + 1}) {
         try {
-            const DataHandler refused(store, types::max_decompressed_content_size,
+            const DataHandler refused(store, max_decompressed_content_size,
                                       DataHandler::default_retry_after, nullptr, body_bytes);
             FAIL() << "Body bytes of " << body_bytes << " were taken";
-        } catch (const std::invalid_argument& error) {
-            EXPECT_EQ(std::string(error.what()), "storage.max_object_bytes must be from 1 to "
-                                                     + std::to_string(DataHandler::max_body_bytes)
-                                                     + ": " + std::to_string(body_bytes));
+        } catch (const invalid_argument& error) {
+            EXPECT_EQ(string(error.what()), "storage.max_object_bytes must be from 1 to "
+                                                + to_string(DataHandler::max_body_bytes)
+                                                + ": " + to_string(body_bytes));
         }
     }
 }
 
 TEST(DataHandlerTest, HeldContentIsNotPostedAsNotFound) {
-    const auto store = std::make_shared<MemoryStore>();
+    const auto store = make_shared<MemoryStore>();
     const DataHandler handler(store);
     Channel not_found(DataNotFound::name);
     store->put(hello_id(), Converter::bytes_of(hello));
@@ -350,7 +364,7 @@ TEST(DataHandlerTest, HeldContentIsNotPostedAsNotFound) {
 
 // Each GET is posted as a request for the content, held or not, and once.
 TEST(DataHandlerTest, EachGetIsPostedAsRequested) {
-    const auto store = std::make_shared<MemoryStore>();
+    const auto store = make_shared<MemoryStore>();
     const DataHandler handler(store);
     Channel requested(DataRequested::name);
 
@@ -371,12 +385,12 @@ TEST(DataHandlerTest, EachGetIsPostedAsRequested) {
 // Only a GET of content is a request for it: not a PUT, nor a request that
 // names no content.
 TEST(DataHandlerTest, OnlyAGetOfContentIsPostedAsRequested) {
-    const DataHandler handler(std::make_shared<MemoryStore>());
+    const DataHandler handler(make_shared<MemoryStore>());
     Channel requested(DataRequested::name);
 
-    (void)answer(handler, put(hello_path(), std::string(hello)));
+    (void)answer(handler, put(hello_path(), string(hello)));
     (void)answer(handler, request_of("POST", hello_path()));
-    (void)answer(handler, get("/data/sha256/x" + std::string(hello_hash.substr(1))));
+    (void)answer(handler, get("/data/sha256/x" + string(hello_hash.substr(1))));
     (void)answer(handler, get("/data/search/2cf"));
 
     EXPECT_TRUE(requested.empty());
@@ -386,9 +400,9 @@ TEST(DataHandlerTest, OnlyAGetOfContentIsPostedAsRequested) {
 // the node does not know, and ".." as one, which named the directory above
 // a store (issue #782), each name no content identifier (HttpApi §5.4).
 TEST(DataHandlerTest, InvalidIdentifierIsBadRequest) {
-    const auto store = std::make_shared<MemoryStore>();
+    const auto store = make_shared<MemoryStore>();
     const DataHandler handler(store);
-    const auto short_hash = std::string(hello_hash.substr(1));
+    const auto short_hash = string(hello_hash.substr(1));
     const auto not_hex = "x" + short_hash;
 
     const auto response = answer(handler, get("/data/sha256/" + not_hex));
@@ -397,16 +411,16 @@ TEST(DataHandlerTest, InvalidIdentifierIsBadRequest) {
     EXPECT_EQ(problem_type(response), "https://libranet.org/problems/invalid-content-address");
     EXPECT_EQ(status_of(handler, get("/data/sha256/" + short_hash)), 400);
     EXPECT_EQ(status_of(handler, get(hello_path() + "0")), 400);
-    EXPECT_EQ(status_of(handler, get("/data/md5/" + std::string(hello_hash))), 400);
-    EXPECT_EQ(status_of(handler, get("/data/../" + std::string(hello_hash))), 400);
-    EXPECT_EQ(status_of(handler, put("/data/sha256/" + not_hex, std::string(hello))), 400);
+    EXPECT_EQ(status_of(handler, get("/data/md5/" + string(hello_hash))), 400);
+    EXPECT_EQ(status_of(handler, get("/data/../" + string(hello_hash))), 400);
+    EXPECT_EQ(status_of(handler, put("/data/sha256/" + not_hex, string(hello))), 400);
 }
 
 // The handler is registered for /data, so it sees whatever is beneath it:
 // a path of another form, or beneath another endpoint, names no content,
 // whatever the method.
 TEST(DataHandlerTest, OtherPathsAreNotFound) {
-    const DataHandler handler(std::make_shared<MemoryStore>());
+    const DataHandler handler(make_shared<MemoryStore>());
 
     const auto response = answer(handler, get("/data"));
 
@@ -415,7 +429,7 @@ TEST(DataHandlerTest, OtherPathsAreNotFound) {
     EXPECT_EQ(status_of(handler, get("/data/")), 404);
     EXPECT_EQ(status_of(handler, get("/data/sha256")), 404);
     EXPECT_EQ(status_of(handler, get("/data/sha256/")), 404);
-    EXPECT_EQ(status_of(handler, get("/data//" + std::string(hello_hash))), 404);
+    EXPECT_EQ(status_of(handler, get("/data//" + string(hello_hash))), 404);
     EXPECT_EQ(status_of(handler, get(hello_path() + "/index.html")), 404);
     EXPECT_EQ(status_of(handler, get("/data/search/2cf")), 404);
     EXPECT_EQ(status_of(handler, get("/data/karma/head")), 404);
@@ -426,12 +440,12 @@ TEST(DataHandlerTest, OtherPathsAreNotFound) {
 // What goes on past an identifier is handed on, whatever the method, but not
 // beneath another endpoint.
 TEST(DataHandlerTest, PathPastTheHashIsHandedOn) {
-    const DataHandler handler(std::make_shared<MemoryStore>(), types::max_decompressed_content_size,
+    const DataHandler handler(make_shared<MemoryStore>(), max_decompressed_content_size,
                               DataHandler::default_retry_after, nullptr,
                               DataHandler::max_body_bytes,
                               [](const Request& request, Response& response,
                                  ConnectionInfo& /*connection*/) {
-        response.set_body("Read " + std::string(request.uri()));
+        response.set_body("Read " + string(request.uri()));
     });
 
     EXPECT_EQ(answer(handler, get(hello_path() + "/")).body(), "Read " + hello_path() + "/");
@@ -444,7 +458,7 @@ TEST(DataHandlerTest, PathPastTheHashIsHandedOn) {
 }
 
 TEST(DataHandlerTest, OtherMethodsAreNotAllowed) {
-    const DataHandler handler(std::make_shared<MemoryStore>());
+    const DataHandler handler(make_shared<MemoryStore>());
 
     const auto response = answer(handler, request_of("POST", hello_path()));
 
@@ -457,17 +471,17 @@ TEST(DataHandlerTest, OtherMethodsAreNotAllowed) {
 }
 
 TEST(DataHandlerTest, PutStoresContent) {
-    const auto store = std::make_shared<MemoryStore>();
+    const auto store = make_shared<MemoryStore>();
     const DataHandler handler(store);
     Channel stored(DataStored::name);
 
-    const auto response = answer(handler, put(hello_path(), std::string(hello)));
+    const auto response = answer(handler, put(hello_path(), string(hello)));
     const auto posted = stored.next<DataStored>(0ms);
 
     EXPECT_EQ(response.status_code(), 201);
     EXPECT_EQ(store->get(hello_id()), Converter::bytes_of(hello));
     ASSERT_TRUE(posted.has_value());
-    EXPECT_EQ(posted->identifier.to_string(), "sha256/" + std::string(hello_hash));
+    EXPECT_EQ(posted->identifier.to_string(), "sha256/" + string(hello_hash));
     EXPECT_FALSE(posted->node.has_value());
     EXPECT_EQ(posted->size, 5U);
     EXPECT_TRUE(stored.empty());
@@ -476,7 +490,7 @@ TEST(DataHandlerTest, PutStoresContent) {
 // Content sent compressed is stored as it came, under the identifier of
 // what it decompresses to (HttpApi §7.1, §8).
 TEST(DataHandlerTest, PutStoresCompressedContentAsReceived) {
-    const auto store = std::make_shared<MemoryStore>();
+    const auto store = make_shared<MemoryStore>();
     const DataHandler handler(store);
     Channel stored(DataStored::name);
 
@@ -492,23 +506,23 @@ TEST(DataHandlerTest, PutStoresCompressedContentAsReceived) {
 // What is stored is named as coming from the node whose signature the
 // connection carries.
 TEST(DataHandlerTest, PutNamesTheNodeItCameFrom) {
-    const DataHandler handler(std::make_shared<MemoryStore>());
+    const DataHandler handler(make_shared<MemoryStore>());
     auto connection = unsigned_connection();
     Channel stored(DataStored::name);
-    connection.set_node(Identifier("sha256", std::string(node_hash)));
+    connection.set_node(Identifier("sha256", string(node_hash)));
 
-    (void)answer(handler, put(hello_path(), std::string(hello)), std::move(connection));
+    (void)answer(handler, put(hello_path(), string(hello)), std::move(connection));
     const auto posted = stored.next<DataStored>(0ms);
 
     ASSERT_TRUE(posted.has_value());
     ASSERT_TRUE(posted->node.has_value());
-    EXPECT_EQ(posted->node->to_string(), "sha256/" + std::string(node_hash));
+    EXPECT_EQ(posted->node->to_string(), "sha256/" + string(node_hash));
 }
 
 // Content already held is not stored again, nor posted as stored, however
 // it is sent.
 TEST(DataHandlerTest, PutOfContentHeldIsOk) {
-    const auto store = std::make_shared<MemoryStore>();
+    const auto store = make_shared<MemoryStore>();
     const DataHandler handler(store);
     Channel stored(DataStored::name);
     store->put(hello_id(), Converter::bytes_of(hello));
@@ -522,7 +536,7 @@ TEST(DataHandlerTest, PutOfContentHeldIsOk) {
 }
 
 TEST(DataHandlerTest, PutOfOtherContentIsBadRequest) {
-    const auto store = std::make_shared<MemoryStore>();
+    const auto store = make_shared<MemoryStore>();
     const DataHandler handler(store);
     Channel stored(DataStored::name);
     store->put(hello_id(), Converter::bytes_of(hello));
@@ -539,10 +553,10 @@ TEST(DataHandlerTest, PutOfOtherContentIsBadRequest) {
 
 // A body of 1 MiB is taken, and one larger is refused (HttpApi §7.1).
 TEST(DataHandlerTest, PutOverOneMebibyteIsTooLarge) {
-    const auto store = std::make_shared<MemoryStore>();
+    const auto store = make_shared<MemoryStore>();
     const DataHandler handler(store);
     Channel stored(DataStored::name);
-    const std::string largest(DataHandler::max_body_bytes, 'a');
+    const string largest(DataHandler::max_body_bytes, 'a');
     const auto largest_id = Identifier::of(Converter::bytes_of(largest));
     const auto too_large = largest + "a";
 
@@ -561,26 +575,26 @@ TEST(DataHandlerTest, PutOverOneMebibyteIsTooLarge) {
 // A body larger than the handler is told to take is refused, saying how
 // large one may be.
 TEST(DataHandlerTest, PutOverTheBodyBytesItTakesIsTooLarge) {
-    const auto store = std::make_shared<MemoryStore>();
-    const DataHandler cramped(store, types::max_decompressed_content_size,
+    const auto store = make_shared<MemoryStore>();
+    const DataHandler cramped(store, max_decompressed_content_size,
                               DataHandler::default_retry_after, nullptr, hello.size() - 1);
-    const DataHandler roomy(store, types::max_decompressed_content_size,
+    const DataHandler roomy(store, max_decompressed_content_size,
                             DataHandler::default_retry_after, nullptr, hello.size());
 
-    const auto refused = answer(cramped, put(hello_path(), std::string(hello)));
+    const auto refused = answer(cramped, put(hello_path(), string(hello)));
 
     EXPECT_EQ(refused.status_code(), 413);
     EXPECT_EQ(problem_type(refused), "https://libranet.org/problems/content-too-large");
-    EXPECT_NE(refused.body().find("limited to 4 bytes; this one has 5"), std::string::npos)
+    EXPECT_NE(refused.body().find("limited to 4 bytes; this one has 5"), string::npos)
         << refused.body();
     EXPECT_FALSE(store->has(hello_id()));
-    EXPECT_EQ(status_of(roomy, put(hello_path(), std::string(hello))), 201);
+    EXPECT_EQ(status_of(roomy, put(hello_path(), string(hello))), 201);
 }
 
 // A body that would decompress to more than the handler takes is refused,
 // as one that is not the content is; the limit bounds only decompressing.
 TEST(DataHandlerTest, PutDecompressingPastTheLimitIsRefused) {
-    const auto store = std::make_shared<MemoryStore>();
+    const auto store = make_shared<MemoryStore>();
     const DataHandler cramped(store, hello.size() - 1);
     const DataHandler roomy(store, hello.size());
 
@@ -588,7 +602,7 @@ TEST(DataHandlerTest, PutDecompressingPastTheLimitIsRefused) {
     EXPECT_FALSE(store->has(hello_id()));
     EXPECT_EQ(status_of(roomy, put(hello_path(), compressed_hello())), 201);
     EXPECT_TRUE(store->remove(hello_id()));
-    EXPECT_EQ(status_of(cramped, put(hello_path(), std::string(hello))), 201);
+    EXPECT_EQ(status_of(cramped, put(hello_path(), string(hello))), 201);
 }
 
 // NOLINTEND(bugprone-unchecked-optional-access)

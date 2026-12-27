@@ -11,15 +11,19 @@
 
 using bundle::Bundle;
 using bundle::Layers;
+using std::get_if;
 using std::invalid_argument;
+using std::set;
+using std::size_t;
 using std::string;
+using std::to_string;
 
 namespace {
 
 // As many as the Python node follows. A directory may reach more, as one
 // updated for years does if each version extends the last, and is refused
 // too, since the work a bundle can ask for must have a bound.
-constexpr std::size_t max_extensions = 1024;
+constexpr size_t max_extensions = 1024;
 
 // The algorithm and hash path starts with, without the key that may follow
 // them (BundleSpecification §7), which no error may show.
@@ -62,7 +66,7 @@ public:
                 continue;
             }
 
-            const auto* directory = std::get_if<Bundle::Directory>(&extension->contents());
+            const auto* directory = get_if<Bundle::Directory>(&extension->contents());
 
             if (nullptr == directory) {
                 throw invalid_argument("An extension must be a directory bundle: "
@@ -92,7 +96,7 @@ private:
     Bundle::Entries m_entries;
     // The next to read is last.
     Bundle::CasPaths m_pending;
-    std::set<string> m_met;
+    set<string> m_met;
 
     // Whether path was not met before. Throws invalid_argument when it is one
     // more than may be read.
@@ -101,7 +105,7 @@ private:
 
         if (m_met.size() > max_extensions) {
             throw invalid_argument("A directory must not reach more than "
-                                   + std::to_string(max_extensions) + " extensions");
+                                   + to_string(max_extensions) + " extensions");
         }
 
         return is_new;

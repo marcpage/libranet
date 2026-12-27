@@ -3,12 +3,14 @@
 #include "logger/StdErrOutput.hpp"
 
 using logger::StdErrOutput;
+using testing::internal::CaptureStderr;
+using testing::internal::GetCapturedStderr;
 
 TEST(StdErrOutputTest, WritesToStderr) {
     StdErrOutput output;
 
-    testing::internal::CaptureStderr();
+    CaptureStderr();
     output.log("to stderr\n");
 
-    EXPECT_EQ(testing::internal::GetCapturedStderr(), "to stderr\n");
+    EXPECT_EQ(GetCapturedStderr(), "to stderr\n");
 }

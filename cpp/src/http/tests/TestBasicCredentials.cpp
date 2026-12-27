@@ -8,40 +8,46 @@
 #include "crypto/Base64.hpp"
 #include "http/BasicCredentials.hpp"
 
+using crypto::Base64;
 using http::BasicCredentials;
+using std::invalid_argument;
+using std::nullopt;
+using std::optional;
+using std::string;
+using std::string_view;
 
 namespace {
 
 // RFC 7617 §2's example, of Aladdin's password, "open sesame".
-constexpr std::string_view aladdin = "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==";
+constexpr string_view aladdin = "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==";
 
 // An Authorization field giving user_pass in the Basic scheme.
-std::string basic(std::string_view user_pass) {
-    return "Basic " + crypto::Base64::encode(user_pass);
+string basic(string_view user_pass) {
+    return "Basic " + Base64::encode(user_pass);
 }
 
 // The username and password, joined by a ':', that text gives, if it gives
 // any.
-std::optional<std::string> user_pass_of(std::string_view text) {
+optional<string> user_pass_of(string_view text) {
     const auto credentials = BasicCredentials::parse(text);
 
     if (!credentials) {
-        return std::nullopt;
+        return nullopt;
     }
 
     return credentials->user_pass();
 }
 
 // Whether BasicCredentials::parse() gives no credentials for text.
-bool refused(std::string_view text) {
+bool refused(string_view text) {
     return !BasicCredentials::parse(text).has_value();
 }
 
 // Whether BasicCredentials turns down user_pass as invalid.
-bool refused_to_make(std::string_view user_pass) {
+bool refused_to_make(string_view user_pass) {
     try {
         (void)BasicCredentials(user_pass);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 

@@ -19,19 +19,26 @@ using config::NotOffered;
 using fixtures::request_of;
 using http::Problem;
 using http::Response;
+using http::ResponseCode;
 using net::Address;
+using std::int64_t;
+using std::size_t;
 using std::string;
 using std::string_view;
+using std::vector;
+using testing::AssertionFailure;
+using testing::AssertionResult;
+using testing::AssertionSuccess;
 using types::Json;
 using web::ConnectionInfo;
 
 namespace {
 
 using Feature = NotOffered::Feature;
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 constexpr string_view about_blank = "about:blank";
-constexpr std::int64_t not_found = 404;
+constexpr int64_t not_found = 404;
 
 // What a path the node has nothing at is answered with.
 constexpr string_view no_resource = "No resource exists at this path.";
@@ -60,23 +67,23 @@ Response answer_of(const Feature& feature, string method, string uri) {
 }
 
 // Whether response is the 404 about:blank, with detail.
-testing::AssertionResult is_not_found(const Response& response, string_view detail) {
+AssertionResult is_not_found(const Response& response, string_view detail) {
     if (response.code() != Status::NotFound) {
-        return testing::AssertionFailure() << "status " << response.status_code();
+        return AssertionFailure() << "status " << response.status_code();
     }
 
     if (response.headers().get("Content-Type") != Problem::content_type) {
-        return testing::AssertionFailure() << "not a problem: " << response.body();
+        return AssertionFailure() << "not a problem: " << response.body();
     }
 
     const auto problem = Json::parse(response.body());
 
     if (problem.at("type").string() != about_blank || problem.at("title").string() != "Not Found"
         || problem.at("status").integer() != not_found || problem.at("detail").string() != detail) {
-        return testing::AssertionFailure() << response.body();
+        return AssertionFailure() << response.body();
     }
 
-    return testing::AssertionSuccess();
+    return AssertionSuccess();
 }
 
 } // namespace
@@ -138,7 +145,7 @@ TEST(NotOfferedTest, HasEachFeatureThePageUsesThatALaterPhaseBrings) {
         bool beneath = false;
     };
 
-    const std::vector<Expected> expected{
+    const vector<Expected> expected{
         {"/config/api/metadata", "This node does not offer metadata yet.", false},
         {"/config/api/trust", "This node does not offer trust lists yet.", true},
         {
@@ -157,7 +164,7 @@ TEST(NotOfferedTest, HasEachFeatureThePageUsesThatALaterPhaseBrings) {
 
     ASSERT_EQ(NotOffered::features.size(), expected.size());
 
-    for (std::size_t index = 0; index < expected.size(); ++index) {
+    for (size_t index = 0; index < expected.size(); ++index) {
         const auto& feature = NotOffered::features.at(index);
         const auto& wanted = expected.at(index);
         const auto path = string(wanted.path);

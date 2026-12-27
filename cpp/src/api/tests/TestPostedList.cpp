@@ -23,27 +23,32 @@ using http::Response;
 using net::Address;
 using protocol::NodeList;
 using protocol::SeekList;
+using std::optional;
+using std::size_t;
+using std::string;
+using std::string_view;
 using storage::Zlib;
 using types::Converter;
 using types::Json;
+using types::max_decompressed_list_size;
 using web::ConnectionInfo;
 
 namespace {
 
 // Where a connection came from, and the address of this machine it reached:
 // addresses set aside for documentation (RFC 5737).
-constexpr std::string_view remote_host = "192.0.2.1";
+constexpr string_view remote_host = "192.0.2.1";
 constexpr Address::Port remote_port = 50'000;
-constexpr std::string_view local_host = "198.51.100.1";
+constexpr string_view local_host = "198.51.100.1";
 constexpr Address::Port local_port = 8'080;
 
-constexpr std::string_view seek_list_text = R"({"data":[],"search":["2cf2"]})";
+constexpr string_view seek_list_text = R"({"data":[],"search":["2cf2"]})";
 
 // The List that body, posted, holds, decompressed to no more than
 // list_bytes, with what it is answered in response.
 template<typename List>
-std::optional<List> posted(std::string body, Response& response,
-                           std::size_t list_bytes = types::max_decompressed_list_size) {
+optional<List> posted(string body, Response& response,
+                      size_t list_bytes = max_decompressed_list_size) {
     const ConnectionInfo connection(Address(remote_host, remote_port),
                                     Address(local_host, local_port));
     Request request;
@@ -54,7 +59,7 @@ std::optional<List> posted(std::string body, Response& response,
 }
 
 // What the problem a response describes says as its member.
-std::string problem_member(const Response& response, const std::string& member) {
+string problem_member(const Response& response, const string& member) {
     return Json::parse(response.body()).at(member).string();
 }
 
@@ -67,7 +72,7 @@ std::string problem_member(const Response& response, const std::string& member) 
 TEST(PostedListTest, ListIsReadAndNotAnswered) {
     Response response;
 
-    const auto list = posted<SeekList>(std::string(seek_list_text), response);
+    const auto list = posted<SeekList>(string(seek_list_text), response);
 
     ASSERT_TRUE(list.has_value());
     EXPECT_EQ(list->search().size(), 1);

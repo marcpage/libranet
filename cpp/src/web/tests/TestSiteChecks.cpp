@@ -19,6 +19,16 @@
 
 using http::Request;
 using net::Address;
+using std::array;
+using std::initializer_list;
+using std::invalid_argument;
+using std::optional;
+using std::pair;
+using std::runtime_error;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::vector;
 using types::Converter;
 using web::ConnectionInfo;
 using web::SiteChecks;
@@ -27,21 +37,21 @@ using namespace std::string_literals;
 
 namespace {
 
-using Header = std::pair<std::string, std::string>;
+using Header = pair<string, string>;
 
 // Where a client on this machine comes from, and the port /config's
 // requests reach.
-constexpr std::string_view loopback = "127.0.0.1";
+constexpr string_view loopback = "127.0.0.1";
 constexpr Address::Port client_port = 50'000;
 constexpr Address::Port config_port = 8'180;
 
 // Addresses of this machine a connection may reach, set aside for
 // documentation (RFC 5737, RFC 3849).
-constexpr std::string_view reached_ipv4 = "192.0.2.7";
-constexpr std::string_view reached_ipv6 = "2001:db8::7";
+constexpr string_view reached_ipv4 = "192.0.2.7";
+constexpr string_view reached_ipv6 = "2001:db8::7";
 
 // As long as a host name may be on macOS (MAXHOSTNAMELEN).
-constexpr std::size_t machine_name_size = 256;
+constexpr size_t machine_name_size = 256;
 
 // The hosts /config is served as by default (HttpApi §2.3.3), but for the
 // name this machine gives itself, which SiteChecks adds.
@@ -50,7 +60,7 @@ SiteChecks default_checks() {
 }
 
 // A request carrying headers, and no others.
-Request with_headers(std::initializer_list<Header> headers) {
+Request with_headers(initializer_list<Header> headers) {
     Request request;
 
     request.set_method("GET");
@@ -64,47 +74,47 @@ Request with_headers(std::initializer_list<Header> headers) {
 }
 
 // A connection from this machine that reached it at host.
-ConnectionInfo reached_at(std::string_view host) {
+ConnectionInfo reached_at(string_view host) {
     return {Address(loopback, client_port), Address(host, config_port)};
 }
 
 // The header refusal names, or "" if there is none.
-std::string header_of(const std::optional<SiteChecks::Refusal>& refusal) {
-    return refusal.has_value() ? std::string(refusal->header) : "";
+string header_of(const optional<SiteChecks::Refusal>& refusal) {
+    return refusal.has_value() ? string(refusal->header) : "";
 }
 
 // The header checks refuses a request carrying headers for, on a
 // connection that reached host, or "" if they pass it.
-std::string refused_for(const SiteChecks& checks, std::initializer_list<Header> headers,
-                        std::string_view host = loopback) {
+string refused_for(const SiteChecks& checks, initializer_list<Header> headers,
+                   string_view host = loopback) {
     return header_of(checks.refusal(with_headers(headers), reached_at(host)));
 }
 
 // The header the default checks refuse a request carrying headers for.
-std::string refused_for(std::initializer_list<Header> headers) {
+string refused_for(initializer_list<Header> headers) {
     return refused_for(default_checks(), headers);
 }
 
 // Why the default checks refuse a request carrying headers, or "".
-std::string reason_for(std::initializer_list<Header> headers) {
+string reason_for(initializer_list<Header> headers) {
     const auto refusal = default_checks().refusal(with_headers(headers), reached_at(loopback));
 
     return refusal.has_value() ? refusal->reason : "";
 }
 
 // The name this machine gives itself.
-std::string machine_name() {
-    std::array<char, machine_name_size + 1> name{};
+string machine_name() {
+    array<char, machine_name_size + 1> name{};
 
     if (0 != ::gethostname(name.data(), machine_name_size)) {
-        throw std::runtime_error("Cannot read this machine's name");
+        throw runtime_error("Cannot read this machine's name");
     }
 
     return name.data();
 }
 
 // Whether the default checks serve as the host that authority names.
-bool serves_as(std::string_view authority) {
+bool serves_as(string_view authority) {
     return default_checks().serves_as(authority);
 }
 
@@ -221,11 +231,11 @@ TEST(SiteChecksTest, HostRefusalNamesTheHostAndWhatIsServed) {
 }
 
 TEST(SiteChecksTest, HostToServeAsHoldingANulIsTurnedDown) {
-    const std::vector<std::string> hosts{"localhost", "node\0.example"s};
+    const vector<string> hosts{"localhost", "node\0.example"s};
 
     // Mistaken: it is made only to see that making it throws.
     // cppcheck-suppress unusedScopedObject
-    EXPECT_THROW(SiteChecks(hosts, "/config"), std::invalid_argument);
+    EXPECT_THROW(SiteChecks(hosts, "/config"), invalid_argument);
 }
 
 TEST(SiteChecksTest, OwnSiteOrNonePasses) {
@@ -280,9 +290,9 @@ TEST(SiteChecksTest, OriginOfAnotherHostOrPortIsRefused) {
 // An origin is a scheme, a host, and a port (RFC 6454 §7).
 TEST(SiteChecksTest, OriginNamingMoreThanAnOriginIsRefused) {
     const auto checks = default_checks();
-    const auto origin_refused = [&checks](std::string_view origin) {
+    const auto origin_refused = [&checks](string_view origin) {
         return header_of(checks.page_refusal(
-            with_headers({{"Host", "localhost:8180"}, {"Origin", std::string(origin)}})));
+            with_headers({{"Host", "localhost:8180"}, {"Origin", string(origin)}})));
     };
 
     EXPECT_EQ(origin_refused("HTTPS://LocalHost:8180"), "");

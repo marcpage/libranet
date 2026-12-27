@@ -41,8 +41,10 @@
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
+using fixtures::MemorySource;
 using fixtures::parsed;
 using fixtures::read_request;
+using fixtures::ScratchDirectory;
 using fixtures::texts_of;
 using http::Request;
 using http::Response;
@@ -58,11 +60,37 @@ using peer::PeerConnection;
 using peer::PeerSearch;
 using peer::PeerSession;
 using protocol::SearchResults;
+using std::back_inserter;
+using std::exception;
+using std::exchange;
+using std::function;
+using std::invalid_argument;
+using std::make_shared;
+using std::make_unique;
+using std::mutex;
+using std::nullopt;
+using std::optional;
+using std::scoped_lock;
+using std::shared_ptr;
+using std::size_t;
+using std::sort;
+using std::string;
+using std::string_view;
+using std::system_error;
+using std::thread;
+using std::to_string;
+using std::transform;
+using std::unique_ptr;
+using std::vector;
+using std::chrono::minutes;
+using std::chrono::seconds;
+using std::filesystem::path;
 using storage::HashPrefix;
 using storage::IDataSource;
 using storage::Identifier;
 using storage::SearchAnswered;
 using storage::Zlib;
+using testing::Test;
 using types::Converter;
 
 // The tests only take what the search posts, from another file, so nothing
@@ -78,18 +106,18 @@ using Milliseconds = PeerSearch::Milliseconds;
 // How long a peer waits, at most, for this node to connect or send
 // something, so that a test fails rather than waits forever when it does
 // not come.
-constexpr auto patience = std::chrono::seconds(10);
+constexpr auto patience = seconds(10);
 
 // How a peer answers a request: with the text this gives, which it may sign
 // with signer, the peer's.
-using Answering = std::function<std::string(const Request& request, const MessageSigner& signer)>;
+using Answering = function<string(const Request& request, const MessageSigner& signer)>;
 
 // A request a peer was sent: the peer's id, the request's method and
 // target, and the X-Search-Relays it gave, if any.
 struct Asked {
-    std::string node_id;
-    std::string request;
-    std::string relays;
+    string node_id;
+    string request;
+    string relays;
 };
 
 // The requests the peers were sent, in the order they came, noted from the
@@ -98,27 +126,27 @@ class Requests {
 public:
     void add(const Identifier& node_id, const Request& request);
     // Those noted since this was last called, in order.
-    [[nodiscard]] std::vector<Asked> taken();
+    [[nodiscard]] vector<Asked> taken();
 
 private:
-    std::mutex m_mutex;
-    std::vector<Asked> m_asked;
+    mutex m_mutex;
+    vector<Asked> m_asked;
 };
 
 void Requests::add(const Identifier& node_id, const Request& request) {
-    const std::scoped_lock lock(m_mutex);
+    const scoped_lock lock(m_mutex);
 
     m_asked.push_back({
         node_id.to_string(),
-        std::string(request.method()) + " " + std::string(request.uri()),
-        std::string(request.headers().get("X-Search-Relays", "none")),
+        string(request.method()) + " " + string(request.uri()),
+        string(request.headers().get("X-Search-Relays", "none")),
     });
 }
 
-std::vector<Asked> Requests::taken() {
-    const std::scoped_lock lock(m_mutex);
+vector<Asked> Requests::taken() {
+    const scoped_lock lock(m_mutex);
 
-    return std::exchange(m_asked, {});
+    return exchange(m_asked, {});
 }
 
 // A peer on the loopback address, with a key of its own, which the store it
@@ -127,7 +155,7 @@ std::vector<Asked> Requests::taken() {
 // its own, until the connection closes.
 class StandInPeer {
 public:
-    StandInPeer(const std::filesystem::path& key_file, const IDataSource& store,
+    StandInPeer(const path& key_file, const IDataSource& store,
                 Answering answering, Requests& asked);
     ~StandInPeer();
 
@@ -142,18 +170,18 @@ public:
 private:
     NodeIdentity m_identity;
     ISocket::Ptr m_listener;
-    std::thread m_thread;
+    thread m_thread;
 
     void _serve(const Answering& answering, Requests& asked);
 };
 
-StandInPeer::StandInPeer(const std::filesystem::path& key_file, const IDataSource& store,
+StandInPeer::StandInPeer(const path& key_file, const IDataSource& store,
                          Answering answering, Requests& asked)
     : m_identity(key_file, store)
     , m_listener(ISocket::bind(Address("127.0.0.1", 0))) {
     m_listener->listen(1);
     m_listener->set_receive_timeout(patience);
-    m_thread = std::thread([this, answering = std::move(answering), &asked] {
+    m_thread = thread([this, answering = std::move(answering), &asked] {
         _serve(answering, asked);
     });
 }
@@ -187,16 +215,16 @@ void StandInPeer::_serve(const Answering& answering, Requests& asked) {
         // This node may end the connection while an answer is on its way, as
         // a session does once one fails its check.
         // NOLINTNEXTLINE(bugprone-empty-catch)
-    } catch (const std::system_error&) {
-    } catch (const std::exception& error) {
+    } catch (const system_error&) {
+    } catch (const exception& error) {
         ADD_FAILURE() << "The peer failed to answer: " << error.what();
     }
 }
 
 // response, with the length of its body, as sent; signed by signer, unless
 // there is none.
-std::string sent(Response response, const MessageSigner* signer) {
-    response.headers().set("Content-Length", std::to_string(response.body().size()));
+string sent(Response response, const MessageSigner* signer) {
+    response.headers().set("Content-Length", to_string(response.body().size()));
 
     if (nullptr != signer) {
         signer->sign(response);
@@ -206,7 +234,7 @@ std::string sent(Response response, const MessageSigner* signer) {
 }
 
 // Answers each search with results, in an answer it signs.
-Answering finding(std::vector<Identifier> results) {
+Answering finding(vector<Identifier> results) {
     return [results = std::move(results)](const Request& /*request*/,
                                           const MessageSigner& signer) {
         Response response;
@@ -218,7 +246,7 @@ Answering finding(std::vector<Identifier> results) {
 
 // Answers each search with results, compressed though they would fit as
 // they are, in an answer it signs.
-Answering finding_compressed(const std::vector<Identifier>& results) {
+Answering finding_compressed(const vector<Identifier>& results) {
     const auto text = SearchResults(results).body().text;
     auto compressed =
         Converter::text_of(Zlib::compress(Converter::bytes_of(text), Zlib::max_level));
@@ -246,7 +274,7 @@ Answering answering_with(ResponseCode::Status status) {
 
 // Answers each request with a body that is not a search's answer, in an
 // answer it signs.
-std::string not_a_search_answer(const Request& /*request*/, const MessageSigner& signer) {
+string not_a_search_answer(const Request& /*request*/, const MessageSigner& signer) {
     Response response;
 
     response.set_body("not a search answer");
@@ -254,14 +282,14 @@ std::string not_a_search_answer(const Request& /*request*/, const MessageSigner&
 }
 
 // Answers each request with what is not HTTP at all.
-std::string not_http(const Request& /*request*/, const MessageSigner& /*signer*/) {
-    constexpr std::string_view text = "This is not HTTP\r\n\r\n";
+string not_http(const Request& /*request*/, const MessageSigner& /*signer*/) {
+    constexpr string_view text = "This is not HTTP\r\n\r\n";
 
-    return std::string(text);
+    return string(text);
 }
 
 // Answers each search with an answer naming nothing, unsigned.
-std::string unsigned_answer(const Request& /*request*/, const MessageSigner& /*signer*/) {
+string unsigned_answer(const Request& /*request*/, const MessageSigner& /*signer*/) {
     Response response;
 
     SearchResults({}).answer(response);
@@ -270,48 +298,48 @@ std::string unsigned_answer(const Request& /*request*/, const MessageSigner& /*s
 
 // An identifier whose hash is 64 of digit.
 Identifier identifier_of(char digit) {
-    constexpr std::size_t sha256_digits = 64;
+    constexpr size_t sha256_digits = 64;
 
-    return {"sha256", std::string(sha256_digits, digit)};
+    return {"sha256", string(sha256_digits, digit)};
 }
 
 // The method and target of each of asked, in order.
-std::vector<std::string> requests_of(const std::vector<Asked>& asked) {
-    std::vector<std::string> requests;
+vector<string> requests_of(const vector<Asked>& asked) {
+    vector<string> requests;
 
-    std::transform(asked.begin(), asked.end(), std::back_inserter(requests),
-                   [](const Asked& one) { return one.request; });
+    transform(asked.begin(), asked.end(), back_inserter(requests),
+              [](const Asked& one) { return one.request; });
     return requests;
 }
 
 // The node id each of asked was sent to, in order.
-std::vector<std::string> node_ids_of(const std::vector<Asked>& asked) {
-    std::vector<std::string> node_ids;
+vector<string> node_ids_of(const vector<Asked>& asked) {
+    vector<string> node_ids;
 
-    std::transform(asked.begin(), asked.end(), std::back_inserter(node_ids),
-                   [](const Asked& one) { return one.node_id; });
+    transform(asked.begin(), asked.end(), back_inserter(node_ids),
+              [](const Asked& one) { return one.node_id; });
     return node_ids;
 }
 
 // The X-Search-Relays each of asked gave, in order.
-std::vector<std::string> relays_of(const std::vector<Asked>& asked) {
-    std::vector<std::string> relays;
+vector<string> relays_of(const vector<Asked>& asked) {
+    vector<string> relays;
 
-    std::transform(asked.begin(), asked.end(), std::back_inserter(relays),
-                   [](const Asked& one) { return one.relays; });
+    transform(asked.begin(), asked.end(), back_inserter(relays),
+              [](const Asked& one) { return one.relays; });
     return relays;
 }
 
 // The ids of peers, those that share the most leading bits with prefix
 // first, and those that share as many in the order of their text.
-std::vector<std::string> best_first(const std::vector<const StandInPeer*>& peers,
-                                    const HashPrefix& prefix) {
-    std::vector<Identifier> node_ids;
+vector<string> best_first(const vector<const StandInPeer*>& peers,
+                          const HashPrefix& prefix) {
+    vector<Identifier> node_ids;
 
-    std::transform(peers.begin(), peers.end(), std::back_inserter(node_ids),
-                   [](const StandInPeer* peer) { return peer->id(); });
-    std::sort(node_ids.begin(), node_ids.end(),
-              [&prefix](const Identifier& one, const Identifier& other) {
+    transform(peers.begin(), peers.end(), back_inserter(node_ids),
+              [](const StandInPeer* peer) { return peer->id(); });
+    sort(node_ids.begin(), node_ids.end(),
+         [&prefix](const Identifier& one, const Identifier& other) {
         const auto one_bits = prefix.matching_bits(one);
         const auto other_bits = prefix.matching_bits(other);
 
@@ -326,59 +354,59 @@ PeerSearch::Settings two_passes() {
     PeerSearch::Settings settings;
 
     settings.passes = 2;
-    settings.pass_interval = std::chrono::seconds(1);
-    settings.hold = std::chrono::minutes(1);
+    settings.pass_interval = seconds(1);
+    settings.hold = minutes(1);
     return settings;
 }
 
 // Why a search of the peers refuses settings and clock: nothing when it
 // takes them.
-std::optional<std::string> refusal(const PeerSearch::Settings& settings,
-                                   PeerSearch::ClockFunction clock = &Clock::now) {
+optional<string> refusal(const PeerSearch::Settings& settings,
+                         PeerSearch::ClockFunction clock = &Clock::now) {
     try {
         (void)PeerSearch(settings, std::move(clock));
-    } catch (const std::invalid_argument& error) {
+    } catch (const invalid_argument& error) {
         return error.what();
     }
 
-    return std::nullopt;
+    return nullopt;
 }
 
 // Each test has this node, with a key of its own, and a store that holds
 // its public key and its peers'; a clock that stands still until a test
 // moves it on; and a channel that takes what the peers answered.
-class PeerSearchTest : public testing::Test {
+class PeerSearchTest : public Test {
 protected:
     PeerSearchTest()
-        : m_store(std::make_shared<fixtures::MemorySource>())
+        : m_store(make_shared<MemorySource>())
         , m_this_node(m_directory.path() / "this-node.pem", *m_store)
         , m_answered(SearchAnswered::name) {}
 
     // A peer that answers as answering says. Each peer takes one session.
     const StandInPeer& add_peer(Answering answering) {
-        const auto name = "peer-" + std::to_string(m_peers.size()) + ".pem";
+        const auto name = "peer-" + to_string(m_peers.size()) + ".pem";
         const auto key_file = m_directory.path() / name;
 
         m_peers.push_back(
-            std::make_unique<StandInPeer>(key_file, *m_store, std::move(answering), m_asked));
+            make_unique<StandInPeer>(key_file, *m_store, std::move(answering), m_asked));
         return *m_peers.back();
     }
 
     // A session with peer.
-    [[nodiscard]] std::shared_ptr<PeerSession> session_with(const StandInPeer& peer) const {
-        return std::make_shared<PeerSession>(
-            std::make_unique<PeerConnection>(peer.address(), PeerConnection::Limits{}),
+    [[nodiscard]] shared_ptr<PeerSession> session_with(const StandInPeer& peer) const {
+        return make_shared<PeerSession>(
+            make_unique<PeerConnection>(peer.address(), PeerConnection::Limits{}),
             peer.id(), MessageSigner(m_this_node),
-            MessageVerifier(std::make_shared<KnownKeys>(m_store), {}));
+            MessageVerifier(make_shared<KnownKeys>(m_store), {}));
     }
 
     // A session with each of peers, in their order.
     [[nodiscard]] PeerSearch::Sessions sessions_with(
-        const std::vector<const StandInPeer*>& peers) const {
+        const vector<const StandInPeer*>& peers) const {
         PeerSearch::Sessions sessions;
 
-        std::transform(peers.begin(), peers.end(), std::back_inserter(sessions),
-                       [this](const StandInPeer* peer) { return session_with(*peer); });
+        transform(peers.begin(), peers.end(), back_inserter(sessions),
+                  [this](const StandInPeer* peer) { return session_with(*peer); });
         return sessions;
     }
 
@@ -396,14 +424,14 @@ protected:
     }
 
     // The requests the peers were sent since this was last called.
-    [[nodiscard]] std::vector<Asked> asked() {
+    [[nodiscard]] vector<Asked> asked() {
         return m_asked.taken();
     }
 
     // What was posted under data.search_answered since this was last
     // called, in order.
-    [[nodiscard]] std::vector<SearchAnswered> answered() {
-        std::vector<SearchAnswered> events;
+    [[nodiscard]] vector<SearchAnswered> answered() {
+        vector<SearchAnswered> events;
 
         while (auto event = m_answered.next<SearchAnswered>(Milliseconds::zero())) {
             events.push_back(std::move(*event));
@@ -413,11 +441,11 @@ protected:
     }
 
 private:
-    fixtures::ScratchDirectory m_directory;
-    std::shared_ptr<fixtures::MemorySource> m_store;
+    ScratchDirectory m_directory;
+    shared_ptr<MemorySource> m_store;
     NodeIdentity m_this_node;
     Requests m_asked;
-    std::vector<std::unique_ptr<StandInPeer>> m_peers;
+    vector<unique_ptr<StandInPeer>> m_peers;
     Channel m_answered;
     Clock::time_point m_time;
 };
@@ -432,7 +460,7 @@ TEST_F(PeerSearchTest, AsksEachPeerBestMatchFirst) {
     const auto& first = add_peer(finding({identifier_of('a')}));
     const auto& second = add_peer(finding({identifier_of('b')}));
     const auto& third = add_peer(finding({identifier_of('c')}));
-    const std::vector<const StandInPeer*> peers{&first, &second, &third};
+    const vector<const StandInPeer*> peers{&first, &second, &third};
     // The second's own id, which no other matches as well.
     const auto prefix = HashPrefix::parse(second.id().hash());
     const auto sessions = sessions_with(peers);
@@ -444,13 +472,13 @@ TEST_F(PeerSearchTest, AsksEachPeerBestMatchFirst) {
     const auto next = search.make_passes(sessions);
     const auto requests = asked();
 
-    const std::vector<std::string> searches(peers.size(), "GET /data/search/" + prefix.to_string());
+    const vector<string> searches(peers.size(), "GET /data/search/" + prefix.to_string());
 
     ASSERT_EQ(requests.size(), peers.size());
     EXPECT_EQ(requests.at(0).node_id, second.id().to_string());
     EXPECT_EQ(node_ids_of(requests), best_first(peers, prefix));
     EXPECT_EQ(requests_of(requests), searches);
-    EXPECT_EQ(relays_of(requests), (std::vector<std::string>{"2", "2", "2"}));
+    EXPECT_EQ(relays_of(requests), (vector<string>{"2", "2", "2"}));
     ASSERT_TRUE(next.has_value());
     EXPECT_EQ(*next, now() + PeerSearch::Settings::default_pass_interval);
 }
@@ -577,7 +605,7 @@ TEST_F(PeerSearchTest, TellsPeersOneFewerRelaysThanTheyWereTold) {
 
     ASSERT_EQ(requests.size(), 4U);
     EXPECT_EQ(requests.at(0).request, "GET /data/search/a");
-    EXPECT_EQ(relays_of(requests), (std::vector<std::string>{"2", "1", "0", "1"}));
+    EXPECT_EQ(relays_of(requests), (vector<string>{"2", "1", "0", "1"}));
 }
 
 TEST_F(PeerSearchTest, PassesOnNoMoreThanItIsAllowed) {
@@ -592,7 +620,7 @@ TEST_F(PeerSearchTest, PassesOnNoMoreThanItIsAllowed) {
     EXPECT_FALSE(search.start(HashPrefix::parse("b"), PeerSearch::Asker{identifier_of('f'), 2}));
     EXPECT_TRUE(search.start(HashPrefix::parse("a")));
     (void)search.make_passes(sessions);
-    EXPECT_EQ(relays_of(asked()), (std::vector<std::string>{"0"}));
+    EXPECT_EQ(relays_of(asked()), (vector<string>{"0"}));
 }
 
 TEST_F(PeerSearchTest, LeavesOutThePeerThatAsked) {
@@ -604,7 +632,7 @@ TEST_F(PeerSearchTest, LeavesOutThePeerThatAsked) {
 
     EXPECT_TRUE(search.start(HashPrefix::parse("a"), PeerSearch::Asker{asker.id(), 2}));
     (void)search.make_passes(sessions);
-    EXPECT_EQ(node_ids_of(asked()), (std::vector<std::string>{other.id().to_string()}));
+    EXPECT_EQ(node_ids_of(asked()), (vector<string>{other.id().to_string()}));
 }
 
 // What cannot be read is left out, and a peer whose answer was not HTTP, or
@@ -639,7 +667,7 @@ TEST_F(PeerSearchTest, PostsOnlyAnswersNamingSomething) {
 // An answer sent compressed is read only if it decompresses to no more
 // than the search takes.
 TEST_F(PeerSearchTest, LeavesOutAnAnswerTooLargeOnceDecompressed) {
-    constexpr std::size_t list_bytes = 16;
+    constexpr size_t list_bytes = 16;
     const auto& finder = add_peer(finding_compressed({identifier_of('a')}));
     const auto sessions = sessions_with({&finder});
     auto settings = two_passes();
@@ -669,12 +697,12 @@ TEST_F(PeerSearchTest, AsksPeersAsTheyAreConnected) {
 
     EXPECT_TRUE(search.start(HashPrefix::parse("a")));
     (void)search.make_passes({sessions.at(0), nullptr});
-    EXPECT_EQ(node_ids_of(asked()), (std::vector<std::string>{first.id().to_string()}));
+    EXPECT_EQ(node_ids_of(asked()), (vector<string>{first.id().to_string()}));
 
     sessions.at(0)->close();
     advance(settings.pass_interval);
     (void)search.make_passes(sessions);
-    EXPECT_EQ(node_ids_of(asked()), (std::vector<std::string>{later.id().to_string()}));
+    EXPECT_EQ(node_ids_of(asked()), (vector<string>{later.id().to_string()}));
 }
 
 // NOLINTEND(bugprone-unchecked-optional-access)
@@ -694,7 +722,7 @@ TEST_F(PeerSearchTest, SettingsThePythonNodeRefusesAreRefused) {
     EXPECT_EQ(refusal(no_hold), "peers.broadcast_hold_seconds must be more than zero: 0 ms");
     EXPECT_EQ(refusal(PeerSearch::Settings(), nullptr),
               "The clock of a search of the peers must be given");
-    EXPECT_EQ(refusal(two_passes()), std::nullopt);
+    EXPECT_EQ(refusal(two_passes()), nullopt);
 }
 
 TEST_F(PeerSearchTest, PassesMayFollowAtOnce) {

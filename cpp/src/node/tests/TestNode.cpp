@@ -46,24 +46,48 @@ using msg::Channel;
 using net::Address;
 using node::Node;
 using node::SettingsFile;
+using std::any_of;
+using std::error_code;
+using std::getenv;
 using std::invalid_argument;
+using std::make_shared;
+using std::make_unique;
 using std::map;
 using std::mutex;
+using std::nullopt;
 using std::optional;
+using std::pair;
+using std::random_device;
+using std::runtime_error;
 using std::scoped_lock;
 using std::shared_ptr;
+using std::size_t;
+using std::stoul;
 using std::string;
 using std::string_view;
 using std::system_error;
+using std::to_string;
+using std::unique_ptr;
 using std::vector;
 using std::chrono::milliseconds;
 using std::chrono::seconds;
 using std::chrono::steady_clock;
+using std::filesystem::create_directories;
+using std::filesystem::exists;
+using std::filesystem::is_directory;
+using std::filesystem::is_regular_file;
 using std::filesystem::path;
+using std::filesystem::permissions;
 using std::filesystem::perms;
+using std::filesystem::remove_all;
+using std::filesystem::status;
+using std::filesystem::temp_directory_path;
+using std::this_thread::sleep_for;
 using storage::DataNotFound;
 using storage::DataStored;
 using storage::Identifier;
+using testing::Test;
+using testing::UnitTest;
 using types::Converter;
 
 // The tests only take this, which the node posts from another file, so
@@ -132,19 +156,19 @@ private:
 };
 
 ScratchDirectory::ScratchDirectory() {
-    const auto* const test = testing::UnitTest::GetInstance()->current_test_info();
-    std::random_device random;
+    const auto* const test = UnitTest::GetInstance()->current_test_info();
+    random_device random;
 
-    m_path = std::filesystem::temp_directory_path()
+    m_path = temp_directory_path()
              / (string("libranet-") + test->test_suite_name() + "-" + test->name() + "-"
-                + std::to_string(random()));
-    std::filesystem::create_directories(m_path);
+                + to_string(random()));
+    create_directories(m_path);
 }
 
 ScratchDirectory::~ScratchDirectory() {
-    std::error_code error;
+    error_code error;
 
-    std::filesystem::remove_all(m_path, error);
+    remove_all(m_path, error);
 }
 
 const path& ScratchDirectory::directory() const noexcept {
@@ -174,7 +198,7 @@ private:
 ScopedVariable::ScopedVariable(string name, const optional<string>& value)
     : m_name(std::move(name)) {
     // NOLINTNEXTLINE(concurrency-mt-unsafe)
-    if (const char* const previous = std::getenv(m_name.c_str()); nullptr != previous) {
+    if (const char* const previous = getenv(m_name.c_str()); nullptr != previous) {
         m_previous = previous;
     }
 
@@ -259,9 +283,9 @@ Values loopback(const path& data_dir) {
 // would take a lock of a node made on the stack for the lock another node,
 // as Node::run() makes one, later has there, and find them taken in an order
 // neither is. It is told when memory on the heap is freed.
-std::unique_ptr<const Node> node_of(const SettingsFile& settings,
-                                    const vector<string>& seeds = {}) {
-    return std::make_unique<const Node>(settings, seeds);
+unique_ptr<const Node> node_of(const SettingsFile& settings,
+                               const vector<string>& seeds = {}) {
+    return make_unique<const Node>(settings, seeds);
 }
 
 // What making a node with values and seeds says, when it turns them down as
@@ -293,13 +317,13 @@ Address config_address_of(const Node& node) {
     const auto location = moved.find(location_field);
 
     if (string::npos == location) {
-        throw std::runtime_error("The main port does not say where /config is: " + moved);
+        throw runtime_error("The main port does not say where /config is: " + moved);
     }
 
     const auto port_start = location + location_field.size();
     const auto port = moved.substr(port_start, moved.find('/', port_start) - port_start);
 
-    return {"127.0.0.1", static_cast<Address::Port>(std::stoul(port))};
+    return {"127.0.0.1", static_cast<Address::Port>(stoul(port))};
 }
 
 // The value of the header name in answer, or nothing when it has none.
@@ -336,7 +360,7 @@ string store_put(const string& host, const string& body) {
     return "PUT /data/store/movie/last HTTP/1.1\r\nHost: " + host + "\r\nReferer: http://" + host
            + "/movie/\r\nContent-Type: application/json\r\nConnection: close\r\n"
              "Content-Length: "
-           + std::to_string(body.size()) + "\r\n\r\n" + body;
+           + to_string(body.size()) + "\r\n\r\n" + body;
 }
 
 // Runs a node with values until it is sent signal, which is sent before it
@@ -355,11 +379,11 @@ void run_until(int signal, const Values& values) {
 
 // Each test has a directory for the node's data, and keeps what the node
 // logs.
-class NodeTest : public testing::Test {
+class NodeTest : public Test {
 protected:
     void SetUp() override {
         Logger::remove_all_outputs();
-        Logger::add_output(std::make_unique<KeepingOutput>(m_kept));
+        Logger::add_output(make_unique<KeepingOutput>(m_kept));
     }
 
     void TearDown() override {
@@ -374,8 +398,8 @@ protected:
     [[nodiscard]] bool logged(string_view text) const {
         const scoped_lock guard(m_kept->lock);
 
-        return std::any_of(m_kept->lines.begin(), m_kept->lines.end(),
-                           [text](const string& line) {
+        return any_of(m_kept->lines.begin(), m_kept->lines.end(),
+                      [text](const string& line) {
             return string::npos != line.find(text);
         });
     }
@@ -386,7 +410,7 @@ protected:
         const auto deadline = steady_clock::now() + log_timeout;
 
         while (!logged(text) && steady_clock::now() < deadline) {
-            std::this_thread::sleep_for(retry_interval);
+            sleep_for(retry_interval);
         }
 
         return logged(text);
@@ -394,7 +418,7 @@ protected:
 
     // Where cas/ keeps the content of identifier.
     [[nodiscard]] path cas_file(const Identifier& identifier) const {
-        constexpr std::size_t prefix_digits = 3;
+        constexpr size_t prefix_digits = 3;
 
         return data_dir() / "cas" / identifier.algorithm()
                / identifier.hash().substr(0, prefix_digits) / identifier.hash();
@@ -410,7 +434,7 @@ protected:
 
 private:
     ScratchDirectory m_directory;
-    shared_ptr<KeptLines> m_kept = std::make_shared<KeptLines>();
+    shared_ptr<KeptLines> m_kept = make_shared<KeptLines>();
 };
 
 } // namespace
@@ -418,8 +442,8 @@ private:
 TEST_F(NodeTest, LaysOutTheDataDirectory) {
     const auto node = node_of(settings_of(loopback(data_dir())));
 
-    EXPECT_TRUE(std::filesystem::is_directory(data_dir() / "cas"));
-    EXPECT_TRUE(std::filesystem::is_directory(data_dir() / "incoming"));
+    EXPECT_TRUE(is_directory(data_dir() / "cas"));
+    EXPECT_TRUE(is_directory(data_dir() / "incoming"));
 }
 
 TEST_F(NodeTest, ListensWhereTheSettingsSay) {
@@ -460,7 +484,7 @@ TEST_F(NodeTest, LogsItsSettings) {
 TEST_F(NodeTest, KeepsItsDatabase) {
     const auto node = node_of(settings_of(loopback(data_dir())));
 
-    EXPECT_TRUE(std::filesystem::is_regular_file(data_dir() / "libranet.sqlite3"));
+    EXPECT_TRUE(is_regular_file(data_dir() / "libranet.sqlite3"));
 }
 
 // The seeds are those the command line names, then those of the seed file.
@@ -494,7 +518,7 @@ TEST_F(NodeTest, RefusesSeedsItCannotUse) {
              "http://127.0.0.1:9=sha256/abc",
          }) {
         EXPECT_NE(refusal(loopback(unmade), {seed}).find("--seed:"), string::npos) << seed;
-        EXPECT_FALSE(std::filesystem::exists(unmade)) << seed;
+        EXPECT_FALSE(exists(unmade)) << seed;
     }
 }
 
@@ -521,7 +545,7 @@ TEST_F(NodeTest, RefusesASeedFileItCannotUse) {
         values["peers.seed_file"] = "'" + file.string() + "'";
 
         EXPECT_NE(refusal(values).find("peers.seed_file:"), string::npos) << file;
-        EXPECT_FALSE(std::filesystem::exists(unmade)) << file;
+        EXPECT_FALSE(exists(unmade)) << file;
     }
 }
 
@@ -540,7 +564,7 @@ TEST_F(NodeTest, ServesWhatCasHolds) {
 TEST_F(NodeTest, MakesItsKeyTheFirstTimeItStarts) {
     const auto node = node_of(settings_of(loopback(data_dir())));
 
-    EXPECT_EQ(std::filesystem::status(data_dir() / "node-key.pem").permissions(),
+    EXPECT_EQ(status(data_dir() / "node-key.pem").permissions(),
               perms::owner_read | perms::owner_write);
     EXPECT_TRUE(logged("Made the node's key: " + (data_dir() / "node-key.pem").string()));
     EXPECT_TRUE(logged("Node id: sha256/"));
@@ -550,8 +574,8 @@ TEST_F(NodeTest, MakesItsKeyTheFirstTimeItStarts) {
 // public key in /data.
 TEST_F(NodeTest, ServesItsPublicKeyUnderItsId) {
     write_file(data_dir() / "node-key.pem", python_private_pem);
-    std::filesystem::permissions(data_dir() / "node-key.pem",
-                                 perms::owner_read | perms::owner_write);
+    permissions(data_dir() / "node-key.pem",
+                perms::owner_read | perms::owner_write);
 
     const auto node = node_of(settings_of(loopback(data_dir())));
     const auto answer = answer_to(node->local_address(),
@@ -568,8 +592,8 @@ TEST_F(NodeTest, ServesItsPublicKeyUnderItsId) {
 // unsigned upload is refused (HandshakeProtocol §2.1).
 TEST_F(NodeTest, SignsItsAnswersAndRefusesUnsignedUploads) {
     write_file(data_dir() / "node-key.pem", python_private_pem);
-    std::filesystem::permissions(data_dir() / "node-key.pem",
-                                 perms::owner_read | perms::owner_write);
+    permissions(data_dir() / "node-key.pem",
+                perms::owner_read | perms::owner_write);
 
     const auto node = node_of(settings_of(loopback(data_dir())));
     const auto answer = answer_to(node->local_address(),
@@ -580,7 +604,7 @@ TEST_F(NodeTest, SignsItsAnswersAndRefusesUnsignedUploads) {
     EXPECT_EQ(answer.rfind("HTTP/1.1 401 Unauthorized\r\n", 0), 0U) << answer;
     EXPECT_NE(answer.find(string(";keyid=\"sha256/") + python_hash + "\""), string::npos)
         << answer;
-    EXPECT_FALSE(std::filesystem::exists(data_dir() / "cas" / "sha256" / "2cf" / hello_hash));
+    EXPECT_FALSE(exists(data_dir() / "cas" / "sha256" / "2cf" / hello_hash));
 }
 
 // A body larger than storage.max_object_bytes is refused unread.
@@ -618,13 +642,13 @@ TEST_F(NodeTest, ServesItsNodeListWithinItsSetting) {
 // given another (HttpApi §10.1), and is signed as each answer is.
 TEST_F(NodeTest, ServesItsOwnEndpointAsItsNodeList) {
     write_file(data_dir() / "node-key.pem", python_private_pem);
-    std::filesystem::permissions(data_dir() / "node-key.pem",
-                                 perms::owner_read | perms::owner_write);
+    permissions(data_dir() / "node-key.pem",
+                perms::owner_read | perms::owner_write);
 
     const auto node = node_of(settings_of(loopback(data_dir())));
     const auto answer = answer_to(node->local_address(),
                                   "GET /data/nodes HTTP/1.1\r\nConnection: close\r\n\r\n");
-    const auto port = std::to_string(node->local_address().port());
+    const auto port = to_string(node->local_address().port());
 
     EXPECT_EQ(answer.rfind("HTTP/1.1 200 OK\r\n", 0), 0U) << answer;
     EXPECT_NE(answer.find(string(";keyid=\"sha256/") + python_hash + "\""), string::npos)
@@ -655,7 +679,7 @@ TEST_F(NodeTest, KeepsAShippedApplicationsValues) {
 
     EXPECT_EQ(kept.rfind("HTTP/1.1 201 Created\r\n", 0), 0U) << kept;
     EXPECT_EQ(refused.rfind("HTTP/1.1 403 Forbidden\r\n", 0), 0U) << refused;
-    EXPECT_TRUE(std::filesystem::exists(
+    EXPECT_TRUE(exists(
         data_dir() / "store"
         / "8a6ba32c9bed6ce703f999f9af6ec23686d44e144e4da572d94c8daca4a9cbab.json"));
 }
@@ -717,7 +741,7 @@ TEST_F(NodeTest, FindsWhatItShipsAsItFindsAnyContent) {
 
     EXPECT_EQ(body_of(found), R"({"results":[")" + bundle.to_string() + R"("]})");
     EXPECT_EQ(read.rfind("HTTP/1.1 200 OK\r\n", 0), 0U) << read;
-    EXPECT_FALSE(std::filesystem::exists(cas_file(bundle)));
+    EXPECT_FALSE(exists(cas_file(bundle)));
 }
 
 // A copy a peer took is deleted from cas/ alone.
@@ -739,7 +763,7 @@ TEST_F(NodeTest, KeepsWhatItShipsWhenItLetsGoOfACopy) {
 
     const auto page = answer_to(node->local_address(), get("/movie/"));
 
-    EXPECT_FALSE(std::filesystem::exists(cas_file(bundle)));
+    EXPECT_FALSE(exists(cas_file(bundle)));
     EXPECT_EQ(page.rfind("HTTP/1.1 200 OK\r\n", 0), 0U) << page;
 }
 
@@ -755,7 +779,7 @@ TEST_F(NodeTest, CountsNothingItShipsTowardItsStorageLimit) {
 
     // Storage is checked as content is stored.
     Channel::post(DataStored::name,
-                  DataStored{Identifier("sha256", hello_hash), std::nullopt, 0});
+                  DataStored{Identifier("sha256", hello_hash), nullopt, 0});
 
     EXPECT_TRUE(logged_eventually("Nothing more to let go of for now"));
     EXPECT_FALSE(logged("bytes over its limits"));
@@ -766,7 +790,7 @@ TEST_F(NodeTest, CountsNothingItShipsTowardItsStorageLimit) {
 // time than network.read_ahead_parts.
 TEST_F(NodeTest, ReadsFilesOfBundlesAsItsSettingsSay) {
     constexpr auto most = seconds(5);
-    constexpr std::size_t hash_digits = 64;
+    constexpr size_t hash_digits = 64;
     const auto first = "sha256/" + string(hash_digits, '1');
     const auto second = "sha256/" + string(hash_digits, '2');
     const auto third = "sha256/" + string(hash_digits, '3');
@@ -837,7 +861,7 @@ TEST_F(NodeTest, ServesConfigOnAPortOfItsOwn) {
 
     const auto port_start = location + location_field.size();
     const auto port = moved.substr(port_start, moved.find('/', port_start) - port_start);
-    const Address config("127.0.0.1", static_cast<Address::Port>(std::stoul(port)));
+    const Address config("127.0.0.1", static_cast<Address::Port>(stoul(port)));
 
     EXPECT_NE(config.port(), node->local_address().port());
     EXPECT_NE(moved.find("\r\nLocation: http://127.0.0.1:" + port + "/config/\r\n"),
@@ -848,7 +872,7 @@ TEST_F(NodeTest, ServesConfigOnAPortOfItsOwn) {
     const auto answer = answer_to(config, config_api_request("127.0.0.1:" + port));
 
     EXPECT_EQ(answer.rfind("HTTP/1.1 200 OK\r\n", 0), 0U) << answer;
-    EXPECT_TRUE(std::filesystem::is_regular_file(data_dir() / "config-credential"));
+    EXPECT_TRUE(is_regular_file(data_dir() / "config-credential"));
 }
 
 // Its page is the one in the bundle the node ships, which /data reads too.
@@ -890,8 +914,8 @@ TEST_F(NodeTest, ReadsTheConfigApplicationAsItsSettingsSay) {
 TEST_F(NodeTest, SaysWhatItIsOnConfig) {
     const auto node = node_of(settings_of(loopback(data_dir())));
     const auto config = config_address_of(*node);
-    const auto host = "127.0.0.1:" + std::to_string(config.port());
-    const auto main_port = std::to_string(node->local_address().port());
+    const auto host = "127.0.0.1:" + to_string(config.port());
+    const auto main_port = to_string(node->local_address().port());
     const auto answer = answer_to(config, "GET /config/api/node HTTP/1.1\r\nHost: " + host
                                               + "\r\nReferer: http://" + host
                                               + "/config/\r\nAuthorization: Basic "
@@ -946,7 +970,7 @@ TEST_F(NodeTest, RefusesAConfigPortItCannotUse) {
     EXPECT_NE(refusal(same).find("network.config_port: must not be network.listen_port"),
               string::npos);
     EXPECT_NE(refusal(none_left).find("network.config_port: must be set"), string::npos);
-    EXPECT_FALSE(std::filesystem::exists(unmade));
+    EXPECT_FALSE(exists(unmade));
 }
 
 // What each directory in incoming/ holds is served from /data too.
@@ -964,7 +988,7 @@ TEST_F(NodeTest, ServesWhatIncomingHolds) {
 // stopping.
 TEST_F(NodeTest, StopsWithinFiveSecondsWithAClientConnected) {
     constexpr auto most = seconds(5);
-    auto node = std::make_unique<Node>(settings_of(loopback(data_dir())));
+    auto node = make_unique<Node>(settings_of(loopback(data_dir())));
     const auto client = connect_when_listening(node->local_address());
 
     client->send_all("GET /data/sha256/");
@@ -979,7 +1003,7 @@ TEST_F(NodeTest, StopsWithinFiveSecondsWithAClientConnected) {
 TEST_F(NodeTest, RunStopsOnSigint) {
     run_until(SIGINT, loopback(data_dir()));
 
-    EXPECT_TRUE(std::filesystem::is_directory(data_dir() / "cas"));
+    EXPECT_TRUE(is_directory(data_dir() / "cas"));
     EXPECT_TRUE(logged("Stopping on SIGINT"));
 }
 
@@ -1003,7 +1027,7 @@ TEST_F(NodeTest, LogLevels) {
 // anything.
 TEST_F(NodeTest, RefusesSettingsItCannotUse) {
     const auto unmade = data_dir() / "unmade";
-    const vector<std::pair<string, string>> unusable = {
+    const vector<pair<string, string>> unusable = {
         {"network.listen_port", "x"},
         {"network.listen_port", "65536"},
         {"network.listen_port", "-1"},
@@ -1072,7 +1096,7 @@ TEST_F(NodeTest, RefusesSettingsItCannotUse) {
         values[name] = value;
 
         EXPECT_NE(refusal(values).find(name + ":"), string::npos) << name << ": " << value;
-        EXPECT_FALSE(std::filesystem::exists(unmade)) << name << ": " << value;
+        EXPECT_FALSE(exists(unmade)) << name << ": " << value;
     }
 }
 
@@ -1091,7 +1115,7 @@ TEST_F(NodeTest, SaysWhichPortsItMayListenOn) {
 // does.
 TEST_F(NodeTest, DefaultDataDirectory) {
     const ScopedVariable home("HOME", data_dir().string());
-    const ScopedVariable data_home("XDG_DATA_HOME", std::nullopt);
+    const ScopedVariable data_home("XDG_DATA_HOME", nullopt);
     auto values = loopback(data_dir());
 
     values.erase("storage.data_dir");
@@ -1099,11 +1123,11 @@ TEST_F(NodeTest, DefaultDataDirectory) {
     const auto node = node_of(settings_of(values));
 
 #if __APPLE__
-    EXPECT_TRUE(std::filesystem::is_directory(data_dir() / "Library" / "Application Support"
-                                              / "libranet" / "cas"));
+    EXPECT_TRUE(is_directory(data_dir() / "Library" / "Application Support"
+                             / "libranet" / "cas"));
 #else
-    EXPECT_TRUE(std::filesystem::is_directory(data_dir() / ".local" / "share" / "libranet"
-                                              / "cas"));
+    EXPECT_TRUE(is_directory(data_dir() / ".local" / "share" / "libranet"
+                             / "cas"));
 #endif
 }
 
@@ -1116,13 +1140,13 @@ TEST_F(NodeTest, DefaultDataDirectoryInXdgDataHome) {
 
     const auto node = node_of(settings_of(values));
 
-    EXPECT_TRUE(std::filesystem::is_directory(data_dir() / "data" / "libranet" / "cas"));
+    EXPECT_TRUE(is_directory(data_dir() / "data" / "libranet" / "cas"));
 }
 #endif
 
 TEST_F(NodeTest, NoDefaultDataDirectoryWithoutHome) {
-    const ScopedVariable home("HOME", std::nullopt);
-    const ScopedVariable data_home("XDG_DATA_HOME", std::nullopt);
+    const ScopedVariable home("HOME", nullopt);
+    const ScopedVariable data_home("XDG_DATA_HOME", nullopt);
     auto values = loopback(data_dir());
 
     values.erase("storage.data_dir");
@@ -1137,7 +1161,7 @@ TEST_F(NodeTest, PortInUse) {
     auto values = loopback(data_dir());
 
     (void)connect_when_listening(first.local_address());
-    values["network.listen_port"] = std::to_string(first.local_address().port());
+    values["network.listen_port"] = to_string(first.local_address().port());
 
     EXPECT_THROW(const Node second(settings_of(values)), system_error);
 }

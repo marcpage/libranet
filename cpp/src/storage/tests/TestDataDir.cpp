@@ -27,6 +27,23 @@ using fixtures::names_in;
 using fixtures::ScratchDirectory;
 using fixtures::write_file;
 using logger::Logger;
+using std::any_of;
+using std::back_inserter;
+using std::byte;
+using std::make_shared;
+using std::make_unique;
+using std::nullopt;
+using std::runtime_error;
+using std::size_t;
+using std::sort;
+using std::string;
+using std::transform;
+using std::uintmax_t;
+using std::vector;
+using std::filesystem::create_directories;
+using std::filesystem::file_size;
+using std::filesystem::is_directory;
+using std::filesystem::is_regular_file;
 using storage::DataDir;
 using storage::HashPrefix;
 using storage::Identifier;
@@ -53,25 +70,25 @@ constexpr auto beside_hello_hash =
 constexpr auto empty_hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
 // The most a body may be, as stored (HighLevelDesign §4.3).
-constexpr std::size_t most_body_size = 1 * Megabyte;
+constexpr size_t most_body_size = 1 * Megabyte;
 
 // The hashes identifiers name, in order.
-std::vector<std::string> hashes_of(const DataDir::Identifiers& identifiers) {
-    std::vector<std::string> hashes;
+vector<string> hashes_of(const DataDir::Identifiers& identifiers) {
+    vector<string> hashes;
 
-    std::transform(identifiers.begin(), identifiers.end(), std::back_inserter(hashes),
-                   [](const Identifier& identifier) { return identifier.hash(); });
-    std::sort(hashes.begin(), hashes.end());
+    transform(identifiers.begin(), identifiers.end(), back_inserter(hashes),
+              [](const Identifier& identifier) { return identifier.hash(); });
+    sort(hashes.begin(), hashes.end());
     return hashes;
 }
 
 // The lines logged at Warning, or more severe, while run runs.
 template<typename Function>
-std::vector<std::string> warnings_while(Function run) {
-    const auto lines = std::make_shared<std::vector<std::string>>();
+vector<string> warnings_while(Function run) {
+    const auto lines = make_shared<vector<string>>();
 
     Logger::remove_all_outputs();
-    Logger::add_output(std::make_unique<KeepingOutput>(lines));
+    Logger::add_output(make_unique<KeepingOutput>(lines));
     Logger::reset_levels(Logger::Level::Warning);
     run();
     Logger::remove_all_outputs();
@@ -79,9 +96,9 @@ std::vector<std::string> warnings_while(Function run) {
 }
 
 // Whether one of lines holds text.
-bool warned(const std::vector<std::string>& lines, const std::string& text) {
-    return std::any_of(lines.begin(), lines.end(), [&text](const std::string& line) {
-        return std::string::npos != line.find(text);
+bool warned(const vector<string>& lines, const string& text) {
+    return any_of(lines.begin(), lines.end(), [&text](const string& line) {
+        return string::npos != line.find(text);
     });
 }
 
@@ -106,7 +123,7 @@ TEST(DataDirTest, MissingDataIsNotThere) {
     const Identifier identifier("sha256", hello_hash);
 
     EXPECT_FALSE(store.has(identifier));
-    EXPECT_EQ(store.get(identifier), std::nullopt);
+    EXPECT_EQ(store.get(identifier), nullopt);
 }
 
 TEST(DataDirTest, DirectoryInPlaceOfTheFileIsNotData) {
@@ -114,10 +131,10 @@ TEST(DataDirTest, DirectoryInPlaceOfTheFileIsNotData) {
     const DataDir store(directory.path());
     const Identifier identifier("sha256", hello_hash);
 
-    std::filesystem::create_directories(directory.path() / "sha256" / "2cf" / hello_hash);
+    create_directories(directory.path() / "sha256" / "2cf" / hello_hash);
 
     EXPECT_FALSE(store.has(identifier));
-    EXPECT_EQ(store.get(identifier), std::nullopt);
+    EXPECT_EQ(store.get(identifier), nullopt);
 }
 
 // put() makes the directories named by the algorithm and by the hash's first
@@ -130,7 +147,7 @@ TEST(DataDirTest, PutStoresTheBodyUnderTheIdentifier) {
 
     store.put(identifier, Converter::bytes_of(hello));
 
-    EXPECT_EQ(names_in(directory.path() / "sha256" / "2cf"), std::vector<std::string>{hello_hash});
+    EXPECT_EQ(names_in(directory.path() / "sha256" / "2cf"), vector<string>{hello_hash});
     EXPECT_TRUE(store.has(identifier));
     EXPECT_EQ(store.get(identifier), Converter::bytes_of(hello));
 }
@@ -145,7 +162,7 @@ TEST(DataDirTest, PutKeepsACompressedBodyAsItIs) {
 
     store.put(identifier, body);
 
-    EXPECT_TRUE(std::filesystem::is_regular_file(directory.path() / "sha256" / "2cf" / hello_hash));
+    EXPECT_TRUE(is_regular_file(directory.path() / "sha256" / "2cf" / hello_hash));
     EXPECT_EQ(store.get(identifier), body);
 }
 
@@ -154,7 +171,7 @@ TEST(DataDirTest, PutKeepsACompressedBodyAsItIs) {
 TEST(DataDirTest, ContentOverAMebibyteIsKeptCompressed) {
     const ScratchDirectory directory;
     const DataDir store(directory.path());
-    const DataDir::Data content(2 * most_body_size, std::byte{0});
+    const DataDir::Data content(2 * most_body_size, byte{0});
     const auto identifier = Identifier::of(content);
     const auto body = Zlib::compress(content, Zlib::max_level);
     const auto path = directory.path() / "sha256" / identifier.hash().substr(0, 3)
@@ -163,7 +180,7 @@ TEST(DataDirTest, ContentOverAMebibyteIsKeptCompressed) {
     store.put(identifier, body);
 
     EXPECT_LT(body.size(), most_body_size);
-    EXPECT_EQ(std::filesystem::file_size(path), body.size());
+    EXPECT_EQ(file_size(path), body.size());
     EXPECT_EQ(store.get(identifier), body);
 }
 
@@ -199,7 +216,7 @@ TEST(DataDirTest, PutReplacesTheBodyStoredBefore) {
     store.put(identifier, Zlib::compress(Converter::bytes_of(hello), Zlib::max_level));
     store.put(identifier, Converter::bytes_of(hello));
 
-    EXPECT_EQ(names_in(directory.path() / "sha256" / "2cf"), std::vector<std::string>{hello_hash});
+    EXPECT_EQ(names_in(directory.path() / "sha256" / "2cf"), vector<string>{hello_hash});
     EXPECT_EQ(store.get(identifier), Converter::bytes_of(hello));
 }
 
@@ -212,7 +229,7 @@ TEST(DataDirTest, PutWhereNoFileCanBeMadeIsRefused) {
 
     write_file(not_a_directory, hello);
 
-    EXPECT_THROW(store.put(identifier, Converter::bytes_of(hello)), std::runtime_error);
+    EXPECT_THROW(store.put(identifier, Converter::bytes_of(hello)), runtime_error);
 }
 
 // A directory where the body goes: the body is written beside it, but
@@ -222,10 +239,10 @@ TEST(DataDirTest, PutOverADirectoryIsRefusedAndLeavesNothingWritten) {
     const DataDir store(directory.path());
     const Identifier identifier("sha256", hello_hash);
 
-    std::filesystem::create_directories(directory.path() / "sha256" / "2cf" / hello_hash);
+    create_directories(directory.path() / "sha256" / "2cf" / hello_hash);
 
-    EXPECT_THROW(store.put(identifier, Converter::bytes_of(hello)), std::runtime_error);
-    EXPECT_EQ(names_in(directory.path() / "sha256" / "2cf"), std::vector<std::string>{hello_hash});
+    EXPECT_THROW(store.put(identifier, Converter::bytes_of(hello)), runtime_error);
+    EXPECT_EQ(names_in(directory.path() / "sha256" / "2cf"), vector<string>{hello_hash});
 }
 
 TEST(DataDirTest, RemoveTakesTheBodyAway) {
@@ -245,10 +262,10 @@ TEST(DataDirTest, RemoveLeavesADirectoryInPlaceOfTheFile) {
     const DataDir store(directory.path());
     const auto path = directory.path() / "sha256" / "2cf" / hello_hash;
 
-    std::filesystem::create_directories(path);
+    create_directories(path);
 
     EXPECT_FALSE(store.remove(Identifier("sha256", hello_hash)));
-    EXPECT_TRUE(std::filesystem::is_directory(path));
+    EXPECT_TRUE(is_directory(path));
 }
 
 // "hello" and "world" are five bytes each, and "x81" three.
@@ -278,15 +295,15 @@ TEST(DataDirTest, SizeLeavesOutWhatIsNotABodyHeld) {
     const ScratchDirectory directory;
     const DataDir store(directory.path());
     const auto sha256 = directory.path() / "sha256";
-    std::uintmax_t size = 0;
+    uintmax_t size = 0;
 
     store.put(Identifier("sha256", hello_hash), Converter::bytes_of(hello));
-    write_file(sha256 / "2cf" / ("." + std::string(hello_hash) + ".1.partial"), "partial");
+    write_file(sha256 / "2cf" / ("." + string(hello_hash) + ".1.partial"), "partial");
     write_file(directory.path() / "md5" / "2cf" / hello_hash, hello);
     write_file(sha256 / "2cf" / "notes", "notes");
     write_file(sha256 / "486" / world_hash_upper_case, world);
     write_file(sha256 / "2c" / hello_hash, hello);
-    std::filesystem::create_directories(sha256 / "2ce" / beside_hello_hash);
+    create_directories(sha256 / "2ce" / beside_hello_hash);
 
     const auto warnings = warnings_while([&] { size = store.size(); });
 
@@ -304,19 +321,19 @@ TEST(DataDirTest, SizeLeavesOutWhatIsNotABodyHeld) {
 TEST(DataDirTest, StartingWithListsWhatBeginsWithThePrefix) {
     const ScratchDirectory directory;
     const DataDir store(directory.path());
-    const std::vector<std::string> only_hello{hello_hash};
+    const vector<string> only_hello{hello_hash};
 
     store.put(Identifier("sha256", hello_hash), Converter::bytes_of(hello));
     store.put(Identifier("sha256", beside_hello_hash), Converter::bytes_of(beside_hello));
     store.put(Identifier("sha256", world_hash), Converter::bytes_of(world));
 
     EXPECT_EQ(hashes_of(store.starting_with(HashPrefix::parse("2c"))),
-              (std::vector<std::string>{beside_hello_hash, hello_hash}));
+              (vector<string>{beside_hello_hash, hello_hash}));
     EXPECT_EQ(hashes_of(store.starting_with(HashPrefix::parse("2cf"))), only_hello);
     EXPECT_EQ(hashes_of(store.starting_with(HashPrefix::parse("2CF24D"))), only_hello);
     EXPECT_EQ(hashes_of(store.starting_with(HashPrefix::parse(hello_hash))), only_hello);
     EXPECT_EQ(hashes_of(store.starting_with(HashPrefix::parse("4"))),
-              std::vector<std::string>{world_hash});
+              vector<string>{world_hash});
     EXPECT_TRUE(store.starting_with(HashPrefix::parse("2cf3")).empty());
 }
 
@@ -336,14 +353,14 @@ TEST(DataDirTest, StartingWithLeavesOutWhatIsNotABodyHeld) {
     DataDir::Identifiers found;
 
     store.put(Identifier("sha256", hello_hash), Converter::bytes_of(hello));
-    write_file(hello_directory / ("." + std::string(hello_hash) + ".1.partial"), "partial");
+    write_file(hello_directory / ("." + string(hello_hash) + ".1.partial"), "partial");
     write_file(hello_directory / "notes", "notes");
     write_file(hello_directory / "2cf24dba5f.txt", "notes");
 
     const auto warnings =
         warnings_while([&] { found = store.starting_with(HashPrefix::parse("2cf2")); });
 
-    EXPECT_EQ(hashes_of(found), std::vector<std::string>{hello_hash});
+    EXPECT_EQ(hashes_of(found), vector<string>{hello_hash});
     EXPECT_EQ(warnings.size(), 1U);
     EXPECT_TRUE(warned(warnings, "2cf24dba5f.txt"));
 }

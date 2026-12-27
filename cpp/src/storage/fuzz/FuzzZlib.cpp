@@ -13,15 +13,23 @@
 #include "storage/Zlib.hpp"
 #include "types/Constants.hpp"
 
+using std::abort;
+using std::cerr;
+using std::next;
+using std::ptrdiff_t;
+using std::size_t;
+using std::transform;
+using std::uint8_t;
 using storage::Zlib;
+using types::Megabyte;
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     // Far more than what the fuzzer's inputs, of a few KiB, hold, but little
     // enough that a stream that expands far does not take its memory.
-    constexpr std::size_t limit = 1 * types::Megabyte;
+    constexpr size_t limit = 1 * Megabyte;
     Zlib::Data input(size);
-    std::transform(data, std::next(data, static_cast<std::ptrdiff_t>(size)), input.begin(),
-                   [](std::uint8_t byte) { return static_cast<std::byte>(byte); });
+    transform(data, next(data, static_cast<ptrdiff_t>(size)), input.begin(),
+              [](uint8_t byte) { return static_cast<std::byte>(byte); });
 
     const auto content = Zlib::decompress(input, limit);
 
@@ -30,9 +38,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
 
     if (Zlib::decompress(Zlib::compress(*content, Zlib::max_level), limit) != content) {
-        std::cerr << "Zlib did not read back what it compressed, of " << content->size()
-                  << " bytes\n";
-        std::abort();
+        cerr << "Zlib did not read back what it compressed, of " << content->size()
+             << " bytes\n";
+        abort();
     }
 
     return 0;

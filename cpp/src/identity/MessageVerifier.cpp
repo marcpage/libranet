@@ -34,6 +34,8 @@ using identity::ContentDigest;
 using identity::KnownKeys;
 using identity::MessageVerifier;
 using identity::SignatureBase;
+using std::any_of;
+using std::find_if;
 using std::get_if;
 using std::int64_t;
 using std::invalid_argument;
@@ -43,6 +45,8 @@ using std::shared_ptr;
 using std::string;
 using std::string_view;
 using std::vector;
+using std::chrono::time_point;
+using std::chrono::time_point_cast;
 using storage::Identifier;
 using types::Check;
 
@@ -55,7 +59,7 @@ using Window = MessageVerifier::Window;
 // A time, to the millisecond, which holds any time a structured field's
 // integer gives in seconds (RFC 9651 §3.3.1), so that one far from now
 // cannot overflow.
-using Moment = std::chrono::time_point<MessageVerifier::Clock, MessageVerifier::Milliseconds>;
+using Moment = time_point<MessageVerifier::Clock, MessageVerifier::Milliseconds>;
 
 // A parameter a libranet signature may have besides its own (HttpApi
 // §11.2), and the one algorithm a node's key signs with, which alg may name,
@@ -139,7 +143,7 @@ optional<LibranetSignature> libranet_signature(const Headers& headers) {
 bool covers(const InnerList& signature_params, string_view name) {
     const auto& items = signature_params.items;
 
-    return std::any_of(items.begin(), items.end(), [name](const StructuredField::Item& item) {
+    return any_of(items.begin(), items.end(), [name](const StructuredField::Item& item) {
         const auto* const covered = get_if<string>(&item.value);
 
         return nullptr != covered && name == *covered;
@@ -161,8 +165,8 @@ vector<string_view> must_cover(const Message& message, vector<string_view> compo
 // Throws std::invalid_argument unless signature_params covers each of
 // components.
 void check_covers(const InnerList& signature_params, const vector<string_view>& components) {
-    const auto missing = std::find_if(components.begin(), components.end(),
-                                      [&signature_params](string_view component) {
+    const auto missing = find_if(components.begin(), components.end(),
+                                 [&signature_params](string_view component) {
         return !covers(signature_params, component);
     });
 
@@ -174,8 +178,8 @@ void check_covers(const InnerList& signature_params, const vector<string_view>& 
 // The value of the parameter named name, if signature_params has it.
 optional<StructuredField::Value> parameter(const InnerList& signature_params, string_view name) {
     const auto& parameters = signature_params.parameters;
-    const auto found = std::find_if(parameters.begin(), parameters.end(),
-                                    [name](const auto& parameter) {
+    const auto found = find_if(parameters.begin(), parameters.end(),
+                               [name](const auto& parameter) {
         return name == parameter.first;
     });
 
@@ -351,12 +355,12 @@ MessageVerifier::MessageVerifier(shared_ptr<KnownKeys> keys, Window window,
 
 optional<MessageVerifier::Signer> MessageVerifier::verify(const Request& request) const {
     return signer_of(request, {SignatureBase::method_component, SignatureBase::path_component},
-                     *m_keys, m_window, std::chrono::time_point_cast<Milliseconds>(m_clock()));
+                     *m_keys, m_window, time_point_cast<Milliseconds>(m_clock()));
 }
 
 optional<MessageVerifier::Signer> MessageVerifier::verify(const Response& response) const {
     return signer_of(response, {SignatureBase::status_component}, *m_keys, m_window,
-                     std::chrono::time_point_cast<Milliseconds>(m_clock()));
+                     time_point_cast<Milliseconds>(m_clock()));
 }
 
 } // namespace identity

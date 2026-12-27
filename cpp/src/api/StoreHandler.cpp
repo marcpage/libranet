@@ -39,10 +39,12 @@ using http::Problem;
 using http::put_method;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using http::store_path_prefix;
 using http::Url;
 using std::initializer_list;
 using std::invalid_argument;
+using std::min;
 using std::nullopt;
 using std::optional;
 using std::runtime_error;
@@ -56,7 +58,7 @@ using web::SiteChecks;
 
 namespace {
 
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 // The methods a store takes, and a value in one, as Allow names them.
 constexpr initializer_list<string_view> store_methods{get_method};
@@ -204,7 +206,7 @@ optional<Store::ETags> asked_etags(const Request& request) {
         const auto tag = left.substr(0, left.find(','));
 
         etags.emplace(Converter::trimmed(tag));
-        left.remove_prefix(std::min(tag.size() + 1, left.size()));
+        left.remove_prefix(min(tag.size() + 1, left.size()));
     }
 
     etags.erase(string(Store::any_etag));

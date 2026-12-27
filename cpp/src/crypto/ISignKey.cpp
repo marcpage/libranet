@@ -29,7 +29,9 @@ using crypto::Pem;
 using crypto::RsaDer;
 using std::array;
 using std::byte;
+using std::equal;
 using std::invalid_argument;
+using std::next;
 using std::nullopt;
 using std::optional;
 using std::ptrdiff_t;
@@ -86,9 +88,9 @@ bool is_for(const Pem::Unwrapped& pem, const array<uint8_t, size>& expected) {
         return false;
     }
 
-    return std::equal(expected.begin(), expected.end(),
-                      std::next(pem.der_bytes.begin(), static_cast<ptrdiff_t>(found->start)),
-                      [](uint8_t wanted, byte held) {
+    return equal(expected.begin(), expected.end(),
+                 next(pem.der_bytes.begin(), static_cast<ptrdiff_t>(found->start)),
+                 [](uint8_t wanted, byte held) {
         return byte{wanted} == held;
     });
 }

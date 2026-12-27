@@ -19,6 +19,16 @@ using io::IReader;
 using io::SocketReader;
 using net::Address;
 using net::ISocket;
+using std::array;
+using std::byte;
+using std::logic_error;
+using std::min;
+using std::numeric_limits;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::transform;
+using std::vector;
 using types::Converter;
 
 namespace {
@@ -27,39 +37,39 @@ namespace {
 // read. It cannot listen, accept, or say its addresses, and sends nothing.
 class ScriptedSocket final : public ISocket {
 public:
-    ScriptedSocket(std::string input, std::size_t chunk_limit);
+    ScriptedSocket(string input, size_t chunk_limit);
 
     void listen([[maybe_unused]] int backlog) override {
-        throw std::logic_error("ScriptedSocket cannot listen");
+        throw logic_error("ScriptedSocket cannot listen");
     }
 
     [[nodiscard]] Ptr accept() override {
-        throw std::logic_error("ScriptedSocket cannot accept");
+        throw logic_error("ScriptedSocket cannot accept");
     }
 
-    std::size_t send([[maybe_unused]] std::string_view data) override {
+    size_t send([[maybe_unused]] string_view data) override {
         return 0;
     }
 
-    bool receive(std::vector<std::byte>& buffer) override {
-        const auto count = std::min({buffer.size(), m_chunk_limit, m_input.size() - m_read});
-        const auto first = m_input.begin() + static_cast<std::string::difference_type>(m_read);
+    bool receive(vector<byte>& buffer) override {
+        const auto count = min({buffer.size(), m_chunk_limit, m_input.size() - m_read});
+        const auto first = m_input.begin() + static_cast<string::difference_type>(m_read);
 
         buffer.resize(count);
-        std::transform(first, first + static_cast<std::string::difference_type>(count),
-                       buffer.begin(), [](char character) {
-            return static_cast<std::byte>(character);
+        transform(first, first + static_cast<string::difference_type>(count),
+                  buffer.begin(), [](char character) {
+            return static_cast<byte>(character);
         });
         m_read += count;
         return count > 0;
     }
 
     [[nodiscard]] Address local_address() const override {
-        throw std::logic_error("ScriptedSocket has no address");
+        throw logic_error("ScriptedSocket has no address");
     }
 
     [[nodiscard]] Address remote_address() const override {
-        throw std::logic_error("ScriptedSocket has no address");
+        throw logic_error("ScriptedSocket has no address");
     }
 
     [[nodiscard]] bool is_open() const noexcept override {
@@ -72,12 +82,12 @@ public:
     void close() override {}
 
 private:
-    std::string m_input;
-    std::size_t m_read{0};
-    std::size_t m_chunk_limit;
+    string m_input;
+    size_t m_read{0};
+    size_t m_chunk_limit;
 };
 
-ScriptedSocket::ScriptedSocket(std::string input, std::size_t chunk_limit)
+ScriptedSocket::ScriptedSocket(string input, size_t chunk_limit)
     : m_input(std::move(input))
     , m_chunk_limit(chunk_limit) {}
 
@@ -105,7 +115,7 @@ TEST(SocketReaderTest, ReadExactOfAnyLengthStopsAtEof) {
     ScriptedSocket socket("partial", 4);
     SocketReader reader(socket);
 
-    const auto read = reader.read_exact(std::numeric_limits<std::size_t>::max());
+    const auto read = reader.read_exact(numeric_limits<size_t>::max());
 
     EXPECT_EQ(Converter::text_of(read), "partial");
 }
@@ -132,10 +142,10 @@ TEST(SocketReaderTest, ReadLineStripsCrLfAndLf) {
 TEST(SocketReaderTest, EmptySocketReturnsEmptyOnRead) {
     ScriptedSocket socket("", 4);
     SocketReader reader(socket);
-    std::array<std::byte, 4> data{};
+    array<byte, 4> data{};
 
     EXPECT_EQ(reader.read_some(data.data(), 0), 0U);
     EXPECT_FALSE(reader.read_some(data.data(), data.size()).has_value());
     EXPECT_TRUE(reader.read_exact(4).empty());
-    EXPECT_EQ(reader.read_line(io::IReader::EolAction::MayHaveEol), "");
+    EXPECT_EQ(reader.read_line(IReader::EolAction::MayHaveEol), "");
 }

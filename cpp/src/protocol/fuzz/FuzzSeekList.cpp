@@ -17,16 +17,27 @@
 #include "types/Constants.hpp"
 
 using protocol::SeekList;
+using std::abort;
+using std::back_inserter;
+using std::cerr;
+using std::copy_n;
+using std::invalid_argument;
+using std::size_t;
+using std::string;
+using std::transform;
+using std::uint8_t;
+using std::vector;
+using types::Kilobyte;
 
 namespace {
 
 // The text of each entry.
 template<typename Entry>
-std::vector<std::string> texts(const std::vector<Entry>& entries) {
-    std::vector<std::string> result;
+vector<string> texts(const vector<Entry>& entries) {
+    vector<string> result;
 
-    std::transform(entries.begin(), entries.end(), std::back_inserter(result),
-                   [](const Entry& entry) { return entry.to_string(); });
+    transform(entries.begin(), entries.end(), back_inserter(result),
+              [](const Entry& entry) { return entry.to_string(); });
     return result;
 }
 
@@ -38,17 +49,17 @@ bool same(const SeekList& left, const SeekList& right) {
 
 } // namespace
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     // Far more than the fuzzer's inputs, of a few KiB, hold, but little
     // enough that a list read is never too long to be written whole.
-    constexpr std::size_t decompressed_limit = 64 * types::Kilobyte;
-    std::string input(size, '\0');
-    std::copy_n(data, size, input.begin());
+    constexpr size_t decompressed_limit = 64 * Kilobyte;
+    string input(size, '\0');
+    copy_n(data, size, input.begin());
     SeekList list;
 
     try {
         list = SeekList::from_body(input, decompressed_limit);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return 0;
     }
 
@@ -56,9 +67,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const auto reread = SeekList::from_body(body.text, decompressed_limit);
 
     if (!same(reread, list) || reread.body().text != body.text) {
-        std::cerr << "SeekList did not read back what it wrote, of " << body.text.size()
-                  << " bytes\n";
-        std::abort();
+        cerr << "SeekList did not read back what it wrote, of " << body.text.size()
+             << " bytes\n";
+        abort();
     }
 
     return 0;

@@ -12,6 +12,7 @@
 #include <utf8proc.h>
 
 using std::bad_alloc;
+using std::free;
 using std::invalid_argument;
 using std::runtime_error;
 using std::string;
@@ -25,7 +26,7 @@ struct MappedDeleter {
     void operator()(utf8proc_uint8_t* value) const noexcept {
         // utf8proc allocates with malloc(), and leaves its caller to free().
         // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
-        std::free(value);
+        free(value);
     }
 };
 

@@ -15,24 +15,34 @@
 
 #include "net/Address.hpp"
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    std::string input(size, '\0');
-    std::copy_n(data, size, input.begin());
-    std::optional<net::Address> address;
+using net::Address;
+using std::abort;
+using std::cerr;
+using std::copy_n;
+using std::invalid_argument;
+using std::optional;
+using std::size_t;
+using std::string;
+using std::uint8_t;
+
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    string input(size, '\0');
+    copy_n(data, size, input.begin());
+    optional<Address> address;
 
     try {
-        address = net::Address::parse(input);
-    } catch (const std::invalid_argument&) {
+        address = Address::parse(input);
+    } catch (const invalid_argument&) {
         return 0;
     }
 
-    const std::string text = address->to_string();
-    const net::Address reread = net::Address::parse(text);
+    const string text = address->to_string();
+    const Address reread = Address::parse(text);
 
     if (reread.host() != address->host() || reread.port() != address->port()
         || reread.to_string() != text) {
-        std::cerr << "Address did not read back what it wrote: " << text << '\n';
-        std::abort();
+        cerr << "Address did not read back what it wrote: " << text << '\n';
+        abort();
     }
 
     return 0;

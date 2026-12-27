@@ -13,19 +13,23 @@
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
+using bundle::PartPath;
 using crypto::IEncryptKey;
 using std::array;
+using std::count;
 using std::invalid_argument;
+using std::min;
 using std::runtime_error;
 using std::size_t;
 using std::string;
 using std::string_view;
 using storage::Identifier;
 using types::Converter;
+using types::hex_digits_either_case;
 
 namespace {
 
-using Data = bundle::PartPath::Data;
+using Data = PartPath::Data;
 
 constexpr char separator = '/';
 // The algorithm, the hash, the cipher, and the key.
@@ -64,12 +68,12 @@ KeyPlace key_place(const string& text, size_t name_end) {
     constexpr string_view after_key = "/? \t\r\n";
     const auto start = cipher_end + 1;
 
-    return {start, std::min(text.find_first_of(after_key, start), text.size())};
+    return {start, min(text.find_first_of(after_key, start), text.size())};
 }
 
 // Throws invalid_argument for text of any other number of segments.
 Segments split(string_view text) {
-    if (std::count(text.begin(), text.end(), separator) != segment_count - 1) {
+    if (count(text.begin(), text.end(), separator) != segment_count - 1) {
         throw invalid_argument("An encrypted part's path must be its algorithm, hash, cipher, "
                                "and key, joined by \"/\"");
     }
@@ -78,7 +82,7 @@ Segments split(string_view text) {
 
     for (auto& segment : segments) {
         segment = text.substr(0, text.find(separator));
-        text.remove_prefix(std::min(segment.size() + 1, text.size()));
+        text.remove_prefix(min(segment.size() + 1, text.size()));
     }
 
     return segments;
@@ -90,7 +94,7 @@ Data sized_bytes_of(string_view hex, size_t size, const string& what) {
     constexpr size_t digits_per_byte = 2;
 
     if (hex.size() != size * digits_per_byte
-        || hex.find_first_not_of(types::hex_digits_either_case) != string_view::npos) {
+        || hex.find_first_not_of(hex_digits_either_case) != string_view::npos) {
         throw invalid_argument(what + " must be " + std::to_string(size) + " bytes in hex");
     }
 

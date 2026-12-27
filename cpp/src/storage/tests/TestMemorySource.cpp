@@ -12,6 +12,8 @@
 using fixtures::hello;
 using fixtures::hello_hash;
 using fixtures::ScratchDirectory;
+using std::make_shared;
+using std::nullopt;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::Manager;
@@ -42,7 +44,7 @@ TEST(MemorySourceTest, WhatWasNotPutIsNotThere) {
     source.put(Identifier("sha256", empty_hash), {});
 
     EXPECT_FALSE(source.has(identifier));
-    EXPECT_EQ(source.get(identifier), std::nullopt);
+    EXPECT_EQ(source.get(identifier), nullopt);
 }
 
 TEST(MemorySourceTest, PutAgainReplacesTheBody) {
@@ -95,7 +97,7 @@ TEST(MemorySourceTest, StartingWithMatchesTheWholePrefix) {
 TEST(MemorySourceTest, ManagerReadsItAfterItsDirectory) {
     const ScratchDirectory directory;
     const auto manager = Manager::create();
-    const auto source = std::make_shared<MemorySource>();
+    const auto source = make_shared<MemorySource>();
     const Identifier shipped("sha256", hello_hash);
     const Identifier stored("sha256", empty_hash);
 

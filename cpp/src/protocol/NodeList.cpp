@@ -21,6 +21,7 @@
 using http::Url;
 using net::IpAddress;
 using protocol::Body;
+using protocol::NodeList;
 using std::all_of;
 using std::invalid_argument;
 using std::isalnum;
@@ -36,7 +37,7 @@ using types::Json;
 
 namespace {
 
-using Entries = protocol::NodeList::Entries;
+using Entries = NodeList::Entries;
 
 // The host a node names itself by when it does not know the address it is
 // reached at (HttpApi §10).
@@ -177,7 +178,7 @@ void LeftOut::log() const {
 
 // Adds the entry naming node_id at endpoint, as a node list holds it, to
 // list, or counts it in left_out when it names no endpoint or node id.
-void read_entry(protocol::NodeList& list, const string& endpoint, const Json& node_id,
+void read_entry(NodeList& list, const string& endpoint, const Json& node_id,
                 LeftOut& left_out) {
     if (!node_id.is_string()) {
         left_out.add_unusable(endpoint, "its node id is not a string");
@@ -209,14 +210,14 @@ void read_entry(protocol::NodeList& list, const string& endpoint, const Json& no
 
 // The node list json holds. Throws invalid_argument when it is not an
 // object holding a "nodes" object.
-protocol::NodeList from_json(const Json& json) {
+NodeList from_json(const Json& json) {
     const auto* const nodes = json.find("nodes");
 
     if (nullptr == nodes || !nodes->is_object()) {
         throw invalid_argument("A node list must be an object holding a \"nodes\" object");
     }
 
-    protocol::NodeList list;
+    NodeList list;
     LeftOut left_out;
 
     for (const auto& [endpoint, node_id] : nodes->object()) {

@@ -27,14 +27,20 @@ using api::StoreHandler;
 using app::OwnPages;
 using app::Registry;
 using app::Store;
+using fixtures::ScratchDirectory;
+using fixtures::write_file;
 using http::Request;
 using http::Response;
 using io::FileReader;
 using net::Address;
+using std::array;
+using std::map;
+using std::size_t;
 using std::string;
 using std::string_view;
 using std::vector;
 using storage::Identifier;
+using testing::Test;
 using types::Converter;
 using types::Json;
 using types::Megabyte;
@@ -42,9 +48,9 @@ using web::ConnectionInfo;
 
 namespace {
 
-using Fields = std::map<string, string>;
+using Fields = map<string, string>;
 
-constexpr std::size_t max_store_size = 1 * Megabyte;
+constexpr size_t max_store_size = 1 * Megabyte;
 
 // Where the movie application keeps a value, and all it keeps.
 constexpr string_view last_path = "/data/store/movie/last";
@@ -58,7 +64,7 @@ constexpr string_view value_etag =
     "\"sha256-721ef82f2d6c0997bffb7a8ab3f40f8fb45b0b52ce2af3afa6b0f05efbdc317f\"";
 
 // Pages movie's store is not served to, as Referer gives them.
-constexpr std::array other_pages{
+constexpr array other_pages{
     "",
     "http://localhost:8080/tv/",
     "http://localhost:8080/",
@@ -125,7 +131,7 @@ string type_of(const Response& response) {
 
 // Each test has a data directory, and a handler of the stores in it, served as
 // localhost.
-class StoreHandlerTest : public testing::Test {
+class StoreHandlerTest : public Test {
 protected:
     [[nodiscard]] Response answer(const Request& request,
                                   const ConnectionInfo& connection = local_connection()) const {
@@ -158,7 +164,7 @@ protected:
     }
 
 private:
-    fixtures::ScratchDirectory m_directory;
+    ScratchDirectory m_directory;
     Store m_store{m_directory.path(), max_store_size};
     StoreHandler m_handler{m_store, OwnPages(registry()), {"localhost"}};
 };
@@ -314,7 +320,7 @@ TEST_F(StoreHandlerTest, ABodyNotSaidToBeJsonIsRefused) {
 TEST_F(StoreHandlerTest, ABodyThatIsNoValueIsRefused) {
     // The store keeps a value deeper than it is sent, and Json reads none
     // nested past 128.
-    constexpr std::size_t depth = 128;
+    constexpr size_t depth = 128;
 
     for (const auto& body : {
              string(),
@@ -378,7 +384,7 @@ TEST_F(StoreHandlerTest, AStoreGrownTooLargeIsRefused) {
 TEST_F(StoreHandlerTest, AStoreItCannotReadIsAnErrorAndLeftAsItIs) {
     const auto file = store().file("movie");
 
-    fixtures::write_file(file, "not a store");
+    write_file(file, "not a store");
 
     for (const auto& response : {
              get(movie_path),

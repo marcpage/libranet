@@ -10,10 +10,12 @@ using AesType = crypto::AesMacos;
 using AesType = crypto::AesOpenSsl;
 #endif
 
+using std::make_unique;
+
 namespace crypto {
 
 IEncryptKey::Ptr IEncryptKey::Aes(const Data& raw_key, AesMode mode, AesPadding padding) {
-    return std::make_unique<AesType>(raw_key, mode, padding);
+    return make_unique<AesType>(raw_key, mode, padding);
 }
 
 } // namespace crypto

@@ -16,9 +16,12 @@ using std::invalid_argument;
 using std::map;
 using std::mutex;
 using std::optional;
+using std::remove;
 using std::scoped_lock;
 using std::size_t;
+using std::sort;
 using std::string;
+using std::unique;
 using std::vector;
 
 namespace msg {
@@ -35,8 +38,8 @@ Channel::Channel(vector<string> names)
         throw invalid_argument("A channel must listen on at least one name");
     }
 
-    std::sort(m_names.begin(), m_names.end());
-    m_names.erase(std::unique(m_names.begin(), m_names.end()), m_names.end());
+    sort(m_names.begin(), m_names.end());
+    m_names.erase(unique(m_names.begin(), m_names.end()), m_names.end());
 
     const scoped_lock lock(m_channel_lock);
 
@@ -57,7 +60,7 @@ Channel::~Channel() {
 
         auto& channel_list = entry->second;
 
-        channel_list.erase(std::remove(channel_list.begin(), channel_list.end(), this),
+        channel_list.erase(remove(channel_list.begin(), channel_list.end(), this),
                            channel_list.end());
 
         if (channel_list.empty()) {
@@ -70,7 +73,7 @@ bool Channel::empty() const {
     return m_message_queue.empty();
 }
 
-std::size_t Channel::size() const {
+size_t Channel::size() const {
     return m_message_queue.size();
 }
 

@@ -15,6 +15,13 @@
 #include "protocol/NodeList.hpp"
 
 using protocol::NodeList;
+using std::abort;
+using std::cerr;
+using std::copy_n;
+using std::invalid_argument;
+using std::size_t;
+using std::string;
+using std::uint8_t;
 
 namespace {
 
@@ -26,21 +33,21 @@ void check_reads_back(const NodeList& list) {
     const auto read = NodeList::from_body(text).to_string();
 
     if (read.size() != text.size() || NodeList::from_body(list.body().text).to_string() != read) {
-        std::cerr << "NodeList did not read back what it wrote: " << text << '\n';
-        std::abort();
+        cerr << "NodeList did not read back what it wrote: " << text << '\n';
+        abort();
     }
 }
 
 } // namespace
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    std::string input(size, '\0');
-    std::copy_n(data, size, input.begin());
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    string input(size, '\0');
+    copy_n(data, size, input.begin());
     NodeList list;
 
     try {
         list = NodeList::from_body(input);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return 0;
     }
 

@@ -8,15 +8,26 @@
 
 #include "types/Converter.hpp"
 
+using std::byte;
+using std::invalid_argument;
+using std::numeric_limits;
+using std::out_of_range;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::u32string;
+using std::uint16_t;
+using std::uint32_t;
+using std::uint64_t;
 using types::Converter;
 
 namespace {
 
 // Whether Converter::parse_hex() turns down hex_text as invalid.
-bool hex_refused(std::string_view hex_text) {
+bool hex_refused(string_view hex_text) {
     try {
         (void)Converter::parse_hex(hex_text);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -25,10 +36,10 @@ bool hex_refused(std::string_view hex_text) {
 
 // Whether Converter::parse_decimal() turns down text as not a number, rather
 // than as one too large.
-bool decimal_refused(std::string_view text) {
+bool decimal_refused(string_view text) {
     try {
-        (void)Converter::parse_decimal<std::uint16_t>(text);
-    } catch (const std::invalid_argument&) {
+        (void)Converter::parse_decimal<uint16_t>(text);
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -36,10 +47,10 @@ bool decimal_refused(std::string_view text) {
 }
 
 // Whether Converter::utf8_of() turns down code_point as invalid.
-bool code_point_refused(std::uint32_t code_point) {
+bool code_point_refused(uint32_t code_point) {
     try {
         (void)Converter::utf8_of(code_point);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -48,12 +59,12 @@ bool code_point_refused(std::uint32_t code_point) {
 
 // Whether Converter::next_code_point() turns down what is at cursor in text
 // as invalid, and leaves cursor where it was.
-bool character_refused(std::string_view text, std::size_t cursor = 0) {
+bool character_refused(string_view text, size_t cursor = 0) {
     const auto start = cursor;
 
     try {
         (void)Converter::next_code_point(text, cursor);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return start == cursor;
     }
 
@@ -62,12 +73,12 @@ bool character_refused(std::string_view text, std::size_t cursor = 0) {
 
 // Whether Converter::next_hex4() turns down what is at cursor in text as
 // invalid, and leaves cursor where it was.
-bool hex4_refused(std::string_view text, std::size_t cursor = 0) {
+bool hex4_refused(string_view text, size_t cursor = 0) {
     const auto start = cursor;
 
     try {
         (void)Converter::next_hex4(text, cursor);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return start == cursor;
     }
 
@@ -97,7 +108,7 @@ TEST(ConverterTest, EqualIgnoringCaseRefusesOtherText) {
 }
 
 TEST(ConverterTest, BytesOfTextReadBack) {
-    const std::string text("a\0b", 3);
+    const string text("a\0b", 3);
 
     EXPECT_EQ(Converter::bytes_of(text).size(), text.size());
     EXPECT_EQ(Converter::text_of(Converter::bytes_of(text)), text);
@@ -105,10 +116,10 @@ TEST(ConverterTest, BytesOfTextReadBack) {
 
 TEST(ConverterTest, HexOfBytes) {
     const Converter::Bytes bytes{
-        std::byte{0x00},
-        std::byte{0x0F},
-        std::byte{0xA5},
-        std::byte{0xFF},
+        byte{0x00},
+        byte{0x0F},
+        byte{0xA5},
+        byte{0xFF},
     };
 
     EXPECT_EQ(Converter::hex_of(bytes), "000fa5ff");
@@ -117,10 +128,10 @@ TEST(ConverterTest, HexOfBytes) {
 
 TEST(ConverterTest, BytesOfHex) {
     const Converter::Bytes bytes{
-        std::byte{0x00},
-        std::byte{0x0F},
-        std::byte{0xA5},
-        std::byte{0xFF},
+        byte{0x00},
+        byte{0x0F},
+        byte{0xA5},
+        byte{0xFF},
     };
 
     EXPECT_EQ(Converter::bytes_of_hex("000fa5ff"), bytes);
@@ -130,10 +141,10 @@ TEST(ConverterTest, BytesOfHex) {
 
 TEST(ConverterTest, BytesOfHexRefusesWhatIsNot) {
     // Half a byte.
-    EXPECT_THROW((void)Converter::bytes_of_hex("a"), std::invalid_argument);
-    EXPECT_THROW((void)Converter::bytes_of_hex("a5f"), std::invalid_argument);
-    EXPECT_THROW((void)Converter::bytes_of_hex("a5fg"), std::invalid_argument);
-    EXPECT_THROW((void)Converter::bytes_of_hex("0x"), std::invalid_argument);
+    EXPECT_THROW((void)Converter::bytes_of_hex("a"), invalid_argument);
+    EXPECT_THROW((void)Converter::bytes_of_hex("a5f"), invalid_argument);
+    EXPECT_THROW((void)Converter::bytes_of_hex("a5fg"), invalid_argument);
+    EXPECT_THROW((void)Converter::bytes_of_hex("0x"), invalid_argument);
 }
 
 TEST(ConverterTest, Trimmed) {
@@ -146,7 +157,7 @@ TEST(ConverterTest, Trimmed) {
 TEST(ConverterTest, IsUtf8) {
     EXPECT_TRUE(Converter::is_utf8(""));
     EXPECT_TRUE(Converter::is_utf8("plain ASCII"));
-    EXPECT_TRUE(Converter::is_utf8(std::string("a\0b", 3)));
+    EXPECT_TRUE(Converter::is_utf8(string("a\0b", 3)));
     // U+00E9, U+20AC, U+1F511, and the last one there is, U+10FFFF.
     EXPECT_TRUE(Converter::is_utf8("\xC3\xA9\xE2\x82\xAC\xF0\x9F\x94\x91\xF4\x8F\xBF\xBF"));
     // U+0080, U+0800, U+D7FF, U+E000, and U+10000, each the first or last
@@ -178,7 +189,7 @@ TEST(ConverterTest, IsUtf8RefusesWhatIsNot) {
 TEST(ConverterTest, CodePointsReadBackFromUtf8) {
     // The first and last characters each length takes, and those on either
     // side of the surrogates.
-    const std::u32string code_points{
+    const u32string code_points{
         0x00U,
         0x7FU,
         0x80U,
@@ -190,12 +201,12 @@ TEST(ConverterTest, CodePointsReadBackFromUtf8) {
         0x10000U,
         0x10FFFFU,
     };
-    const std::string text("\x00\x7F\xC2\x80\xDF\xBF\xE0\xA0\x80\xED\x9F\xBF"
-                           "\xEE\x80\x80\xEF\xBF\xBF\xF0\x90\x80\x80\xF4\x8F\xBF\xBF",
-                           26);
-    std::string written;
-    std::u32string read;
-    std::size_t cursor = 0;
+    const string text("\x00\x7F\xC2\x80\xDF\xBF\xE0\xA0\x80\xED\x9F\xBF"
+                      "\xEE\x80\x80\xEF\xBF\xBF\xF0\x90\x80\x80\xF4\x8F\xBF\xBF",
+                      26);
+    string written;
+    u32string read;
+    size_t cursor = 0;
 
     for (const auto code_point : code_points) {
         written += Converter::utf8_of(code_point);
@@ -233,12 +244,12 @@ TEST(ConverterTest, NextCodePointRefusesWhatIsNotUtf8) {
 }
 
 TEST(ConverterTest, ParseHex) {
-    constexpr std::uint64_t two_digits = 0xA5;
+    constexpr uint64_t two_digits = 0xA5;
 
     EXPECT_EQ(Converter::parse_hex(""), 0U);
     EXPECT_EQ(Converter::parse_hex("a5"), two_digits);
     EXPECT_EQ(Converter::parse_hex("A5"), two_digits);
-    EXPECT_EQ(Converter::parse_hex("ffffffffffffffff"), std::numeric_limits<std::uint64_t>::max());
+    EXPECT_EQ(Converter::parse_hex("ffffffffffffffff"), numeric_limits<uint64_t>::max());
 }
 
 TEST(ConverterTest, ParseHexRefusesWhatIsNot) {
@@ -248,21 +259,21 @@ TEST(ConverterTest, ParseHexRefusesWhatIsNot) {
     EXPECT_TRUE(hex_refused("0xa5"));
     EXPECT_TRUE(hex_refused("-1"));
     EXPECT_TRUE(hex_refused(" a5"));
-    EXPECT_TRUE(hex_refused(std::string_view("a\0", 2)));
+    EXPECT_TRUE(hex_refused(string_view("a\0", 2)));
     EXPECT_TRUE(hex_refused("\xE1"));
 }
 
 TEST(ConverterTest, ParseHexRefusesMoreDigitsThanFit) {
-    EXPECT_THROW((void)Converter::parse_hex("10000000000000000"), std::invalid_argument);
+    EXPECT_THROW((void)Converter::parse_hex("10000000000000000"), invalid_argument);
 }
 
 TEST(ConverterTest, ParseDecimal) {
-    EXPECT_EQ(Converter::parse_decimal<std::uint16_t>("0"), 0U);
-    EXPECT_EQ(Converter::parse_decimal<std::uint16_t>("0080"), 80U);
-    EXPECT_EQ(Converter::parse_decimal<std::uint16_t>("65535"),
-              std::numeric_limits<std::uint16_t>::max());
-    EXPECT_EQ(Converter::parse_decimal<std::uint64_t>("18446744073709551615"),
-              std::numeric_limits<std::uint64_t>::max());
+    EXPECT_EQ(Converter::parse_decimal<uint16_t>("0"), 0U);
+    EXPECT_EQ(Converter::parse_decimal<uint16_t>("0080"), 80U);
+    EXPECT_EQ(Converter::parse_decimal<uint16_t>("65535"),
+              numeric_limits<uint16_t>::max());
+    EXPECT_EQ(Converter::parse_decimal<uint64_t>("18446744073709551615"),
+              numeric_limits<uint64_t>::max());
 }
 
 // What is not digits is told from a number too large, even where text is both.
@@ -276,18 +287,18 @@ TEST(ConverterTest, ParseDecimalRefusesWhatIsNot) {
     EXPECT_TRUE(decimal_refused("5 "));
     EXPECT_TRUE(decimal_refused("5.0"));
     EXPECT_TRUE(decimal_refused("99999999999999999999abc"));
-    EXPECT_TRUE(decimal_refused(std::string_view("5\0", 2)));
+    EXPECT_TRUE(decimal_refused(string_view("5\0", 2)));
 }
 
 TEST(ConverterTest, ParseDecimalRefusesMoreThanFits) {
-    EXPECT_THROW((void)Converter::parse_decimal<std::uint16_t>("65536"), std::out_of_range);
-    EXPECT_THROW((void)Converter::parse_decimal<std::uint64_t>("18446744073709551616"),
-                 std::out_of_range);
+    EXPECT_THROW((void)Converter::parse_decimal<uint16_t>("65536"), out_of_range);
+    EXPECT_THROW((void)Converter::parse_decimal<uint64_t>("18446744073709551616"),
+                 out_of_range);
 }
 
 TEST(ConverterTest, NextHex4) {
-    constexpr std::string_view text = "20aCFFFF0";
-    std::size_t cursor = 0;
+    constexpr string_view text = "20aCFFFF0";
+    size_t cursor = 0;
 
     EXPECT_EQ(Converter::next_hex4(text, cursor), 0x20ACU);
     EXPECT_EQ(cursor, 4U);

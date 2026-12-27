@@ -92,6 +92,8 @@ private:
     storage::IDataSource::Ptr m_store;
     Settings m_settings;
     ClockFunction m_clock;
+    // Mistaken: cppcheck loses the constructors in files `using` the class.
+    // cppcheck-suppress uninitMemberVarNoCtor
     storage::SearchAnswers m_found;
     std::mutex m_mutex;
     std::map<std::string, Served> m_served; // By node id; guarded by m_mutex

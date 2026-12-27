@@ -36,6 +36,7 @@
 #include "web/Server.hpp"
 #include "web/ServerThread.hpp"
 
+using app::Handler;
 using app::Registry;
 using config::ConnectHandler;
 using config::Credential;
@@ -53,6 +54,7 @@ using http::post_method;
 using http::Problem;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using identity::MessageSigner;
 using identity::NodeIdentity;
 using net::Address;
@@ -60,6 +62,7 @@ using std::array;
 using std::errc;
 using std::error_code;
 using std::invalid_argument;
+using std::make_error_code;
 using std::optional;
 using std::string;
 using std::string_view;
@@ -76,7 +79,7 @@ using web::ServerThread;
 namespace {
 
 using Port = Address::Port;
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 // The highest port there is.
 constexpr uint32_t highest_port = 65'535;
@@ -133,7 +136,7 @@ bool is_taken(const system_error& error) {
 // Throws system_error when it can listen on none, or cannot listen for any
 // other reason than a port taken.
 ServerThread first_free(const vector<Port>& ports) {
-    error_code last_error = std::make_error_code(errc::address_in_use);
+    error_code last_error = make_error_code(errc::address_in_use);
 
     for (const auto port : ports) {
         try {
@@ -207,7 +210,7 @@ Service::Service(const NodeIdentity& identity, const Registry& registry,
                  Settings settings)
     : m_dial_outcomes(settings.dial_limits)
     , m_application_handler(registry, store, m_arrivals, settings.bundle_limits, settings.parts,
-                            app::Handler::Serves::Config)
+                            Handler::Serves::Config)
     , m_server(first_free(ports_to_try(main_address.port(), settings.port)))
     , m_local_address(m_server.local_address()) {
     const Guard guard{Credential(data_dir), std::move(settings.hosts)};

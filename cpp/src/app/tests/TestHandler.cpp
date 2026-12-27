@@ -37,15 +37,21 @@ using http::Request;
 using http::Response;
 using msg::Channel;
 using net::Address;
+using std::make_shared;
+using std::map;
+using std::size_t;
 using std::string;
 using std::string_view;
+using std::to_string;
 using storage::Arrivals;
 using storage::DataNotFound;
 using storage::IDataSource;
 using storage::Identifier;
 using storage::MemorySource;
+using testing::Test;
 using types::Converter;
 using types::Json;
+using types::Megabyte;
 using web::ConnectionInfo;
 using namespace std::chrono_literals;
 
@@ -65,7 +71,7 @@ Identifier id_of(string_view text) {
 // What was answered: its head, and the body it sends, whichever way.
 class Answer {
 public:
-    Answer(Response response, string body, std::size_t length)
+    Answer(Response response, string body, size_t length)
         : m_response(std::move(response))
         , m_body(std::move(body))
         , m_length(length) {}
@@ -84,7 +90,7 @@ public:
     }
 
     // How long it says a body sent as it is read is.
-    [[nodiscard]] std::size_t length() const noexcept {
+    [[nodiscard]] size_t length() const noexcept {
         return m_length;
     }
 
@@ -95,7 +101,7 @@ public:
 private:
     Response m_response;
     string m_body;
-    std::size_t m_length;
+    size_t m_length;
 };
 
 Request request_of(const string& method, const string& uri) {
@@ -129,7 +135,7 @@ Answer answer_from(Handler& handler, const Request& request) {
 }
 
 // Each test has a store of its own, and waits for nothing it lacks.
-class HandlerTest : public testing::Test {
+class HandlerTest : public Test {
 protected:
     [[nodiscard]] Identifier put(string_view text) const {
         const auto identifier = id_of(text);
@@ -139,8 +145,8 @@ protected:
     }
 
     // A bundle of files, each a path and its text.
-    [[nodiscard]] Identifier put_files(const std::map<string, string>& files) const {
-        Builder builder(m_store, types::Megabyte);
+    [[nodiscard]] Identifier put_files(const map<string, string>& files) const {
+        Builder builder(m_store, Megabyte);
 
         for (const auto& [path, text] : files) {
             builder.add(path, Converter::bytes_of(text));
@@ -151,12 +157,12 @@ protected:
 
     // The root application, and the movie application.
     [[nodiscard]] Shipped::BundlesByName two_applications() const {
-        const std::map<string, string> root{
+        const map<string, string> root{
             {"index.html", "the root's index"},
             {"page.html", "the root's page"},
             {"docs/index.html", "the root's docs"},
         };
-        const std::map<string, string> movie{
+        const map<string, string> movie{
             {"index.html", "the movies' index"},
             {"docs/index.html", "the movies' docs"},
             {"docs/a page.html", "a page"},
@@ -211,11 +217,11 @@ protected:
         const auto answer = answer_to({{name, bundle}}, request_of("GET", path));
 
         return found == answer.status() ? answer.header("Location")
-                                        : std::to_string(answer.status());
+                                        : to_string(answer.status());
     }
 
 private:
-    IDataSource::Ptr m_store = std::make_shared<MemorySource>();
+    IDataSource::Ptr m_store = make_shared<MemorySource>();
 };
 
 // A directory, a file in it, and links to each.
@@ -233,7 +239,7 @@ constexpr string_view linked = R"({"contents": {
 // MARK: Paths
 
 TEST_F(HandlerTest, FileIsServedFromTheApplicationItsPathNames) {
-    const std::map<string, string> bodies{
+    const map<string, string> bodies{
         {"/index.html", "the root's index"},
         {"/page.html", "the root's page"},
         {"/movie/index.html", "the movies' index"},
@@ -481,7 +487,7 @@ TEST_F(HandlerTest, WhatTheStoreLacksIsUnavailable) {
 
 TEST_F(HandlerTest, ShippedApplicationsAreServed) {
     const Shipped shipped;
-    const std::map<string, string> pages{{"/", "root"}, {"/movie/", "movie"}, {"/tv/", "tv"}};
+    const map<string, string> pages{{"/", "root"}, {"/movie/", "movie"}, {"/tv/", "tv"}};
 
     for (const auto& [path, folder] : pages) {
         const auto file = string(LIBRANET_APPLICATIONS) + "/" + folder + "/index.html";

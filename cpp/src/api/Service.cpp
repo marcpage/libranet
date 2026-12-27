@@ -45,6 +45,7 @@
 using api::NodesHandler;
 using api::SeekHandler;
 using api::Service;
+using api::SignatureGuard;
 using app::OwnPages;
 using app::Registry;
 using bundle::FileReader;
@@ -62,6 +63,7 @@ using http::nodes_path;
 using http::Problem;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using http::search_path_prefix;
 using http::seek_path;
 using http::signed_path_prefix;
@@ -75,6 +77,7 @@ using msg::IMessage;
 using msg::Message;
 using msg::value_of;
 using net::Address;
+using stats::Recorder;
 using std::make_shared;
 using std::shared_ptr;
 using std::string;
@@ -95,15 +98,15 @@ using web::ServerThread;
 // The thread keeping the lists takes these events, which stats::Recorder,
 // SearchHandler, and peer::PeerSearch post from other files, so nothing here
 // would make their messages' virtual to_string(), which value_of() casts to.
-template class msg::Message<stats::Recorder::NodesUpdated>;
-template class msg::Message<stats::Recorder::SeekUpdated>;
-template class msg::Message<storage::SearchAnswered>;
+template class msg::Message<Recorder::NodesUpdated>;
+template class msg::Message<Recorder::SeekUpdated>;
+template class msg::Message<SearchAnswered>;
 
 namespace {
 
-using NodesUpdated = stats::Recorder::NodesUpdated;
-using SeekUpdated = stats::Recorder::SeekUpdated;
-using Status = http::ResponseCode::Status;
+using NodesUpdated = Recorder::NodesUpdated;
+using SeekUpdated = Recorder::SeekUpdated;
+using Status = ResponseCode::Status;
 
 // Where the data handler is registered with the server: it takes what is
 // beneath it that the other handlers do not.
@@ -158,7 +161,7 @@ vector<string> endpoints_at(const Address& local_address) {
 }
 
 // Registers handler at path with server, with guard in front of it.
-void register_guarded(ServerThread& server, api::SignatureGuard& guard, string_view path,
+void register_guarded(ServerThread& server, SignatureGuard& guard, string_view path,
                       const Server::RequestHandler& handler) {
     server.register_handler(path, guard.in_front_of(handler));
 }

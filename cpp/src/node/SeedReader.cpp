@@ -18,9 +18,11 @@
 using http::Url;
 using io::FileReader;
 using node::SeedReader;
+using std::back_inserter;
 using std::invalid_argument;
 using std::runtime_error;
 using std::string;
+using std::transform;
 using std::vector;
 using std::filesystem::path;
 using storage::Identifier;
@@ -131,7 +133,7 @@ namespace node {
 vector<SeedReader::Seed> SeedReader::read(SettingsReader& settings, const vector<string>& given) {
     vector<Seed> seeds;
 
-    std::transform(given.begin(), given.end(), std::back_inserter(seeds), &seed_of);
+    transform(given.begin(), given.end(), back_inserter(seeds), &seed_of);
 
     if (settings.has(seed_file_setting)) {
         const auto file = settings.text(seed_file_setting, "");

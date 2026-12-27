@@ -37,8 +37,11 @@
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
+using fixtures::MemorySource;
 using fixtures::read_request;
+using fixtures::ScratchDirectory;
 using http::Response;
+using http::ResponseCode;
 using identity::KnownKeys;
 using identity::MessageSigner;
 using identity::MessageVerifier;
@@ -49,9 +52,36 @@ using net::ISocket;
 using peer::Fetch;
 using peer::PeerConnection;
 using peer::PeerSession;
+using std::async;
+using std::atomic;
+using std::condition_variable;
+using std::exception;
+using std::future_status;
+using std::invalid_argument;
+using std::launch;
+using std::make_shared;
+using std::make_unique;
+using std::mutex;
+using std::nullopt;
+using std::optional;
+using std::promise;
+using std::scoped_lock;
+using std::shared_future;
+using std::shared_ptr;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::system_error;
+using std::thread;
+using std::to_string;
+using std::unique_lock;
+using std::vector;
+using std::chrono::minutes;
+using std::chrono::seconds;
 using storage::DataStored;
 using storage::Identifier;
 using storage::Zlib;
+using testing::Test;
 using types::Converter;
 
 // The tests only take DataStored, which Fetch posts from another file, so
@@ -65,14 +95,14 @@ using Clock = Fetch::Clock;
 using Milliseconds = Fetch::Milliseconds;
 using Outcome = Fetch::Outcome;
 using Session = Fetch::Session;
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 // How long a test waits, at most, for another thread, so that it fails
 // rather than waits forever when what it waits for does not come.
-constexpr auto patience = std::chrono::seconds(10);
+constexpr auto patience = seconds(10);
 
 // What a peer holds, and the node asking for it does not.
-constexpr std::string_view content_text = "Content only a peer holds";
+constexpr string_view content_text = "Content only a peer holds";
 
 // What a node does as it answers each request, before its answer is sent.
 using Answering = std::function<void()>;
@@ -84,16 +114,16 @@ class StandInNode {
 public:
     // Answers each request with answer, the text of a response, once
     // answering, if given, has run.
-    explicit StandInNode(std::string answer, Answering answering = nullptr);
+    explicit StandInNode(string answer, Answering answering = nullptr);
     ~StandInNode();
 
     [[nodiscard]] Address address() const;
     // The line of each request it has been sent, the first first.
-    [[nodiscard]] std::vector<std::string> requests() const;
-    [[nodiscard]] std::size_t asked() const;
+    [[nodiscard]] vector<string> requests() const;
+    [[nodiscard]] size_t asked() const;
     // Whether it has been sent count requests, waiting for them at most
     // patience.
-    [[nodiscard]] bool is_asked(std::size_t count) const;
+    [[nodiscard]] bool is_asked(size_t count) const;
 
     StandInNode(const StandInNode&) = delete;
     StandInNode& operator=(const StandInNode&) = delete;
@@ -102,23 +132,23 @@ public:
 
 private:
     ISocket::Ptr m_listener;
-    std::string m_answer;
+    string m_answer;
     Answering m_answering;
-    mutable std::mutex m_mutex;
-    mutable std::condition_variable m_asked_more;
-    std::vector<std::string> m_requests; // Guarded by m_mutex
-    std::thread m_thread;
+    mutable mutex m_mutex;
+    mutable condition_variable m_asked_more;
+    vector<string> m_requests; // Guarded by m_mutex
+    thread m_thread;
 
     void _answer_all();
-    void _keep(const std::string& request);
+    void _keep(const string& request);
 };
 
-StandInNode::StandInNode(std::string answer, Answering answering)
+StandInNode::StandInNode(string answer, Answering answering)
     : m_listener(ISocket::bind(Address("127.0.0.1", 0)))
     , m_answer(std::move(answer))
     , m_answering(std::move(answering)) {
     m_listener->listen(1);
-    m_thread = std::thread([this] { _answer_all(); });
+    m_thread = thread([this] { _answer_all(); });
 }
 
 StandInNode::~StandInNode() {
@@ -129,18 +159,18 @@ Address StandInNode::address() const {
     return m_listener->local_address();
 }
 
-std::vector<std::string> StandInNode::requests() const {
-    const std::scoped_lock lock(m_mutex);
+vector<string> StandInNode::requests() const {
+    const scoped_lock lock(m_mutex);
 
     return m_requests;
 }
 
-std::size_t StandInNode::asked() const {
+size_t StandInNode::asked() const {
     return requests().size();
 }
 
-bool StandInNode::is_asked(std::size_t count) const {
-    std::unique_lock lock(m_mutex);
+bool StandInNode::is_asked(size_t count) const {
+    unique_lock lock(m_mutex);
 
     const auto has_all = [this, count] { return m_requests.size() >= count; };
 
@@ -165,15 +195,15 @@ void StandInNode::_answer_all() {
         // The node asking may end the connection while answers are on their
         // way, as a session does once one fails its check.
         // NOLINTNEXTLINE(bugprone-empty-catch)
-    } catch (const std::system_error&) {
-    } catch (const std::exception& error) {
+    } catch (const system_error&) {
+    } catch (const exception& error) {
         ADD_FAILURE() << "The node failed to answer: " << error.what();
     }
 }
 
-void StandInNode::_keep(const std::string& request) {
+void StandInNode::_keep(const string& request) {
     {
-        const std::scoped_lock lock(m_mutex);
+        const scoped_lock lock(m_mutex);
 
         m_requests.push_back(request.substr(0, request.find("\r\n")));
     }
@@ -190,7 +220,7 @@ public:
 
 private:
     Clock::time_point m_start{Clock::now()};
-    std::atomic<Milliseconds::rep> m_elapsed{0};
+    atomic<Milliseconds::rep> m_elapsed{0};
 };
 
 Fetch::ClockFunction StillClock::function() const {
@@ -204,21 +234,21 @@ void StillClock::advance(Milliseconds elapsed) {
 // The sessions a test has connected.
 class Connected {
 public:
-    explicit Connected(std::vector<Session> sessions = {});
+    explicit Connected(vector<Session> sessions = {});
 
     [[nodiscard]] Fetch::Peers peers();
 
 private:
-    std::mutex m_mutex;
-    std::vector<Session> m_sessions; // Guarded by m_mutex
+    mutex m_mutex;
+    vector<Session> m_sessions; // Guarded by m_mutex
 };
 
-Connected::Connected(std::vector<Session> sessions)
+Connected::Connected(vector<Session> sessions)
     : m_sessions(std::move(sessions)) {}
 
 Fetch::Peers Connected::peers() {
     return [this] {
-        const std::scoped_lock lock(m_mutex);
+        const scoped_lock lock(m_mutex);
 
         return m_sessions;
     };
@@ -226,12 +256,12 @@ Fetch::Peers Connected::peers() {
 
 // The text of an answer of status with body, and a Retry-After when one is
 // given, signed by signer.
-std::string answer(const MessageSigner& signer, Status status, const std::string& body = "",
-                   const std::string& retry_after = "") {
+string answer(const MessageSigner& signer, Status status, const string& body = "",
+              const string& retry_after = "") {
     Response made;
 
     made.set_status_code(status);
-    made.headers().set("Content-Length", std::to_string(body.size()));
+    made.headers().set("Content-Length", to_string(body.size()));
 
     if (!retry_after.empty()) {
         made.headers().set("Retry-After", retry_after);
@@ -243,40 +273,40 @@ std::string answer(const MessageSigner& signer, Status status, const std::string
 }
 
 // The answer of a node that holds body.
-std::string sending(const MessageSigner& signer, std::string_view body) {
-    return answer(signer, Status::Ok, std::string(body));
+string sending(const MessageSigner& signer, string_view body) {
+    return answer(signer, Status::Ok, string(body));
 }
 
 // The answer of a node that does not hold what it is asked for.
-std::string lacking(const MessageSigner& signer) {
+string lacking(const MessageSigner& signer) {
     return answer(signer, Status::NotFound);
 }
 
 // The answer of a node that is looking for what it is asked for, asking to
 // be left for retry_after seconds.
-std::string looking(const MessageSigner& signer, const std::string& retry_after) {
+string looking(const MessageSigner& signer, const string& retry_after) {
     return answer(signer, Status::ServiceUnavailable, "", retry_after);
 }
 
 // Moves clock on a second, as a node that takes that long to answer.
 Answering taking_a_second(StillClock& clock) {
-    return [&clock] { clock.advance(std::chrono::seconds(1)); };
+    return [&clock] { clock.advance(seconds(1)); };
 }
 
 // Sets answered.
-Answering noting(std::atomic<bool>& answered) {
+Answering noting(atomic<bool>& answered) {
     return [&answered] { answered = true; };
 }
 
 // Waits for released to be set.
-Answering waiting_for(std::shared_future<void> released) {
+Answering waiting_for(shared_future<void> released) {
     return [released = std::move(released)] {
-        EXPECT_EQ(released.wait_for(patience), std::future_status::ready);
+        EXPECT_EQ(released.wait_for(patience), future_status::ready);
     };
 }
 
 // The request line of a GET of identifier's content.
-std::string get_of(const Identifier& identifier) {
+string get_of(const Identifier& identifier) {
     return "GET /data/" + identifier.to_string() + " HTTP/1.1";
 }
 
@@ -286,18 +316,18 @@ Fetch::Settings quick() {
     Fetch::Settings settings;
 
     settings.retry_after = Milliseconds(0);
-    settings.failed_search_hold = std::chrono::minutes(1);
+    settings.failed_search_hold = minutes(1);
     return settings;
 }
 
 // Each test has this node and three peers, each with a key of its own, a
 // store that holds their public keys, and a store of what this node holds,
 // which holds nothing to start with.
-class FetchTest : public testing::Test {
+class FetchTest : public Test {
 protected:
     FetchTest()
-        : m_keys(std::make_shared<fixtures::MemorySource>())
-        , m_store(std::make_shared<fixtures::MemorySource>())
+        : m_keys(make_shared<MemorySource>())
+        , m_store(make_shared<MemorySource>())
         , m_this_node(m_directory.path() / "this-node.pem", *m_keys)
         , m_first(m_directory.path() / "first.pem", *m_keys)
         , m_second(m_directory.path() / "second.pem", *m_keys)
@@ -305,9 +335,9 @@ protected:
 
     // A session with peer, at node's address.
     [[nodiscard]] Session session_with(const StandInNode& node, const NodeIdentity& peer) const {
-        return std::make_shared<PeerSession>(
-            std::make_unique<PeerConnection>(node.address(), PeerConnection::Limits{}), peer.id(),
-            MessageSigner(m_this_node), MessageVerifier(std::make_shared<KnownKeys>(m_keys), {}));
+        return make_shared<PeerSession>(
+            make_unique<PeerConnection>(node.address(), PeerConnection::Limits{}), peer.id(),
+            MessageSigner(m_this_node), MessageVerifier(make_shared<KnownKeys>(m_keys), {}));
     }
 
     // A fetch of the peers connected gives, keeping what it finds in
@@ -318,24 +348,24 @@ protected:
     }
 
     // peer's public key, as the content its id names.
-    [[nodiscard]] std::string key_of(const NodeIdentity& peer) const {
+    [[nodiscard]] string key_of(const NodeIdentity& peer) const {
         const auto key = m_keys->get(peer.id());
 
-        return key ? Converter::text_of(*key) : std::string();
+        return key ? Converter::text_of(*key) : string();
     }
 
     // The text of what store() holds under identifier, if anything.
-    [[nodiscard]] std::optional<std::string> held(const Identifier& identifier) const {
+    [[nodiscard]] optional<string> held(const Identifier& identifier) const {
         const auto body = m_store->get(identifier);
 
         if (!body) {
-            return std::nullopt;
+            return nullopt;
         }
 
         return Converter::text_of(*body);
     }
 
-    [[nodiscard]] const std::shared_ptr<fixtures::MemorySource>& store() const {
+    [[nodiscard]] const shared_ptr<MemorySource>& store() const {
         return m_store;
     }
 
@@ -352,9 +382,9 @@ protected:
     }
 
 private:
-    fixtures::ScratchDirectory m_directory;
-    std::shared_ptr<fixtures::MemorySource> m_keys;
-    std::shared_ptr<fixtures::MemorySource> m_store;
+    ScratchDirectory m_directory;
+    shared_ptr<MemorySource> m_keys;
+    shared_ptr<MemorySource> m_store;
     NodeIdentity m_this_node;
     NodeIdentity m_first;
     NodeIdentity m_second;
@@ -370,9 +400,9 @@ Identifier content_id() {
 bool refused(const Fetch::Settings& settings) {
     try {
         Connected connected;
-        const Fetch fetch(std::make_shared<fixtures::MemorySource>(), connected.peers(),
+        const Fetch fetch(make_shared<MemorySource>(), connected.peers(),
                           settings);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -454,7 +484,7 @@ TEST_F(FetchTest, BestMatchIsAskedFirst) {
 }
 
 TEST_F(FetchTest, EachPeerIsAskedInEachPass) {
-    constexpr std::size_t passes = 4;
+    constexpr size_t passes = 4;
     auto settings = quick();
     const StandInNode first_peer(lacking(MessageSigner(first())));
     const StandInNode second_peer(lacking(MessageSigner(second())));
@@ -546,14 +576,14 @@ TEST_F(FetchTest, ContentHeldIsNotAskedFor) {
 // The second peer connects as the first answers, and is then asked in the
 // same pass.
 TEST_F(FetchTest, PeerThatConnectsDuringTheSearchIsAsked) {
-    std::atomic<bool> answered{false};
+    atomic<bool> answered{false};
     const StandInNode first_peer(lacking(MessageSigner(first())), noting(answered));
     const StandInNode second_peer(sending(MessageSigner(second()), content_text));
     const auto first_session = session_with(first_peer, first());
     const auto second_session = session_with(second_peer, second());
     const Fetch::Peers peers = [&] {
-        return answered ? std::vector<Session>{first_session, second_session}
-                        : std::vector<Session>{first_session};
+        return answered ? vector<Session>{first_session, second_session}
+                        : vector<Session>{first_session};
     };
     Fetch fetch(store(), peers, quick());
 
@@ -579,12 +609,12 @@ TEST_F(FetchTest, PeerThatCannotBeAskedIsPassedOver) {
 }
 
 TEST_F(FetchTest, SearchUnderWayIsNotStartedAgain) {
-    std::promise<void> release;
+    promise<void> release;
     const StandInNode peer(sending(MessageSigner(first()), content_text),
                            waiting_for(release.get_future().share()));
     Connected connected({session_with(peer, first())});
     auto fetch = fetch_from(connected);
-    auto searching = std::async(std::launch::async, [&fetch] { return fetch.fetch(content_id()); });
+    auto searching = async(launch::async, [&fetch] { return fetch.fetch(content_id()); });
 
     ASSERT_TRUE(peer.is_asked(1));
     EXPECT_EQ(fetch.fetch(content_id()), Outcome::Searching);
@@ -602,16 +632,16 @@ TEST_F(FetchTest, StopEndsTheSearches) {
     const StandInNode peer(looking(MessageSigner(first()), "60"));
     Connected connected({session_with(peer, first())});
 
-    settings.retry_after = std::chrono::minutes(1);
+    settings.retry_after = minutes(1);
     settings.failed_search_hold = Fetch::Settings::default_failed_search_hold;
 
     auto fetch = fetch_from(connected, settings);
-    auto searching = std::async(std::launch::async, [&fetch] { return fetch.fetch(content_id()); });
+    auto searching = async(launch::async, [&fetch] { return fetch.fetch(content_id()); });
 
     ASSERT_TRUE(peer.is_asked(1));
     fetch.stop();
 
-    ASSERT_EQ(searching.wait_for(patience), std::future_status::ready);
+    ASSERT_EQ(searching.wait_for(patience), future_status::ready);
     EXPECT_EQ(searching.get(), Outcome::Stopped);
     EXPECT_FALSE(fetch.is_held_off(content_id()));
     EXPECT_EQ(fetch.fetch(content_id()), Outcome::Stopped);
@@ -628,8 +658,8 @@ TEST_F(FetchTest, SettingsThatCannotBeUsedAreRefused) {
 
     one_pass.passes = 1;
     negative_retry_after.retry_after = Milliseconds(-1);
-    short_hold.retry_after = std::chrono::minutes(1);
-    short_hold.failed_search_hold = std::chrono::minutes(2);
+    short_hold.retry_after = minutes(1);
+    short_hold.failed_search_hold = minutes(2);
     no_hold.failed_search_hold = Milliseconds(0);
 
     EXPECT_FALSE(refused(quick()));
@@ -642,8 +672,8 @@ TEST_F(FetchTest, SettingsThatCannotBeUsedAreRefused) {
 TEST_F(FetchTest, NeedsAStorePeersAndTheTime) {
     Connected connected;
 
-    EXPECT_THROW((void)Fetch(nullptr, connected.peers(), quick()), std::invalid_argument);
-    EXPECT_THROW((void)Fetch(store(), nullptr, quick()), std::invalid_argument);
+    EXPECT_THROW((void)Fetch(nullptr, connected.peers(), quick()), invalid_argument);
+    EXPECT_THROW((void)Fetch(store(), nullptr, quick()), invalid_argument);
     EXPECT_THROW((void)Fetch(store(), connected.peers(), quick(), nullptr),
-                 std::invalid_argument);
+                 invalid_argument);
 }

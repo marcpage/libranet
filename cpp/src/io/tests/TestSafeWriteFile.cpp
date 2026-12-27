@@ -15,12 +15,30 @@ using fixtures::names_in;
 using fixtures::read_file;
 using fixtures::write_file;
 using io::SafeWriteFile;
+using std::byte;
+using std::error_code;
+using std::logic_error;
+using std::random_device;
+using std::runtime_error;
+using std::size_t;
+using std::string;
+using std::to_string;
+using std::vector;
+using std::filesystem::create_directories;
+using std::filesystem::current_path;
+using std::filesystem::exists;
+using std::filesystem::is_directory;
+using std::filesystem::perms;
+using std::filesystem::remove_all;
+using std::filesystem::status;
+using std::filesystem::temp_directory_path;
+using testing::UnitTest;
 
 namespace {
 
 // What only its owner may do with a file made for Access::Owner.
-constexpr auto owner_only = std::filesystem::perms::owner_read
-                            | std::filesystem::perms::owner_write;
+constexpr auto owner_only = perms::owner_read
+                            | perms::owner_write;
 
 // A directory of the running test's own, made under the system's directory
 // for temporary files, and removed with all it holds when this is destroyed.
@@ -29,19 +47,19 @@ constexpr auto owner_only = std::filesystem::perms::owner_read
 class ScratchDirectory {
 public:
     ScratchDirectory() {
-        const auto* const test = testing::UnitTest::GetInstance()->current_test_info();
-        std::random_device random;
+        const auto* const test = UnitTest::GetInstance()->current_test_info();
+        random_device random;
 
-        m_path = std::filesystem::temp_directory_path()
-                 / (std::string("libranet-") + test->test_suite_name() + "-" + test->name() + "-"
-                    + std::to_string(random()));
-        std::filesystem::create_directories(m_path);
+        m_path = temp_directory_path()
+                 / (string("libranet-") + test->test_suite_name() + "-" + test->name() + "-"
+                    + to_string(random()));
+        create_directories(m_path);
     }
 
     ~ScratchDirectory() {
-        std::error_code error;
+        error_code error;
 
-        std::filesystem::remove_all(m_path, error);
+        remove_all(m_path, error);
     }
 
     [[nodiscard]] const std::filesystem::path& path() const noexcept {
@@ -62,14 +80,14 @@ private:
 class InDirectory {
 public:
     explicit InDirectory(const std::filesystem::path& directory)
-        : m_previous(std::filesystem::current_path()) {
-        std::filesystem::current_path(directory);
+        : m_previous(current_path()) {
+        current_path(directory);
     }
 
     ~InDirectory() {
-        std::error_code error;
+        error_code error;
 
-        std::filesystem::current_path(m_previous, error);
+        current_path(m_previous, error);
     }
 
     InDirectory(const InDirectory&) = delete;
@@ -95,7 +113,7 @@ TEST(SafeWriteFileTest, CommitRenamesWhatWasWrittenIntoPlace) {
         file.commit();
     }
 
-    EXPECT_EQ(names_in(directory.path()), std::vector<std::string>{"file"});
+    EXPECT_EQ(names_in(directory.path()), vector<string>{"file"});
     EXPECT_EQ(read_file(path), "hello");
 }
 
@@ -111,7 +129,7 @@ TEST(SafeWriteFileTest, WritablePathIsAPartialFileBesideTheFile) {
     EXPECT_NE(file.writable_path(), path);
     EXPECT_EQ(file.writable_path().parent_path(), directory.path());
     EXPECT_TRUE(SafeWriteFile::is_partial(file.writable_path()));
-    EXPECT_FALSE(std::filesystem::exists(path));
+    EXPECT_FALSE(exists(path));
 }
 
 TEST(SafeWriteFileTest, TwoWritesOfOneFileWriteToDifferentPaths) {
@@ -129,7 +147,7 @@ TEST(SafeWriteFileTest, ConstructorMakesTheDirectoriesTheFileIsIn) {
 
     const SafeWriteFile file(path);
 
-    EXPECT_TRUE(std::filesystem::is_directory(path.parent_path()));
+    EXPECT_TRUE(is_directory(path.parent_path()));
 }
 
 // A regular file where a directory should be: none can be made in it.
@@ -141,7 +159,7 @@ TEST(SafeWriteFileTest, ConstructorWhereNoDirectoryCanBeMadeIsRefused) {
 
     // Mistaken: it is made only to see that making it throws.
     // cppcheck-suppress unusedScopedObject
-    EXPECT_THROW(SafeWriteFile(not_a_directory / "file"), std::runtime_error);
+    EXPECT_THROW(SafeWriteFile(not_a_directory / "file"), runtime_error);
 }
 
 TEST(SafeWriteFileTest, FileWithNoDirectoryIsInTheCurrentOne) {
@@ -155,7 +173,7 @@ TEST(SafeWriteFileTest, FileWithNoDirectoryIsInTheCurrentOne) {
         file.commit();
     }
 
-    EXPECT_EQ(names_in(directory.path()), std::vector<std::string>{"file"});
+    EXPECT_EQ(names_in(directory.path()), vector<string>{"file"});
     EXPECT_EQ(read_file(directory.path() / "file"), "hello");
 }
 
@@ -195,7 +213,7 @@ TEST(SafeWriteFileTest, CommitReplacesTheFileThereBefore) {
         file.commit();
     }
 
-    EXPECT_EQ(names_in(directory.path()), std::vector<std::string>{"file"});
+    EXPECT_EQ(names_in(directory.path()), vector<string>{"file"});
     EXPECT_EQ(read_file(path), "after");
 }
 
@@ -212,7 +230,7 @@ TEST(SafeWriteFileTest, WhatIsNotCommittedLeavesTheFileThereBefore) {
         write_file(file.writable_path(), "after");
     }
 
-    EXPECT_EQ(names_in(directory.path()), std::vector<std::string>{"file"});
+    EXPECT_EQ(names_in(directory.path()), vector<string>{"file"});
     EXPECT_EQ(read_file(path), "before");
 }
 
@@ -220,7 +238,7 @@ TEST(SafeWriteFileTest, CommitWithNothingWrittenIsRefused) {
     const ScratchDirectory directory;
     SafeWriteFile file(directory.path() / "file");
 
-    EXPECT_THROW(file.commit(), std::runtime_error);
+    EXPECT_THROW(file.commit(), runtime_error);
 }
 
 // A directory where the file goes: what is written beside it cannot be
@@ -229,18 +247,18 @@ TEST(SafeWriteFileTest, CommitOverADirectoryIsRefusedAndLeavesNothingWritten) {
     const ScratchDirectory directory;
     const auto path = directory.path() / "file";
 
-    std::filesystem::create_directories(path);
+    create_directories(path);
 
     {
         SafeWriteFile file(path);
 
         write_file(file.writable_path(), "hello");
 
-        EXPECT_THROW(file.commit(), std::runtime_error);
+        EXPECT_THROW(file.commit(), runtime_error);
     }
 
-    EXPECT_EQ(names_in(directory.path()), std::vector<std::string>{"file"});
-    EXPECT_TRUE(std::filesystem::is_directory(path));
+    EXPECT_EQ(names_in(directory.path()), vector<string>{"file"});
+    EXPECT_TRUE(is_directory(path));
 }
 
 TEST(SafeWriteFileTest, CommittingTwiceIsRefused) {
@@ -251,7 +269,7 @@ TEST(SafeWriteFileTest, CommittingTwiceIsRefused) {
     write_file(file.writable_path(), "hello");
     file.commit();
 
-    EXPECT_THROW(file.commit(), std::logic_error);
+    EXPECT_THROW(file.commit(), logic_error);
     EXPECT_EQ(read_file(path), "hello");
 }
 
@@ -262,7 +280,7 @@ TEST(SafeWriteFileTest, WriteCommitsWhatItWrites) {
 
     file.write("hello");
 
-    EXPECT_EQ(names_in(directory.path()), std::vector<std::string>{"file"});
+    EXPECT_EQ(names_in(directory.path()), vector<string>{"file"});
     EXPECT_EQ(read_file(path), "hello");
 }
 
@@ -271,15 +289,15 @@ TEST(SafeWriteFileTest, WriteCommitsTheBytesItWrites) {
     const ScratchDirectory directory;
     const auto path = directory.path() / "file";
     const auto empty_path = directory.path() / "empty";
-    const std::vector<std::byte> bytes{std::byte{0x00}, std::byte{0x0A}, std::byte{0xFF}};
+    const vector<byte> bytes{byte{0x00}, byte{0x0A}, byte{0xFF}};
     SafeWriteFile file(path);
     SafeWriteFile empty(empty_path);
 
     file.write(bytes);
-    empty.write(std::vector<std::byte>());
+    empty.write(vector<byte>());
 
-    EXPECT_EQ(names_in(directory.path()), (std::vector<std::string>{"empty", "file"}));
-    EXPECT_EQ(read_file(path), std::string("\x00\x0A\xFF", bytes.size()));
+    EXPECT_EQ(names_in(directory.path()), (vector<string>{"empty", "file"}));
+    EXPECT_EQ(read_file(path), string("\x00\x0A\xFF", bytes.size()));
     EXPECT_EQ(read_file(empty_path), "");
 }
 
@@ -289,10 +307,10 @@ TEST(SafeWriteFileTest, WriteWhereTheDirectoryIsGoneIsRefused) {
     const auto gone = directory.path() / "gone";
     SafeWriteFile file(gone / "file");
 
-    std::filesystem::remove_all(gone);
+    remove_all(gone);
 
-    EXPECT_THROW(file.write("hello"), std::runtime_error);
-    EXPECT_FALSE(std::filesystem::exists(gone));
+    EXPECT_THROW(file.write("hello"), runtime_error);
+    EXPECT_FALSE(exists(gone));
 }
 
 // Only a name that starts with "." and ends with ".partial" is one, wherever
@@ -313,8 +331,8 @@ TEST(SafeWriteFileTest, OwnerAccessMakesAWritablePathOnlyItsOwnerMayUse) {
     const ScratchDirectory directory;
     const SafeWriteFile file(directory.path() / "file", SafeWriteFile::Access::Owner);
 
-    ASSERT_TRUE(std::filesystem::exists(file.writable_path()));
-    EXPECT_EQ(std::filesystem::status(file.writable_path()).permissions(), owner_only);
+    ASSERT_TRUE(exists(file.writable_path()));
+    EXPECT_EQ(status(file.writable_path()).permissions(), owner_only);
     EXPECT_EQ(read_file(file.writable_path()), "");
 }
 
@@ -325,9 +343,9 @@ TEST(SafeWriteFileTest, OwnerAccessKeepsTheFileItsOwnersOnly) {
 
     file.write("hello");
 
-    EXPECT_EQ(names_in(directory.path()), std::vector<std::string>{"file"});
+    EXPECT_EQ(names_in(directory.path()), vector<string>{"file"});
     EXPECT_EQ(read_file(path), "hello");
-    EXPECT_EQ(std::filesystem::status(path).permissions(), owner_only);
+    EXPECT_EQ(status(path).permissions(), owner_only);
 }
 
 TEST(SafeWriteFileTest, OwnerAccessWithNothingWrittenAndNotCommittedLeavesNothing) {
@@ -343,11 +361,11 @@ TEST(SafeWriteFileTest, OwnerAccessWithNothingWrittenAndNotCommittedLeavesNothin
 // A name as long as a file's may be leaves no room for what writable_path()
 // adds to it.
 TEST(SafeWriteFileTest, OwnerAccessWhereNoWritablePathCanBeMadeIsRefused) {
-    constexpr std::size_t longest_name = 250;
+    constexpr size_t longest_name = 250;
     const ScratchDirectory directory;
-    const auto path = directory.path() / std::string(longest_name, 'f');
+    const auto path = directory.path() / string(longest_name, 'f');
 
-    EXPECT_THROW(SafeWriteFile(path, SafeWriteFile::Access::Owner), std::runtime_error);
+    EXPECT_THROW(SafeWriteFile(path, SafeWriteFile::Access::Owner), runtime_error);
     EXPECT_TRUE(names_in(directory.path()).empty());
 }
 
@@ -361,10 +379,10 @@ TEST(SafeWriteFileTest, CommitIfAbsentLinksWhatWasWrittenIntoPlace) {
         write_file(file.writable_path(), "hello");
 
         EXPECT_TRUE(file.commit_if_absent());
-        EXPECT_EQ(names_in(directory.path()), std::vector<std::string>{"file"});
+        EXPECT_EQ(names_in(directory.path()), vector<string>{"file"});
     }
 
-    EXPECT_EQ(names_in(directory.path()), std::vector<std::string>{"file"});
+    EXPECT_EQ(names_in(directory.path()), vector<string>{"file"});
     EXPECT_EQ(read_file(path), "hello");
 }
 
@@ -383,7 +401,7 @@ TEST(SafeWriteFileTest, CommitIfAbsentLeavesTheFileThereBefore) {
         EXPECT_FALSE(file.commit_if_absent());
     }
 
-    EXPECT_EQ(names_in(directory.path()), std::vector<std::string>{"file"});
+    EXPECT_EQ(names_in(directory.path()), vector<string>{"file"});
     EXPECT_EQ(read_file(path), "before");
 }
 
@@ -406,7 +424,7 @@ TEST(SafeWriteFileTest, CommitIfAbsentWithNothingWrittenIsRefused) {
     const ScratchDirectory directory;
     SafeWriteFile file(directory.path() / "file");
 
-    EXPECT_THROW((void)file.commit_if_absent(), std::runtime_error);
+    EXPECT_THROW((void)file.commit_if_absent(), runtime_error);
     EXPECT_TRUE(names_in(directory.path()).empty());
 }
 
@@ -421,9 +439,9 @@ TEST(SafeWriteFileTest, CommittingIfAbsentOnceCommittedIsRefused) {
     ASSERT_TRUE(linked.commit_if_absent());
     renamed.commit();
 
-    EXPECT_THROW((void)linked.commit_if_absent(), std::logic_error);
-    EXPECT_THROW(linked.commit(), std::logic_error);
-    EXPECT_THROW((void)renamed.commit_if_absent(), std::logic_error);
+    EXPECT_THROW((void)linked.commit_if_absent(), logic_error);
+    EXPECT_THROW(linked.commit(), logic_error);
+    EXPECT_THROW((void)renamed.commit_if_absent(), logic_error);
     EXPECT_EQ(read_file(path), "hello");
 }
 

@@ -13,28 +13,37 @@
 
 namespace {
 
+using std::function;
+using std::invalid_argument;
+using std::make_shared;
+using std::make_unique;
+using std::nullopt;
+using std::optional;
+using std::shared_ptr;
+using std::size_t;
+using std::string;
 using std::chrono_literals::operator""ms;
 using types::Check;
 
 // Why check refuses what it checks: nothing when it takes it.
 template<typename Checking>
-std::optional<std::string> refusal(const Checking& check) {
+optional<string> refusal(const Checking& check) {
     try {
         (void)check();
-    } catch (const std::invalid_argument& error) {
+    } catch (const invalid_argument& error) {
         return error.what();
     }
 
-    return std::nullopt;
+    return nullopt;
 }
 
 TEST(CheckTest, PositiveGivesBackWhatIsMoreThanZero) {
-    EXPECT_EQ(Check::positive(std::size_t{1}, "a.count"), 1);
+    EXPECT_EQ(Check::positive(size_t{1}, "a.count"), 1);
     EXPECT_EQ(Check::positive(1ms, "a.time"), 1ms);
 }
 
 TEST(CheckTest, PositiveRefusesZeroAndLessNamingTheSetting) {
-    EXPECT_EQ(refusal([] { return Check::positive(std::size_t{0}, "a.count"); }),
+    EXPECT_EQ(refusal([] { return Check::positive(size_t{0}, "a.count"); }),
               "a.count must be more than zero: 0");
     EXPECT_EQ(refusal([] { return Check::positive(-1, "a.count"); }),
               "a.count must be more than zero: -1");
@@ -68,19 +77,19 @@ TEST(CheckTest, WithinRefusesLessAndMoreNamingTheSetting) {
 }
 
 TEST(CheckTest, PresentGivesBackWhatItIsGiven) {
-    const auto shared = std::make_shared<int>(1);
-    auto unique = std::make_unique<int>(2);
+    const auto shared = make_shared<int>(1);
+    auto unique = make_unique<int>(2);
     const auto* const held = unique.get();
 
     EXPECT_EQ(Check::present(shared, "A test's number"), shared);
     EXPECT_EQ(Check::present(std::move(unique), "A test's number").get(), held);
-    EXPECT_EQ(Check::present(std::function<int()>([] { return 3; }), "A test's function")(), 3);
+    EXPECT_EQ(Check::present(function<int()>([] { return 3; }), "A test's function")(), 3);
 }
 
 TEST(CheckTest, PresentRefusesNoneSayingWhatIsMissing) {
-    EXPECT_EQ(refusal([] { return Check::present(std::shared_ptr<int>(), "A test's number"); }),
+    EXPECT_EQ(refusal([] { return Check::present(shared_ptr<int>(), "A test's number"); }),
               "A test's number must be given");
-    EXPECT_EQ(refusal([] { return Check::present(std::function<int()>(), "A test's function"); }),
+    EXPECT_EQ(refusal([] { return Check::present(function<int()>(), "A test's function"); }),
               "A test's function must be given");
 }
 

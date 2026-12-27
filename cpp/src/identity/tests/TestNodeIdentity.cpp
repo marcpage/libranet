@@ -36,18 +36,38 @@ using fixtures::write_file;
 using identity::NodeIdentity;
 using logger::ILogOutput;
 using logger::Logger;
+using std::any_of;
+using std::error_code;
 using std::invalid_argument;
+using std::make_shared;
+using std::make_unique;
+using std::nullopt;
+using std::optional;
+using std::random_device;
 using std::runtime_error;
 using std::shared_ptr;
+using std::size_t;
 using std::string;
 using std::string_view;
+using std::to_integer;
+using std::to_string;
+using std::uintmax_t;
 using std::vector;
+using std::filesystem::create_directories;
+using std::filesystem::exists;
 using std::filesystem::path;
+using std::filesystem::perm_options;
+using std::filesystem::permissions;
 using std::filesystem::perms;
+using std::filesystem::remove_all;
+using std::filesystem::status;
+using std::filesystem::temp_directory_path;
 using storage::DataDir;
 using storage::HashPrefix;
 using storage::IDataSource;
 using storage::Identifier;
+using testing::Test;
+using testing::UnitTest;
 using types::Converter;
 using types::Kilobyte;
 
@@ -80,8 +100,8 @@ constexpr string_view test_2_message = "r";
 
 // The most a key file may hold, in bytes, and the size of an RSA key to
 // refuse.
-constexpr std::size_t most_key_file_size = 64 * Kilobyte;
-constexpr std::size_t rsa_key_bits = 2'048;
+constexpr size_t most_key_file_size = 64 * Kilobyte;
+constexpr size_t rsa_key_bits = 2'048;
 
 // What only its owner may do with a key file.
 constexpr auto owner_only = perms::owner_read | perms::owner_write;
@@ -98,7 +118,7 @@ string hex_of(const NodeIdentity::Data& data) {
     string hex;
 
     for (const auto byte : data) {
-        const auto value = std::to_integer<unsigned int>(byte);
+        const auto value = to_integer<unsigned int>(byte);
 
         hex.push_back(digits.at(value >> nibble_bits));
         hex.push_back(digits.at(value & nibble_mask));
@@ -128,19 +148,19 @@ private:
 };
 
 ScratchDirectory::ScratchDirectory() {
-    const auto* const test = testing::UnitTest::GetInstance()->current_test_info();
-    std::random_device random;
+    const auto* const test = UnitTest::GetInstance()->current_test_info();
+    random_device random;
 
-    m_path = std::filesystem::temp_directory_path()
+    m_path = temp_directory_path()
              / (string("libranet-") + test->test_suite_name() + "-" + test->name() + "-"
-                + std::to_string(random()));
-    std::filesystem::create_directories(m_path);
+                + to_string(random()));
+    create_directories(m_path);
 }
 
 ScratchDirectory::~ScratchDirectory() {
-    std::error_code error;
+    error_code error;
 
-    std::filesystem::remove_all(m_path, error);
+    remove_all(m_path, error);
 }
 
 const path& ScratchDirectory::directory() const noexcept {
@@ -177,9 +197,9 @@ public:
         return true;
     }
 
-    [[nodiscard]] std::optional<Data>
+    [[nodiscard]] optional<Data>
     get([[maybe_unused]] const Identifier& identifier) const override {
-        return std::nullopt;
+        return nullopt;
     }
 
     void put(const Identifier& identifier, [[maybe_unused]] const Data& body) const override {
@@ -190,7 +210,7 @@ public:
         return false;
     }
 
-    [[nodiscard]] std::uintmax_t size() const override {
+    [[nodiscard]] uintmax_t size() const override {
         return 0;
     }
 
@@ -217,11 +237,11 @@ private:
 
 // Each test has a directory for the key file and the store, and keeps what
 // is logged.
-class NodeIdentityTest : public testing::Test {
+class NodeIdentityTest : public Test {
 protected:
     void SetUp() override {
         Logger::remove_all_outputs();
-        Logger::add_output(std::make_unique<KeepingOutput>(m_lines));
+        Logger::add_output(make_unique<KeepingOutput>(m_lines));
         Logger::reset_levels(Logger::Level::Info);
     }
 
@@ -244,7 +264,7 @@ protected:
     // Writes text to the key file, which only its owner may then read.
     void write_key(string_view text) const {
         write_file(key_file(), text);
-        std::filesystem::permissions(key_file(), owner_only);
+        permissions(key_file(), owner_only);
     }
 
     // Whether an identity turns down a key file holding text as holding no
@@ -263,7 +283,7 @@ protected:
 
     // Whether a line logged holds text.
     [[nodiscard]] bool logged(string_view text) const {
-        return std::any_of(m_lines->begin(), m_lines->end(), [text](const string& line) {
+        return any_of(m_lines->begin(), m_lines->end(), [text](const string& line) {
             return string::npos != line.find(text);
         });
     }
@@ -271,7 +291,7 @@ protected:
 private:
     ScratchDirectory m_directory;
     DataDir m_store{m_directory.directory() / "cas"};
-    shared_ptr<vector<string>> m_lines = std::make_shared<vector<string>>();
+    shared_ptr<vector<string>> m_lines = make_shared<vector<string>>();
 };
 
 } // namespace
@@ -292,7 +312,7 @@ TEST_F(NodeIdentityTest, OnlyItsOwnerMayReadTheKeyItMakes) {
 
     (void)NodeIdentity(key_file(), store());
 
-    EXPECT_EQ(std::filesystem::status(key_file()).permissions(), owner_only);
+    EXPECT_EQ(status(key_file()).permissions(), owner_only);
 }
 
 // The key is written to a file of its own first, which is gone once it is
@@ -369,12 +389,12 @@ TEST_F(NodeIdentityTest, ItsSignaturesVerifyUnderItsPublicKey) {
 
 TEST_F(NodeIdentityTest, AKeyFileOthersMayReadIsMadeReadableOnlyByItsOwner) {
     write_key(python_private_pem);
-    std::filesystem::permissions(key_file(), perms::group_read | perms::others_read,
-                                 std::filesystem::perm_options::add);
+    permissions(key_file(), perms::group_read | perms::others_read,
+                perm_options::add);
 
     const NodeIdentity identity(key_file(), store());
 
-    EXPECT_EQ(std::filesystem::status(key_file()).permissions(), owner_only);
+    EXPECT_EQ(status(key_file()).permissions(), owner_only);
     EXPECT_TRUE(logged("Others could read the node's key file, which only its owner now may: "
                        + key_file().string()));
     EXPECT_EQ(identity.id().to_string(), python_id);
@@ -400,7 +420,7 @@ TEST_F(NodeIdentityTest, AKeyFileOfMoreThan64KiBIsRefused) {
 }
 
 TEST_F(NodeIdentityTest, AKeyFileThatIsADirectoryIsRefused) {
-    std::filesystem::create_directories(key_file());
+    create_directories(key_file());
 
     EXPECT_THROW(NodeIdentity(key_file(), store()), runtime_error);
 }
@@ -409,5 +429,5 @@ TEST_F(NodeIdentityTest, AKeyFileInADirectoryNotThereIsNotRefused) {
     const auto missing = directory() / "missing" / "node-key.pem";
 
     (void)NodeIdentity(missing, store());
-    EXPECT_TRUE(std::filesystem::exists(missing.parent_path()));
+    EXPECT_TRUE(exists(missing.parent_path()));
 }

@@ -18,6 +18,11 @@ using msg::AsyncChannel;
 using msg::Channel;
 using msg::Handler;
 using msg::Timer;
+using std::invalid_argument;
+using std::runtime_error;
+using std::string;
+using std::to_string;
+using std::vector;
 using types::BlockingQueue;
 using namespace std::chrono_literals;
 
@@ -34,9 +39,9 @@ struct Opened {
 
     // A plain struct, but for its conversion to text.
     // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes)
-    std::string door;
+    string door;
 
-    explicit operator std::string() const { return door + " opened"; }
+    explicit operator string() const { return door + " opened"; }
 };
 
 struct Closed {
@@ -44,15 +49,15 @@ struct Closed {
 
     // A plain struct, but for its conversion to text.
     // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes)
-    std::string door;
+    string door;
 
-    explicit operator std::string() const { return door + " closed"; }
+    explicit operator string() const { return door + " closed"; }
 };
 
 // Keeps what its handlers are given, in the order they are given it.
 class Doors {
 public:
-    [[nodiscard]] std::vector<Handler> handlers() {
+    [[nodiscard]] vector<Handler> handlers() {
         return {
             Handler::of<Opened>([this](const Opened& opened) {
             m_handled.push("opened " + opened.door);
@@ -61,18 +66,18 @@ public:
             m_handled.push("closed " + closed.door);
         }),
             Handler::of<Timer::Tick>(tick_name, [this](const Timer::Tick& tick) {
-            m_handled.push("tick " + std::to_string(tick.count));
+            m_handled.push("tick " + to_string(tick.count));
         }),
         };
     }
 
     // What was handled next, or nothing when nothing is in time.
-    [[nodiscard]] std::string next() {
+    [[nodiscard]] string next() {
         return m_handled.pop(handling_timeout).value_or("");
     }
 
 private:
-    BlockingQueue<std::string> m_handled;
+    BlockingQueue<string> m_handled;
 };
 
 } // namespace
@@ -108,14 +113,14 @@ TEST(HandlerTest, LogsATypeWithNoHandlerAndGoesOn) {
     Doors doors;
     const AsyncChannel channel(doors.handlers());
 
-    Channel::post(Opened::name, std::string("not a door"));
+    Channel::post(Opened::name, string("not a door"));
     Channel::post(Opened{"front"});
 
     EXPECT_EQ(doors.next(), "opened front");
 
     const auto lines = log.lines();
     ASSERT_EQ(lines.size(), 1U);
-    EXPECT_NE(lines.at(0).find("not a door"), std::string::npos) << lines.at(0);
+    EXPECT_NE(lines.at(0).find("not a door"), string::npos) << lines.at(0);
 }
 
 TEST(HandlerTest, LogsAHandlerThatThrowsAndGoesOn) {
@@ -123,7 +128,7 @@ TEST(HandlerTest, LogsAHandlerThatThrowsAndGoesOn) {
     Doors doors;
     auto handlers = doors.handlers();
     handlers.at(0) = Handler::of<Opened>([](const Opened& opened) {
-        throw std::runtime_error("stuck " + opened.door);
+        throw runtime_error("stuck " + opened.door);
     });
     const AsyncChannel channel(handlers);
 
@@ -134,25 +139,25 @@ TEST(HandlerTest, LogsAHandlerThatThrowsAndGoesOn) {
 
     const auto lines = log.lines();
     ASSERT_EQ(lines.size(), 1U);
-    EXPECT_NE(lines.at(0).find("stuck front"), std::string::npos) << lines.at(0);
+    EXPECT_NE(lines.at(0).find("stuck front"), string::npos) << lines.at(0);
 }
 
 TEST(HandlerTest, NoFunctionIsRefused) {
-    EXPECT_THROW((void)Handler::of<Opened>(nullptr), std::invalid_argument);
+    EXPECT_THROW((void)Handler::of<Opened>(nullptr), invalid_argument);
 }
 
 TEST(HandlerTest, TwoHandlersOfOneTypeAreRefused) {
     const auto ignore = [](const Timer::Tick& /*unused*/) {};
-    const std::vector<Handler> handlers{
+    const vector<Handler> handlers{
         Handler::of<Timer::Tick>("test.handler.first", ignore),
         Handler::of<Timer::Tick>("test.handler.second", ignore),
     };
 
-    EXPECT_THROW(const AsyncChannel channel(handlers), std::invalid_argument);
+    EXPECT_THROW(const AsyncChannel channel(handlers), invalid_argument);
 }
 
 TEST(HandlerTest, NoHandlersAreRefused) {
-    const std::vector<Handler> none;
+    const vector<Handler> none;
 
-    EXPECT_THROW(const AsyncChannel channel(none), std::invalid_argument);
+    EXPECT_THROW(const AsyncChannel channel(none), invalid_argument);
 }

@@ -33,7 +33,19 @@ using fixtures::request_of;
 using fixtures::status_of;
 using fixtures::unsigned_connection;
 using http::Request;
+using http::search_relays_header;
 using msg::Channel;
+using stats::Recorder;
+using std::invalid_argument;
+using std::make_shared;
+using std::nullopt;
+using std::numeric_limits;
+using std::optional;
+using std::shared_ptr;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::vector;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::SearchAnswered;
@@ -44,7 +56,7 @@ using types::Json;
 using web::ConnectionInfo;
 using namespace std::chrono_literals;
 
-using SearchRequested = stats::Recorder::SearchRequested;
+using SearchRequested = Recorder::SearchRequested;
 
 // The tests only take SearchRequested and SearchAnswered, which the handler
 // posts from another file, so nothing here would make their messages'
@@ -55,39 +67,39 @@ template class msg::Message<SearchAnswered>;
 namespace {
 
 // "hello"'s SHA-256 digest, as `shasum -a 256` gives it.
-constexpr std::string_view hello_hash =
+constexpr string_view hello_hash =
     "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 
 // The id of a node, the identifier of its public key (HttpApi §11.2): here
 // the SHA-256 of "abc" (FIPS 180-2 B.1).
-constexpr std::string_view node_hash =
+constexpr string_view node_hash =
     "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
 // The leading bits a match must share with what is searched for, as
 // storage.search_min_bits is by default, and how long an answer is kept.
-constexpr std::size_t min_bits = 24;
+constexpr size_t min_bits = 24;
 constexpr SearchAnswers::Milliseconds ttl = 300s;
 
 // The SHA-256 identifier whose hash begins with start, the rest zeros.
-Identifier content(std::string_view start) {
-    constexpr std::size_t sha256_digits = 64;
-    auto hash = std::string(start);
+Identifier content(string_view start) {
+    constexpr size_t sha256_digits = 64;
+    auto hash = string(start);
 
     hash.resize(sha256_digits, '0');
     return {"sha256", std::move(hash)};
 }
 
 Identifier hello_id() {
-    return {"sha256", std::string(hello_hash)};
+    return {"sha256", string(hello_hash)};
 }
 
 Identifier node_id() {
-    return {"sha256", std::string(node_hash)};
+    return {"sha256", string(node_hash)};
 }
 
 // The answers to searches of a node that holds held.
-std::shared_ptr<SearchAnswers> answers_of(std::vector<Identifier> held) {
-    return std::make_shared<SearchAnswers>(
+shared_ptr<SearchAnswers> answers_of(vector<Identifier> held) {
+    return make_shared<SearchAnswers>(
         [held = std::move(held)](const HashPrefix&) { return held; }, min_bits, ttl);
 }
 
@@ -96,19 +108,19 @@ SearchHandler empty_handler() {
     return SearchHandler(answers_of({}));
 }
 
-Request get(std::string uri) {
+Request get(string uri) {
     return request_of("GET", std::move(uri));
 }
 
 // A GET that says the search may be passed on as relays says.
-Request get(std::string uri, std::string_view relays) {
+Request get(string uri, string_view relays) {
     auto request = get(std::move(uri));
 
-    request.headers().set(http::search_relays_header, relays);
+    request.headers().set(search_relays_header, relays);
     return request;
 }
 
-Request post(std::string uri, std::string body) {
+Request post(string uri, string body) {
     return request_of("POST", std::move(uri), std::move(body));
 }
 
@@ -121,7 +133,7 @@ ConnectionInfo from_node() {
 }
 
 // The body of a search's answer naming identifiers.
-std::string answer_naming(const std::vector<Identifier>& identifiers) {
+string answer_naming(const vector<Identifier>& identifiers) {
     Json::Array results;
 
     for (const auto& identifier : identifiers) {
@@ -133,7 +145,7 @@ std::string answer_naming(const std::vector<Identifier>& identifiers) {
 
 // How many times more a GET from a node, saying relays, may be passed on,
 // as the handler posts it; nothing if it posts no search.
-std::optional<std::size_t> relays_posted(const std::string& relays) {
+optional<size_t> relays_posted(const string& relays) {
     const auto handler = empty_handler();
     Channel requested(SearchRequested::name);
 
@@ -142,7 +154,7 @@ std::optional<std::size_t> relays_posted(const std::string& relays) {
     const auto posted = requested.next<SearchRequested>(0ms);
 
     if (!posted) {
-        return std::nullopt;
+        return nullopt;
     }
 
     return posted->relays;
@@ -223,7 +235,7 @@ TEST(SearchHandlerTest, UnusableRelaysAreNone) {
     EXPECT_EQ(relays_posted("+1"), 0U);
     EXPECT_EQ(relays_posted("1.5"), 0U);
     EXPECT_EQ(relays_posted("two"), 0U);
-    EXPECT_EQ(relays_posted("99999999999999999999999"), std::numeric_limits<std::size_t>::max());
+    EXPECT_EQ(relays_posted("99999999999999999999999"), numeric_limits<size_t>::max());
     EXPECT_EQ(relays_posted("99999999999999999999999x"), 0U);
 }
 
@@ -236,7 +248,7 @@ TEST(SearchHandlerTest, InvalidPrefixIsBadRequest) {
 
     EXPECT_EQ(response.status_code(), 400);
     EXPECT_EQ(problem_type(response), "https://libranet.org/problems/invalid-search-prefix");
-    EXPECT_EQ(status_of(handler, get("/data/search/" + std::string(hello_hash) + "0")), 400);
+    EXPECT_EQ(status_of(handler, get("/data/search/" + string(hello_hash) + "0")), 400);
     EXPECT_EQ(answer(handler, post("/data/search/2cfx", answer_naming({hello_id()})), from_node())
                   .status_code(),
               400);
@@ -361,7 +373,7 @@ TEST(SearchHandlerTest, PostThatIsNoAnswerIsBadRequest) {
 }
 
 TEST(SearchHandlerTest, NoAnswersIsRefused) {
-    EXPECT_THROW((void)SearchHandler(nullptr), std::invalid_argument);
+    EXPECT_THROW((void)SearchHandler(nullptr), invalid_argument);
 }
 
 // NOLINTEND(bugprone-unchecked-optional-access)

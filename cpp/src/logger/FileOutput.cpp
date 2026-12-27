@@ -12,6 +12,7 @@
 #include "StreamOutput.hpp"
 
 using std::FILE;
+using std::generic_category;
 using std::system_error;
 using std::filesystem::path;
 
@@ -30,7 +31,7 @@ FILE* open_to_append(const path& file) {
     const int descriptor = ::open(file.c_str(), flags, owner_read_write);
 
     if (descriptor < 0) {
-        throw system_error(errno, std::generic_category(),
+        throw system_error(errno, generic_category(),
                            "Cannot open the log file " + file.string());
     }
 
@@ -42,7 +43,7 @@ FILE* open_to_append(const path& file) {
         const auto error = errno;
 
         (void)::close(descriptor);
-        throw system_error(error, std::generic_category(),
+        throw system_error(error, generic_category(),
                            "Cannot open the log file " + file.string());
     }
 

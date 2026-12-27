@@ -650,6 +650,8 @@ inline void Json::_serialize_object(const Object& members, std::ostringstream& o
         pretty ? std::string(static_cast<std::string::size_type>(current_indent + indent), ' ')
                : "";
     const std::string newline = pretty ? "\n" : "";
+    // Mistaken: cppcheck loses a name that a file is also `using`.
+    // cppcheck-suppress unreadVariable
     const std::string space = pretty ? " " : "";
 
     out_stream << "{" << newline;

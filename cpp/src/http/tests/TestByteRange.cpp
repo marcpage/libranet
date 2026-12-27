@@ -9,26 +9,33 @@
 #include "http/ByteRange.hpp"
 
 using http::ByteRange;
+using std::invalid_argument;
+using std::nullopt;
+using std::numeric_limits;
+using std::optional;
+using std::string;
+using std::string_view;
+using std::uint64_t;
 
 namespace {
 
-constexpr std::uint64_t file_size = 1000;
-constexpr auto largest = std::numeric_limits<std::uint64_t>::max();
+constexpr uint64_t file_size = 1000;
+constexpr auto largest = numeric_limits<uint64_t>::max();
 
 // The Content-Range that answers text, a Range field's value, for a file of
 // size bytes, or none when the field is ignored.
-std::optional<std::string> answer(std::string_view text, std::uint64_t size = file_size) {
+optional<string> answer(string_view text, uint64_t size = file_size) {
     const auto range = ByteRange::parse(text, size);
 
     if (!range) {
-        return std::nullopt;
+        return nullopt;
     }
 
     return range->content_range();
 }
 
 // Whether text, a Range field's value, is ignored.
-bool ignored(std::string_view text) {
+bool ignored(string_view text) {
     return !ByteRange::parse(text, file_size).has_value();
 }
 
@@ -36,7 +43,7 @@ bool ignored(std::string_view text) {
 bool refused(ByteRange::Span span) {
     try {
         (void)ByteRange(span, file_size);
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 

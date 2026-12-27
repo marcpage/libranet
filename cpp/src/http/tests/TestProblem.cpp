@@ -16,22 +16,25 @@ using http::put_method;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
+using std::invalid_argument;
+using std::string;
+using std::chrono::milliseconds;
 using types::Json;
 
 namespace {
 
 // The URI and title of a problem of type, a space between them.
-std::string uri_and_title(Problem::Type type) {
+string uri_and_title(Problem::Type type) {
     const Problem problem(type, ResponseCode::Status::BadRequest, "detail");
 
-    return problem.type_uri() + " " + std::string(problem.title());
+    return problem.type_uri() + " " + string(problem.title());
 }
 
 // Whether a problem may not have status.
 bool refused(ResponseCode::Status status) {
     try {
         (void)Problem(status, "detail");
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         return true;
     }
 
@@ -110,7 +113,7 @@ TEST(ProblemTest, TypeThatNamesNoneIsRefused) {
     const auto type = static_cast<Problem::Type>(named_by_none);
 
     EXPECT_THROW((void)Problem(type, ResponseCode::Status::BadRequest, "detail"),
-                 std::invalid_argument);
+                 invalid_argument);
 }
 
 // HttpApi §17.1's example, without the instance it names.
@@ -194,7 +197,7 @@ TEST(ProblemTest, MethodNotAllowedEscapesTheMethod) {
 }
 
 TEST(ProblemTest, UnavailableSaysWhenToAskAgainInWholeSeconds) {
-    constexpr std::chrono::milliseconds retry_after(1'500);
+    constexpr milliseconds retry_after(1'500);
     Response response;
 
     Problem::answer_unavailable("It is being looked for.", retry_after, response);

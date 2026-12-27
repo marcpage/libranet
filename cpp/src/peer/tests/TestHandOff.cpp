@@ -30,9 +30,12 @@
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
+using fixtures::MemorySource;
 using fixtures::parsed;
 using fixtures::read_request;
+using fixtures::ScratchDirectory;
 using http::Response;
+using http::ResponseCode;
 using identity::KnownKeys;
 using identity::MessageSigner;
 using identity::MessageVerifier;
@@ -42,26 +45,41 @@ using net::ISocket;
 using peer::HandOff;
 using peer::PeerConnection;
 using peer::PeerSession;
+using std::exception;
+using std::invalid_argument;
+using std::make_shared;
+using std::make_unique;
+using std::mutex;
+using std::scoped_lock;
+using std::shared_ptr;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::system_error;
+using std::thread;
+using std::vector;
+using std::chrono::seconds;
 using storage::Identifier;
 using storage::Zlib;
+using testing::Test;
 using types::Converter;
 
 namespace {
 
 using Session = HandOff::Session;
-using Status = http::ResponseCode::Status;
+using Status = ResponseCode::Status;
 
 // How long a test waits, at most, for another thread, so that it fails
 // rather than waits forever when what it waits for does not come.
-constexpr auto patience = std::chrono::seconds(10);
+constexpr auto patience = seconds(10);
 
 // What this node holds, and means to let go of.
-constexpr std::string_view content_text = "Content this node lets go of";
+constexpr string_view content_text = "Content this node lets go of";
 
 // A request as a node was sent it: its request line, and its body.
 struct Sent {
-    std::string line;
-    std::string body;
+    string line;
+    string body;
 };
 
 // A node on the loopback address that takes one connection, and answers each
@@ -70,13 +88,13 @@ struct Sent {
 class StandInNode {
 public:
     // Answers each request with answer, the text of a response.
-    explicit StandInNode(std::string answer);
+    explicit StandInNode(string answer);
     ~StandInNode();
 
     [[nodiscard]] Address address() const;
     // Each request it has been sent, the first first.
-    [[nodiscard]] std::vector<Sent> requests() const;
-    [[nodiscard]] std::size_t asked() const;
+    [[nodiscard]] vector<Sent> requests() const;
+    [[nodiscard]] size_t asked() const;
 
     StandInNode(const StandInNode&) = delete;
     StandInNode& operator=(const StandInNode&) = delete;
@@ -85,20 +103,20 @@ public:
 
 private:
     ISocket::Ptr m_listener;
-    std::string m_answer;
-    mutable std::mutex m_mutex;
-    std::vector<Sent> m_requests; // Guarded by m_mutex
-    std::thread m_thread;
+    string m_answer;
+    mutable mutex m_mutex;
+    vector<Sent> m_requests; // Guarded by m_mutex
+    thread m_thread;
 
     void _answer_all();
     void _keep(Sent request);
 };
 
-StandInNode::StandInNode(std::string answer)
+StandInNode::StandInNode(string answer)
     : m_listener(ISocket::bind(Address("127.0.0.1", 0)))
     , m_answer(std::move(answer)) {
     m_listener->listen(1);
-    m_thread = std::thread([this] { _answer_all(); });
+    m_thread = thread([this] { _answer_all(); });
 }
 
 StandInNode::~StandInNode() {
@@ -109,13 +127,13 @@ Address StandInNode::address() const {
     return m_listener->local_address();
 }
 
-std::vector<Sent> StandInNode::requests() const {
-    const std::scoped_lock lock(m_mutex);
+vector<Sent> StandInNode::requests() const {
+    const scoped_lock lock(m_mutex);
 
     return m_requests;
 }
 
-std::size_t StandInNode::asked() const {
+size_t StandInNode::asked() const {
     return requests().size();
 }
 
@@ -126,26 +144,26 @@ void StandInNode::_answer_all() {
         connection->set_receive_timeout(patience);
 
         while (const auto text = read_request(*connection)) {
-            _keep({text->substr(0, text->find("\r\n")), std::string(parsed(*text).body())});
+            _keep({text->substr(0, text->find("\r\n")), string(parsed(*text).body())});
             connection->send_all(m_answer);
         }
         // The node offering may end the connection while answers are on
         // their way, as a session does once one fails its check.
         // NOLINTNEXTLINE(bugprone-empty-catch)
-    } catch (const std::system_error&) {
-    } catch (const std::exception& error) {
+    } catch (const system_error&) {
+    } catch (const exception& error) {
         ADD_FAILURE() << "The node failed to answer: " << error.what();
     }
 }
 
 void StandInNode::_keep(Sent request) {
-    const std::scoped_lock lock(m_mutex);
+    const scoped_lock lock(m_mutex);
 
     m_requests.push_back(std::move(request));
 }
 
 // The text of an answer of status, with no body, signed by signer.
-std::string answer(const MessageSigner& signer, Status status) {
+string answer(const MessageSigner& signer, Status status) {
     Response made;
 
     made.set_status_code(status);
@@ -155,38 +173,38 @@ std::string answer(const MessageSigner& signer, Status status) {
 }
 
 // The answer of a node that takes what it is offered.
-std::string taking(const MessageSigner& signer) {
+string taking(const MessageSigner& signer) {
     return answer(signer, Status::Created);
 }
 
 // The answer of a node that held what it is offered already.
-std::string holding(const MessageSigner& signer) {
+string holding(const MessageSigner& signer) {
     return answer(signer, Status::Ok);
 }
 
 // The answer of a node that has no room for what it is offered.
-std::string full(const MessageSigner& signer) {
+string full(const MessageSigner& signer) {
     return answer(signer, Status::InsufficientStorage);
 }
 
 // The request line of a PUT of identifier's content.
-std::string put_of(const Identifier& identifier) {
+string put_of(const Identifier& identifier) {
     return "PUT /data/" + identifier.to_string() + " HTTP/1.1";
 }
 
 // The peers sessions names, as they are when the hand-off asks.
-HandOff::Peers connected(std::vector<Session> sessions) {
+HandOff::Peers connected(vector<Session> sessions) {
     return [sessions = std::move(sessions)] { return sessions; };
 }
 
 // Each test has this node and two peers, each with a key of its own, a
 // store that holds their public keys, and a store of what this node holds,
 // which holds the content it lets go of.
-class HandOffTest : public testing::Test {
+class HandOffTest : public Test {
 protected:
     HandOffTest()
-        : m_keys(std::make_shared<fixtures::MemorySource>())
-        , m_store(std::make_shared<fixtures::MemorySource>())
+        : m_keys(make_shared<MemorySource>())
+        , m_store(make_shared<MemorySource>())
         , m_this_node(m_directory.path() / "this-node.pem", *m_keys)
         , m_first(m_directory.path() / "first.pem", *m_keys)
         , m_second(m_directory.path() / "second.pem", *m_keys) {
@@ -195,13 +213,13 @@ protected:
 
     // A session with peer, at node's address.
     [[nodiscard]] Session session_with(const StandInNode& node, const NodeIdentity& peer) const {
-        return std::make_shared<PeerSession>(
-            std::make_unique<PeerConnection>(node.address(), PeerConnection::Limits{}), peer.id(),
-            MessageSigner(m_this_node), MessageVerifier(std::make_shared<KnownKeys>(m_keys), {}));
+        return make_shared<PeerSession>(
+            make_unique<PeerConnection>(node.address(), PeerConnection::Limits{}), peer.id(),
+            MessageSigner(m_this_node), MessageVerifier(make_shared<KnownKeys>(m_keys), {}));
     }
 
     // A hand-off of what store() holds to sessions.
-    [[nodiscard]] HandOff hand_off_to(std::vector<Session> sessions) const {
+    [[nodiscard]] HandOff hand_off_to(vector<Session> sessions) const {
         return {m_store, connected(std::move(sessions))};
     }
 
@@ -224,7 +242,7 @@ protected:
         return Identifier::of(Converter::bytes_of(content_text));
     }
 
-    [[nodiscard]] const std::shared_ptr<fixtures::MemorySource>& store() const {
+    [[nodiscard]] const shared_ptr<MemorySource>& store() const {
         return m_store;
     }
 
@@ -237,9 +255,9 @@ protected:
     }
 
 private:
-    fixtures::ScratchDirectory m_directory;
-    std::shared_ptr<fixtures::MemorySource> m_keys;
-    std::shared_ptr<fixtures::MemorySource> m_store;
+    ScratchDirectory m_directory;
+    shared_ptr<MemorySource> m_keys;
+    shared_ptr<MemorySource> m_store;
     NodeIdentity m_this_node;
     NodeIdentity m_first;
     NodeIdentity m_second;
@@ -382,6 +400,6 @@ TEST_F(HandOffTest, ContentNotHeldIsNotOffered) {
 }
 
 TEST_F(HandOffTest, NeedsAStoreAndPeers) {
-    EXPECT_THROW((void)HandOff(nullptr, connected({})), std::invalid_argument);
-    EXPECT_THROW((void)HandOff(store(), nullptr), std::invalid_argument);
+    EXPECT_THROW((void)HandOff(nullptr, connected({})), invalid_argument);
+    EXPECT_THROW((void)HandOff(store(), nullptr), invalid_argument);
 }

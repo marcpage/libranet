@@ -21,9 +21,11 @@ using net::Address;
 using net::AddrInfoPtr;
 using net::IfAddrsPtr;
 using net::NameInfo;
+using std::find;
 using std::runtime_error;
 using std::string;
 using std::string_view;
+using std::to_string;
 using std::vector;
 
 namespace {
@@ -35,7 +37,7 @@ namespace {
     hints.ai_socktype = SOCK_STREAM;
 
     addrinfo* result = nullptr;
-    const auto port_text = std::to_string(port);
+    const auto port_text = to_string(port);
 
     const auto status = ::getaddrinfo(host.c_str(), port_text.c_str(), &hints, &result);
 
@@ -63,7 +65,7 @@ namespace {
 }
 
 void add_unique(string_view value, vector<string>& results) {
-    if (!value.empty() && std::find(results.begin(), results.end(), value) == results.end()) {
+    if (!value.empty() && find(results.begin(), results.end(), value) == results.end()) {
         results.emplace_back(value);
     }
 }
