@@ -80,12 +80,12 @@ using types::Converter;
 using types::piece_size;
 using web::ConnectionInfo;
 using web::Server;
-using Reason = Request::Refused::Reason;
-using Status = ResponseCode::Status;
 
 namespace {
 
 using Handlers = unordered_map<string, Server::RequestHandler>;
+using Reason = Request::Refused::Reason;
+using Status = ResponseCode::Status;
 // Header names, each with its value.
 using HeaderValues = vector<pair<string, string>>;
 // A body read as it is sent, or nothing for the response's own.

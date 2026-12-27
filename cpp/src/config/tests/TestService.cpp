@@ -91,17 +91,17 @@ using types::Converter;
 using types::Json;
 using types::Kilobyte;
 using types::Megabyte;
-using AddressDialed = Connections::AddressDialed;
-using DialRequested = Connections::DialRequested;
 
 // The tests take these, which the service posts from other files, so nothing
 // here would make their messages' virtual to_string(), which next<>() casts
 // to.
-template class msg::Message<DialRequested>;
+template class msg::Message<Connections::DialRequested>;
 template class msg::Message<DataNotFound>;
 
 namespace {
 
+using AddressDialed = Connections::AddressDialed;
+using DialRequested = Connections::DialRequested;
 using Port = Address::Port;
 using Settings = Service::Settings;
 

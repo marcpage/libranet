@@ -5,9 +5,9 @@
 #include <stdexcept>
 #include <vector>
 
-#include "Fixtures.hpp"
 #include "crypto/Pem.hpp"
 #include "crypto/RsaDer.hpp"
+#include "crypto/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
 using crypto::Pem;

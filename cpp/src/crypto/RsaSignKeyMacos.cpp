@@ -24,6 +24,13 @@ using std::string_view;
 
 namespace crypto {
 
+// cppcheck-suppress duplInheritedMember
+ISignKey::Ptr RsaSignKeyMacos::from_pem(string_view pem) {
+    auto [private_key, public_key] = RsaPemMacos::from_pem(pem);
+
+    return make_unique<RsaSignKeyMacos>(private_key.get(), public_key.get());
+}
+
 RsaSignKeyMacos::RsaSignKeyMacos(SecKeyRef private_key, SecKeyRef public_key)
     : m_private_key(private_key, CFObject<SecKeyRef>::Policy::Retain)
     , m_public_key(public_key, CFObject<SecKeyRef>::Policy::Retain) {}
@@ -85,13 +92,6 @@ string RsaSignKeyMacos::id() const {
 
 bool RsaSignKeyMacos::has_private_key() const noexcept {
     return m_private_key != nullptr;
-}
-
-// cppcheck-suppress duplInheritedMember
-ISignKey::Ptr RsaSignKeyMacos::from_pem(string_view pem) {
-    auto [private_key, public_key] = RsaPemMacos::from_pem(pem);
-
-    return make_unique<RsaSignKeyMacos>(private_key.get(), public_key.get());
 }
 
 } // namespace crypto

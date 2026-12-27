@@ -11,9 +11,10 @@ using std::array;
 using std::ostringstream;
 using std::string_view;
 using std::uint16_t;
-using Status = ResponseCode::Status;
 
 namespace {
+
+using Status = ResponseCode::Status;
 
 // Codes at the edges of the classes of codes, which no status names.
 constexpr uint16_t below_informational = 99;

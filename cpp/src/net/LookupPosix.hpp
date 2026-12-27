@@ -1,5 +1,7 @@
 #pragma once
 
+#if defined(__linux__) || defined(__APPLE__)
+
 #include <memory>
 #include <string>
 
@@ -36,3 +38,5 @@ struct NameInfo {
 };
 
 } // namespace net
+
+#endif // __linux__ || __APPLE__

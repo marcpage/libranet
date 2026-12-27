@@ -329,9 +329,6 @@ ISocket::Ptr SocketPosix::connect(const Address& address, ISocket::Milliseconds 
     return unique_ptr<SocketPosix>(new SocketPosix(socket_fd));
 }
 
-SocketPosix::SocketPosix(int socket_fd) noexcept
-    : m_socket_fd(socket_fd) {}
-
 SocketPosix::~SocketPosix() {
     // close() throws when ::close fails, which a destructor cannot report.
     // The descriptor is released either way.
@@ -458,6 +455,9 @@ void SocketPosix::close() {
     // Do not retry close() after EINTR: on Linux the descriptor is released.
     assert_socket(0 == ::close(socket_fd) || EINTR == errno, "close");
 }
+
+SocketPosix::SocketPosix(int socket_fd) noexcept
+    : m_socket_fd(socket_fd) {}
 
 } // namespace net
 

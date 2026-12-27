@@ -56,15 +56,15 @@ using types::Json;
 using web::ConnectionInfo;
 using namespace std::chrono_literals;
 
-using SearchRequested = Recorder::SearchRequested;
-
 // The tests only take SearchRequested and SearchAnswered, which the handler
 // posts from another file, so nothing here would make their messages'
 // virtual to_string(), which next<>() casts to.
-template class msg::Message<SearchRequested>;
+template class msg::Message<Recorder::SearchRequested>;
 template class msg::Message<SearchAnswered>;
 
 namespace {
+
+using SearchRequested = Recorder::SearchRequested;
 
 // "hello"'s SHA-256 digest, as `shasum -a 256` gives it.
 constexpr string_view hello_hash =

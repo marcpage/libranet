@@ -33,10 +33,11 @@ using http::Response;
 using msg::Channel;
 using msg::IMessage;
 using msg::value_of;
-using peer::data_path;
+using peer::DataPath;
+using peer::Parallel;
 using peer::PeerSession;
 using peer::Pusher;
-using peer::runs_of;
+using peer::Runs;
 using std::exception;
 using std::map;
 using std::nullopt;
@@ -108,7 +109,7 @@ optional<Request> put_of(const IDataSource& store, const Identifier& identifier)
         return nullopt;
     }
 
-    return Request::make(put_method, data_path(identifier), Converter::text_of(*body),
+    return Request::make(put_method, DataPath::of(identifier), Converter::text_of(*body),
                          octet_stream_content_type);
 }
 
@@ -164,7 +165,7 @@ size_t put_all(const Bound& bound, const IDataSource& store, size_t run_length) 
     auto& session = *bound.session;
     size_t taken = 0;
 
-    for (const auto& run : runs_of(bound.identifiers, run_length)) {
+    for (const auto& run : Runs::of(bound.identifiers, run_length)) {
         try {
             taken += put_run(session, store, run);
         } catch (const exception& error) {
@@ -227,7 +228,7 @@ Pusher::Pusher(IDataSource::Ptr store, Peers peers, size_t run_length)
                 }) {}
 
 size_t Pusher::push(const Stored& stored) const {
-    return sum_in_parallel(bound_for(stored, m_peers()), [this](const auto& to_peer) {
+    return Parallel::sum(bound_for(stored, m_peers()), [this](const auto& to_peer) {
         return put_all(to_peer.second, *m_store, m_run_length);
     });
 }

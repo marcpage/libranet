@@ -11,9 +11,6 @@ using std::string;
 
 namespace net {
 
-IpAddress::IpAddress(const Bytes& bytes)
-    : m_bytes(bytes) {}
-
 bool IpAddress::is_loopback() const {
     if (_is_ipv4()) {
         return ipv4_loopback == *next(m_bytes.begin(), mapped_prefix_size);
@@ -37,6 +34,9 @@ bool operator==(const IpAddress& left, const IpAddress& right) noexcept {
 bool operator!=(const IpAddress& left, const IpAddress& right) noexcept {
     return !(left == right);
 }
+
+IpAddress::IpAddress(const Bytes& bytes)
+    : m_bytes(bytes) {}
 
 bool IpAddress::_is_ipv4() const {
     return equal(mapped_prefix.begin(), next(mapped_prefix.begin(), mapped_prefix_size),

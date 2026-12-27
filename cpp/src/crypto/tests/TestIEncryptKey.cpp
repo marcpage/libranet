@@ -21,10 +21,11 @@ using std::string;
 using testing::TestWithParam;
 using testing::Values;
 using types::Converter;
-using AesMode = IEncryptKey::AesMode;
-using AesPadding = IEncryptKey::AesPadding;
 
 namespace {
+
+using AesMode = IEncryptKey::AesMode;
+using AesPadding = IEncryptKey::AesPadding;
 
 // AES's key sizes, and its block size, which is an IV's size, in bytes.
 constexpr auto aes_128_key_size = 16;

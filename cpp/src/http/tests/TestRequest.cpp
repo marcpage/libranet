@@ -24,9 +24,10 @@ using std::size_t;
 using std::string;
 using std::system_error;
 using std::to_string;
-using Reason = Request::Refused::Reason;
 
 namespace {
+
+using Reason = Request::Refused::Reason;
 
 // A reader of a connection that sends nothing before its timeout.
 class FailingReader final : public IReader {

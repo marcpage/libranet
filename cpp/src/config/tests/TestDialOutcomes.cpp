@@ -52,11 +52,12 @@ using std::chrono::steady_clock;
 using storage::Identifier;
 using testing::Test;
 using namespace std::chrono_literals;
+
+namespace {
+
 using AddressDialed = DialOutcomes::AddressDialed;
 using Milliseconds = DialOutcomes::Milliseconds;
 using Outcome = AddressDialed::Outcome;
-
-namespace {
 
 // Far longer than anything here takes, and far shorter than a request
 // waits with the Python node's timeouts.

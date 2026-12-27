@@ -32,24 +32,31 @@ BufferedReader::BufferedReader(IReader::Ptr upstream, size_t buffer_size)
     : m_upstream(Check::present(std::move(upstream), "A BufferedReader's upstream reader"))
     , m_buffer(Check::positive(buffer_size, "A BufferedReader's buffer size")) {}
 
-size_t BufferedReader::buffered_bytes() const noexcept {
-    return m_end - m_position;
-}
+string BufferedReader::read_until(char delimiter) {
+    string result;
+    const auto target = static_cast<std::byte>(delimiter);
 
-// Fills the buffer, in place of what it held, with what the upstream reader
-// has. Returns false at the end of its input.
-bool BufferedReader::_refill() {
-    m_position = 0;
-    m_end = 0;
+    while (m_position < m_end || _refill()) {
+        const auto start = m_buffer.begin() + static_cast<ptrdiff_t>(m_position);
+        const auto end = m_buffer.begin() + static_cast<ptrdiff_t>(m_end);
+        const auto found = find(start, end, target);
+        const auto taken = found == end ? end : next(found);
 
-    const auto read = m_upstream->read_some(m_buffer.data(), m_buffer.size());
+        transform(start, taken, back_inserter(result), [](std::byte byte) {
+            return static_cast<char>(to_integer<unsigned char>(byte));
+        });
+        m_position += static_cast<size_t>(distance(start, taken));
 
-    if (!read || 0 == *read) {
-        return false;
+        if (found != end) {
+            break;
+        }
     }
 
-    m_end = *read;
-    return true;
+    return result;
+}
+
+size_t BufferedReader::buffered_bytes() const noexcept {
+    return m_end - m_position;
 }
 
 optional<size_t> BufferedReader::read_some(std::byte* data, size_t size) {
@@ -76,27 +83,20 @@ optional<size_t> BufferedReader::read_some(std::byte* data, size_t size) {
     return to_copy;
 }
 
-string BufferedReader::read_until(char delimiter) {
-    string result;
-    const auto target = static_cast<std::byte>(delimiter);
+// Fills the buffer, in place of what it held, with what the upstream reader
+// has. Returns false at the end of its input.
+bool BufferedReader::_refill() {
+    m_position = 0;
+    m_end = 0;
 
-    while (m_position < m_end || _refill()) {
-        const auto start = m_buffer.begin() + static_cast<ptrdiff_t>(m_position);
-        const auto end = m_buffer.begin() + static_cast<ptrdiff_t>(m_end);
-        const auto found = find(start, end, target);
-        const auto taken = found == end ? end : next(found);
+    const auto read = m_upstream->read_some(m_buffer.data(), m_buffer.size());
 
-        transform(start, taken, back_inserter(result), [](std::byte byte) {
-            return static_cast<char>(to_integer<unsigned char>(byte));
-        });
-        m_position += static_cast<size_t>(distance(start, taken));
-
-        if (found != end) {
-            break;
-        }
+    if (!read || 0 == *read) {
+        return false;
     }
 
-    return result;
+    m_end = *read;
+    return true;
 }
 
 } // namespace io

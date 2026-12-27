@@ -34,14 +34,19 @@ using std::scoped_lock;
 using storage::DataNotFound;
 using storage::Identifier;
 using types::Check;
-using SearchRequested = Recorder::SearchRequested;
 
 // The thread takes these events, which api::DataHandler, api::SearchHandler,
 // and msg::Timer post from other files, so nothing here would make their
 // messages' virtual to_string(), which value_of() casts to.
 template class msg::Message<DataNotFound>;
-template class msg::Message<SearchRequested>;
+template class msg::Message<Recorder::SearchRequested>;
 template class msg::Message<Timer::Tick>;
+
+namespace {
+
+using SearchRequested = Recorder::SearchRequested;
+
+} // namespace
 
 namespace peer {
 

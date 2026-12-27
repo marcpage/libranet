@@ -75,6 +75,17 @@ using std::this_thread::sleep_for;
 using storage::Identifier;
 using testing::Test;
 using namespace std::chrono_literals;
+
+// The tests take these, which connections post from another file, so nothing
+// here would make their messages' virtual to_string(), which next<>() casts
+// to.
+template class msg::Message<Connections::AddressDialed>;
+template class msg::Message<Recorder::ConnectionFailed>;
+template class msg::Message<Recorder::ConnectionOpened>;
+template class msg::Message<Connections::PeersConnected>;
+
+namespace {
+
 using AddressDialed = Connections::AddressDialed;
 using Candidate = NodeAddresses::Candidate;
 using CandidatesUpdated = Recorder::CandidatesUpdated;
@@ -86,16 +97,6 @@ using Outcome = AddressDialed::Outcome;
 using PeersConnected = Connections::PeersConnected;
 using Seed = Connections::Seed;
 using Status = ResponseCode::Status;
-
-// The tests take these, which connections post from another file, so nothing
-// here would make their messages' virtual to_string(), which next<>() casts
-// to.
-template class msg::Message<AddressDialed>;
-template class msg::Message<ConnectionFailed>;
-template class msg::Message<ConnectionOpened>;
-template class msg::Message<PeersConnected>;
-
-namespace {
 
 // How long a test waits, at most, for what it expects, so that it fails
 // rather than waits forever when it does not come.

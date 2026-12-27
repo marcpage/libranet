@@ -44,10 +44,11 @@ using storage::HashPrefix;
 using storage::Identifier;
 using testing::Test;
 using namespace std::chrono_literals;
-using Outcome = Fetch::Outcome;
-using SearchRequested = Recorder::SearchRequested;
 
 namespace {
+
+using Outcome = Fetch::Outcome;
+using SearchRequested = Recorder::SearchRequested;
 
 // How long to wait, at most, for what is expected, so that a test fails
 // rather than waits forever when it does not come; and how long to wait for

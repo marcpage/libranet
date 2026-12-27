@@ -14,6 +14,10 @@
 #include <utility>
 #include <vector>
 
+#include "SeedReader.hpp"
+#include "SettingsFile.hpp"
+#include "SettingsReader.hpp"
+#include "StopSignals.hpp"
 #include "api/DataHandler.hpp"
 #include "api/Service.hpp"
 #include "app/Shipped.hpp"
@@ -25,10 +29,6 @@
 #include "io/Directories.hpp"
 #include "logger/Logger.hpp"
 #include "net/Address.hpp"
-#include "node/SeedReader.hpp"
-#include "node/SettingsFile.hpp"
-#include "node/SettingsReader.hpp"
-#include "node/StopSignals.hpp"
 #include "peer/Buckets.hpp"
 #include "peer/Connections.hpp"
 #include "peer/Fetch.hpp"
@@ -558,6 +558,10 @@ void Node::run(const SettingsFile& settings, const vector<string>& seeds) {
 Node::Node(const SettingsFile& settings, const vector<string>& seeds)
     : Node(SettingsReader(settings), seeds) {}
 
+const Address& Node::local_address() const noexcept {
+    return m_service.local_address();
+}
+
 Node::Node(SettingsReader settings, const vector<string>& seeds)
     : m_log_level(applied_log_level(settings))
     , m_data_dir(data_dir(settings))
@@ -603,10 +607,6 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
     lInfo << "Seeds:" << m_settings.connections.seeds.size();
     lInfo << "Node id:" << m_identity.id().to_string();
     lInfo << "Listening on" << local_address().to_string();
-}
-
-const Address& Node::local_address() const noexcept {
-    return m_service.local_address();
 }
 
 Node::PartSettings Node::_settings_of(SettingsReader& settings, const vector<string>& seeds) {

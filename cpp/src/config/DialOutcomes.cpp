@@ -28,15 +28,16 @@ using std::string;
 using std::uniform_int_distribution;
 using std::unique_lock;
 using types::hex_digits;
-using AddressDialed = DialOutcomes::AddressDialed;
-using Milliseconds = DialOutcomes::Milliseconds;
 
 // The thread takes this event, which peer::Connections posts from another
 // file, so nothing here would make its message's virtual to_string(), which
 // value_of<>() casts to.
-template class msg::Message<AddressDialed>;
+template class msg::Message<DialOutcomes::AddressDialed>;
 
 namespace {
+
+using AddressDialed = DialOutcomes::AddressDialed;
+using Milliseconds = DialOutcomes::Milliseconds;
 
 // Hex digits in a dial's id: 16 random bytes, as the Python node's has, so
 // that no two requests share one.

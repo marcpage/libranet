@@ -133,6 +133,48 @@ string resolved_path(string path, string_view relative_path) {
 
 namespace http {
 
+optional<Url> Url::parse(string_view url_string) {
+    if (url_string.empty()) {
+        return nullopt;
+    }
+
+    Url url;
+
+    url.m_fragment = take_fragment(url_string);
+    url.m_query = take_query(url_string);
+    url.m_scheme = take_scheme(url_string);
+
+    // Separate Authority from Path
+    const auto path_start = url_string.find('/');
+
+    string_view authority;
+
+    if (path_start != string_view::npos) {
+        authority = url_string.substr(0, path_start);
+        url.m_path = string(url_string.substr(path_start));
+    } else {
+        authority = url_string;
+        url.m_path = "/";
+    }
+
+    if (!url._read_authority(authority)) {
+        return nullopt;
+    }
+
+    // Only the brackets around an IPv6 address: in a host they would be
+    // written as if they were those.
+    if (url.m_host.find_first_of("[]") != string::npos) {
+        return nullopt;
+    }
+
+    return url;
+}
+
+string Url::encode(string_view value, EncodeContext context) {
+    const bool space_to_plus = (EncodeContext::FormUrl == context);
+    return encode(value, unreserved, space_to_plus);
+}
+
 string Url::encode(string_view value, string_view allowed_characters,
                    bool space_to_plus) {
     ostringstream escaped;
@@ -165,9 +207,9 @@ string Url::encode(string_view value, string_view allowed_characters,
     return escaped.str();
 }
 
-string Url::encode(string_view value, EncodeContext context) {
-    const bool space_to_plus = (EncodeContext::FormUrl == context);
-    return encode(value, unreserved, space_to_plus);
+string Url::decode(string_view value, EncodeContext context) {
+    const bool decode_plus = (EncodeContext::FormUrl == context);
+    return decode(value, decode_plus);
 }
 
 string Url::decode(string_view value, bool plus_to_space) {
@@ -195,11 +237,6 @@ string Url::decode(string_view value, bool plus_to_space) {
     }
 
     return decoded;
-}
-
-string Url::decode(string_view value, EncodeContext context) {
-    const bool decode_plus = (EncodeContext::FormUrl == context);
-    return decode(value, decode_plus);
 }
 
 bool Url::is_at_or_beneath(string_view path, string_view parent) {
@@ -297,13 +334,6 @@ void Url::set_query(string_view key, string_view value) {
     m_query.set(encoded_key, encoded_value);
 }
 
-void Url::set_query_parameters(
-    initializer_list<pair<string_view, string_view>> parameters) {
-    for (const auto& [key, value] : parameters) {
-        set_query(key, value);
-    }
-}
-
 bool Url::has_query(string_view key) const noexcept {
     const string encoded_key = encode(key, EncodeContext::FormUrl);
     return m_query.first(encoded_key).has_value();
@@ -312,6 +342,13 @@ bool Url::has_query(string_view key) const noexcept {
 void Url::remove_query(string_view key) {
     const string encoded_key = encode(key, EncodeContext::FormUrl);
     m_query.remove(encoded_key);
+}
+
+void Url::set_query_parameters(
+    initializer_list<pair<string_view, string_view>> parameters) {
+    for (const auto& [key, value] : parameters) {
+        set_query(key, value);
+    }
 }
 
 void Url::set_scheme(string new_scheme) {
@@ -355,41 +392,41 @@ void Url::set_fragment(string_view new_fragment) {
     m_fragment = encode(new_fragment, fragment_allowed, not_space_to_plus);
 }
 
-optional<Url> Url::parse(string_view url_string) {
-    if (url_string.empty()) {
-        return nullopt;
+void Url::append(string_view relative_url) {
+    if (relative_url.empty()) {
+        return;
     }
 
-    Url url;
+    // 1. If it's an absolute URL (contains a scheme), parse and replace
+    // entirely
+    if (relative_url.find("://") != string_view::npos) {
+        auto absolute_url = Url::parse(relative_url);
 
-    url.m_fragment = take_fragment(url_string);
-    url.m_query = take_query(url_string);
-    url.m_scheme = take_scheme(url_string);
+        if (absolute_url.has_value()) {
+            *this = std::move(absolute_url.value());
+        }
 
-    // Separate Authority from Path
-    const auto path_start = url_string.find('/');
-
-    string_view authority;
-
-    if (path_start != string_view::npos) {
-        authority = url_string.substr(0, path_start);
-        url.m_path = string(url_string.substr(path_start));
-    } else {
-        authority = url_string;
-        url.m_path = "/";
+        return;
     }
 
-    if (!url._read_authority(authority)) {
-        return nullopt;
+    // 2. Extract fragment if present in the relative reference
+    auto relative_fragment = take_fragment(relative_url);
+
+    if (!relative_fragment.empty()) {
+        m_fragment = std::move(relative_fragment);
     }
 
-    // Only the brackets around an IPv6 address: in a host they would be
-    // written as if they were those.
-    if (url.m_host.find_first_of("[]") != string::npos) {
-        return nullopt;
+    // 3. Extract query if present in the relative reference
+    auto relative_query = take_query(relative_url);
+
+    if (!relative_query.empty()) {
+        m_query = std::move(relative_query);
     }
 
-    return url;
+    // 4. What is left is the path
+    if (!relative_url.empty()) {
+        m_path = resolved_path(m_path, relative_url);
+    }
 }
 
 string Url::to_string() const {
@@ -430,6 +467,64 @@ string Url::to_string() const {
     }
 
     return result;
+}
+
+bool operator==(const Url& left, const Url& right) {
+    using types::Converter;
+
+    return Converter::equal_ignoring_case(left.m_scheme, right.m_scheme)
+           && left.m_username == right.m_username
+           && left.m_password == right.m_password
+           && Converter::equal_ignoring_case(left.m_host, right.m_host)
+           && left.m_port == right.m_port
+           && left.m_path == right.m_path
+           && left.m_query.to_string() == right.m_query.to_string()
+           && left.m_fragment == right.m_fragment;
+}
+
+bool operator!=(const Url& left, const Url& right) {
+    return !(left == right);
+}
+
+bool operator<(const Url& left, const Url& right) {
+    const auto left_scheme = types::Converter::lower_case(left.m_scheme);
+    const auto right_scheme = types::Converter::lower_case(right.m_scheme);
+
+    if (left_scheme != right_scheme) {
+        return left_scheme < right_scheme;
+    }
+
+    if (left.m_username != right.m_username) {
+        return left.m_username < right.m_username;
+    }
+
+    if (left.m_password != right.m_password) {
+        return left.m_password < right.m_password;
+    }
+
+    const auto left_host = types::Converter::lower_case(left.m_host);
+    const auto right_host = types::Converter::lower_case(right.m_host);
+
+    if (left_host != right_host) {
+        return left_host < right_host;
+    }
+
+    if (left.m_port != right.m_port) {
+        return left.m_port < right.m_port;
+    }
+
+    if (left.m_path != right.m_path) {
+        return left.m_path < right.m_path;
+    }
+
+    const auto left_query = left.m_query.to_string();
+    const auto right_query = right.m_query.to_string();
+
+    if (left_query != right_query) {
+        return left_query < right_query;
+    }
+
+    return left.m_fragment < right.m_fragment;
 }
 
 istream& operator>>(istream& in_stream, Url& url) {
@@ -504,101 +599,6 @@ bool Url::_read_authority(string_view authority) {
 
     m_host = string(authority);
     return true;
-}
-
-void Url::append(string_view relative_url) {
-    if (relative_url.empty()) {
-        return;
-    }
-
-    // 1. If it's an absolute URL (contains a scheme), parse and replace
-    // entirely
-    if (relative_url.find("://") != string_view::npos) {
-        auto absolute_url = Url::parse(relative_url);
-
-        if (absolute_url.has_value()) {
-            *this = std::move(absolute_url.value());
-        }
-
-        return;
-    }
-
-    // 2. Extract fragment if present in the relative reference
-    auto relative_fragment = take_fragment(relative_url);
-
-    if (!relative_fragment.empty()) {
-        m_fragment = std::move(relative_fragment);
-    }
-
-    // 3. Extract query if present in the relative reference
-    auto relative_query = take_query(relative_url);
-
-    if (!relative_query.empty()) {
-        m_query = std::move(relative_query);
-    }
-
-    // 4. What is left is the path
-    if (!relative_url.empty()) {
-        m_path = resolved_path(m_path, relative_url);
-    }
-}
-
-bool operator==(const Url& left, const Url& right) {
-    using types::Converter;
-
-    return Converter::equal_ignoring_case(left.m_scheme, right.m_scheme)
-           && left.m_username == right.m_username
-           && left.m_password == right.m_password
-           && Converter::equal_ignoring_case(left.m_host, right.m_host)
-           && left.m_port == right.m_port
-           && left.m_path == right.m_path
-           && left.m_query.to_string() == right.m_query.to_string()
-           && left.m_fragment == right.m_fragment;
-}
-
-bool operator!=(const Url& left, const Url& right) {
-    return !(left == right);
-}
-
-bool operator<(const Url& left, const Url& right) {
-    const auto left_scheme = types::Converter::lower_case(left.m_scheme);
-    const auto right_scheme = types::Converter::lower_case(right.m_scheme);
-
-    if (left_scheme != right_scheme) {
-        return left_scheme < right_scheme;
-    }
-
-    if (left.m_username != right.m_username) {
-        return left.m_username < right.m_username;
-    }
-
-    if (left.m_password != right.m_password) {
-        return left.m_password < right.m_password;
-    }
-
-    const auto left_host = types::Converter::lower_case(left.m_host);
-    const auto right_host = types::Converter::lower_case(right.m_host);
-
-    if (left_host != right_host) {
-        return left_host < right_host;
-    }
-
-    if (left.m_port != right.m_port) {
-        return left.m_port < right.m_port;
-    }
-
-    if (left.m_path != right.m_path) {
-        return left.m_path < right.m_path;
-    }
-
-    const auto left_query = left.m_query.to_string();
-    const auto right_query = right.m_query.to_string();
-
-    if (left_query != right_query) {
-        return left_query < right_query;
-    }
-
-    return left.m_fragment < right.m_fragment;
 }
 
 } // namespace http

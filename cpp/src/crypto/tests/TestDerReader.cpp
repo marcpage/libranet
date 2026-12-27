@@ -5,8 +5,8 @@
 #include <string_view>
 #include <vector>
 
-#include "Fixtures.hpp"
 #include "crypto/DerReader.hpp"
+#include "crypto/tests/Fixtures.hpp"
 
 using crypto::DerReader;
 using fixtures::bytes;

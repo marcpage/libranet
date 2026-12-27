@@ -42,6 +42,39 @@ size_t body_length(const Response& response, const Response::Limits& limits) {
 
 namespace http {
 
+optional<Response> Response::read(MeteredReader& reader, const Limits& limits) {
+    Response response;
+
+    reader.reset(limits.head_bytes);
+
+    const auto status_line = Headers::read_line(reader);
+
+    if (!status_line) {
+        return nullopt;
+    }
+
+    if (!response.parse_status_line(*status_line)) {
+        throw invalid_argument("Not an HTTP status line: " + *status_line);
+    }
+
+    auto headers = Headers::read(reader);
+
+    if (!headers) {
+        return nullopt;
+    }
+
+    response.m_headers = std::move(*headers);
+
+    auto body = Headers::read_body(reader, body_length(response, limits));
+
+    if (!body) {
+        return nullopt;
+    }
+
+    response.m_body = std::move(*body);
+    return response;
+}
+
 string_view Response::version() const noexcept {
     return m_version;
 }
@@ -158,39 +191,6 @@ string Response::to_string() const {
     result += m_body;
 
     return result;
-}
-
-optional<Response> Response::read(MeteredReader& reader, const Limits& limits) {
-    Response response;
-
-    reader.reset(limits.head_bytes);
-
-    const auto status_line = Headers::read_line(reader);
-
-    if (!status_line) {
-        return nullopt;
-    }
-
-    if (!response.parse_status_line(*status_line)) {
-        throw invalid_argument("Not an HTTP status line: " + *status_line);
-    }
-
-    auto headers = Headers::read(reader);
-
-    if (!headers) {
-        return nullopt;
-    }
-
-    response.m_headers = std::move(*headers);
-
-    auto body = Headers::read_body(reader, body_length(response, limits));
-
-    if (!body) {
-        return nullopt;
-    }
-
-    response.m_body = std::move(*body);
-    return response;
 }
 
 } // namespace http

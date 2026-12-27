@@ -5,10 +5,10 @@
 #include <string>
 #include <string_view>
 
-#include "Fixtures.hpp"
 #include "crypto/IEncryptKey.hpp"
 #include "crypto/IMultiKey.hpp"
 #include "crypto/RsaOpenSsl.hpp"
+#include "crypto/tests/Fixtures.hpp"
 #if __APPLE__
 #include "crypto/RsaMacos.hpp"
 #endif

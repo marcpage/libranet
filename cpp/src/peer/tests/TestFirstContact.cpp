@@ -95,17 +95,18 @@ using storage::Zlib;
 using testing::Test;
 using types::Converter;
 using namespace std::chrono_literals;
-using NodesReceived = Recorder::NodesReceived;
-using Source = NodeAddresses::Source;
-using Status = ResponseCode::Status;
 
 // The tests take NodesReceived and DataStored, which first contact posts from
 // another file, so nothing here would make their messages' virtual
 // to_string(), which next<>() casts to.
-template class msg::Message<NodesReceived>;
+template class msg::Message<Recorder::NodesReceived>;
 template class msg::Message<DataStored>;
 
 namespace {
+
+using NodesReceived = Recorder::NodesReceived;
+using Source = NodeAddresses::Source;
+using Status = ResponseCode::Status;
 
 // How long a node waits, at most, for this node to send something, so that
 // a test fails rather than waits forever when it does not come.

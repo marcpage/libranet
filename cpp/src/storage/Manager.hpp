@@ -31,8 +31,8 @@ public:
     // Each identifier once, though more than one source holds it.
     [[nodiscard]] Identifiers starting_with(const HashPrefix& prefix) const override;
 
-    ~Manager() override = default;
     Manager() = default;
+    ~Manager() override = default;
 
     Manager(const Manager&) = delete;
     Manager& operator=(const Manager&) = delete;

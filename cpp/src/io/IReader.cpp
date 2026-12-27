@@ -20,6 +20,22 @@ using types::piece_size;
 
 namespace io {
 
+optional<string> IReader::read_line(EolAction eol_action) {
+    string raw = read_until('\n');
+
+    if (!raw.empty() && '\n' == raw.back()) {
+        raw.pop_back();
+    } else if (EolAction::MustHaveEol == eol_action) {
+        return nullopt;
+    }
+
+    if (!raw.empty() && '\r' == raw.back()) {
+        raw.pop_back();
+    }
+
+    return raw;
+}
+
 // Reads a piece at a time, so that a size larger than the input takes no
 // more memory than the input has.
 vector<byte> IReader::read_exact(size_t size) {
@@ -62,22 +78,6 @@ string IReader::read_until(char delimiter) {
     }
 
     return result;
-}
-
-optional<string> IReader::read_line(EolAction eol_action) {
-    string raw = read_until('\n');
-
-    if (!raw.empty() && '\n' == raw.back()) {
-        raw.pop_back();
-    } else if (EolAction::MustHaveEol == eol_action) {
-        return nullopt;
-    }
-
-    if (!raw.empty() && '\r' == raw.back()) {
-        raw.pop_back();
-    }
-
-    return raw;
 }
 
 } // namespace io

@@ -29,8 +29,8 @@ public:
                     const web::ConnectionInfo& connection) const;
 
     ~SignedHandler() = default;
-    SignedHandler(SignedHandler&&) = default;
-    SignedHandler& operator=(SignedHandler&&) = default;
+    SignedHandler(SignedHandler&&) noexcept = default;
+    SignedHandler& operator=(SignedHandler&&) noexcept = default;
 
     SignedHandler(const SignedHandler&) = delete;
     SignedHandler& operator=(const SignedHandler&) = delete;

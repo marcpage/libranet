@@ -9,9 +9,9 @@
 #include <string_view>
 #include <utility>
 
-#include "Fixtures.hpp"
 #include "db/Database.hpp"
 #include "db/Statement.hpp"
+#include "db/tests/Fixtures.hpp"
 
 using db::Database;
 using db::SqliteError;

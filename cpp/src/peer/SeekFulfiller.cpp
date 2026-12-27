@@ -47,8 +47,10 @@ using http::Response;
 using http::ResponseCode;
 using http::search_path_prefix;
 using http::seek_path;
-using peer::data_path;
+using peer::DataPath;
+using peer::Parallel;
 using peer::PeerSession;
+using peer::Runs;
 using peer::SeekFulfiller;
 using protocol::SearchResults;
 using protocol::SeekList;
@@ -72,11 +74,11 @@ using storage::Identifier;
 using storage::SearchAnswers;
 using types::Check;
 using types::Converter;
-using Status = ResponseCode::Status;
 
 namespace {
 
 using Matches = map<string, vector<Identifier>>; // By prefix
+using Status = ResponseCode::Status;
 
 // settings, once each is known to be one that can be worked with. Throws
 // invalid_argument, naming the setting, for one that cannot.
@@ -99,7 +101,7 @@ Request seek_get() {
 // The put of body, the content identifier names as it is stored (HttpApi
 // §7), which may be compressed.
 Request put_of(const Identifier& identifier, const IDataSource::Data& body) {
-    return Request::make(put_method, data_path(identifier), Converter::text_of(body),
+    return Request::make(put_method, DataPath::of(identifier), Converter::text_of(body),
                          octet_stream_content_type);
 }
 
@@ -185,7 +187,7 @@ void SeekFulfiller::fulfill(PeerSession& session, const SeekList& seek) {
 }
 
 size_t SeekFulfiller::refresh(const Sessions& sessions) {
-    return sum_in_parallel(_due(sessions), [this](const shared_ptr<PeerSession>& session) {
+    return Parallel::sum(_due(sessions), [this](const shared_ptr<PeerSession>& session) {
         return _refresh(*session);
     });
 }
@@ -283,7 +285,7 @@ void SeekFulfiller::_push(PeerSession& session, const vector<Identifier>& sought
         }
     }
 
-    for (const auto& run : runs_of(wanted, m_settings.pipeline_depth)) {
+    for (const auto& run : Runs::of(wanted, m_settings.pipeline_depth)) {
         _push_run(session, run);
     }
 }
@@ -332,7 +334,7 @@ void SeekFulfiller::_name(PeerSession& session, const vector<HashPrefix>& search
         }
     }
 
-    for (const auto& run : runs_of(prefixes, m_settings.pipeline_depth)) {
+    for (const auto& run : Runs::of(prefixes, m_settings.pipeline_depth)) {
         vector<Request> posts;
 
         posts.reserve(run.size());

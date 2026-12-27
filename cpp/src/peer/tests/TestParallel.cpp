@@ -9,7 +9,7 @@
 
 #include "peer/Parallel.hpp"
 
-using peer::sum_in_parallel;
+using peer::Parallel;
 using std::atomic;
 using std::condition_variable;
 using std::mutex;
@@ -50,7 +50,7 @@ private:
 template<typename Ask>
 bool fails(const Items& items, const Ask& ask) {
     try {
-        (void)sum_in_parallel(items, ask);
+        (void)Parallel::sum(items, ask);
     } catch (const runtime_error&) {
         return true;
     }
@@ -75,15 +75,15 @@ size_t end_unless_first(size_t item, size_t expected, Meeting& meeting,
 } // namespace
 
 TEST(ParallelTest, WhatEachCallGivesIsAddedUp) {
-    EXPECT_EQ(sum_in_parallel(Items{1, 2, 3}, [](size_t item) { return item * 2; }), 12U);
+    EXPECT_EQ(Parallel::sum(Items{1, 2, 3}, [](size_t item) { return item * 2; }), 12U);
 }
 
 TEST(ParallelTest, CallsThatSayYesAreCounted) {
-    EXPECT_EQ(sum_in_parallel(Items{1, 2, 3}, [](size_t item) { return item != 2; }), 2U);
+    EXPECT_EQ(Parallel::sum(Items{1, 2, 3}, [](size_t item) { return item != 2; }), 2U);
 }
 
 TEST(ParallelTest, NoItemsAddUpToNothing) {
-    EXPECT_EQ(sum_in_parallel(Items{}, [](size_t item) { return item; }), 0U);
+    EXPECT_EQ(Parallel::sum(Items{}, [](size_t item) { return item; }), 0U);
 }
 
 // Each call ends only once all have begun.
@@ -91,7 +91,7 @@ TEST(ParallelTest, CallsAreMadeAtOnce) {
     const Items items{1, 2, 3};
     Meeting meeting;
 
-    EXPECT_EQ(sum_in_parallel(items, [&](size_t) { return meeting.join(items.size()); }), 3U);
+    EXPECT_EQ(Parallel::sum(items, [&](size_t) { return meeting.join(items.size()); }), 3U);
 }
 
 TEST(ParallelTest, WhatACallThrowsIsThrownOnceAllHaveEnded) {

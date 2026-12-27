@@ -16,7 +16,6 @@
 #include "storage/Identifier.hpp"
 #include "storage/SearchAnswers.hpp"
 
-using namespace std::chrono_literals;
 using std::back_inserter;
 using std::copy_if;
 using std::invalid_argument;
@@ -30,6 +29,7 @@ using std::vector;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::SearchAnswers;
+using namespace std::chrono_literals;
 
 namespace {
 

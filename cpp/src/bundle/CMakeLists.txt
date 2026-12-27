@@ -11,16 +11,15 @@ add_library(libranet_bundle STATIC
 )
 add_library(libranet::bundle ALIAS libranet_bundle)
 target_include_directories(libranet_bundle PUBLIC ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(libranet_bundle
-    PUBLIC
-        libranet::crypto
-        libranet::io
-        libranet::storage
-    PRIVATE
-        libranet::http
-        libranet::msg
-        libranet::types
-        libranet::unicode
+target_link_libraries(libranet_bundle PUBLIC
+    libranet::crypto
+    libranet::http
+    libranet::io
+    libranet::msg
+    libranet::storage
+    libranet::types
+    libranet::unicode
+    Threads::Threads
 )
 
 if(BUILD_TESTING)

@@ -319,16 +319,6 @@ vector<Word> to_twos_complement(const vector<Word>& magnitude, bool negative,
 
 namespace types {
 
-void Integer::_normalize() {
-    while (!m_magnitude.empty() && 0 == m_magnitude.back()) {
-        m_magnitude.pop_back();
-    }
-
-    if (m_magnitude.empty()) {
-        m_negative = false; // zero is never negative
-    }
-}
-
 Integer::Integer(int64_t value) {
     if (0 == value) {
         return;
@@ -402,6 +392,45 @@ Integer::Integer(const string& text) {
     }
 
     _normalize();
+}
+
+bool Integer::is_zero() const noexcept {
+    return m_magnitude.empty();
+}
+
+bool Integer::is_negative() const noexcept {
+    return m_negative;
+}
+
+int Integer::sign() const noexcept {
+    if (is_zero()) {
+        return 0;
+    }
+
+    return m_negative ? -1 : 1;
+}
+
+string Integer::to_string() const {
+    ostringstream output_stream;
+
+    output_stream << *this;
+    return output_stream.str();
+}
+
+size_t Integer::bit_length() const noexcept {
+    if (is_zero()) {
+        return 0;
+    }
+
+    auto bits = (m_magnitude.size() - 1) * word_bits;
+    auto high = m_magnitude.back();
+
+    while (high != 0U) {
+        high >>= 1U;
+        ++bits;
+    }
+
+    return bits;
 }
 
 Integer Integer::operator+() const {
@@ -850,43 +879,14 @@ istream& operator>>(istream& in_stream, Integer& value) {
     return in_stream;
 }
 
-bool Integer::is_zero() const noexcept {
-    return m_magnitude.empty();
-}
-
-bool Integer::is_negative() const noexcept {
-    return m_negative;
-}
-
-int Integer::sign() const noexcept {
-    if (is_zero()) {
-        return 0;
+void Integer::_normalize() {
+    while (!m_magnitude.empty() && 0 == m_magnitude.back()) {
+        m_magnitude.pop_back();
     }
 
-    return m_negative ? -1 : 1;
-}
-
-string Integer::to_string() const {
-    ostringstream output_stream;
-
-    output_stream << *this;
-    return output_stream.str();
-}
-
-size_t Integer::bit_length() const noexcept {
-    if (is_zero()) {
-        return 0;
+    if (m_magnitude.empty()) {
+        m_negative = false; // zero is never negative
     }
-
-    auto bits = (m_magnitude.size() - 1) * word_bits;
-    auto high = m_magnitude.back();
-
-    while (high != 0U) {
-        high >>= 1U;
-        ++bits;
-    }
-
-    return bits;
 }
 
 Integer operator""_i(const char* text, size_t /*unused*/) {

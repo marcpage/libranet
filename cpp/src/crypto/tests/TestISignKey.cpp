@@ -7,9 +7,9 @@
 #include <string_view>
 #include <vector>
 
-#include "Fixtures.hpp"
 #include "crypto/ISignKey.hpp"
 #include "crypto/Pem.hpp"
+#include "crypto/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
 using crypto::ISignKey;

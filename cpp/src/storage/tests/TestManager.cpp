@@ -5,11 +5,11 @@
 #include <stdexcept>
 #include <string>
 
-#include "Fixtures.hpp"
 #include "io/tests/Fixtures.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Manager.hpp"
+#include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
 using fixtures::hello;

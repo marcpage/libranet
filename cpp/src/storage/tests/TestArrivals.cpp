@@ -9,12 +9,12 @@
 #include <string_view>
 #include <vector>
 
-#include "Fixtures.hpp"
 #include "logger/Logger.hpp"
 #include "msg/Channel.hpp"
 #include "storage/Arrivals.hpp"
 #include "storage/DataStored.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/tests/Fixtures.hpp"
 
 using fixtures::hello_hash;
 using fixtures::KeepingOutput;
@@ -37,9 +37,10 @@ using storage::Arrivals;
 using storage::DataStored;
 using storage::Identifier;
 using namespace std::chrono_literals;
-using Clock = Arrivals::Clock;
 
 namespace {
+
+using Clock = Arrivals::Clock;
 
 // Far longer than anything here takes.
 constexpr auto patience = 30s;
