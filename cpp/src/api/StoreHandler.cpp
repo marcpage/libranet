@@ -29,7 +29,6 @@
 using app::OwnPages;
 using app::Store;
 using http::cache_control_header;
-using http::content_type_header;
 using http::delete_method;
 using http::etag_header;
 using http::get_method;
@@ -130,14 +129,6 @@ bool is_change(const Request& request) {
     return put_method == request.method() || delete_method == request.method();
 }
 
-// Whether request says its body is JSON, whatever parameters follow the type.
-bool carries_json(const Request& request) {
-    const auto field = request.headers().get(content_type_header, "");
-    const auto media_type = Converter::trimmed(field.substr(0, field.find(';')));
-
-    return Converter::lower_case(media_type) == json_content_type;
-}
-
 // Why a change is not made for request, on connection, as from a client
 // elsewhere or, as checks say, from another site's page (HttpApi §2.4); or
 // nothing when it may be. A page of another site can send a form's types
@@ -156,7 +147,7 @@ optional<Problem> change_refusal(const SiteChecks& checks, const Request& reques
         return Problem(Status::Forbidden, refused->reason);
     }
 
-    if (!request.body().empty() && !carries_json(request)) {
+    if (!request.body().empty() && !request.carries_json()) {
         lDebug << "Refused" << description_of(request, connection)
                << "its body is not said to be JSON";
         return Problem(Status::UnsupportedMediaType, "A request body's Content-Type must be "

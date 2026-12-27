@@ -52,6 +52,9 @@ public:
     struct Candidate {
         storage::Identifier node_id;
         std::vector<std::string> endpoints;
+
+        friend bool operator==(const Candidate& left, const Candidate& right);
+        friend bool operator!=(const Candidate& left, const Candidate& right);
     };
 
     // Times are milliseconds since the Unix epoch; source is its name.

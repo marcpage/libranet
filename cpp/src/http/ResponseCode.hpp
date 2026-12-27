@@ -94,6 +94,8 @@ public:
     [[nodiscard]] bool is_client_error() const noexcept;  // 4xx
     [[nodiscard]] bool is_server_error() const noexcept;  // 5xx
     [[nodiscard]] bool is_error() const noexcept;         // 4xx or 5xx
+    // Whether an answer with it has no body (RFC 9110 §6.4.1).
+    [[nodiscard]] bool is_bodiless() const noexcept;
 
     static std::string_view default_reason_phrase(Status status) noexcept;
     static std::string_view default_reason_phrase(std::uint16_t code) noexcept;
@@ -178,6 +180,10 @@ inline bool ResponseCode::is_server_error() const noexcept {
 
 inline bool ResponseCode::is_error() const noexcept {
     return is_client_error() || is_server_error();
+}
+
+inline bool ResponseCode::is_bodiless() const noexcept {
+    return is_informational() || Status::NoContent == m_status || Status::NotModified == m_status;
 }
 
 inline std::string_view ResponseCode::default_reason_phrase(Status status) noexcept {

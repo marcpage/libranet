@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <iterator>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -23,13 +25,17 @@ using net::IpAddress;
 using protocol::Body;
 using protocol::NodeList;
 using std::all_of;
+using std::inserter;
 using std::invalid_argument;
 using std::isalnum;
 using std::nullopt;
 using std::optional;
+using std::pair;
+using std::set;
 using std::size_t;
 using std::string;
 using std::string_view;
+using std::transform;
 using std::vector;
 using storage::Identifier;
 using types::Converter;
@@ -280,6 +286,35 @@ const NodeList::Entries& NodeList::entries() const noexcept {
     return m_entries;
 }
 
+set<string> NodeList::endpoints_of(const Identifier& node_id) const {
+    set<string> endpoints;
+
+    for (const auto& entry : m_entries) {
+        if (entry.node_id == node_id) {
+            endpoints.insert(entry.endpoint);
+        }
+    }
+
+    return endpoints;
+}
+
+NodeList NodeList::without(const NodeList& other) const {
+    set<pair<string, Identifier>> named;
+
+    transform(other.m_entries.begin(), other.m_entries.end(), inserter(named, named.end()),
+              [](const Entry& entry) { return pair(entry.endpoint, entry.node_id); });
+
+    NodeList left;
+
+    for (const auto& entry : m_entries) {
+        if (0 == named.count({entry.endpoint, entry.node_id})) {
+            left.add(entry.endpoint, entry.node_id);
+        }
+    }
+
+    return left;
+}
+
 NodeList NodeList::resolved(string_view source_address) const {
     const auto source = IpAddress::parse(source_address);
     NodeList list;
@@ -314,6 +349,22 @@ Body NodeList::body(size_t limit) const {
     return Body::write(body_kind, m_entries.size(), [this](size_t count) {
         return json_of(m_entries, count);
     }, limit);
+}
+
+bool operator==(const NodeList::Entry& left, const NodeList::Entry& right) {
+    return left.endpoint == right.endpoint && left.node_id == right.node_id;
+}
+
+bool operator!=(const NodeList::Entry& left, const NodeList::Entry& right) {
+    return !(left == right);
+}
+
+bool operator==(const NodeList& left, const NodeList& right) {
+    return left.m_entries == right.m_entries;
+}
+
+bool operator!=(const NodeList& left, const NodeList& right) {
+    return !(left == right);
 }
 
 } // namespace protocol

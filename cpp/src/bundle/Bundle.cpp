@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <numeric>
 #include <optional>
@@ -21,6 +22,7 @@ using bundle::Bundle;
 using bundle::EntryPath;
 using http::MediaTypes;
 using std::accumulate;
+using std::back_inserter;
 using std::invalid_argument;
 using std::min;
 using std::nullopt;
@@ -30,6 +32,7 @@ using std::size_t;
 using std::string;
 using std::string_view;
 using std::to_string;
+using std::transform;
 using std::uint64_t;
 using std::visit;
 using types::Converter;
@@ -291,6 +294,15 @@ void check_sizes(const Bundle::Sizes& sizes, size_t part_count,
     }
 }
 
+// Throws invalid_argument for a size over the most size_of() reads.
+Json json_of(uint64_t size) {
+    if (size > static_cast<uint64_t>(numeric_limits<int64_t>::max())) {
+        throw invalid_argument("A size is too large to record: " + to_string(size));
+    }
+
+    return static_cast<int64_t>(size);
+}
+
 } // namespace
 
 namespace bundle {
@@ -329,6 +341,36 @@ optional<uint64_t> Bundle::File::size() const noexcept {
     }
 
     return m_metadata.size;
+}
+
+Json Bundle::File::to_json() const {
+    Json::Object recorded;
+    Json::Object object;
+
+    if (m_metadata.size) {
+        recorded.emplace("size", json_of(*m_metadata.size));
+    }
+
+    if (m_metadata.whole_hash) {
+        recorded.emplace("algorithm", m_metadata.whole_hash->algorithm);
+        recorded.emplace("hash", m_metadata.whole_hash->hash);
+    }
+
+    if (m_metadata.content_type) {
+        recorded.emplace("content_type", *m_metadata.content_type);
+    }
+
+    object.emplace("contents", Json::Array(m_parts.begin(), m_parts.end()));
+    object.emplace("metadata", std::move(recorded));
+
+    if (m_sizes) {
+        Json::Array part_sizes;
+
+        transform(m_sizes->begin(), m_sizes->end(), back_inserter(part_sizes), &json_of);
+        object.emplace("sizes", std::move(part_sizes));
+    }
+
+    return object;
 }
 
 // MARK: Symlink

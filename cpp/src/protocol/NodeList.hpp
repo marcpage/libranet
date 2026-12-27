@@ -19,6 +19,9 @@ public:
     struct Entry {
         std::string endpoint;
         storage::Identifier node_id;
+
+        friend bool operator==(const Entry& left, const Entry& right);
+        friend bool operator!=(const Entry& left, const Entry& right);
     };
 
     using Entries = std::vector<Entry>;
@@ -38,6 +41,10 @@ public:
     void add(std::string endpoint, storage::Identifier node_id);
 
     [[nodiscard]] const Entries& entries() const noexcept;
+    // Those node_id is named at.
+    [[nodiscard]] std::set<std::string> endpoints_of(const storage::Identifier& node_id) const;
+    // The entries other does not have, in the order they are in here.
+    [[nodiscard]] NodeList without(const NodeList& other) const;
 
     // As received from source_address, with each endpoint that names the
     // sender's machine resolved to it (HttpApi §10.2).
@@ -49,6 +56,10 @@ public:
     // the entries at its end that do not fit even then. Throws
     // std::invalid_argument for a limit too small for an empty list.
     [[nodiscard]] Body body(std::size_t limit = Body::max_size) const;
+
+    // By their entries, in order.
+    friend bool operator==(const NodeList& left, const NodeList& right);
+    friend bool operator!=(const NodeList& left, const NodeList& right);
 
     NodeList() = default;
 

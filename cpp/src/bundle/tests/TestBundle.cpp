@@ -1,21 +1,28 @@
 #include <gtest/gtest.h>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <variant>
 
 #include "bundle/Bundle.hpp"
 #include "bundle/EntryPath.hpp"
+#include "types/Json.hpp"
 
 using bundle::Bundle;
 using bundle::EntryPath;
 using std::get;
 using std::holds_alternative;
 using std::invalid_argument;
+using std::nullopt;
+using std::numeric_limits;
 using std::optional;
 using std::string;
+using std::string_view;
 using std::uint64_t;
+using types::Json;
 
 namespace {
 
@@ -301,3 +308,28 @@ TEST(BundleTest, FileChecksItsOwnValues) {
 }
 
 // NOLINTEND(bugprone-unchecked-optional-access)
+
+TEST(BundleTest, FileWritesAsItReads) {
+    constexpr string_view text =
+        R"({"contents":["sha256/ab","sha256/cd"],)"
+        R"("metadata":{"algorithm":"sha256","content_type":"text/plain","hash":"ef","size":3},)"
+        R"("sizes":[1,2]})";
+    const auto bundle = Bundle::parse(text);
+
+    EXPECT_EQ(get<Bundle::File>(bundle.contents()).to_json(), Json::parse(text));
+}
+
+TEST(BundleTest, FileWritesOnlyWhatItRecords) {
+    EXPECT_EQ(Bundle::File({"sha256/ab"}, nullopt, {}).to_json(),
+              Json::parse(R"({"contents":["sha256/ab"],"metadata":{}})"));
+}
+
+TEST(BundleTest, FileTooLargeForJsonIsNotWritten) {
+    Bundle::Metadata metadata;
+
+    metadata.size = numeric_limits<uint64_t>::max();
+
+    const Bundle::File file({}, nullopt, metadata);
+
+    EXPECT_THROW((void)file.to_json(), invalid_argument);
+}

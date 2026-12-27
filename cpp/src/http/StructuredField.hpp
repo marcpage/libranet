@@ -49,13 +49,20 @@ public:
     };
 
     // With parameters of the list's own (RFC 9651 §3.1.1).
+    // NOLINTBEGIN(*-non-private-member-variables-in-classes)
     struct InnerList {
         std::vector<Item> items;
         Parameters parameters;
 
+        // Whether one of the items is the string text, whatever its parameters.
+        [[nodiscard]] bool has(std::string_view text) const;
+        // The value of the list's own parameter key, if it has it.
+        [[nodiscard]] std::optional<Value> parameter(std::string_view key) const;
+
         friend bool operator==(const InnerList& left, const InnerList& right);
         friend bool operator!=(const InnerList& left, const InnerList& right);
     };
+    // NOLINTEND(*-non-private-member-variables-in-classes)
 
     // What a key of the dictionary names (RFC 9651 §3.2).
     using Member = std::variant<Item, InnerList>;
@@ -176,6 +183,28 @@ private:
     static void _write_value(const Value& value, std::string& text);
     static void _write_string(std::string_view value, std::string& text);
 };
+
+inline bool StructuredField::InnerList::has(std::string_view text) const {
+    return std::any_of(items.begin(), items.end(), [text](const Item& item) {
+        const auto* const held = std::get_if<std::string>(&item.value);
+
+        return nullptr != held && text == *held;
+    });
+}
+
+inline std::optional<StructuredField::Value>
+StructuredField::InnerList::parameter(std::string_view key) const {
+    const auto found = std::find_if(parameters.begin(), parameters.end(),
+                                    [key](const auto& parameter) {
+        return key == parameter.first;
+    });
+
+    if (found == parameters.end()) {
+        return std::nullopt;
+    }
+
+    return found->second;
+}
 
 inline bool operator==(const StructuredField::Token& left, const StructuredField::Token& right) {
     return left.text == right.text;

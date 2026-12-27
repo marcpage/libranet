@@ -62,6 +62,15 @@ bool length_refused(const string& length) {
     return false;
 }
 
+// Whether headers, with one of key and value among them, write whole.
+bool writes_whole(string_view key, string_view value) {
+    Headers headers;
+
+    headers.set("Accept", "*/*");
+    headers.set(key, value);
+    return headers.writes_whole();
+}
+
 } // namespace
 
 // The tests read optionals after ASSERT_TRUE(x.has_value()), which this
@@ -363,4 +372,33 @@ TEST(HeadersTest, SplitSpaces) {
     EXPECT_EQ(Headers::split_spaces("GET /   ", three_fields), (Fields{"GET", "/"}));
     EXPECT_EQ(Headers::split_spaces("", three_fields), Fields{});
     EXPECT_EQ(Headers::split_spaces("GET / HTTP/1.1", 0), Fields{});
+}
+
+TEST(HeadersTest, SaysAValueInAnyCaseAndSpacing) {
+    Headers headers;
+
+    headers.set("Sec-Fetch-Mode", " Navigate ");
+
+    EXPECT_TRUE(headers.says("sec-fetch-mode", "navigate"));
+    EXPECT_FALSE(headers.says("Sec-Fetch-Mode", "cors"));
+    EXPECT_FALSE(headers.says("Sec-Fetch-Dest", "navigate"));
+    EXPECT_FALSE(headers.says("Sec-Fetch-Dest", ""));
+}
+
+// A header that would write as more than its own line, or as none, could end
+// the headers early, or add another.
+TEST(HeadersTest, WritesWholeOnlyWhenEachIsALine) {
+    EXPECT_TRUE(Headers().writes_whole());
+    EXPECT_TRUE(writes_whole("X-Note", "a: b"));
+    EXPECT_TRUE(writes_whole("X-Note", ""));
+    EXPECT_FALSE(writes_whole("X-Note", "a\r\nX-Other: b"));
+    EXPECT_FALSE(writes_whole("X-Note", "a\nb"));
+    EXPECT_FALSE(writes_whole("X-Note", "a\rb"));
+}
+
+TEST(HeadersTest, WritesWholeOnlyWhenEachNameIsAToken) {
+    EXPECT_FALSE(writes_whole("X Note", "a"));
+    EXPECT_FALSE(writes_whole("X-Note\r\nX-Other", "a"));
+    EXPECT_FALSE(writes_whole("X-Note:a", "b"));
+    EXPECT_FALSE(writes_whole("", "a"));
 }

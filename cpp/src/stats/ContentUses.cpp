@@ -1,5 +1,6 @@
 #include "ContentUses.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -16,6 +17,7 @@ using db::Database;
 using db::Statement;
 using stats::ContentUses;
 using std::int64_t;
+using std::max;
 using std::nullopt;
 using std::optional;
 using std::size_t;
@@ -90,6 +92,14 @@ Uses uses_in(const Statement& statement) {
 } // namespace
 
 namespace stats {
+
+optional<ContentUses::Clock::time_point> ContentUses::Uses::last_used() const {
+    if (!last_requested || !last_stored) {
+        return last_requested ? last_requested : last_stored;
+    }
+
+    return max(*last_requested, *last_stored);
+}
 
 ContentUses::ContentUses(Database& database, ClockFunction clock)
     : m_database(&database)

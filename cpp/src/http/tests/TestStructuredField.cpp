@@ -29,6 +29,7 @@ using Item = StructuredField::Item;
 using Member = StructuredField::Member;
 using Parameters = StructuredField::Parameters;
 using Token = StructuredField::Token;
+using Value = StructuredField::Value;
 
 // Whether StructuredField::parse() turns down text as invalid.
 bool refused(string_view text) {
@@ -330,4 +331,19 @@ TEST(StructuredFieldTest, ValuesThatCannotBeWrittenAreRefused) {
     EXPECT_TRUE(refused_to_set("a", Item{Token{"a b"}, {}}));
     EXPECT_TRUE(refused_to_set("a", Item{true, {{"b", Token{"a b"}}}}));
     EXPECT_TRUE(refused_to_set("a", InnerList{{Item{Token{"a b"}, {}}}, {}}));
+}
+
+TEST(StructuredFieldTest, InnerListHasItsStringsAndParameters) {
+    const InnerList list{
+        {Item{string("@method"), {{"req", true}}}, Item{Token{"token"}, {}}},
+        {{"keyid", string("a key")}},
+    };
+
+    EXPECT_TRUE(list.has("@method"));
+    EXPECT_FALSE(list.has("@path"));
+    // A token is not a string.
+    EXPECT_FALSE(list.has("token"));
+    EXPECT_EQ(list.parameter("keyid"), Value(string("a key")));
+    // An item's parameter is not the list's.
+    EXPECT_FALSE(list.parameter("req").has_value());
 }

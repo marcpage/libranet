@@ -39,7 +39,6 @@ using stats::Recorder;
 using std::initializer_list;
 using std::map;
 using std::optional;
-using std::set;
 using std::size_t;
 using std::string;
 using std::string_view;
@@ -55,19 +54,6 @@ using Status = ResponseCode::Status;
 // The methods /data/nodes takes, as Allow names them.
 constexpr initializer_list<string_view> allowed_methods{get_method, post_method};
 
-// The endpoints list names node_id at.
-set<string> endpoints_of(const NodeList& list, const Identifier& node_id) {
-    set<string> endpoints;
-
-    for (const auto& entry : list.entries()) {
-        if (entry.node_id == node_id) {
-            endpoints.insert(entry.endpoint);
-        }
-    }
-
-    return endpoints;
-}
-
 // How each of sender's own entries of received, the list sent once
 // resolved, was learned, by endpoint: advertised where sent names it there
 // as it is, and observed where it was resolved to the address the list came
@@ -81,9 +67,9 @@ map<string, Source> sources_of(const NodeList& sent, const NodeList& received,
         return sources;
     }
 
-    const auto as_sent = endpoints_of(sent, *sender);
+    const auto as_sent = sent.endpoints_of(*sender);
 
-    for (const auto& endpoint : endpoints_of(received, *sender)) {
+    for (const auto& endpoint : received.endpoints_of(*sender)) {
         sources[endpoint] = 0 == as_sent.count(endpoint) ? Source::Observed : Source::Advertised;
     }
 

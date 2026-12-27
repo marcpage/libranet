@@ -451,3 +451,15 @@ TEST(IdentifierTest, OrderedByAlgorithmThenHash) {
     EXPECT_FALSE(identifier < Identifier("sha256", hello_hash));
     EXPECT_TRUE(Identifier() < identifier);
 }
+
+// "hello" hashes to 2cf24dba5fb0a30e....
+TEST(IdentifierTest, LeadingBitsAreTheHashsFirst) {
+    const Identifier identifier("sha256", hello_hash);
+
+    EXPECT_EQ(identifier.leading_bits(1), 0U);
+    EXPECT_EQ(identifier.leading_bits(3), 1U);
+    EXPECT_EQ(identifier.leading_bits(8), 0x2CU);
+    EXPECT_EQ(identifier.leading_bits(10), 0xB3U);
+    EXPECT_EQ(identifier.leading_bits(64), 0x2CF24DBA5FB0A30EU);
+    EXPECT_THROW((void)Identifier().leading_bits(1), invalid_argument);
+}

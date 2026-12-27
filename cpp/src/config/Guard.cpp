@@ -20,7 +20,6 @@
 #include "http/ResponseCode.hpp"
 #include "http/Url.hpp"
 #include "logger/Logger.hpp"
-#include "types/Converter.hpp"
 #include "web/ConnectionInfo.hpp"
 #include "web/RefererPage.hpp"
 #include "web/SiteChecks.hpp"
@@ -40,7 +39,6 @@ using http::config_api_path;
 using http::config_path;
 using http::content_security_policy_header;
 using http::get_method;
-using http::Headers;
 using http::Problem;
 using http::referer_header;
 using http::Request;
@@ -58,7 +56,6 @@ using std::optional;
 using std::string;
 using std::string_view;
 using std::vector;
-using types::Converter;
 using web::ConnectionInfo;
 using web::RefererPage;
 using web::SiteChecks;
@@ -91,12 +88,6 @@ constexpr array cross_origin_grants{
     access_control_allow_private_network_header,
 };
 
-// Whether request names /config/api, or what is beneath it.
-bool names_config_api(const Request& request) {
-    return Url::is_at_or_beneath(
-        Url::decode(request.path(), Url::EncodeContext::UriComponent), config_api_path);
-}
-
 // Whether path, percent-decoded, is a page of /config: /config, or a path
 // beneath it outside /config/api (HttpApi §2.5).
 bool is_config_page(string_view path) {
@@ -104,23 +95,15 @@ bool is_config_page(string_view path) {
            && !Url::is_at_or_beneath(path, config_api_path);
 }
 
-// Whether request's header name says value, whatever its case and the
-// whitespace around it.
-bool says(const Request& request, string_view name, string_view value) {
-    const auto said = request.headers().get(name);
-
-    return said && value == Converter::lower_case(Headers::trim_whitespace(*said));
-}
-
 // Whether request is for a page of /config that a page of the same site, such
 // as the root application's on the main port, opens in a window of its own: a
 // GET outside /config/api (HttpApi §2.3.3). The page that opens it is of
 // another origin, which can neither read it nor drive it.
 bool is_opened_from_same_site(const Request& request) {
-    return get_method == request.method() && !names_config_api(request)
-           && says(request, sec_fetch_site_header, same_site)
-           && says(request, sec_fetch_mode_header, navigate)
-           && says(request, sec_fetch_dest_header, document);
+    return get_method == request.method() && !request.is_at_or_beneath(config_api_path)
+           && request.headers().says(sec_fetch_site_header, same_site)
+           && request.headers().says(sec_fetch_mode_header, navigate)
+           && request.headers().says(sec_fetch_dest_header, document);
 }
 
 // A refusal of a request beneath /config/api, for reason.
@@ -192,7 +175,7 @@ optional<SiteChecks::Refusal> refusal(const SiteChecks& checks, const Request& r
         return refused;
     }
 
-    return names_config_api(request) ? referer_refusal(request) : nullopt;
+    return request.is_at_or_beneath(config_api_path) ? referer_refusal(request) : nullopt;
 }
 
 // Whether request gives credential, capturing it when there is none yet. A

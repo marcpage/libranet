@@ -39,6 +39,10 @@ public:
     // std::invalid_argument for a limit too small for an empty list.
     [[nodiscard]] Body body(std::size_t limit = Body::max_size) const;
 
+    // By what each seeks, in order.
+    friend bool operator==(const SeekList& left, const SeekList& right);
+    friend bool operator!=(const SeekList& left, const SeekList& right);
+
     SeekList() = default;
 
 private:
@@ -94,6 +98,14 @@ inline Body SeekList::body(std::size_t limit) const {
     return Body::write(body_kind, count_of_each, [this](std::size_t count) {
         return _json(count).dump();
     }, limit);
+}
+
+inline bool operator==(const SeekList& left, const SeekList& right) {
+    return left.m_data == right.m_data && left.m_search == right.m_search;
+}
+
+inline bool operator!=(const SeekList& left, const SeekList& right) {
+    return !(left == right);
 }
 
 // The entries of list's member key, each read with parse, or none when list

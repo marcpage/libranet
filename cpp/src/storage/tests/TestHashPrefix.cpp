@@ -32,6 +32,18 @@ size_t matching_bits(const string& left, const string& right) {
     return HashPrefix::parse(left).matching_bits(HashPrefix::parse(right));
 }
 
+// The prefixes covering what shares bits leading bits with 2cf2, each followed
+// by a space.
+string covering(size_t bits) {
+    string prefixes;
+
+    for (const auto& prefix : HashPrefix::parse("2cf2").covering(bits)) {
+        prefixes += prefix.to_string() + " ";
+    }
+
+    return prefixes;
+}
+
 } // namespace
 
 TEST(HashPrefixTest, DigitsAndBits) {
@@ -153,4 +165,29 @@ TEST(HashPrefixTest, OrderedByItsDigits) {
     EXPECT_TRUE(prefix < HashPrefix::parse("2cf20"));
     EXPECT_FALSE(HashPrefix::parse("2cfa") < prefix);
     EXPECT_FALSE(prefix < HashPrefix::parse("2CF2"));
+}
+
+TEST(HashPrefixTest, PrefersMoreMatchingBitsThenTheFirstInOrder) {
+    const auto prefix = HashPrefix::parse("2cf2");
+    const Identifier best("sha256", hello_hash);
+    const Identifier zeros("sha256", string(64, '0'));
+    const Identifier ones("sha256", string(64, '1'));
+    const Identifier eights("sha256", string(64, '8'));
+
+    EXPECT_TRUE(prefix.prefers(best, zeros));
+    EXPECT_FALSE(prefix.prefers(zeros, best));
+    // Each shares two bits with it, and the next two none.
+    EXPECT_TRUE(prefix.prefers(zeros, ones));
+    EXPECT_FALSE(prefix.prefers(ones, zeros));
+    EXPECT_TRUE(prefix.prefers(ones, eights));
+    EXPECT_FALSE(prefix.prefers(best, best));
+}
+
+TEST(HashPrefixTest, CoveringPrefixesShareTheBits) {
+    EXPECT_EQ(covering(16), "2cf2 ");
+    EXPECT_EQ(covering(11), "2c ");
+    EXPECT_EQ(covering(4), "2 ");
+    EXPECT_EQ(covering(3), "2 3 ");
+    EXPECT_EQ(covering(1), "0 1 2 3 4 5 6 7 ");
+    EXPECT_EQ(covering(0), "0 1 2 3 4 5 6 7 8 9 a b c d e f ");
 }

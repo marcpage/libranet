@@ -20,12 +20,17 @@ public:
     using Clock = std::chrono::system_clock;
     using ClockFunction = std::function<Clock::time_point()>;
 
+    // NOLINTBEGIN(*-non-private-member-variables-in-classes)
     struct Uses {
         std::optional<std::size_t> size;                 // As stored; none unless held
         std::optional<Clock::time_point> last_stored;    // None until stored
         std::optional<Clock::time_point> last_requested; // None until asked for
         std::int64_t requests = 0;
+
+        // When it was last asked for or stored, whichever was later.
+        [[nodiscard]] std::optional<Clock::time_point> last_used() const;
     };
+    // NOLINTEND(*-non-private-member-variables-in-classes)
 
     struct Held {
         storage::Identifier identifier;
