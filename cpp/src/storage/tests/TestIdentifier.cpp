@@ -12,10 +12,10 @@
 #include <utility>
 #include <vector>
 
-#include "Fixtures.hpp"
 #include "logger/Logger.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Zlib.hpp"
+#include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 

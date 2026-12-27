@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "SettingsFile.hpp"
+#include "SettingsReader.hpp"
 #include "api/Service.hpp"
 #include "app/Registry.hpp"
 #include "app/Shipped.hpp"
@@ -13,8 +15,6 @@
 #include "identity/NodeIdentity.hpp"
 #include "logger/Logger.hpp"
 #include "net/Address.hpp"
-#include "node/SettingsFile.hpp"
-#include "node/SettingsReader.hpp"
 #include "peer/Connections.hpp"
 #include "peer/Fetch.hpp"
 #include "peer/HandOff.hpp"

@@ -27,18 +27,16 @@ add_library(libranet_app STATIC
 )
 add_library(libranet::app ALIAS libranet_app)
 target_include_directories(libranet_app PUBLIC ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(libranet_app
-    PUBLIC
-        libranet::bundle
-        libranet::crypto
-        libranet::http
-        libranet::io
-        libranet::storage
-        libranet::types
-        libranet::web
-        Threads::Threads
-    PRIVATE
-        libranet::logger
+target_link_libraries(libranet_app PUBLIC
+    libranet::bundle
+    libranet::crypto
+    libranet::http
+    libranet::io
+    libranet::logger
+    libranet::storage
+    libranet::types
+    libranet::web
+    Threads::Threads
 )
 
 if(BUILD_TESTING)

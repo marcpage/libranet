@@ -589,6 +589,21 @@ Json Parser::_parse_object() {
 
 namespace types {
 
+Json Json::parse(string_view input) {
+    Parser parser(input);
+
+    return parser.parse();
+}
+
+optional<Json> Json::try_parse(string_view input) {
+    try {
+        return parse(input);
+    } catch (const invalid_argument&) {
+        // Refused: nothing says input is not JSON.
+        return nullopt;
+    }
+}
+
 Json::Json() noexcept
     : m_data(nullptr) {}
 
@@ -834,49 +849,6 @@ const Json* Json::find(string_view key) const {
     return member == members->end() ? nullptr : &member->second;
 }
 
-Json& Json::operator[](size_t index) {
-    if (is_null()) {
-        m_data = Array{};
-    }
-
-    auto& elements = array();
-
-    if (index >= elements.size()) {
-        elements.resize(index + 1);
-    }
-
-    return elements.at(index);
-}
-
-const Json& Json::operator[](size_t index) const {
-    const auto& elements = array();
-
-    if (index >= elements.size()) {
-        throw out_of_range("Json: array index out of bounds");
-    }
-
-    return elements.at(index);
-}
-
-Json& Json::operator[](const std::string& key) {
-    if (is_null()) {
-        m_data = Object{};
-    }
-
-    return object()[key];
-}
-
-const Json& Json::operator[](const std::string& key) const {
-    const auto& members = object();
-    const auto member = members.find(key);
-
-    if (member == members.end()) {
-        throw out_of_range("Json: key not found: " + key);
-    }
-
-    return member->second;
-}
-
 const Json& Json::at(size_t index) const {
     if (!is_array()) {
         throw domain_error("Json: not an array");
@@ -963,19 +935,47 @@ std::string Json::dump_ascii(int indent) const {
     return ascii;
 }
 
-Json Json::parse(string_view input) {
-    Parser parser(input);
+Json& Json::operator[](size_t index) {
+    if (is_null()) {
+        m_data = Array{};
+    }
 
-    return parser.parse();
+    auto& elements = array();
+
+    if (index >= elements.size()) {
+        elements.resize(index + 1);
+    }
+
+    return elements.at(index);
 }
 
-optional<Json> Json::try_parse(string_view input) {
-    try {
-        return parse(input);
-    } catch (const invalid_argument&) {
-        // Refused: nothing says input is not JSON.
-        return nullopt;
+const Json& Json::operator[](size_t index) const {
+    const auto& elements = array();
+
+    if (index >= elements.size()) {
+        throw out_of_range("Json: array index out of bounds");
     }
+
+    return elements.at(index);
+}
+
+Json& Json::operator[](const std::string& key) {
+    if (is_null()) {
+        m_data = Object{};
+    }
+
+    return object()[key];
+}
+
+const Json& Json::operator[](const std::string& key) const {
+    const auto& members = object();
+    const auto member = members.find(key);
+
+    if (member == members.end()) {
+        throw out_of_range("Json: key not found: " + key);
+    }
+
+    return member->second;
 }
 
 bool operator==(const Json& left, const Json& right) {

@@ -48,6 +48,176 @@ bool Headers::CaseInsensitiveLess::operator()(string_view left,
     });
 }
 
+// A CR ends a line only with the LF after it. RFC 9112 §2.2 has one alone
+// refused, or read as a space, as leaving it in could split the line in two
+// where it is written out again.
+optional<string> Headers::read_line(IReader& reader) {
+    auto line = reader.read_line(IReader::EolAction::MustHaveEol);
+
+    if (line && string::npos != line->find('\r')) {
+        throw invalid_argument("A line has a CR within it");
+    }
+
+    return line;
+}
+
+optional<Headers> Headers::read(IReader& reader) {
+    Headers headers;
+    string last_key;
+
+    while (true) {
+        const auto line = read_line(reader);
+
+        if (!line) {
+            return nullopt;
+        }
+
+        if (line->empty()) {
+            return headers;
+        }
+
+        last_key = add_header_line(*line, last_key, headers);
+    }
+}
+
+optional<string> Headers::read_body(MeteredReader& reader,
+                                    size_t length) {
+    reader.reset(length);
+
+    const auto body = reader.read_exact(length);
+
+    if (body.size() != length) {
+        return nullopt;
+    }
+
+    return Converter::text_of(body);
+}
+
+string_view Headers::trim_trailing_cr(string_view line) noexcept {
+    if (!line.empty() && '\r' == line.back()) {
+        line.remove_suffix(1);
+    }
+
+    return line;
+}
+
+string_view Headers::trim_whitespace(string_view text) {
+    const auto start = text.find_first_not_of(" \t\r\n");
+
+    if (string_view::npos == start) {
+        return {};
+    }
+
+    text = text.substr(start);
+    const auto end = text.find_last_not_of(" \t\r\n");
+
+    return text.substr(0, end + 1);
+}
+
+bool Headers::is_continuation_line(string_view line) noexcept {
+    return !line.empty() && (' ' == line.front() || '\t' == line.front());
+}
+
+optional<pair<string, string>>
+Headers::parse_header_line(string_view line) {
+    const auto colon_position = line.find(':');
+
+    if (string_view::npos == colon_position) {
+        return nullopt;
+    }
+
+    return pair(string(line.substr(0, colon_position)),
+                string(trim_whitespace(line.substr(colon_position + 1))));
+}
+
+string Headers::add_header_line(
+    string_view line,
+    const string& last_key,
+    Headers& headers) {
+    if (line.empty()) {
+        return {};
+    }
+
+    if (is_continuation_line(line)) {
+        if (last_key.empty()) {
+            throw invalid_argument("Header starts with continuation line: "
+                                   + string(line));
+        }
+
+        const auto existing_value = headers.get(last_key);
+
+        if (!existing_value.has_value()) {
+            throw invalid_argument("Key does not exist: " + string(last_key));
+        }
+
+        string updated_value(existing_value.value());
+        const string_view cleaned_chunk = trim_whitespace(line);
+
+        // A space only between text, so the value gains none at either end,
+        // where reading it back would trim them away.
+        if (!cleaned_chunk.empty()) {
+            if (!updated_value.empty()) {
+                updated_value.append(" ");
+            }
+
+            updated_value.append(cleaned_chunk.data(), cleaned_chunk.size());
+        }
+
+        headers.set(last_key, updated_value);
+        return last_key;
+    }
+
+    auto header = parse_header_line(line);
+
+    if (!header.has_value()) {
+        throw invalid_argument("Missing colon in header line: " + string(line));
+    }
+
+    headers.set(header->first, header->second);
+    return std::move(header->first);
+}
+
+vector<string_view> Headers::split_spaces(string_view text,
+                                          size_t max_fields) {
+    vector<string_view> fields;
+
+    if (text.empty() || 0 == max_fields) {
+        return fields;
+    }
+
+    size_t position = 0;
+
+    while (fields.size() + 1 < max_fields && position < text.size()) {
+        position = text.find_first_not_of(" \t", position);
+
+        if (string_view::npos == position) {
+            break;
+        }
+
+        const auto end = text.find_first_of(" \t", position);
+
+        if (string_view::npos == end) {
+            fields.push_back(text.substr(position));
+            position = string_view::npos;
+            break;
+        }
+
+        fields.push_back(text.substr(position, end - position));
+        position = end;
+    }
+
+    // If there is remaining text and we need the final catch-all field
+    if (position < text.size() && fields.size() < max_fields) {
+        position = text.find_first_not_of(" \t", position);
+
+        if (position != string_view::npos) {
+            fields.push_back(text.substr(position));
+        }
+    }
+
+    return fields;
+}
+
 void Headers::set(string_view key, string_view value) {
     m_headers.insert_or_assign(string(key), value);
 }
@@ -119,6 +289,38 @@ bool Headers::empty() const noexcept {
     return m_headers.empty();
 }
 
+// A length is digits alone (RFC 9110 §8.6). With a Transfer-Encoding, where
+// the body ends would not be known (RFC 9112 §6.1).
+size_t Headers::body_length(size_t most_bytes) const {
+    if (has(transfer_encoding_header)) {
+        throw TransferEncoded("A body sent with a Transfer-Encoding cannot be read");
+    }
+
+    const auto value = get(content_length_header);
+
+    if (!value.has_value()) {
+        return 0;
+    }
+
+    size_t length = 0;
+    bool fits = true;
+
+    try {
+        length = Converter::parse_decimal<size_t>(*value);
+    } catch (const invalid_argument&) {
+        throw invalid_argument("Content-Length is not a length: " + string(*value));
+    } catch (const out_of_range&) {
+        fits = false;
+    }
+
+    if (!fits || length > most_bytes) {
+        throw LimitExceeded("The body is larger than " + std::to_string(most_bytes)
+                            + " bytes");
+    }
+
+    return length;
+}
+
 bool Headers::writes_whole() const {
     return all_of(m_headers.begin(), m_headers.end(), [](const auto& header) {
         return Tokens::is_token(header.first)
@@ -178,208 +380,6 @@ bool operator!=(const Headers& left, const Headers& right) noexcept {
 
 ostream& operator<<(ostream& out_stream, const Headers& headers) {
     return out_stream << headers.to_string();
-}
-
-// A CR ends a line only with the LF after it. RFC 9112 §2.2 has one alone
-// refused, or read as a space, as leaving it in could split the line in two
-// where it is written out again.
-optional<string> Headers::read_line(IReader& reader) {
-    auto line = reader.read_line(IReader::EolAction::MustHaveEol);
-
-    if (line && string::npos != line->find('\r')) {
-        throw invalid_argument("A line has a CR within it");
-    }
-
-    return line;
-}
-
-optional<Headers> Headers::read(IReader& reader) {
-    Headers headers;
-    string last_key;
-
-    while (true) {
-        const auto line = read_line(reader);
-
-        if (!line) {
-            return nullopt;
-        }
-
-        if (line->empty()) {
-            return headers;
-        }
-
-        last_key = add_header_line(*line, last_key, headers);
-    }
-}
-
-optional<string> Headers::read_body(MeteredReader& reader,
-                                    size_t length) {
-    reader.reset(length);
-
-    const auto body = reader.read_exact(length);
-
-    if (body.size() != length) {
-        return nullopt;
-    }
-
-    return Converter::text_of(body);
-}
-
-// A length is digits alone (RFC 9110 §8.6). With a Transfer-Encoding, where
-// the body ends would not be known (RFC 9112 §6.1).
-size_t Headers::body_length(size_t most_bytes) const {
-    if (has(transfer_encoding_header)) {
-        throw TransferEncoded("A body sent with a Transfer-Encoding cannot be read");
-    }
-
-    const auto value = get(content_length_header);
-
-    if (!value.has_value()) {
-        return 0;
-    }
-
-    size_t length = 0;
-    bool fits = true;
-
-    try {
-        length = Converter::parse_decimal<size_t>(*value);
-    } catch (const invalid_argument&) {
-        throw invalid_argument("Content-Length is not a length: " + string(*value));
-    } catch (const out_of_range&) {
-        fits = false;
-    }
-
-    if (!fits || length > most_bytes) {
-        throw LimitExceeded("The body is larger than " + std::to_string(most_bytes)
-                            + " bytes");
-    }
-
-    return length;
-}
-
-string Headers::add_header_line(
-    string_view line,
-    const string& last_key,
-    Headers& headers) {
-    if (line.empty()) {
-        return {};
-    }
-
-    if (is_continuation_line(line)) {
-        if (last_key.empty()) {
-            throw invalid_argument("Header starts with continuation line: "
-                                   + string(line));
-        }
-
-        const auto existing_value = headers.get(last_key);
-
-        if (!existing_value.has_value()) {
-            throw invalid_argument("Key does not exist: " + string(last_key));
-        }
-
-        string updated_value(existing_value.value());
-        const string_view cleaned_chunk = trim_whitespace(line);
-
-        // A space only between text, so the value gains none at either end,
-        // where reading it back would trim them away.
-        if (!cleaned_chunk.empty()) {
-            if (!updated_value.empty()) {
-                updated_value.append(" ");
-            }
-
-            updated_value.append(cleaned_chunk.data(), cleaned_chunk.size());
-        }
-
-        headers.set(last_key, updated_value);
-        return last_key;
-    }
-
-    auto header = parse_header_line(line);
-
-    if (!header.has_value()) {
-        throw invalid_argument("Missing colon in header line: " + string(line));
-    }
-
-    headers.set(header->first, header->second);
-    return std::move(header->first);
-}
-
-string_view Headers::trim_trailing_cr(string_view line) noexcept {
-    if (!line.empty() && '\r' == line.back()) {
-        line.remove_suffix(1);
-    }
-
-    return line;
-}
-
-string_view Headers::trim_whitespace(string_view text) {
-    const auto start = text.find_first_not_of(" \t\r\n");
-
-    if (string_view::npos == start) {
-        return {};
-    }
-
-    text = text.substr(start);
-    const auto end = text.find_last_not_of(" \t\r\n");
-
-    return text.substr(0, end + 1);
-}
-
-bool Headers::is_continuation_line(string_view line) noexcept {
-    return !line.empty() && (' ' == line.front() || '\t' == line.front());
-}
-
-optional<pair<string, string>>
-Headers::parse_header_line(string_view line) {
-    const auto colon_position = line.find(':');
-
-    if (string_view::npos == colon_position) {
-        return nullopt;
-    }
-
-    return pair(string(line.substr(0, colon_position)),
-                string(trim_whitespace(line.substr(colon_position + 1))));
-}
-
-vector<string_view> Headers::split_spaces(string_view text,
-                                          size_t max_fields) {
-    vector<string_view> fields;
-
-    if (text.empty() || 0 == max_fields) {
-        return fields;
-    }
-
-    size_t position = 0;
-
-    while (fields.size() + 1 < max_fields && position < text.size()) {
-        position = text.find_first_not_of(" \t", position);
-
-        if (string_view::npos == position) {
-            break;
-        }
-
-        const auto end = text.find_first_of(" \t", position);
-
-        if (string_view::npos == end) {
-            fields.push_back(text.substr(position));
-            position = string_view::npos;
-            break;
-        }
-
-        fields.push_back(text.substr(position, end - position));
-        position = end;
-    }
-
-    // If there is remaining text and we need the final catch-all field
-    if (position < text.size() && fields.size() < max_fields) {
-        position = text.find_first_not_of(" \t", position);
-
-        if (position != string_view::npos) {
-            fields.push_back(text.substr(position));
-        }
-    }
-
-    return fields;
 }
 
 } // namespace http

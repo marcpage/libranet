@@ -79,9 +79,10 @@ using std::thread;
 using std::to_string;
 using std::unique_lock;
 using types::Check;
-using Status = ResponseCode::Status;
 
 namespace {
+
+using Status = ResponseCode::Status;
 
 // limits, once checked. Throws invalid_argument, naming the setting, for a
 // timeout that is not positive, as the Python node refuses one.

@@ -10,9 +10,9 @@
 #include <tuple>
 #include <utility>
 
+#include "Zlib.hpp"
 #include "crypto/IHasher.hpp"
 #include "logger/Logger.hpp"
-#include "storage/Zlib.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"

@@ -2,9 +2,9 @@
 #include <filesystem>
 #include <system_error>
 
-#include "Fixtures.hpp"
 #include "io/tests/Fixtures.hpp"
 #include "logger/FileOutput.hpp"
+#include "logger/tests/Fixtures.hpp"
 
 using fixtures::read_file;
 using fixtures::ScratchFile;

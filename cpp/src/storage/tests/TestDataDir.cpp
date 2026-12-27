@@ -10,13 +10,13 @@
 #include <string>
 #include <vector>
 
-#include "Fixtures.hpp"
 #include "io/tests/Fixtures.hpp"
 #include "logger/Logger.hpp"
 #include "storage/DataDir.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Zlib.hpp"
+#include "storage/tests/Fixtures.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 

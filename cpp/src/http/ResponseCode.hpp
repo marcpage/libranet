@@ -96,8 +96,8 @@ public:
     // Whether an answer with it has no body (RFC 9110 §6.4.1).
     [[nodiscard]] bool is_bodiless() const noexcept;
 
-    static std::string_view default_reason_phrase(Status status) noexcept;
-    static std::string_view default_reason_phrase(std::uint16_t code) noexcept;
+    [[nodiscard]] static std::string_view default_reason_phrase(Status status) noexcept;
+    [[nodiscard]] static std::string_view default_reason_phrase(std::uint16_t code) noexcept;
 
     friend bool operator==(const ResponseCode& left, const ResponseCode& right) noexcept;
     friend bool operator!=(const ResponseCode& left, const ResponseCode& right) noexcept;

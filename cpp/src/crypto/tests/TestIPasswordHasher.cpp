@@ -2,8 +2,8 @@
 #include <stdexcept>
 #include <string>
 
-#include "Fixtures.hpp"
 #include "crypto/IPasswordHasher.hpp"
+#include "crypto/tests/Fixtures.hpp"
 
 using crypto::IPasswordHasher;
 using fixtures::bytes;

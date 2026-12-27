@@ -57,11 +57,11 @@ using identity::MessageVerifier;
 using identity::NodeIdentity;
 using msg::Channel;
 using net::Address;
-using peer::data_path;
+using peer::DataPath;
 using peer::FirstContact;
 using peer::PeerConnection;
 using peer::PeerSession;
-using peer::runs_of;
+using peer::Runs;
 using peer::SeekFulfiller;
 using protocol::NodeList;
 using protocol::SeekList;
@@ -87,11 +87,12 @@ using storage::Received;
 using storage::store_received;
 using types::Check;
 using types::Converter;
+
+namespace {
+
 using Source = NodeAddresses::Source;
 using Status = ResponseCode::Status;
 using Unauthenticated = PeerSession::Unauthenticated;
-
-namespace {
 
 // This node's key, as peers know it: as store holds it under identity's id,
 // once it is shown to be the content the id names, whatever form
@@ -255,12 +256,12 @@ void ask_for(PeerSession& session, const vector<Identifier>& sought, const IData
     copy_if(sought.begin(), sought.end(), back_inserter(lacked),
             [&store](const Identifier& identifier) { return !store.has(identifier); });
 
-    for (const auto& run : runs_of(lacked, depth)) {
+    for (const auto& run : Runs::of(lacked, depth)) {
         vector<Request> gets;
 
         transform(run.begin(), run.end(), back_inserter(gets),
                   [](const Identifier& identifier) {
-            return Request::make(get_method, data_path(identifier));
+            return Request::make(get_method, DataPath::of(identifier));
         });
 
         const auto answers = session.exchange(std::move(gets));
@@ -306,7 +307,7 @@ void trade(PeerSession& session, const SeekList& seek, const SeekList& own_seek,
 void hold_key(const IDataSource& store, const MessageSigner& signer,
               const MessageVerifier& verifier, PeerConnection& connection,
               const Identifier& node_id) {
-    auto get = Request::make(get_method, data_path(node_id));
+    auto get = Request::make(get_method, DataPath::of(node_id));
     const auto asked = get.request_line();
     const auto& address = connection.address();
     const auto answer = answer_to(connection, signer, std::move(get));
@@ -350,7 +351,7 @@ void hold_key(const IDataSource& store, const MessageSigner& signer,
 Identifier identify(const NodeIdentity& identity, const IDataSource& store,
                     const MessageSigner& signer, const MessageVerifier& verifier,
                     PeerConnection& connection) {
-    auto put = Request::make(put_method, data_path(identity.id()), own_key(identity, store),
+    auto put = Request::make(put_method, DataPath::of(identity.id()), own_key(identity, store),
                              octet_stream_content_type);
     const auto asked = put.request_line();
     const auto answer = answer_to(connection, signer, std::move(put));

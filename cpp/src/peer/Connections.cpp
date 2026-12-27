@@ -68,6 +68,19 @@ using storage::IDataSource;
 using storage::Identifier;
 using types::Check;
 using types::Converter;
+
+// The thread takes these events, which stats::Recorder posts from another
+// file, so nothing here would make their messages' virtual to_string(),
+// which value_of() casts to.
+template class msg::Message<Recorder::CandidatesUpdated>;
+template class msg::Message<Recorder::NodesUpdated>;
+template class msg::Message<Recorder::SeekUpdated>;
+// And these, which config::ConnectHandler and msg::Timer post.
+template class msg::Message<Connections::DialRequested>;
+template class msg::Message<Timer::Tick>;
+
+namespace {
+
 using CandidatesUpdated = Recorder::CandidatesUpdated;
 using ConnectionFailed = Recorder::ConnectionFailed;
 using ConnectionOpened = Recorder::ConnectionOpened;
@@ -76,19 +89,6 @@ using SeekUpdated = Recorder::SeekUpdated;
 using AddressDialed = Connections::AddressDialed;
 using DialRequested = Connections::DialRequested;
 using Outcome = AddressDialed::Outcome;
-
-// The thread takes these events, which stats::Recorder posts from another
-// file, so nothing here would make their messages' virtual to_string(),
-// which value_of() casts to.
-template class msg::Message<CandidatesUpdated>;
-template class msg::Message<NodesUpdated>;
-template class msg::Message<SeekUpdated>;
-// And these, which config::ConnectHandler and msg::Timer post.
-template class msg::Message<DialRequested>;
-template class msg::Message<Timer::Tick>;
-
-namespace {
-
 using Milliseconds = Connections::Milliseconds;
 
 // The address endpoint names. Throws invalid_argument for one that is not
@@ -120,6 +120,16 @@ Connections::DialRequested::operator string() const {
     return "dial " + dial_id + " of " + endpoint;
 }
 
+Connections::AddressDialed::operator string() const {
+    auto text = "dial " + dial_id + " " + string(outcome_name());
+
+    if (node_id) {
+        text += " " + node_id->to_string();
+    }
+
+    return detail.empty() ? text : text + ": " + detail;
+}
+
 string_view Connections::AddressDialed::outcome_name() const {
     switch (outcome) {
         case Outcome::Connected:
@@ -133,16 +143,6 @@ string_view Connections::AddressDialed::outcome_name() const {
     }
 
     return "unreached";
-}
-
-Connections::AddressDialed::operator string() const {
-    auto text = "dial " + dial_id + " " + string(outcome_name());
-
-    if (node_id) {
-        text += " " + node_id->to_string();
-    }
-
-    return detail.empty() ? text : text + ": " + detail;
 }
 
 Connections::Connections(const NodeIdentity& identity, const vector<string>& own_endpoints,
@@ -194,6 +194,25 @@ Connections::~Connections() {
     }
 
     m_jobs.stop();
+}
+
+vector<shared_ptr<PeerSession>> Connections::open_sessions() const {
+    const scoped_lock lock(m_mutex);
+
+    return _open_sessions();
+}
+
+vector<Identifier> Connections::connected_ids() const {
+    const scoped_lock lock(m_mutex);
+    vector<Identifier> node_ids;
+
+    node_ids.reserve(m_peers.size());
+
+    for (const auto& [node, peer] : m_peers) {
+        node_ids.push_back(peer.session->node_id());
+    }
+
+    return node_ids;
 }
 
 void Connections::_handle(const IMessage::Ptr& message) {
@@ -549,23 +568,16 @@ Outcome Connections::_admit(const shared_ptr<PeerSession>& session, const string
     return outcome;
 }
 
-vector<shared_ptr<PeerSession>> Connections::open_sessions() const {
-    const scoped_lock lock(m_mutex);
-
-    return _open_sessions();
-}
-
-vector<Identifier> Connections::connected_ids() const {
-    const scoped_lock lock(m_mutex);
-    vector<Identifier> node_ids;
-
-    node_ids.reserve(m_peers.size());
+// Posts the nodes connected now. Called holding m_mutex, so that each list
+// goes out in the order the connections changed, and the last is current.
+void Connections::_post_connected() const {
+    PeersConnected connected;
 
     for (const auto& [node, peer] : m_peers) {
-        node_ids.push_back(peer.session->node_id());
+        connected.node_ids.push_back(peer.session->node_id());
     }
 
-    return node_ids;
+    Channel::post(std::move(connected));
 }
 
 // The sessions of the nodes connected whose connections are open. Called
@@ -582,18 +594,6 @@ vector<shared_ptr<PeerSession>> Connections::_open_sessions() const {
     }
 
     return open;
-}
-
-// Posts the nodes connected now. Called holding m_mutex, so that each list
-// goes out in the order the connections changed, and the last is current.
-void Connections::_post_connected() const {
-    PeersConnected connected;
-
-    for (const auto& [node, peer] : m_peers) {
-        connected.node_ids.push_back(peer.session->node_id());
-    }
-
-    Channel::post(std::move(connected));
 }
 
 } // namespace peer

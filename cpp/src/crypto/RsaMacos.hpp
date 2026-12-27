@@ -40,9 +40,6 @@ public:
 private:
     CFObject<SecKeyRef> m_private_key;
     CFObject<SecKeyRef> m_public_key;
-
-    friend class RsaSignKeyMacos;
-    friend class RsaEncryptKeyMacos;
 };
 
 } // namespace crypto

@@ -85,9 +85,10 @@ using storage::Zlib;
 using testing::Test;
 using types::Converter;
 using namespace std::chrono_literals;
-using Status = ResponseCode::Status;
 
 namespace {
+
+using Status = ResponseCode::Status;
 
 // How long a node waits, at most, for this node to send something, so that
 // a test fails rather than waits forever when it does not come.

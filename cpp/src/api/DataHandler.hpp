@@ -45,8 +45,8 @@ public:
                     web::ConnectionInfo& connection) const;
 
     ~DataHandler() = default;
-    DataHandler(DataHandler&&) = default;
-    DataHandler& operator=(DataHandler&&) = default;
+    DataHandler(DataHandler&&) noexcept = default;
+    DataHandler& operator=(DataHandler&&) noexcept = default;
 
     DataHandler(const DataHandler&) = delete;
     DataHandler& operator=(const DataHandler&) = delete;

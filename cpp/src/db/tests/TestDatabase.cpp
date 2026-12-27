@@ -4,8 +4,8 @@
 #include <string>
 #include <string_view>
 
-#include "Fixtures.hpp"
 #include "db/Database.hpp"
+#include "db/tests/Fixtures.hpp"
 
 using db::Database;
 using db::SqliteError;

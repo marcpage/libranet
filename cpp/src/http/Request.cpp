@@ -62,6 +62,45 @@ const Request& Request::Refused::request() const noexcept {
     return *m_request;
 }
 
+optional<Request> Request::read(MeteredReader& reader, const Limits& limits) {
+    Request request;
+    // Why the request is refused if what is read next is past its limit.
+    auto past_limit = Refused::Reason::LineTooLong;
+
+    reader.reset(limits.head_bytes);
+
+    try {
+        if (!read_request_line(request, reader)) {
+            return nullopt;
+        }
+
+        past_limit = Refused::Reason::HeadersTooLong;
+        auto headers = Headers::read(reader);
+
+        if (!headers) {
+            return nullopt;
+        }
+
+        request.m_headers = std::move(*headers);
+        past_limit = Refused::Reason::BodyTooLarge;
+        auto body = Headers::read_body(reader, request.m_headers.body_length(limits.body_bytes));
+
+        if (!body) {
+            return nullopt;
+        }
+
+        request.m_body = std::move(*body);
+    } catch (const LimitExceeded& error) {
+        throw Refused(past_limit, error.what(), request);
+    } catch (const Headers::TransferEncoded& error) {
+        throw Refused(Refused::Reason::TransferEncoded, error.what(), request);
+    } catch (const invalid_argument& error) {
+        throw Refused(Refused::Reason::Unreadable, error.what(), request);
+    }
+
+    return request;
+}
+
 Request Request::make(string_view method, string target, string body,
                       string_view content_type) {
     Request request;
@@ -195,45 +234,6 @@ string Request::to_string() const {
     result += m_body;
 
     return result;
-}
-
-optional<Request> Request::read(MeteredReader& reader, const Limits& limits) {
-    Request request;
-    // Why the request is refused if what is read next is past its limit.
-    auto past_limit = Refused::Reason::LineTooLong;
-
-    reader.reset(limits.head_bytes);
-
-    try {
-        if (!read_request_line(request, reader)) {
-            return nullopt;
-        }
-
-        past_limit = Refused::Reason::HeadersTooLong;
-        auto headers = Headers::read(reader);
-
-        if (!headers) {
-            return nullopt;
-        }
-
-        request.m_headers = std::move(*headers);
-        past_limit = Refused::Reason::BodyTooLarge;
-        auto body = Headers::read_body(reader, request.m_headers.body_length(limits.body_bytes));
-
-        if (!body) {
-            return nullopt;
-        }
-
-        request.m_body = std::move(*body);
-    } catch (const LimitExceeded& error) {
-        throw Refused(past_limit, error.what(), request);
-    } catch (const Headers::TransferEncoded& error) {
-        throw Refused(Refused::Reason::TransferEncoded, error.what(), request);
-    } catch (const invalid_argument& error) {
-        throw Refused(Refused::Reason::Unreadable, error.what(), request);
-    }
-
-    return request;
 }
 
 } // namespace http

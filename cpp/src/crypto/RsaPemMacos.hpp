@@ -20,8 +20,8 @@ public:
         CFObject<SecKeyRef> public_key;
     };
 
-    static std::string public_pem(SecKeyRef public_key);
-    static std::string private_pem(SecKeyRef private_key);
+    [[nodiscard]] static std::string public_pem(SecKeyRef public_key);
+    [[nodiscard]] static std::string private_pem(SecKeyRef private_key);
     [[nodiscard]] static KeyPair from_pem(std::string_view pem);
 
     RsaPemMacos() = delete;

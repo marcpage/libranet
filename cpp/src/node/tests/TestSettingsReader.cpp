@@ -26,9 +26,10 @@ using std::uintmax_t;
 using std::vector;
 using std::chrono::milliseconds;
 using std::chrono::seconds;
-using Zero = SettingsReader::Zero;
 
 namespace {
+
+using Zero = SettingsReader::Zero;
 
 // A reader of a file that gives one setting, "node.setting", as value, which
 // is written as YAML writes it.

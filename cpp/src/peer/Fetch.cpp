@@ -37,7 +37,7 @@ using http::Request;
 using http::Response;
 using http::ResponseCode;
 using http::retry_after_header;
-using peer::data_path;
+using peer::DataPath;
 using peer::Fetch;
 using peer::PeerSession;
 using std::exception;
@@ -147,7 +147,7 @@ optional<Milliseconds> retry_after_of(const Response& answer) {
 // the session.
 optional<Response> answer_of(PeerSession& session, const Identifier& identifier) {
     try {
-        auto answers = session.exchange({Request::make(get_method, data_path(identifier))});
+        auto answers = session.exchange({Request::make(get_method, DataPath::of(identifier))});
 
         return std::move(answers.at(0));
     } catch (const PeerSession::Ended& error) {

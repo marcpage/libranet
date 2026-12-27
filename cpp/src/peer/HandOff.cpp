@@ -20,7 +20,7 @@
 using http::octet_stream_content_type;
 using http::put_method;
 using http::Request;
-using peer::data_path;
+using peer::DataPath;
 using peer::PeerSession;
 using std::find_if;
 using std::nullopt;
@@ -36,7 +36,7 @@ namespace {
 
 // A PUT of body, as identifier's content (HttpApi §7).
 Request offer_of(const Identifier& identifier, string body) {
-    return Request::make(put_method, data_path(identifier), std::move(body),
+    return Request::make(put_method, DataPath::of(identifier), std::move(body),
                          octet_stream_content_type);
 }
 

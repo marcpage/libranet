@@ -49,16 +49,17 @@ using storage::Identifier;
 using types::Json;
 using web::ConnectionInfo;
 using namespace std::chrono_literals;
-using AddressDialed = DialOutcomes::AddressDialed;
-using DialRequested = Connections::DialRequested;
-using Outcome = AddressDialed::Outcome;
 
 // The tests take DialRequested, which the handler posts from another file,
 // so nothing here would make its message's virtual to_string(), which
 // value_of<>() casts to.
-template class msg::Message<DialRequested>;
+template class msg::Message<Connections::DialRequested>;
 
 namespace {
+
+using AddressDialed = DialOutcomes::AddressDialed;
+using DialRequested = Connections::DialRequested;
+using Outcome = AddressDialed::Outcome;
 
 // An address as it is dialed, and so as a request is answered with it.
 constexpr string_view endpoint = "http://127.0.0.1:8080";

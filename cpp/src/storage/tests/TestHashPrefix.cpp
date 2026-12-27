@@ -3,9 +3,9 @@
 #include <stdexcept>
 #include <string>
 
-#include "Fixtures.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/tests/Fixtures.hpp"
 
 using fixtures::hello_hash;
 using std::invalid_argument;

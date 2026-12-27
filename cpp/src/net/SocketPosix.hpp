@@ -1,5 +1,7 @@
 #pragma once
 
+#if defined(__linux__) || defined(__APPLE__)
+
 #include <cstddef>
 #include <string_view>
 #include <vector>
@@ -20,14 +22,14 @@ public:
     ~SocketPosix() override;
 
     void listen(int backlog) override;
-    ISocket::Ptr accept() override;
+    [[nodiscard]] Ptr accept() override;
     std::size_t send(std::string_view data) override;
     bool receive(std::vector<std::byte>& buffer) override;
     [[nodiscard]] Address local_address() const override;
     [[nodiscard]] Address remote_address() const override;
     [[nodiscard]] bool is_open() const noexcept override;
-    void set_receive_timeout(ISocket::Milliseconds new_timeout_ms) override;
-    void set_send_timeout(ISocket::Milliseconds new_timeout_ms) override;
+    void set_receive_timeout(Milliseconds new_timeout_ms) override;
+    void set_send_timeout(Milliseconds new_timeout_ms) override;
     void shutdown() override;
     void close() override;
 
@@ -43,3 +45,5 @@ private:
 };
 
 } // namespace net
+
+#endif // __linux__ || __APPLE__

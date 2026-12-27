@@ -19,87 +19,6 @@ using std::vector;
 
 namespace http {
 
-string& Query::operator[](string_view key) {
-    for (auto& [name, value] : m_parameters) {
-        if (name == key) {
-            return value;
-        }
-    }
-
-    m_parameters.emplace_back(string(key), string());
-    return m_parameters.back().second;
-}
-
-const vector<std::pair<string, string>>& Query::items() const noexcept {
-    return m_parameters;
-}
-
-vector<string_view> Query::all(string_view key) const {
-    vector<string_view> values;
-
-    for (const auto& [name, value] : m_parameters) {
-        if (name == key) {
-            values.push_back(value);
-        }
-    }
-
-    return values;
-}
-
-optional<string_view> Query::first(string_view key) const {
-    for (const auto& [name, value] : m_parameters) {
-        if (name == key) {
-            return value;
-        }
-    }
-
-    return nullopt;
-}
-
-void Query::set(string_view key, string_view value) {
-    bool found = false;
-
-    for (auto entry = m_parameters.begin(); entry != m_parameters.end();) {
-        if (entry->first == key) {
-            if (!found) {
-                entry->second = string(value);
-                found = true;
-                ++entry;
-            } else { // remove duplicates
-                entry = m_parameters.erase(entry);
-            }
-        } else {
-            ++entry;
-        }
-    }
-
-    if (!found) {
-        m_parameters.emplace_back(string(key), string(value));
-    }
-}
-
-void Query::add(string_view key, string_view value) {
-    m_parameters.emplace_back(string(key), string(value));
-}
-
-void Query::remove(string_view key) {
-    for (auto entry = m_parameters.begin(); entry != m_parameters.end();) {
-        if (entry->first == key) {
-            entry = m_parameters.erase(entry);
-        } else {
-            ++entry;
-        }
-    }
-}
-
-void Query::clear() noexcept {
-    m_parameters.clear();
-}
-
-bool Query::empty() const noexcept {
-    return m_parameters.empty();
-}
-
 Query Query::parse(string_view query_string) {
     Query result;
 
@@ -138,6 +57,76 @@ Query Query::parse(string_view query_string) {
     return result;
 }
 
+optional<string_view> Query::first(string_view key) const {
+    for (const auto& [name, value] : m_parameters) {
+        if (name == key) {
+            return value;
+        }
+    }
+
+    return nullopt;
+}
+
+void Query::set(string_view key, string_view value) {
+    bool found = false;
+
+    for (auto entry = m_parameters.begin(); entry != m_parameters.end();) {
+        if (entry->first == key) {
+            if (!found) {
+                entry->second = string(value);
+                found = true;
+                ++entry;
+            } else { // remove duplicates
+                entry = m_parameters.erase(entry);
+            }
+        } else {
+            ++entry;
+        }
+    }
+
+    if (!found) {
+        m_parameters.emplace_back(string(key), string(value));
+    }
+}
+
+vector<string_view> Query::all(string_view key) const {
+    vector<string_view> values;
+
+    for (const auto& [name, value] : m_parameters) {
+        if (name == key) {
+            values.push_back(value);
+        }
+    }
+
+    return values;
+}
+
+void Query::add(string_view key, string_view value) {
+    m_parameters.emplace_back(string(key), string(value));
+}
+
+void Query::remove(string_view key) {
+    for (auto entry = m_parameters.begin(); entry != m_parameters.end();) {
+        if (entry->first == key) {
+            entry = m_parameters.erase(entry);
+        } else {
+            ++entry;
+        }
+    }
+}
+
+void Query::clear() noexcept {
+    m_parameters.clear();
+}
+
+bool Query::empty() const noexcept {
+    return m_parameters.empty();
+}
+
+const vector<std::pair<string, string>>& Query::items() const noexcept {
+    return m_parameters;
+}
+
 string Query::to_string() const {
     string result;
 
@@ -157,6 +146,17 @@ string Query::to_string() const {
     }
 
     return result;
+}
+
+string& Query::operator[](string_view key) {
+    for (auto& [name, value] : m_parameters) {
+        if (name == key) {
+            return value;
+        }
+    }
+
+    m_parameters.emplace_back(string(key), string());
+    return m_parameters.back().second;
 }
 
 istream& operator>>(istream& in_stream, Query& query) {

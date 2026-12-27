@@ -45,6 +45,13 @@ OpenSslKey shared(EVP_PKEY* key) {
 
 namespace crypto {
 
+// cppcheck-suppress duplInheritedMember
+IMultiKey::Ptr RsaOpenSsl::from_pem(string_view pem) {
+    auto [key, has_private] = RsaPemOpenSsl::from_pem(pem);
+
+    return make_unique<RsaOpenSsl>(std::move(key), has_private);
+}
+
 IMultiKey::Ptr RsaOpenSsl::for_bit_size(size_t key_bits) {
     if (key_bits > static_cast<size_t>(numeric_limits<int>::max())) {
         throw invalid_argument("RSA key size out of range");
@@ -61,13 +68,6 @@ IMultiKey::Ptr RsaOpenSsl::for_bit_size(size_t key_bits) {
     }
 
     return make_unique<RsaOpenSsl>(OpenSslKey(key), true);
-}
-
-// cppcheck-suppress duplInheritedMember
-IMultiKey::Ptr RsaOpenSsl::from_pem(string_view pem) {
-    auto [key, has_private] = RsaPemOpenSsl::from_pem(pem);
-
-    return make_unique<RsaOpenSsl>(std::move(key), has_private);
 }
 
 RsaOpenSsl::RsaOpenSsl(OpenSslKey key, bool has_private)

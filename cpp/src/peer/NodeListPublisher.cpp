@@ -26,6 +26,7 @@ using http::post_method;
 using http::Request;
 using http::ResponseCode;
 using peer::NodeListPublisher;
+using peer::Parallel;
 using peer::PeerSession;
 using protocol::NodeList;
 using std::exception;
@@ -129,7 +130,7 @@ size_t NodeListPublisher::publish(const NodeList& added, const Sessions& session
         }
     }
 
-    return sum_in_parallel(posts, &post);
+    return Parallel::sum(posts, &post);
 }
 
 } // namespace peer

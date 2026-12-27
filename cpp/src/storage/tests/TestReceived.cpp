@@ -4,13 +4,13 @@
 #include <string>
 #include <vector>
 
-#include "Fixtures.hpp"
 #include "msg/Channel.hpp"
 #include "msg/Message.hpp"
 #include "storage/DataStored.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Received.hpp"
 #include "storage/Zlib.hpp"
+#include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
 using fixtures::hello_hash;

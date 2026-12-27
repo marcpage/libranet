@@ -3,9 +3,9 @@
 #include <chrono>
 #include <functional>
 
+#include "NodeIdentity.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
-#include "identity/NodeIdentity.hpp"
 
 namespace identity {
 

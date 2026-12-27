@@ -43,12 +43,12 @@ using std::string_view;
 using types::Converter;
 using types::Json;
 using web::ConnectionInfo;
-using AddressDialed = DialOutcomes::AddressDialed;
-using DialRequested = Connections::DialRequested;
-using Outcome = AddressDialed::Outcome;
 
 namespace {
 
+using AddressDialed = DialOutcomes::AddressDialed;
+using DialRequested = Connections::DialRequested;
+using Outcome = AddressDialed::Outcome;
 using Status = ResponseCode::Status;
 
 // The one method the path takes, as Allow names it.

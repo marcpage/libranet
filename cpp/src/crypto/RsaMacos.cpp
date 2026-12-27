@@ -34,6 +34,13 @@ using std::string_view;
 
 namespace crypto {
 
+// cppcheck-suppress duplInheritedMember
+IMultiKey::Ptr RsaMacos::from_pem(string_view pem) {
+    auto [private_key, public_key] = RsaPemMacos::from_pem(pem);
+
+    return make_unique<RsaMacos>(private_key.get(), public_key.get());
+}
+
 IMultiKey::Ptr RsaMacos::for_bit_size(size_t key_bits) {
     const CFObject<CFNumberRef> key_size_number(
         CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt64Type, &key_bits),
@@ -95,13 +102,6 @@ string RsaMacos::private_pem() const {
 
 string RsaMacos::id() const {
     return "rsa";
-}
-
-// cppcheck-suppress duplInheritedMember
-IMultiKey::Ptr RsaMacos::from_pem(string_view pem) {
-    auto [private_key, public_key] = RsaPemMacos::from_pem(pem);
-
-    return make_unique<RsaMacos>(private_key.get(), public_key.get());
 }
 
 } // namespace crypto

@@ -257,9 +257,6 @@ SettingsFile SettingsFile::load(const path& file) {
     }
 }
 
-SettingsFile::SettingsFile(map<string, Value> settings)
-    : m_settings(std::move(settings)) {}
-
 vector<string> SettingsFile::names() const {
     vector<string> result;
 
@@ -332,5 +329,8 @@ bool operator==(const SettingsFile& left, const SettingsFile& right) {
 bool operator!=(const SettingsFile& left, const SettingsFile& right) {
     return !(left == right);
 }
+
+SettingsFile::SettingsFile(map<string, Value> settings)
+    : m_settings(std::move(settings)) {}
 
 } // namespace node

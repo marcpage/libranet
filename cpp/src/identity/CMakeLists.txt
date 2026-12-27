@@ -15,6 +15,7 @@ target_link_libraries(libranet_identity PUBLIC
     libranet::logger
     libranet::storage
     libranet::types
+    Threads::Threads
 )
 
 if(BUILD_TESTING)

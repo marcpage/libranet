@@ -24,8 +24,8 @@ public:
                     const web::ConnectionInfo& connection) const;
 
     ~SearchHandler() = default;
-    SearchHandler(SearchHandler&&) = default;
-    SearchHandler& operator=(SearchHandler&&) = default;
+    SearchHandler(SearchHandler&&) noexcept = default;
+    SearchHandler& operator=(SearchHandler&&) noexcept = default;
 
     SearchHandler(const SearchHandler&) = delete;
     SearchHandler& operator=(const SearchHandler&) = delete;

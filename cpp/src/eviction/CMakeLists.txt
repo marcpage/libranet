@@ -9,7 +9,6 @@ target_link_libraries(libranet_eviction PUBLIC
     libranet::msg
     libranet::storage
     libranet::types
-    Threads::Threads
 )
 
 if(BUILD_TESTING)

@@ -20,6 +20,7 @@ target_link_libraries(libranet_storage
         libranet::logger
         libranet::msg
         libranet::types
+        Threads::Threads
     PRIVATE
         ZLIB::ZLIB
 )

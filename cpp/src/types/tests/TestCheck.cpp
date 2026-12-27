@@ -1,3 +1,4 @@
+#include <gtest/gtest.h>
 #include <chrono>
 #include <cstddef>
 #include <functional>
@@ -7,11 +8,7 @@
 #include <string>
 #include <utility>
 
-#include <gtest/gtest.h>
-
 #include "types/Check.hpp"
-
-namespace {
 
 using std::function;
 using std::invalid_argument;
@@ -22,8 +19,10 @@ using std::optional;
 using std::shared_ptr;
 using std::size_t;
 using std::string;
-using std::chrono_literals::operator""ms;
 using types::Check;
+using namespace std::chrono_literals;
+
+namespace {
 
 // Why check refuses what it checks: nothing when it takes it.
 template<typename Checking>
@@ -36,6 +35,8 @@ optional<string> refusal(const Checking& check) {
 
     return nullopt;
 }
+
+} // namespace
 
 TEST(CheckTest, PositiveGivesBackWhatIsMoreThanZero) {
     EXPECT_EQ(Check::positive(size_t{1}, "a.count"), 1);
@@ -92,5 +93,3 @@ TEST(CheckTest, PresentRefusesNoneSayingWhatIsMissing) {
     EXPECT_EQ(refusal([] { return Check::present(function<int()>(), "A test's function"); }),
               "A test's function must be given");
 }
-
-} // namespace

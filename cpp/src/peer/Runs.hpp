@@ -9,11 +9,24 @@
 
 namespace peer {
 
-// items, in their order, in runs of run_length, but the last, which holds what
-// is left. Throws std::invalid_argument for a run length of zero.
+class Runs {
+public:
+    // items, in their order, in runs of run_length, but the last, which holds
+    // what is left. Throws std::invalid_argument for a run length of zero.
+    template<typename Item>
+    [[nodiscard]] static std::vector<std::vector<Item>> of(const std::vector<Item>& items,
+                                                           std::size_t run_length);
+
+    Runs() = delete;
+    ~Runs() = delete;
+    Runs(const Runs&) = delete;
+    Runs& operator=(const Runs&) = delete;
+    Runs(Runs&&) = delete;
+    Runs& operator=(Runs&&) = delete;
+};
+
 template<typename Item>
-[[nodiscard]] std::vector<std::vector<Item>> runs_of(const std::vector<Item>& items,
-                                                     std::size_t run_length) {
+std::vector<std::vector<Item>> Runs::of(const std::vector<Item>& items, std::size_t run_length) {
     std::vector<std::vector<Item>> runs;
 
     (void)types::Check::positive(run_length, "The most items in a run");

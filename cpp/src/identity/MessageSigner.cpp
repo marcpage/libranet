@@ -5,14 +5,14 @@
 #include <string_view>
 #include <utility>
 
+#include "ContentDigest.hpp"
+#include "NodeIdentity.hpp"
+#include "SignatureBase.hpp"
 #include "http/HeaderNames.hpp"
 #include "http/Methods.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/StructuredField.hpp"
-#include "identity/ContentDigest.hpp"
-#include "identity/NodeIdentity.hpp"
-#include "identity/SignatureBase.hpp"
 #include "types/Check.hpp"
 
 using http::content_digest_header;

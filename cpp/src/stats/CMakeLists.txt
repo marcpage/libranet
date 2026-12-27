@@ -13,6 +13,7 @@ target_link_libraries(libranet_stats PUBLIC
     libranet::msg
     libranet::protocol
     libranet::storage
+    libranet::types
 )
 
 if(BUILD_TESTING)
