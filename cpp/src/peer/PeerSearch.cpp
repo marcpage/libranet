@@ -12,6 +12,9 @@
 #include <vector>
 
 #include "PeerSession.hpp"
+#include "http/ApiPaths.hpp"
+#include "http/HeaderNames.hpp"
+#include "http/Methods.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
@@ -22,11 +25,13 @@
 #include "storage/Identifier.hpp"
 #include "storage/SearchAnswered.hpp"
 #include "types/Check.hpp"
-#include "types/Constants.hpp"
 
+using http::get_method;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
+using http::search_path_prefix;
+using http::search_relays_header;
 using msg::Channel;
 using peer::PeerSearch;
 using peer::PeerSession;
@@ -47,8 +52,6 @@ using storage::HashPrefix;
 using storage::Identifier;
 using storage::SearchAnswered;
 using types::Check;
-using types::search_path_prefix;
-using types::search_relays_header;
 
 namespace {
 
@@ -86,9 +89,9 @@ Sessions to_ask(const Sessions& sessions, const HashPrefix& prefix,
 // The search for prefix, telling the peer it may pass it on relays times
 // more.
 Request search_request(const HashPrefix& prefix, size_t relays) {
-    auto request = Request::make("GET", string(search_path_prefix) + prefix.to_string());
+    auto request = Request::make(get_method, string(search_path_prefix) + prefix.to_string());
 
-    request.headers().set(string(search_relays_header), to_string(relays));
+    request.headers().set(search_relays_header, to_string(relays));
     return request;
 }
 

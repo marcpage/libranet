@@ -5,17 +5,20 @@
 #include <string_view>
 #include <vector>
 
+#include "http/MediaTypes.hpp"
+#include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
 #include "net/Address.hpp"
 #include "storage/Identifier.hpp"
-#include "types/Constants.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
 
 using config::NodeHandler;
+using http::get_method;
+using http::json_content_type;
 using http::Problem;
 using http::Request;
 using http::Response;
@@ -25,7 +28,6 @@ using std::string;
 using std::vector;
 using storage::Identifier;
 using types::Json;
-using types::json_content_type;
 using web::ConnectionInfo;
 
 namespace {
@@ -71,8 +73,8 @@ void NodeHandler::operator()(const Request& request, Response& response,
         return;
     }
 
-    if ("GET" != request.method()) {
-        Problem::answer_method_not_allowed(request, "GET", response);
+    if (get_method != request.method()) {
+        Problem::answer_method_not_allowed(request, {get_method}, response);
         return;
     }
 

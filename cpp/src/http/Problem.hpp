@@ -2,12 +2,14 @@
 
 #include <chrono>
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include "HeaderNames.hpp"
 #include "Request.hpp"
 #include "Response.hpp"
 #include "ResponseCode.hpp"
@@ -56,9 +58,10 @@ public:
 
     // With 404, for a path no resource is at.
     static void answer_not_found(Response& response);
-    // With 405, naming in Allow the methods the path does take, as "GET, PUT"
-    // (HttpApi §4, RFC 9110 §15.5.6).
-    static void answer_method_not_allowed(const Request& request, std::string_view allowed,
+    // With 405, naming in Allow the methods the path does take (HttpApi
+    // §4, RFC 9110 §15.5.6).
+    static void answer_method_not_allowed(const Request& request,
+                                          std::initializer_list<std::string_view> allowed,
                                           Response& response);
     // With 503, for content the node lacks and looks for, telling the client
     // to ask again after retry_after_ms, rounded up to the second (HttpApi
@@ -142,7 +145,8 @@ inline void Problem::answer_not_found(Response& response) {
     Problem(ResponseCode::Status::NotFound, "No resource exists at this path.").answer(response);
 }
 
-inline void Problem::answer_method_not_allowed(const Request& request, std::string_view allowed,
+inline void Problem::answer_method_not_allowed(const Request& request,
+                                               std::initializer_list<std::string_view> allowed,
                                                Response& response) {
     const Problem problem(ResponseCode::Status::MethodNotAllowed,
                           std::string(request.method()) + " is not supported for this resource.");
@@ -152,7 +156,18 @@ inline void Problem::answer_method_not_allowed(const Request& request, std::stri
     // cppcheck takes the detail to be stored as a view.
     // cppcheck-suppress danglingTemporaryLifetime
     problem.answer(response);
-    response.headers().set("Allow", std::string(allowed));
+
+    std::string methods;
+
+    for (const auto method : allowed) {
+        if (!methods.empty()) {
+            methods += ", ";
+        }
+
+        methods += method;
+    }
+
+    response.headers().set(allow_header, methods);
 }
 
 // The answer is not to be kept, as a retry is meant to find the content
@@ -168,8 +183,8 @@ inline void Problem::answer_unavailable(std::string detail,
 
     body["retry_after"] = seconds;
     response.answer(problem.status(), content_type, body.dump());
-    response.headers().set("Retry-After", std::to_string(seconds));
-    response.headers().set("Cache-Control", "no-store");
+    response.headers().set(retry_after_header, std::to_string(seconds));
+    response.headers().set(cache_control_header, "no-store");
 }
 
 inline ResponseCode::Status Problem::_checked(ResponseCode::Status status) {

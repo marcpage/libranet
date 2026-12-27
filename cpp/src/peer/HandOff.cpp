@@ -8,14 +8,17 @@
 
 #include "DataPath.hpp"
 #include "PeerSession.hpp"
+#include "http/MediaTypes.hpp"
+#include "http/Methods.hpp"
 #include "http/Request.hpp"
 #include "logger/Logger.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
-#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
+using http::octet_stream_content_type;
+using http::put_method;
 using http::Request;
 using peer::data_path;
 using peer::PeerSession;
@@ -27,13 +30,12 @@ using storage::IDataSource;
 using storage::Identifier;
 using types::Check;
 using types::Converter;
-using types::octet_stream_content_type;
 
 namespace {
 
 // A PUT of body, as identifier's content (HttpApi §7).
 Request offer_of(const Identifier& identifier, string body) {
-    return Request::make("PUT", data_path(identifier), std::move(body),
+    return Request::make(put_method, data_path(identifier), std::move(body),
                          octet_stream_content_type);
 }
 

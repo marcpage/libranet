@@ -1,6 +1,7 @@
 #include "SearchHandler.hpp"
 
 #include <cstddef>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -8,6 +9,9 @@
 #include <string_view>
 #include <utility>
 
+#include "http/ApiPaths.hpp"
+#include "http/HeaderNames.hpp"
+#include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -20,15 +24,19 @@
 #include "storage/SearchAnswered.hpp"
 #include "storage/SearchAnswers.hpp"
 #include "types/Check.hpp"
-#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "web/ConnectionInfo.hpp"
 
+using http::get_method;
+using http::post_method;
 using http::Problem;
 using http::Request;
 using http::Response;
+using http::search_path_prefix;
+using http::search_relays_header;
 using msg::Channel;
 using protocol::SearchResults;
+using std::initializer_list;
 using std::invalid_argument;
 using std::nullopt;
 using std::numeric_limits;
@@ -42,8 +50,6 @@ using storage::SearchAnswered;
 using storage::SearchAnswers;
 using types::Check;
 using types::Converter;
-using types::search_path_prefix;
-using types::search_relays_header;
 using web::ConnectionInfo;
 
 namespace {
@@ -52,7 +58,7 @@ using Status = http::ResponseCode::Status;
 using SearchRequested = stats::Recorder::SearchRequested;
 
 // The methods /data/search/{prefix} takes, as Allow names them.
-constexpr string_view allowed_methods = "GET, POST";
+constexpr initializer_list<string_view> allowed_methods{get_method, post_method};
 
 // The prefix request names, not yet checked, when its path is
 // /data/search/{prefix}, the prefix not empty; nothing otherwise.
@@ -179,7 +185,7 @@ void SearchHandler::operator()(const Request& request, Response& response,
 
     const auto method = request.method();
 
-    if ("GET" != method && "POST" != method) {
+    if (get_method != method && post_method != method) {
         Problem::answer_method_not_allowed(request, allowed_methods, response);
         return;
     }
@@ -190,7 +196,7 @@ void SearchHandler::operator()(const Request& request, Response& response,
         return;
     }
 
-    if ("GET" == method) {
+    if (get_method == method) {
         answer_get(*m_answers, *prefix, request, response, connection);
     } else {
         answer_post(m_decompressed_bytes, *prefix, request, response, connection);

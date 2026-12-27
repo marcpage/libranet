@@ -17,7 +17,9 @@
 #include <thread>
 #include <utility>
 
+#include "http/HeaderNames.hpp"
 #include "http/Headers.hpp"
+#include "http/Methods.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
@@ -31,10 +33,18 @@
 #include "net/ISocket.hpp"
 #include "types/Check.hpp"
 
+using http::connection_header;
+using http::content_length_header;
+using http::head_method;
 using http::Headers;
+using http::host_header;
+using http::patch_method;
+using http::post_method;
+using http::put_method;
 using http::Request;
 using http::Response;
 using http::Tokens;
+using http::transfer_encoding_header;
 using io::BufferedReader;
 using io::IReader;
 using io::MeteredReader;
@@ -115,7 +125,7 @@ bool writes_whole(const Headers& headers) {
 // Whether a request with the method has a body, even an empty one, whose
 // length is given (RFC 9110 §8.6).
 bool has_body(string_view method) {
-    return "POST" == method || "PUT" == method || "PATCH" == method;
+    return post_method == method || put_method == method || patch_method == method;
 }
 
 // The request as text to send: as HTTP/1.1, with Host naming the node at
@@ -130,19 +140,19 @@ string framed(Request request, const Address& address) {
         throw invalid_argument("Not a request line: " + request.request_line());
     }
 
-    if ("HEAD" == method) {
+    if (head_method == method) {
         throw invalid_argument("The answer to a HEAD gives a length it does not send");
     }
 
-    if (headers.has("Transfer-Encoding")) {
+    if (headers.has(transfer_encoding_header)) {
         throw invalid_argument("A request is not sent with a Transfer-Encoding");
     }
 
-    headers.set("Host", address.to_string());
-    headers.remove("Content-Length");
+    headers.set(host_header, address.to_string());
+    headers.remove(content_length_header);
 
     if (!request.body().empty() || has_body(method)) {
-        headers.set("Content-Length", to_string(request.body().size()));
+        headers.set(content_length_header, to_string(request.body().size()));
     }
 
     if (!writes_whole(headers)) {
@@ -380,7 +390,7 @@ bool PeerConnection::_read_answer(MeteredReader& reader) {
     }
 
     auto waiting = _take_oldest();
-    const auto closing = answer->headers().has_option("Connection", "close");
+    const auto closing = answer->headers().has_option(connection_header, "close");
 
     lInfo << m_address.to_string() << "answered" << waiting.asked + ":"
           << to_string(answer->status_code()) + "," << answer->body().size() << "bytes";

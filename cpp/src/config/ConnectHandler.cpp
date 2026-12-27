@@ -1,11 +1,15 @@
 #include "ConnectHandler.hpp"
 
+#include <initializer_list>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 
 #include "DialOutcomes.hpp"
+#include "http/HeaderNames.hpp"
+#include "http/MediaTypes.hpp"
+#include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -14,18 +18,21 @@
 #include "msg/Channel.hpp"
 #include "peer/Connections.hpp"
 #include "protocol/DialRequest.hpp"
-#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
 
 using config::ConnectHandler;
 using config::DialOutcomes;
+using http::content_type_header;
+using http::json_content_type;
+using http::post_method;
 using http::Problem;
 using http::Request;
 using http::Response;
 using msg::Channel;
 using protocol::DialRequest;
+using std::initializer_list;
 using std::invalid_argument;
 using std::nullopt;
 using std::optional;
@@ -33,7 +40,6 @@ using std::string;
 using std::string_view;
 using types::Converter;
 using types::Json;
-using types::json_content_type;
 using web::ConnectionInfo;
 using AddressDialed = DialOutcomes::AddressDialed;
 using DialRequested = peer::Connections::DialRequested;
@@ -44,7 +50,7 @@ namespace {
 using Status = http::ResponseCode::Status;
 
 // The one method the path takes, as Allow names it.
-constexpr string_view allowed_methods = "POST";
+constexpr initializer_list<string_view> allowed_methods{post_method};
 
 // Why no node was reached, when the dial does not say.
 constexpr string_view no_reason = "no reason was given";
@@ -53,7 +59,7 @@ constexpr string_view no_reason = "no reason was given";
 // application/json, in any case, whatever parameters follow it, such as a
 // charset.
 bool carries_json(const Request& request) {
-    const auto field = request.headers().get("Content-Type", "");
+    const auto field = request.headers().get(content_type_header, "");
     const auto media_type = Converter::trimmed(field.substr(0, field.find(';')));
 
     return Converter::lower_case(media_type) == json_content_type;
@@ -61,7 +67,7 @@ bool carries_json(const Request& request) {
 
 // Answers 415 for request, whose body does not say it is JSON.
 void refuse_media_type(const Request& request, Response& response) {
-    const auto named = Converter::trimmed(request.headers().get("Content-Type", ""));
+    const auto named = Converter::trimmed(request.headers().get(content_type_header, ""));
     const auto instead = named.empty() ? string("and this request names none")
                                        : "not " + string(named);
 
@@ -151,7 +157,7 @@ void ConnectHandler::operator()(const Request& request, Response& response,
         return;
     }
 
-    if ("POST" != request.method()) {
+    if (post_method != request.method()) {
         Problem::answer_method_not_allowed(request, allowed_methods, response);
         return;
     }

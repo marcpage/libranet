@@ -18,7 +18,9 @@
 
 #include "DataPath.hpp"
 #include "PeerSession.hpp"
+#include "http/HeaderNames.hpp"
 #include "http/Headers.hpp"
+#include "http/Methods.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
@@ -29,10 +31,12 @@
 #include "types/Check.hpp"
 #include "types/Converter.hpp"
 
+using http::get_method;
 using http::Headers;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
+using http::retry_after_header;
 using peer::data_path;
 using peer::Fetch;
 using peer::PeerSession;
@@ -117,7 +121,7 @@ Fetch::Settings checked(const Fetch::Settings& settings) {
 // for none, or for the HTTP date RFC 9110 §10.2.3 also allows, as the
 // Python node reads it.
 optional<Milliseconds> retry_after_of(const Response& answer) {
-    const auto header = answer.headers().get("Retry-After");
+    const auto header = answer.headers().get(retry_after_header);
     const auto text = header ? Headers::trim_whitespace(*header) : string_view();
 
     try {
@@ -141,7 +145,7 @@ optional<Milliseconds> retry_after_of(const Response& answer) {
 // the session.
 optional<Response> answer_of(PeerSession& session, const Identifier& identifier) {
     try {
-        auto answers = session.exchange({Request::make("GET", data_path(identifier))});
+        auto answers = session.exchange({Request::make(get_method, data_path(identifier))});
 
         return std::move(answers.at(0));
     } catch (const PeerSession::Ended& error) {

@@ -5,11 +5,11 @@
 
 #include "api/ApplicationsHandler.hpp"
 #include "app/Registry.hpp"
+#include "http/ApiPaths.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "net/Address.hpp"
 #include "storage/Identifier.hpp"
-#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
@@ -56,10 +56,10 @@ Response answer(const Registry& applications, std::string method, std::string ur
 
     request.set_method(std::move(method));
     request.set_uri(std::move(uri));
-    request.headers().set("Host", std::string(node_host));
+    request.headers().set("Host", node_host);
 
     if (!referer.empty()) {
-        request.headers().set("Referer", std::string(referer));
+        request.headers().set("Referer", referer);
     }
 
     const ApplicationsHandler handler(applications);
@@ -70,7 +70,7 @@ Response answer(const Registry& applications, std::string method, std::string ur
 
 // What it answers a GET of the list with.
 Response list_for(std::string_view referer) {
-    return answer(registry(), "GET", std::string(types::applications_path), referer);
+    return answer(registry(), "GET", std::string(http::applications_path), referer);
 }
 
 } // namespace
@@ -96,7 +96,7 @@ TEST(ApplicationsHandlerTest, ListsEachNameWithItsBundleAndThoseTrusted) {
 }
 
 TEST(ApplicationsHandlerTest, ListsNoneWhenNoneAreServed) {
-    const auto response = answer(Registry({}), "GET", std::string(types::applications_path),
+    const auto response = answer(Registry({}), "GET", std::string(http::applications_path),
                                  "http://127.0.0.1:8080/chaos/");
 
     EXPECT_EQ(response.status_code(), 200);
@@ -128,7 +128,7 @@ TEST(ApplicationsHandlerTest, RefusesARequestFromNoPageOfTheNodes) {
 TEST(ApplicationsHandlerTest, TakesOnlyGet) {
     for (const auto* const method : {"HEAD", "POST", "PUT", "DELETE"}) {
         const auto response =
-            answer(registry(), method, std::string(types::applications_path), root_page);
+            answer(registry(), method, std::string(http::applications_path), root_page);
 
         EXPECT_EQ(response.status_code(), 405) << method;
         EXPECT_EQ(response.headers().get("Allow", ""), "GET") << method;

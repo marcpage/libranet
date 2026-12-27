@@ -17,6 +17,9 @@
 #include "PeerSession.hpp"
 #include "Runs.hpp"
 #include "SeekFulfiller.hpp"
+#include "http/ApiPaths.hpp"
+#include "http/MediaTypes.hpp"
+#include "http/Methods.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
@@ -36,11 +39,17 @@
 #include "storage/Identifier.hpp"
 #include "storage/Received.hpp"
 #include "types/Check.hpp"
-#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
+using http::get_method;
+using http::json_content_type;
+using http::nodes_path;
+using http::octet_stream_content_type;
+using http::post_method;
+using http::put_method;
 using http::Request;
 using http::Response;
+using http::seek_path;
 using identity::KnownKeys;
 using identity::MessageSigner;
 using identity::MessageVerifier;
@@ -73,10 +82,6 @@ using storage::Received;
 using storage::store_received;
 using types::Check;
 using types::Converter;
-using types::json_content_type;
-using types::nodes_path;
-using types::octet_stream_content_type;
-using types::seek_path;
 using Source = stats::NodeAddresses::Source;
 using Status = http::ResponseCode::Status;
 using Unauthenticated = PeerSession::Unauthenticated;
@@ -151,7 +156,7 @@ optional<string_view> list_body(const Response& answer, string_view asked,
 // list_bytes: nothing when it carries none that can be read.
 optional<NodeList> node_list_in(const Response& answer, const Address& address,
                                 size_t list_bytes) {
-    const string asked = "GET " + string(nodes_path);
+    const string asked = string(get_method) + " " + string(nodes_path);
     const auto body = list_body(answer, asked, address);
 
     if (!body) {
@@ -250,7 +255,7 @@ void ask_for(PeerSession& session, const vector<Identifier>& sought, const IData
 
         std::transform(run.begin(), run.end(), std::back_inserter(gets),
                        [](const Identifier& identifier) {
-            return Request::make("GET", data_path(identifier));
+            return Request::make(get_method, data_path(identifier));
         });
 
         const auto answers = session.exchange(std::move(gets));
@@ -296,7 +301,7 @@ void trade(PeerSession& session, const SeekList& seek, const SeekList& own_seek,
 void hold_key(const IDataSource& store, const MessageSigner& signer,
               const MessageVerifier& verifier, PeerConnection& connection,
               const Identifier& node_id) {
-    auto get = Request::make("GET", data_path(node_id));
+    auto get = Request::make(get_method, data_path(node_id));
     const auto asked = get.request_line();
     const auto& address = connection.address();
     const auto answer = answer_to(connection, signer, std::move(get));
@@ -340,7 +345,7 @@ void hold_key(const IDataSource& store, const MessageSigner& signer,
 Identifier identify(const NodeIdentity& identity, const IDataSource& store,
                     const MessageSigner& signer, const MessageVerifier& verifier,
                     PeerConnection& connection) {
-    auto put = Request::make("PUT", data_path(identity.id()), own_key(identity, store),
+    auto put = Request::make(put_method, data_path(identity.id()), own_key(identity, store),
                              octet_stream_content_type);
     const auto asked = put.request_line();
     const auto answer = answer_to(connection, signer, std::move(put));
@@ -378,9 +383,9 @@ FirstContact::Contact FirstContact::make(unique_ptr<PeerConnection> connection,
     // Steps 3 to 5. The peer's answer to the list posted tells nothing that
     // first contact needs.
     const auto answers = session.exchange({
-        Request::make("POST", string(nodes_path), own_list.body().text, json_content_type),
-        Request::make("GET", string(seek_path)),
-        Request::make("GET", string(nodes_path)),
+        Request::make(post_method, string(nodes_path), own_list.body().text, json_content_type),
+        Request::make(get_method, string(seek_path)),
+        Request::make(get_method, string(nodes_path)),
     });
 
     const auto list_bytes = m_fulfiller->list_bytes();

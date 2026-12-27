@@ -11,6 +11,7 @@
 
 #include "api/SearchHandler.hpp"
 #include "api/tests/Fixtures.hpp"
+#include "http/HeaderNames.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "msg/Channel.hpp"
@@ -21,7 +22,6 @@
 #include "storage/SearchAnswered.hpp"
 #include "storage/SearchAnswers.hpp"
 #include "storage/Zlib.hpp"
-#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
@@ -101,10 +101,10 @@ Request get(std::string uri) {
 }
 
 // A GET that says the search may be passed on as relays says.
-Request get(std::string uri, std::string relays) {
+Request get(std::string uri, std::string_view relays) {
     auto request = get(std::move(uri));
 
-    request.headers().set(std::string(types::search_relays_header), std::move(relays));
+    request.headers().set(http::search_relays_header, relays);
     return request;
 }
 

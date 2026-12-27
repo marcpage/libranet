@@ -19,6 +19,10 @@
 #include "Parallel.hpp"
 #include "PeerSession.hpp"
 #include "Runs.hpp"
+#include "http/ApiPaths.hpp"
+#include "http/HeaderNames.hpp"
+#include "http/MediaTypes.hpp"
+#include "http/Methods.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
@@ -30,11 +34,18 @@
 #include "storage/Identifier.hpp"
 #include "storage/SearchAnswers.hpp"
 #include "types/Check.hpp"
-#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
+using http::content_encoding_header;
+using http::get_method;
+using http::json_content_type;
+using http::octet_stream_content_type;
+using http::post_method;
+using http::put_method;
 using http::Request;
 using http::Response;
+using http::search_path_prefix;
+using http::seek_path;
 using peer::data_path;
 using peer::PeerSession;
 using protocol::SearchResults;
@@ -56,10 +67,6 @@ using storage::Identifier;
 using storage::SearchAnswers;
 using types::Check;
 using types::Converter;
-using types::json_content_type;
-using types::octet_stream_content_type;
-using types::search_path_prefix;
-using types::seek_path;
 using Status = http::ResponseCode::Status;
 
 namespace {
@@ -81,13 +88,13 @@ SearchAnswers::Held held_in(const IDataSource::Ptr& store) {
 
 // The request for a node's seek list.
 Request seek_get() {
-    return Request::make("GET", string(seek_path));
+    return Request::make(get_method, string(seek_path));
 }
 
 // The put of body, the content identifier names as it is stored (HttpApi
 // §7), which may be compressed.
 Request put_of(const Identifier& identifier, const IDataSource::Data& body) {
-    return Request::make("PUT", data_path(identifier), Converter::text_of(body),
+    return Request::make(put_method, data_path(identifier), Converter::text_of(body),
                          octet_stream_content_type);
 }
 
@@ -96,11 +103,11 @@ Request put_of(const Identifier& identifier, const IDataSource::Data& body) {
 // where it must be to stay within 1 MiB, and then said to be.
 Request post_of(const string& prefix, const vector<Identifier>& identifiers) {
     auto body = SearchResults(identifiers).body();
-    auto request = Request::make("POST", string(search_path_prefix) + prefix,
+    auto request = Request::make(post_method, string(search_path_prefix) + prefix,
                                  std::move(body.text), json_content_type);
 
     if (body.compressed) {
-        request.headers().set("Content-Encoding", "deflate");
+        request.headers().set(content_encoding_header, "deflate");
     }
 
     return request;

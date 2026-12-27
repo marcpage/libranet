@@ -17,7 +17,10 @@
 #include "bundle/Layers.hpp"
 #include "bundle/PartPath.hpp"
 #include "bundle/Reader.hpp"
+#include "http/ApiPaths.hpp"
+#include "http/HeaderNames.hpp"
 #include "http/MediaTypes.hpp"
+#include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -27,7 +30,6 @@
 #include "storage/Arrivals.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
-#include "types/Constants.hpp"
 #include "types/Json.hpp"
 #include "web/BundlePaths.hpp"
 #include "web/ConnectionInfo.hpp"
@@ -38,11 +40,18 @@ using bundle::FileReader;
 using bundle::Layers;
 using bundle::PartPath;
 using bundle::Reader;
+using http::cache_control_header;
+using http::content_security_policy_header;
+using http::data_path_prefix;
+using http::get_method;
+using http::head_method;
+using http::location_header;
 using http::MediaTypes;
 using http::Problem;
 using http::Request;
 using http::Response;
 using http::Url;
+using http::x_content_type_options_header;
 using std::invalid_argument;
 using std::logic_error;
 using std::nullopt;
@@ -53,7 +62,6 @@ using std::string_view;
 using storage::Arrivals;
 using storage::IDataSource;
 using storage::Identifier;
-using types::data_path_prefix;
 using types::Json;
 using web::BundlePaths;
 using web::ConnectionInfo;
@@ -209,8 +217,8 @@ void answer_moved(const Reader::Name& bundle, const string& path, Response& resp
 
     location.set_path(path);
     response.set_status_code(Status::Found);
-    response.headers().set("Location", string(data_path_prefix) + name + separator
-                                           + location.to_string());
+    response.headers().set(location_header, string(data_path_prefix) + name + separator
+                                                + location.to_string());
 }
 
 // How a listing describes entry, called name.
@@ -268,7 +276,7 @@ void answer_listing(const Entries& entries, const string& directory, Response& r
     Json::Object body;
 
     body["entries"] = std::move(listed);
-    response.answer(Status::Ok, types::json_content_type, Json(std::move(body)).dump());
+    response.answer(Status::Ok, http::json_content_type, Json(std::move(body)).dump());
 }
 
 } // namespace
@@ -287,12 +295,12 @@ void BundleReadHandler::operator()(const Request& request, Response& response,
 
     // Anyone may name a bundle, and it may hold a page, whose scripts must not
     // run as the node's own pages' do (HttpApi §12.1).
-    headers.set("Content-Security-Policy", "sandbox");
-    headers.set("X-Content-Type-Options", "nosniff");
+    headers.set(content_security_policy_header, "sandbox");
+    headers.set(x_content_type_options_header, "nosniff");
 
     // What an id names never changes (HttpApi §20).
     if (!response.code().is_error()) {
-        headers.set("Cache-Control", "public, max-age=31536000, immutable");
+        headers.set(cache_control_header, "public, max-age=31536000, immutable");
     }
 }
 
@@ -326,8 +334,8 @@ optional<BundleReadHandler::Target> BundleReadHandler::_target_of(const Request&
         return nullopt;
     }
 
-    if ("HEAD" != request.method() && "GET" != request.method()) {
-        Problem::answer_method_not_allowed(request, "GET, HEAD", response);
+    if (head_method != request.method() && get_method != request.method()) {
+        Problem::answer_method_not_allowed(request, {get_method, head_method}, response);
         return nullopt;
     }
 

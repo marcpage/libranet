@@ -86,7 +86,7 @@ Request request_of(string_view method, string_view target, optional<string_view>
     request.set_version("HTTP/1.1");
 
     if (content_type) {
-        request.headers().set("Content-Type", string(*content_type));
+        request.headers().set("Content-Type", *content_type);
     }
 
     request.set_body(std::move(body));

@@ -4,22 +4,25 @@
 #include <utility>
 
 #include "app/OwnPages.hpp"
+#include "http/ApiPaths.hpp"
+#include "http/MediaTypes.hpp"
+#include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
 #include "logger/Logger.hpp"
-#include "types/Constants.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
 
 using app::OwnPages;
+using http::client_path;
+using http::get_method;
+using http::json_content_type;
 using http::Problem;
 using http::Request;
 using http::Response;
-using types::client_path;
 using types::Json;
-using types::json_content_type;
 using web::ConnectionInfo;
 
 namespace {
@@ -40,8 +43,8 @@ void ClientHandler::operator()(const Request& request, Response& response,
         return;
     }
 
-    if ("GET" != request.method()) {
-        Problem::answer_method_not_allowed(request, "GET", response);
+    if (get_method != request.method()) {
+        Problem::answer_method_not_allowed(request, {get_method}, response);
         return;
     }
 

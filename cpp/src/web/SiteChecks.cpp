@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include "ConnectionInfo.hpp"
+#include "http/HeaderNames.hpp"
 #include "http/Headers.hpp"
 #include "http/Request.hpp"
 #include "http/Url.hpp"
@@ -23,7 +24,10 @@
 #include "types/Converter.hpp"
 
 using http::Headers;
+using http::host_header;
+using http::origin_header;
 using http::Request;
+using http::sec_fetch_site_header;
 using http::Url;
 using net::IpAddress;
 using std::any_of;
@@ -142,12 +146,12 @@ optional<SiteChecks::Refusal> site_refusal(const string& served, string_view sit
 
     auto reason = own_pages_only(served) + "Sec-Fetch-Site is " + quoted(site) + ".";
 
-    return SiteChecks::Refusal{SiteChecks::site_header, std::move(reason)};
+    return SiteChecks::Refusal{sec_fetch_site_header, std::move(reason)};
 }
 
 optional<SiteChecks::Refusal> origin_refusal(const string& served, const Headers& headers) {
-    const auto origin = headers.get(SiteChecks::origin_header);
-    const auto host = headers.get(SiteChecks::host_header);
+    const auto origin = headers.get(origin_header);
+    const auto host = headers.get(host_header);
 
     if (!origin || (host && same_authority(*origin, *host))) {
         return nullopt;
@@ -156,7 +160,7 @@ optional<SiteChecks::Refusal> origin_refusal(const string& served, const Headers
     auto reason = own_pages_only(served) + "Origin is " + quoted(*origin) + " and Host is "
                   + quoted(host.value_or("")) + ".";
 
-    return SiteChecks::Refusal{SiteChecks::origin_header, std::move(reason)};
+    return SiteChecks::Refusal{origin_header, std::move(reason)};
 }
 
 } // namespace
@@ -198,7 +202,7 @@ optional<SiteChecks::Refusal> SiteChecks::host_refusal(const Request& request,
 optional<SiteChecks::Refusal> SiteChecks::page_refusal(const Request& request) const {
     const auto& headers = request.headers();
 
-    if (const auto site = headers.get(site_header)) {
+    if (const auto site = headers.get(sec_fetch_site_header)) {
         return site_refusal(m_served, *site);
     }
 

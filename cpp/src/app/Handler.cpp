@@ -13,6 +13,8 @@
 #include "bundle/FileReader.hpp"
 #include "bundle/Layers.hpp"
 #include "bundle/Reader.hpp"
+#include "http/HeaderNames.hpp"
+#include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -32,6 +34,9 @@ using bundle::EntryPath;
 using bundle::FileReader;
 using bundle::Layers;
 using bundle::Reader;
+using http::get_method;
+using http::head_method;
+using http::location_header;
 using http::Problem;
 using http::Request;
 using http::Response;
@@ -85,7 +90,7 @@ void answer_moved(const string& path, Response& response) {
 
     location.set_path(path);
     response.set_status_code(Status::Found);
-    response.headers().set("Location", location.to_string());
+    response.headers().set(location_header, location.to_string());
 }
 
 // Answers 500 for an application whose bundle, or a file of it, the node
@@ -141,8 +146,8 @@ optional<Handler::Target> Handler::_target_of(const Request& request, Response& 
         return nullopt;
     }
 
-    if ("GET" != request.method() && "HEAD" != request.method()) {
-        Problem::answer_method_not_allowed(request, "GET, HEAD", response);
+    if (get_method != request.method() && head_method != request.method()) {
+        Problem::answer_method_not_allowed(request, {get_method, head_method}, response);
         return nullopt;
     }
 

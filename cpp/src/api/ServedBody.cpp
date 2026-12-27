@@ -4,16 +4,16 @@
 #include <string>
 #include <utility>
 
+#include "http/MediaTypes.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
-#include "types/Constants.hpp"
 
+using http::json_content_type;
 using http::Response;
 using http::ResponseCode;
 using std::mutex;
 using std::scoped_lock;
 using std::string;
-using types::json_content_type;
 
 namespace {
 

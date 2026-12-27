@@ -1,6 +1,7 @@
 #include "NodesHandler.hpp"
 
 #include <cstddef>
+#include <initializer_list>
 #include <map>
 #include <optional>
 #include <set>
@@ -10,6 +11,8 @@
 #include <vector>
 
 #include "PostedList.hpp"
+#include "http/ApiPaths.hpp"
+#include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -19,10 +22,12 @@
 #include "stats/NodeAddresses.hpp"
 #include "stats/Recorder.hpp"
 #include "storage/Identifier.hpp"
-#include "types/Constants.hpp"
 #include "web/ConnectionInfo.hpp"
 
 using api::PostedList;
+using http::get_method;
+using http::nodes_path;
+using http::post_method;
 using http::Problem;
 using http::Request;
 using http::Response;
@@ -31,6 +36,7 @@ using msg::Channel;
 using protocol::NodeList;
 using stats::NodeAddresses;
 using stats::Recorder;
+using std::initializer_list;
 using std::map;
 using std::optional;
 using std::set;
@@ -39,7 +45,6 @@ using std::string;
 using std::string_view;
 using std::vector;
 using storage::Identifier;
-using types::nodes_path;
 using web::ConnectionInfo;
 
 namespace {
@@ -48,7 +53,7 @@ using Source = NodeAddresses::Source;
 using Status = ResponseCode::Status;
 
 // The methods /data/nodes takes, as Allow names them.
-constexpr string_view allowed_methods = "GET, POST";
+constexpr initializer_list<string_view> allowed_methods{get_method, post_method};
 
 // The endpoints list names node_id at.
 set<string> endpoints_of(const NodeList& list, const Identifier& node_id) {
@@ -126,9 +131,9 @@ void NodesHandler::operator()(const Request& request, Response& response,
 
     const auto method = request.method();
 
-    if ("GET" == method) {
+    if (get_method == method) {
         m_body.answer(response);
-    } else if ("POST" == method) {
+    } else if (post_method == method) {
         answer_post(m_list_bytes, request, response, connection);
     } else {
         Problem::answer_method_not_allowed(request, allowed_methods, response);

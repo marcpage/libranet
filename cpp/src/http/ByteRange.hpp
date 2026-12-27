@@ -24,7 +24,6 @@ public:
         std::uint64_t stop{0};
     };
 
-    static constexpr std::string_view field_name = "Range";
     // As Accept-Ranges names it too.
     static constexpr std::string_view unit = "bytes";
 

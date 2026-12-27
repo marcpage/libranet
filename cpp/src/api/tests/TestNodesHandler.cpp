@@ -11,6 +11,7 @@
 
 #include "api/NodesHandler.hpp"
 #include "api/tests/Fixtures.hpp"
+#include "http/ApiPaths.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "msg/Channel.hpp"
@@ -116,12 +117,12 @@ NodesHandler own_handler() {
     return {own_id(), {std::string(own_endpoint)}};
 }
 
-Request get(std::string uri = std::string(types::nodes_path)) {
+Request get(std::string uri = std::string(http::nodes_path)) {
     return request_of("GET", std::move(uri));
 }
 
 Request post(std::string body) {
-    return request_of("POST", std::string(types::nodes_path), std::move(body));
+    return request_of("POST", std::string(http::nodes_path), std::move(body));
 }
 
 // A connection from host, carrying the signature of the peer.

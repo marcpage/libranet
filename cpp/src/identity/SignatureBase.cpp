@@ -10,6 +10,7 @@
 #include <variant>
 #include <vector>
 
+#include "http/HeaderNames.hpp"
 #include "http/Headers.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -18,6 +19,7 @@
 #include "types/Converter.hpp"
 
 using http::Headers;
+using http::host_header;
 using http::Request;
 using http::Response;
 using http::StructuredField;
@@ -131,7 +133,7 @@ string path_of(const Request& request) {
 // kept as sent, as whether it is the default depends on a scheme the request
 // does not name.
 string authority_of(const Headers& headers) {
-    return Converter::lower_case(field_value(headers, "host"));
+    return Converter::lower_case(field_value(headers, Converter::lower_case(host_header)));
 }
 
 // RFC 9421 §2.2.9: the status code's three digits.

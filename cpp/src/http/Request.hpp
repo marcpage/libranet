@@ -9,6 +9,7 @@
 #include <string_view>
 #include <utility>
 
+#include "HeaderNames.hpp"
 #include "Headers.hpp"
 #include "io/MeteredReader.hpp"
 
@@ -46,7 +47,7 @@ public:
                                                      const Limits& limits);
 
     // A request with a Content-Type only where content_type is not empty.
-    [[nodiscard]] static Request make(std::string method, std::string target,
+    [[nodiscard]] static Request make(std::string_view method, std::string target,
                                       std::string body = "", std::string_view content_type = "");
 
     [[nodiscard]] std::string_view method() const noexcept;
@@ -95,15 +96,15 @@ inline const Request& Request::Refused::request() const noexcept {
     return *m_request;
 }
 
-inline Request Request::make(std::string method, std::string target, std::string body,
+inline Request Request::make(std::string_view method, std::string target, std::string body,
                              std::string_view content_type) {
     Request request;
 
-    request.set_method(std::move(method));
+    request.set_method(std::string(method));
     request.set_uri(std::move(target));
 
     if (!content_type.empty()) {
-        request.m_headers.set("Content-Type", std::string(content_type));
+        request.m_headers.set(content_type_header, content_type);
     }
 
     request.set_body(std::move(body));

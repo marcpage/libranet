@@ -19,7 +19,9 @@
 #include "bundle/Builder.hpp"
 #include "config/NotOffered.hpp"
 #include "config/Service.hpp"
+#include "http/ApiPaths.hpp"
 #include "http/BasicCredentials.hpp"
+#include "http/HeaderNames.hpp"
 #include "identity/NodeIdentity.hpp"
 #include "io/tests/Fixtures.hpp"
 #include "logger/ILogOutput.hpp"
@@ -45,7 +47,9 @@ using config::NotOffered;
 using config::Service;
 using fixtures::answer_to;
 using fixtures::connect_when_listening;
+using http::authorization_header;
 using http::BasicCredentials;
+using http::config_listen_host;
 using identity::NodeIdentity;
 using logger::ILogOutput;
 using logger::Logger;
@@ -59,7 +63,6 @@ using std::vector;
 using storage::DataNotFound;
 using storage::IDataSource;
 using storage::Identifier;
-using types::config_listen_host;
 using types::Converter;
 using types::Json;
 using types::Kilobyte;
@@ -158,7 +161,7 @@ constexpr string_view policy =
 
 // The Authorization header giving user_pass, ending in CRLF.
 string authorization(string_view user_pass) {
-    return string(BasicCredentials::field_name) + ": "
+    return string(authorization_header) + ": "
            + BasicCredentials(user_pass).to_string() + "\r\n";
 }
 

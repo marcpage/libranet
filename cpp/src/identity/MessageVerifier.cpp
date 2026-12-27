@@ -15,6 +15,7 @@
 #include "ContentDigest.hpp"
 #include "KnownKeys.hpp"
 #include "SignatureBase.hpp"
+#include "http/HeaderNames.hpp"
 #include "http/Headers.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -22,9 +23,12 @@
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
 
+using http::content_digest_header;
 using http::Headers;
 using http::Request;
 using http::Response;
+using http::signature_header;
+using http::signature_input_header;
 using http::StructuredField;
 using identity::ContentDigest;
 using identity::KnownKeys;
@@ -90,7 +94,7 @@ StructuredField::Member libranet_member(string_view text, string_view field_name
 // The covered components and parameters Signature-Input gives (RFC 9421
 // §4.1).
 InnerList signature_params_of(string_view signature_input) {
-    const auto member = libranet_member(signature_input, SignatureBase::signature_input_field);
+    const auto member = libranet_member(signature_input, signature_input_header);
     const auto* const signature_params = get_if<InnerList>(&member);
 
     if (nullptr == signature_params) {
@@ -102,7 +106,7 @@ InnerList signature_params_of(string_view signature_input) {
 
 // The signature Signature gives (RFC 9421 §4.2).
 Bytes signature_of(string_view signature) {
-    const auto member = libranet_member(signature, SignatureBase::signature_field);
+    const auto member = libranet_member(signature, signature_header);
     const auto* const item = get_if<StructuredField::Item>(&member);
     const auto* const bytes = nullptr == item ? nullptr : get_if<Bytes>(&item->value);
 
@@ -117,8 +121,8 @@ Bytes signature_of(string_view signature) {
 // Signature-Input nor Signature. Throws std::invalid_argument when they give
 // one without the other, or either is not as HttpApi §11.2 says.
 optional<LibranetSignature> libranet_signature(const Headers& headers) {
-    const auto signature_input = headers.get(SignatureBase::signature_input_field);
-    const auto signature = headers.get(SignatureBase::signature_field);
+    const auto signature_input = headers.get(signature_input_header);
+    const auto signature = headers.get(signature_header);
 
     if (!signature_input && !signature) {
         return nullopt;
@@ -147,7 +151,7 @@ bool covers(const InnerList& signature_params, string_view name) {
 // has none (HttpApi §11).
 template<typename Message>
 vector<string_view> must_cover(const Message& message, vector<string_view> components) {
-    if (!message.body().empty() || message.headers().has(ContentDigest::field_name)) {
+    if (!message.body().empty() || message.headers().has(content_digest_header)) {
         components.emplace_back(SignatureBase::digest_component);
     }
 
@@ -276,7 +280,7 @@ void check_digest(const InnerList& signature_params, const Headers& headers, str
         return;
     }
 
-    const auto digest = headers.get(ContentDigest::field_name);
+    const auto digest = headers.get(content_digest_header);
 
     if (!digest) {
         throw invalid_argument("A signature covers a Content-Digest the message does not have");

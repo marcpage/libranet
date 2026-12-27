@@ -3,13 +3,16 @@
 #include <stdexcept>
 #include <string>
 
+#include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
 #include "types/Json.hpp"
 
+using http::get_method;
 using http::Problem;
+using http::put_method;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
@@ -163,7 +166,7 @@ TEST(ProblemTest, MethodNotAllowedNamesTheMethodsThePathTakes) {
     Response response;
 
     request.set_method("DELETE");
-    Problem::answer_method_not_allowed(request, "GET, PUT", response);
+    Problem::answer_method_not_allowed(request, {get_method, put_method}, response);
 
     EXPECT_EQ(response.status_code(), 405);
     EXPECT_EQ(response.reason_phrase(), "Method Not Allowed");
@@ -183,8 +186,9 @@ TEST(ProblemTest, MethodNotAllowedEscapesTheMethod) {
     Response response;
 
     request.set_method(R"(GE"T\)");
-    Problem::answer_method_not_allowed(request, "GET", response);
+    Problem::answer_method_not_allowed(request, {get_method}, response);
 
+    EXPECT_EQ(response.headers().get("Allow"), "GET");
     EXPECT_EQ(Json::parse(response.body()).at("detail").string(),
               R"(GE"T\ is not supported for this resource.)");
 }

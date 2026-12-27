@@ -14,7 +14,10 @@
 #include "app/Registry.hpp"
 #include "bundle/FileReader.hpp"
 #include "bundle/Reader.hpp"
+#include "http/ApiPaths.hpp"
+#include "http/HeaderNames.hpp"
 #include "http/Headers.hpp"
+#include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -34,12 +37,10 @@
 #include "storage/SearchAnswered.hpp"
 #include "storage/SearchAnswers.hpp"
 #include "types/Check.hpp"
-#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "web/ConnectionInfo.hpp"
 #include "web/Server.hpp"
 #include "web/ServerThread.hpp"
-#include "web/SiteChecks.hpp"
 
 using api::NodesHandler;
 using api::SeekHandler;
@@ -48,10 +49,23 @@ using app::OwnPages;
 using app::Registry;
 using bundle::FileReader;
 using bundle::Reader;
+using http::applications_path;
+using http::client_path;
+using http::config_api_path;
+using http::config_listen_host;
+using http::config_path;
+using http::get_method;
 using http::Headers;
+using http::host_header;
+using http::location_header;
+using http::nodes_path;
 using http::Problem;
 using http::Request;
 using http::Response;
+using http::search_path_prefix;
+using http::seek_path;
+using http::signed_path_prefix;
+using http::store_path_prefix;
 using http::Url;
 using identity::KnownKeys;
 using identity::MessageSigner;
@@ -72,22 +86,11 @@ using storage::HashPrefix;
 using storage::IDataSource;
 using storage::SearchAnswered;
 using storage::SearchAnswers;
-using types::applications_path;
 using types::Check;
-using types::client_path;
-using types::config_api_path;
-using types::config_listen_host;
-using types::config_path;
 using types::Converter;
-using types::nodes_path;
-using types::search_path_prefix;
-using types::seek_path;
-using types::signed_path_prefix;
-using types::store_path_prefix;
 using web::ConnectionInfo;
 using web::Server;
 using web::ServerThread;
-using web::SiteChecks;
 
 // The thread keeping the lists takes these events, which stats::Recorder,
 // SearchHandler, and peer::PeerSearch post from other files, so nothing here
@@ -171,7 +174,7 @@ bool names_config_api(const Request& request) {
 // is not there, or its brackets are not closed.
 string host_named_by(const Request& request) {
     const auto authority = Converter::lower_case(
-        Headers::trim_whitespace(request.headers().get(SiteChecks::host_header, "")));
+        Headers::trim_whitespace(request.headers().get(host_header, "")));
 
     if (!authority.empty() && '[' == authority.front()) {
         const auto closing = authority.find(']');
@@ -212,9 +215,9 @@ void answer_moved_config(Address::Port config_port, const Request& request, Resp
 
     const auto location = config_location(request, config_port);
 
-    if ("GET" == request.method() && !names_config_api(request)) {
+    if (get_method == request.method() && !names_config_api(request)) {
         response.set_status_code(Status::Found);
-        response.headers().set("Location", location);
+        response.headers().set(location_header, location);
         return;
     }
 

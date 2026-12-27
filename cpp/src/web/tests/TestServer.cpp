@@ -523,7 +523,7 @@ TEST_F(ServerTest, PathEndingInSlashHandlesEverythingStartingWithIt) {
 TEST_F(ServerTest, HandlerReadsTheHeadersAndBody) {
     server().register_handler("/echo", [](const Request& request, Response& response,
                                           ConnectionInfo& /*connection*/) {
-        response.headers().set("X-Test", std::string(request.headers().get("X-Test", "")));
+        response.headers().set("X-Test", request.headers().get("X-Test", ""));
         response.set_body(std::string(request.method()) + " " + std::string(request.body()));
     });
     start();

@@ -20,7 +20,9 @@
 #include "bundle/Layers.hpp"
 #include "bundle/Reader.hpp"
 #include "http/ByteRange.hpp"
+#include "http/HeaderNames.hpp"
 #include "http/MediaTypes.hpp"
+#include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -39,9 +41,15 @@ using bundle::EntryPath;
 using bundle::FileReader;
 using bundle::Layers;
 using bundle::Reader;
+using http::accept_ranges_header;
 using http::ByteRange;
+using http::content_range_header;
+using http::etag_header;
+using http::head_method;
+using http::if_range_header;
 using http::MediaTypes;
 using http::Problem;
+using http::range_header;
 using http::Request;
 using http::Response;
 using msg::Channel;
@@ -249,10 +257,10 @@ void offer_ranges(const Bundle::File& file, const optional<string>& entity_tag,
                   Response& response) {
     auto& headers = response.headers();
 
-    headers.set("Accept-Ranges", file.sizes() ? string(ByteRange::unit) : "none");
+    headers.set(accept_ranges_header, file.sizes() ? ByteRange::unit : "none");
 
     if (entity_tag) {
-        headers.set("ETag", *entity_tag);
+        headers.set(etag_header, *entity_tag);
     }
 }
 
@@ -261,7 +269,7 @@ void answer_unsatisfiable(const ByteRange& range, Response& response) {
     Problem(Status::RangeNotSatisfiable, "The range asked for holds none of the file's "
                                              + std::to_string(range.file_size()) + " bytes.")
         .answer(response);
-    response.headers().set("Content-Range", range.content_range());
+    response.headers().set(content_range_header, range.content_range());
 }
 
 // Answers for file, at path, whose bytes are sent as they are read: 206 for a
@@ -272,7 +280,7 @@ void answer_sent(const Bundle::File& file, const string& path, const optional<By
                     MediaTypes::for_file(path, file.metadata().content_type), "");
 
     if (range) {
-        response.headers().set("Content-Range", range->content_range());
+        response.headers().set(content_range_header, range->content_range());
     }
 }
 
@@ -294,11 +302,11 @@ bool has_begun(FileReader& reader, BundlePaths::Clock::time_point deadline) {
 // any If-Range is the file's entity_tag (HttpApi §19).
 optional<ByteRange> range_of(const Bundle::File& file, const optional<string>& entity_tag,
                              const Request& request) {
-    const auto asked = field_of(request, ByteRange::field_name);
-    const auto if_range = field_of(request, "If-Range");
+    const auto asked = field_of(request, range_header);
+    const auto if_range = field_of(request, if_range_header);
     const auto size = file.size();
 
-    if (!asked || "HEAD" == request.method() || !file.sizes() || !size) {
+    if (!asked || head_method == request.method() || !file.sizes() || !size) {
         return nullopt;
     }
 
@@ -383,7 +391,7 @@ void BundlePaths::answer_file(const Bundle::File& file, const string& path,
     auto reader = _reader_of(file, range);
 
     // A HEAD sends no part, so it waits for none.
-    if ("HEAD" != request.method() && !has_begun(*reader, deadline)) {
+    if (head_method != request.method() && !has_begun(*reader, deadline)) {
         Problem::answer_unavailable("The file's parts are not all stored here yet; they are "
                                     "being looked for.",
                                     m_parts.retry_after_ms, response);
