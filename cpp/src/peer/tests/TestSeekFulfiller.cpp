@@ -478,10 +478,10 @@ TEST_F(SeekFulfillerTest, EachMatchIsNamedOnceWhileTheEntryIsListed) {
     hold(earlier);
     node.seeks(list);
     fulfilling->fulfill(*session, list);
-    advance(SeekFulfiller::Settings::default_refresh);
+    advance(SeekFulfiller::Settings::default_refresh_ms);
     EXPECT_EQ(fulfilling->refresh({session}), 1U);
     hold(later);
-    advance(SeekFulfiller::Settings::default_refresh);
+    advance(SeekFulfiller::Settings::default_refresh_ms);
     EXPECT_EQ(fulfilling->refresh({session}), 1U);
 
     const auto posts = node.requests_of("POST");
@@ -501,10 +501,10 @@ TEST_F(SeekFulfillerTest, EntryListedAgainIsNamedAgain) {
     hold(held);
     fulfilling->fulfill(*session, list);
     node.seeks(SeekList());
-    advance(SeekFulfiller::Settings::default_refresh);
+    advance(SeekFulfiller::Settings::default_refresh_ms);
     EXPECT_EQ(fulfilling->refresh({session}), 1U);
     node.seeks(list);
-    advance(SeekFulfiller::Settings::default_refresh);
+    advance(SeekFulfiller::Settings::default_refresh_ms);
     EXPECT_EQ(fulfilling->refresh({session}), 1U);
 
     const auto posts = node.requests_of("POST");
@@ -546,7 +546,7 @@ TEST_F(SeekFulfillerTest, WhatWasPushedIsNotPushedAgain) {
     hold(held);
     node.seeks(list);
     fulfilling->fulfill(*session, list);
-    advance(SeekFulfiller::Settings::default_refresh);
+    advance(SeekFulfiller::Settings::default_refresh_ms);
     EXPECT_EQ(fulfilling->refresh({session}), 1U);
     EXPECT_EQ(node.asked(), (vector<string>{"PUT /data/" + held.to_string(),
                                             "GET /data/seek"}));
@@ -575,7 +575,7 @@ TEST_F(SeekFulfillerTest, ListIsReadAgainOnlyOnceDue) {
     const auto session = first_at(node.address());
 
     fulfilling->fulfill(*session, SeekList());
-    advance(SeekFulfiller::Settings::default_refresh - 1ms);
+    advance(SeekFulfiller::Settings::default_refresh_ms - 1ms);
     EXPECT_EQ(fulfilling->refresh({session}), 0U);
     EXPECT_TRUE(node.asked().empty());
     advance(1ms);
@@ -628,7 +628,7 @@ TEST_F(SeekFulfillerTest, NodeNoLongerConnectedIsLetGo) {
     hold(held);
     node.seeks(list);
     fulfilling->fulfill(*session, list);
-    advance(SeekFulfiller::Settings::default_refresh);
+    advance(SeekFulfiller::Settings::default_refresh_ms);
     EXPECT_EQ(fulfilling->refresh({}), 0U);
     EXPECT_EQ(fulfilling->refresh({session}), 1U);
     EXPECT_EQ(node.requests_of("PUT").size(), 2U);
@@ -656,10 +656,10 @@ TEST_F(SeekFulfillerTest, ListNotSentIsNotCounted) {
     hold(held);
     fulfilling->fulfill(*session, list);
     node.answers_seek_with(Status::ServiceUnavailable);
-    advance(SeekFulfiller::Settings::default_refresh);
+    advance(SeekFulfiller::Settings::default_refresh_ms);
     EXPECT_EQ(fulfilling->refresh({session}), 0U);
     node.seeks(list);
-    advance(SeekFulfiller::Settings::default_refresh);
+    advance(SeekFulfiller::Settings::default_refresh_ms);
     EXPECT_EQ(fulfilling->refresh({session}), 1U);
     EXPECT_EQ(node.requests_of("POST").size(), 1U);
     EXPECT_TRUE(session->is_open());
@@ -762,7 +762,7 @@ TEST_F(SeekFulfillerTest, SettingsThatCannotBeWorkedWithAreRefused) {
     SeekFulfiller::Settings no_refresh;
     SeekFulfiller::Settings no_depth;
 
-    no_refresh.refresh = 0ms;
+    no_refresh.refresh_ms = 0ms;
     no_depth.pipeline_depth = 0;
 
     EXPECT_THROW((void)fulfiller(no_refresh), invalid_argument);

@@ -77,12 +77,12 @@ size_t Channel::size() const {
     return m_message_queue.size();
 }
 
-optional<IMessage::Ptr> Channel::next_message(Milliseconds timeout) {
-    if (timeout <= wait_forever) {
+optional<IMessage::Ptr> Channel::next_message(Milliseconds timeout_ms) {
+    if (timeout_ms <= wait_forever) {
         return m_message_queue.pop();
     }
 
-    return m_message_queue.pop(timeout);
+    return m_message_queue.pop(timeout_ms);
 }
 
 void Channel::post_message(const string& name, const IMessage::Ptr& message) {

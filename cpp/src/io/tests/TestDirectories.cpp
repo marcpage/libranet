@@ -40,7 +40,9 @@ private:
 ScopedVariable::ScopedVariable(string name, const optional<string>& value)
     : m_name(std::move(name)) {
     // NOLINTNEXTLINE(concurrency-mt-unsafe)
-    if (const char* const previous = getenv(m_name.c_str()); nullptr != previous) {
+    const char* const previous = getenv(m_name.c_str());
+
+    if (nullptr != previous) {
         m_previous = previous;
     }
 

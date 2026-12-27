@@ -31,7 +31,7 @@ public:
         explicit operator std::string() const;
     };
 
-    Timer(std::string name, Milliseconds interval);
+    Timer(std::string name, Milliseconds interval_ms);
     ~Timer();
 
     void stop();
@@ -52,12 +52,12 @@ inline Timer::Tick::operator std::string() const {
     return name + " tick " + std::to_string(count);
 }
 
-inline Timer::Timer(std::string name, Milliseconds interval) {
-    (void)types::Check::positive(interval, "A timer's interval");
+inline Timer::Timer(std::string name, Milliseconds interval_ms) {
+    (void)types::Check::positive(interval_ms, "A timer's interval");
 
-    m_thread = std::thread([this, name = std::move(name), interval] {
+    m_thread = std::thread([this, name = std::move(name), interval_ms] {
         using Clock = std::chrono::steady_clock;
-        auto due = Clock::now() + interval;
+        auto due = Clock::now() + interval_ms;
         // Mistaken: cppcheck loses a name that a file is also `using`.
         // cppcheck-suppress unusedVariable
         std::uint64_t count = 0;
@@ -70,10 +70,12 @@ inline Timer::Timer(std::string name, Milliseconds interval) {
             lock.unlock();
             ++count;
             Channel::post(name, Tick{name, count});
-            due += interval;
+            due += interval_ms;
 
-            if (const auto now = Clock::now(); due <= now) {
-                due = now + interval;
+            const auto now = Clock::now();
+
+            if (due <= now) {
+                due = now + interval_ms;
             }
 
             lock.lock();

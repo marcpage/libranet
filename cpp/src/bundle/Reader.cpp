@@ -53,9 +53,9 @@ namespace {
 using Credentials = Protection::Credentials;
 using Data = IDataSource::Data;
 
-// What a bundle read by name, with credentials, is cached as, so that one a key
-// or a password opened is found only with it. The password is hashed, so that
-// none is kept.
+// What a bundle read by name, with credentials, is cached as, so that one a
+// key or a password opened is found only with it. The password is hashed, so
+// that none is kept.
 string label_of(const Reader::Name& name, const optional<Credentials>& credentials) {
     auto label = visit([](const auto& named) { return named.to_string(); }, name);
 
@@ -100,9 +100,9 @@ optional<Data> stored_content(const IDataSource& store, const Reader::Name& name
     return content;
 }
 
-// The bundle text is, opened with credentials when it is password-protected and
-// there are any. Throws invalid_argument when it is not a bundle, or is not
-// opened.
+// The bundle text is, opened with credentials when it is password-protected
+// and there are any. Throws invalid_argument when it is not a bundle, or is
+// not opened.
 Bundle opened_bundle(const string& text, const optional<Credentials>& credentials, size_t limit) {
     auto bundle = Bundle::parse(text);
 

@@ -73,7 +73,7 @@ using Session = Fetch::Session;
 
 // The longest a peer's Retry-After holds it off: a search is over well
 // within it, and a longer one could overflow a time.
-constexpr std::chrono::seconds longest_retry_after = hours(24);
+constexpr std::chrono::seconds longest_retry_after_seconds = hours(24);
 
 // Calls end as it goes, however the scope it is in ends.
 class AtEnd {
@@ -102,14 +102,14 @@ private:
 // settings, once checked, as the Python node checks them.
 Fetch::Settings checked(const Fetch::Settings& settings) {
     (void)Check::at_least(settings.passes, size_t{2}, "peers.search_passes");
-    (void)Check::at_least(settings.retry_after, Milliseconds::zero(),
+    (void)Check::at_least(settings.retry_after_ms, Milliseconds::zero(),
                           "network.retry_after_seconds");
 
     // In floating point, so that many passes cannot overflow it.
     const auto passes_after_first = static_cast<double>(settings.passes - 1);
-    const auto longest_search = settings.retry_after * passes_after_first;
+    const auto longest_search_ms = settings.retry_after_ms * passes_after_first;
 
-    if (settings.failed_search_hold <= longest_search) {
+    if (settings.failed_search_hold_ms <= longest_search_ms) {
         throw invalid_argument("peers.failed_search_hold_seconds is not longer than a search may "
                                "last: peers.search_passes less one, times "
                                "network.retry_after_seconds");
@@ -119,8 +119,8 @@ Fetch::Settings checked(const Fetch::Settings& settings) {
 }
 
 // How long answer's Retry-After asks it be left, when it gives a number of
-// seconds (HttpApi §5.2), and no longer than longest_retry_after. Nothing
-// for none, or for the HTTP date RFC 9110 §10.2.3 also allows, as the
+// seconds (HttpApi §5.2), and no longer than longest_retry_after_seconds.
+// Nothing for none, or for the HTTP date RFC 9110 §10.2.3 also allows, as the
 // Python node reads it.
 optional<Milliseconds> retry_after_of(const Response& answer) {
     const auto header = answer.headers().get(retry_after_header);
@@ -129,16 +129,16 @@ optional<Milliseconds> retry_after_of(const Response& answer) {
     try {
         const auto seconds = Converter::parse_decimal<uint64_t>(text);
 
-        if (seconds < static_cast<uint64_t>(longest_retry_after.count())) {
+        if (seconds < static_cast<uint64_t>(longest_retry_after_seconds.count())) {
             return std::chrono::seconds(seconds);
         }
     } catch (const invalid_argument&) {
         return nullopt;
     } catch (const out_of_range&) {
-        return longest_retry_after;
+        return longest_retry_after_seconds;
     }
 
-    return longest_retry_after;
+    return longest_retry_after_seconds;
 }
 
 // The answer of session's node to a request for identifier's content.
@@ -242,9 +242,10 @@ bool Search::ask(PeerSession& session) {
         return true;
     }
 
-    const auto retry_after = answer ? retry_after_of(*answer) : nullopt;
+    const auto retry_after_ms = answer ? retry_after_of(*answer) : nullopt;
 
-    m_due[session.node_id().to_string()] = m_clock() + retry_after.value_or(m_settings.retry_after);
+    m_due[session.node_id().to_string()] =
+        m_clock() + retry_after_ms.value_or(m_settings.retry_after_ms);
     return false;
 }
 
@@ -266,7 +267,7 @@ Clock::time_point Search::start_next_pass(const vector<Session>& peers, Clock::t
         }
     }
 
-    return min(resume, now + m_settings.retry_after);
+    return min(resume, now + m_settings.retry_after_ms);
 }
 
 bool Search::has_asked() const noexcept {
@@ -387,7 +388,7 @@ void Fetch::_wait_until(Clock::time_point until) {
 void Fetch::_hold_off(const Identifier& identifier) {
     const scoped_lock lock(m_mutex);
 
-    m_held.hold(identifier.to_string(), m_clock(), m_settings.failed_search_hold);
+    m_held.hold(identifier.to_string(), m_clock(), m_settings.failed_search_hold_ms);
 }
 
 // Lets a new search for identifier start, as this one has ended.

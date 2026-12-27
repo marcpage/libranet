@@ -111,12 +111,13 @@ constexpr string_view data_path = "/data";
 constexpr string_view root_path = "/";
 
 // The answers to searches of what store holds, kept as settings says.
-// Throws invalid_argument for a ttl that is not more than zero.
+// Throws invalid_argument for a search_cache_ttl_ms that is not more than
+// zero.
 shared_ptr<SearchAnswers> answers_of(const IDataSource::Ptr& store,
                                      const Service::Settings& settings) {
     return make_shared<SearchAnswers>(
         [store](const HashPrefix& prefix) { return store->starting_with(prefix); },
-        settings.search_min_bits, settings.search_cache_ttl);
+        settings.search_min_bits, settings.search_cache_ttl_ms);
 }
 
 // How bundles are read, as settings says.
@@ -132,8 +133,8 @@ Reader::Limits bundle_limits_of(const Service::Settings& settings) {
 FileReader::Settings parts_of(const Service::Settings& settings) {
     FileReader::Settings parts;
 
-    parts.part_wait_ms = settings.app_wait;
-    parts.retry_after_ms = settings.retry_after;
+    parts.part_wait_ms = settings.app_wait_ms;
+    parts.retry_after_ms = settings.retry_after_ms;
     parts.read_ahead_parts = settings.read_ahead_parts;
     parts.part_bytes = settings.content_bytes;
     return parts;
@@ -225,7 +226,7 @@ Service::Service(const Address& address, const IDataSource::Ptr& store,
     : m_application_handler(registry, store, m_arrivals, bundle_limits_of(settings),
                             parts_of(settings))
     , m_bundle_read_handler(store, m_arrivals, bundle_limits_of(settings), parts_of(settings))
-    , m_data_handler(store, settings.content_bytes, settings.retry_after,
+    , m_data_handler(store, settings.content_bytes, settings.retry_after_ms,
                      std::move(settings.is_held_off), settings.object_bytes,
                      [this](const Request& request, Response& response,
                             ConnectionInfo& connection) {
@@ -234,7 +235,7 @@ Service::Service(const Address& address, const IDataSource::Ptr& store,
     , m_seek_handler(settings.list_bytes, settings.served_list_bytes)
     , m_answers(answers_of(store, settings))
     , m_search_handler(m_answers, settings.list_bytes)
-    , m_signed_handler(store, settings.content_bytes, settings.retry_after)
+    , m_signed_handler(store, settings.content_bytes, settings.retry_after_ms)
     , m_applications_handler(registry)
     , m_client_handler(OwnPages(registry))
     , m_application_store(data_dir, settings.application_store_bytes)

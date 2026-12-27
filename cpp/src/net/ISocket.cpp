@@ -23,8 +23,8 @@ ISocket::Ptr ISocket::bind(const Address& address) {
     return Socket::bind(address);
 }
 
-ISocket::Ptr ISocket::connect(const Address& address, Milliseconds timeout) {
-    return Socket::connect(address, timeout);
+ISocket::Ptr ISocket::connect(const Address& address, Milliseconds timeout_ms) {
+    return Socket::connect(address, timeout_ms);
 }
 
 void ISocket::send_all(string_view data) {
@@ -42,9 +42,9 @@ void ISocket::send_all(string_view data) {
     }
 }
 
-void ISocket::set_timeout(Milliseconds timeout) {
-    set_receive_timeout(timeout);
-    set_send_timeout(timeout);
+void ISocket::set_timeout(Milliseconds new_timeout_ms) {
+    set_receive_timeout(new_timeout_ms);
+    set_send_timeout(new_timeout_ms);
 }
 
 } // namespace net

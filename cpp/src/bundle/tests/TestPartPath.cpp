@@ -50,7 +50,8 @@ constexpr string_view vector_path =
     "3afe0bfa5fdff1803599686b07cad9f54fa1c642b5b68ccb871523ba01493318";
 constexpr string_view vector_ciphertext = "3cf5891475cf5ac9c01bf81959dd338f";
 
-// The path that names the part's ciphertext, with named_cipher and key after it.
+// The path that names the part's ciphertext, with named_cipher and key after
+// it.
 string path_with(string_view named_cipher, string_view key = part_key) {
     return string(part_id) + "/" + string(named_cipher) + "/" + string(key);
 }
@@ -104,7 +105,7 @@ bool refused(string_view text, const string& reason) {
     const auto why = refusal(text);
 
     return why.find(reason) != string::npos
-           && why.find(part_key.substr(0, part_key.size() / 2)) == string::npos;
+           && string::npos == why.find(part_key.substr(0, part_key.size() / 2));
 }
 
 // Whether opening ciphertext as the part's path names it is refused, giving
@@ -117,7 +118,7 @@ bool not_opened(const PartPath::Data& ciphertext, const string& reason,
         const string why = error.what();
 
         return why.find(reason) != string::npos && why.find(part_id) != string::npos
-               && why.find(part_key) == string::npos;
+               && string::npos == why.find(part_key);
     }
 
     return false;

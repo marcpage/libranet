@@ -315,8 +315,8 @@ string get_of(const Identifier& identifier) {
 Fetch::Settings quick() {
     Fetch::Settings settings;
 
-    settings.retry_after = Milliseconds(0);
-    settings.failed_search_hold = minutes(1);
+    settings.retry_after_ms = Milliseconds(0);
+    settings.failed_search_hold_ms = minutes(1);
     return settings;
 }
 
@@ -545,7 +545,7 @@ TEST_F(FetchTest, SearchThatFoundNothingIsHeldOff) {
     EXPECT_EQ(fetch.fetch(content_id()), Outcome::HeldOff);
     EXPECT_EQ(peer.asked(), 3U);
 
-    clock.advance(quick().failed_search_hold);
+    clock.advance(quick().failed_search_hold_ms);
 
     EXPECT_FALSE(fetch.is_held_off(content_id()));
     EXPECT_EQ(fetch.fetch(content_id()), Outcome::NotFound);
@@ -632,8 +632,8 @@ TEST_F(FetchTest, StopEndsTheSearches) {
     const StandInNode peer(looking(MessageSigner(first()), "60"));
     Connected connected({session_with(peer, first())});
 
-    settings.retry_after = minutes(1);
-    settings.failed_search_hold = Fetch::Settings::default_failed_search_hold;
+    settings.retry_after_ms = minutes(1);
+    settings.failed_search_hold_ms = Fetch::Settings::default_failed_search_hold_ms;
 
     auto fetch = fetch_from(connected, settings);
     auto searching = async(launch::async, [&fetch] { return fetch.fetch(content_id()); });
@@ -657,10 +657,10 @@ TEST_F(FetchTest, SettingsThatCannotBeUsedAreRefused) {
     auto no_hold = quick();
 
     one_pass.passes = 1;
-    negative_retry_after.retry_after = Milliseconds(-1);
-    short_hold.retry_after = minutes(1);
-    short_hold.failed_search_hold = minutes(2);
-    no_hold.failed_search_hold = Milliseconds(0);
+    negative_retry_after.retry_after_ms = Milliseconds(-1);
+    short_hold.retry_after_ms = minutes(1);
+    short_hold.failed_search_hold_ms = minutes(2);
+    no_hold.failed_search_hold_ms = Milliseconds(0);
 
     EXPECT_FALSE(refused(quick()));
     EXPECT_TRUE(refused(one_pass));

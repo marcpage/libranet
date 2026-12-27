@@ -24,11 +24,11 @@ public:
 
     struct Rests {
         // As the Python node's are.
-        static constexpr Milliseconds default_retry_delay = std::chrono::minutes(1);
-        static constexpr Milliseconds default_turned_away_rest = std::chrono::hours(1);
+        static constexpr Milliseconds default_retry_delay_ms = std::chrono::minutes(1);
+        static constexpr Milliseconds default_turned_away_rest_ms = std::chrono::hours(1);
 
-        Milliseconds retry_delay = default_retry_delay;
-        Milliseconds turned_away_rest = default_turned_away_rest;
+        Milliseconds retry_delay_ms = default_retry_delay_ms;
+        Milliseconds turned_away_rest_ms = default_turned_away_rest_ms;
     };
 
     // Throws std::invalid_argument for a setting it cannot use, an own_id with

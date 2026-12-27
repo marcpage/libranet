@@ -154,26 +154,26 @@ int poll_wait(const optional<Clock::time_point>& deadline) {
         return -1;
     }
 
-    const auto left = std::chrono::ceil<milliseconds>(*deadline - Clock::now());
+    const auto left_ms = std::chrono::ceil<milliseconds>(*deadline - Clock::now());
 
     return static_cast<int>(clamp<milliseconds::rep>(
-        left.count(), 0, numeric_limits<int>::max()));
+        left_ms.count(), 0, numeric_limits<int>::max()));
 }
 
 // Waits for the connect() under way on socket_fd to end, for at most
-// timeout, or as long as it takes for zero. Returns 0 once it has
-// connected, or the error it failed with: ETIMEDOUT once timeout passed.
-int wait_connected(int socket_fd, ISocket::Milliseconds timeout) {
+// timeout_ms, or as long as it takes for zero. Returns 0 once it has
+// connected, or the error it failed with: ETIMEDOUT once timeout_ms passed.
+int wait_connected(int socket_fd, ISocket::Milliseconds timeout_ms) {
     // No longer than poll() can wait at once, about 24 days, so that the
     // deadline cannot overflow the clock.
-    constexpr ISocket::Milliseconds longest{numeric_limits<int>::max()};
+    constexpr ISocket::Milliseconds longest_ms{numeric_limits<int>::max()};
     optional<Clock::time_point> deadline;
     pollfd waiting{socket_fd, POLLOUT, 0};
     int error = 0;
     socklen_t length = sizeof(error);
 
-    if (timeout.count() > 0) {
-        deadline = Clock::now() + min(timeout, longest);
+    if (timeout_ms.count() > 0) {
+        deadline = Clock::now() + min(timeout_ms, longest_ms);
     }
 
     auto ready = ::poll(&waiting, 1, poll_wait(deadline));
@@ -198,11 +198,11 @@ int wait_connected(int socket_fd, ISocket::Milliseconds timeout) {
     return error;
 }
 
-// Connects socket_fd to the address info names, waiting at most timeout,
-// or as long as it takes for zero. Returns 0 once it has connected, or the
-// error it failed with. The socket does not block while it connects, so
-// that it can stop waiting, and blocks again once connected.
-int connect_within(int socket_fd, const addrinfo& info, ISocket::Milliseconds timeout) {
+// Connects socket_fd to the address info names, waiting at most
+// timeout_ms, or as long as it takes for zero. Returns 0 once it has
+// connected, or the error it failed with. The socket does not block while it
+// connects, so that it can stop waiting, and blocks again once connected.
+int connect_within(int socket_fd, const addrinfo& info, ISocket::Milliseconds timeout_ms) {
     // fcntl() is the POSIX call that sets a descriptor's flags, an int, and
     // it takes variable arguments; there is no other form.
     // NOLINTBEGIN(cppcoreguidelines-pro-type-vararg,hicpp-vararg,*-signed-bitwise)
@@ -216,7 +216,7 @@ int connect_within(int socket_fd, const addrinfo& info, ISocket::Milliseconds ti
 
     // The connection goes on being made, a signal or not.
     if (EINPROGRESS == error || EINTR == error) {
-        error = wait_connected(socket_fd, timeout);
+        error = wait_connected(socket_fd, timeout_ms);
     }
 
     if (0 == error && ::fcntl(socket_fd, F_SETFL, flags) < 0) {
@@ -261,22 +261,22 @@ enum class Direction : uint8_t {
     Receive,
 };
 
-void set_timeout(int socket_fd, Direction direction, ISocket::Milliseconds timeout) {
+void set_timeout(int socket_fd, Direction direction, ISocket::Milliseconds timeout_ms) {
     assert_condition<logic_error>(socket_fd >= 0,
                                   "Cannot set timeout on a closed socket");
-    assert_condition<invalid_argument>(timeout.count() >= 0,
-                                       "timeout cannot be negative");
+    assert_condition<invalid_argument>(timeout_ms.count() >= 0,
+                                       "A timeout cannot be negative");
 
     const auto is_send = Direction::Send == direction;
     timeval timeout_value{};
 
-    if (timeout.count() > 0) {
+    if (timeout_ms.count() > 0) {
         constexpr auto milliseconds_per_second = 1'000;
         constexpr auto microseconds_per_millisecond = 1'000;
 
-        timeout_value.tv_sec = static_cast<time_t>(timeout.count() / milliseconds_per_second);
+        timeout_value.tv_sec = static_cast<time_t>(timeout_ms.count() / milliseconds_per_second);
         timeout_value.tv_usec = static_cast<suseconds_t>(
-            (timeout.count() % milliseconds_per_second) * microseconds_per_millisecond);
+            (timeout_ms.count() % milliseconds_per_second) * microseconds_per_millisecond);
     }
 
     const auto result = ::setsockopt(socket_fd, SOL_SOCKET, is_send ? SO_SNDTIMEO : SO_RCVTIMEO,
@@ -319,11 +319,11 @@ ISocket::Ptr SocketPosix::bind(const Address& address) {
 }
 
 // cppcheck-suppress duplInheritedMember
-ISocket::Ptr SocketPosix::connect(const Address& address, ISocket::Milliseconds timeout) {
+ISocket::Ptr SocketPosix::connect(const Address& address, ISocket::Milliseconds timeout_ms) {
     const auto addresses = resolve_address(address, 0, SOCK_STREAM);
     const auto socket_fd = first_socket(
-        addresses, "connect", ECONNREFUSED, [timeout](int candidate_fd, const addrinfo& info) {
-        return connect_within(candidate_fd, info, timeout);
+        addresses, "connect", ECONNREFUSED, [timeout_ms](int candidate_fd, const addrinfo& info) {
+        return connect_within(candidate_fd, info, timeout_ms);
     });
 
     return unique_ptr<SocketPosix>(new SocketPosix(socket_fd));
@@ -342,7 +342,7 @@ SocketPosix::~SocketPosix() {
 
 void SocketPosix::listen(int backlog) {
     assert_condition<logic_error>(is_open(), "Cannot listen on a closed socket");
-    assert_condition<logic_error>(backlog >= 0, "listen backlog cannot be negative");
+    assert_condition<logic_error>(backlog >= 0, "A listen backlog cannot be negative");
     assert_socket(0 == ::listen(m_socket_fd, backlog), "listen");
 }
 
@@ -432,12 +432,12 @@ bool SocketPosix::is_open() const noexcept {
     return m_socket_fd >= 0;
 }
 
-void SocketPosix::set_receive_timeout(ISocket::Milliseconds timeout) {
-    ::set_timeout(m_socket_fd, Direction::Receive, timeout);
+void SocketPosix::set_receive_timeout(ISocket::Milliseconds new_timeout_ms) {
+    ::set_timeout(m_socket_fd, Direction::Receive, new_timeout_ms);
 }
 
-void SocketPosix::set_send_timeout(ISocket::Milliseconds timeout) {
-    ::set_timeout(m_socket_fd, Direction::Send, timeout);
+void SocketPosix::set_send_timeout(ISocket::Milliseconds new_timeout_ms) {
+    ::set_timeout(m_socket_fd, Direction::Send, new_timeout_ms);
 }
 
 void SocketPosix::shutdown() {

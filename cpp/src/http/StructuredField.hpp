@@ -54,7 +54,8 @@ public:
         std::vector<Item> items;
         Parameters parameters;
 
-        // Whether one of the items is the string text, whatever its parameters.
+        // Whether one of the items is the string text, whatever its
+        // parameters.
         [[nodiscard]] bool has(std::string_view text) const;
         // The value of the list's own parameter key, if it has it.
         [[nodiscard]] std::optional<Value> parameter(std::string_view key) const;

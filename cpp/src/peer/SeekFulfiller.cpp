@@ -81,7 +81,7 @@ using Matches = map<string, vector<Identifier>>; // By prefix
 // settings, once each is known to be one that can be worked with. Throws
 // invalid_argument, naming the setting, for one that cannot.
 SeekFulfiller::Settings checked(const SeekFulfiller::Settings& settings) {
-    (void)Check::positive(settings.refresh, "peers.seek_refresh_seconds");
+    (void)Check::positive(settings.refresh_ms, "peers.seek_refresh_seconds");
     (void)Check::positive(settings.pipeline_depth, "peers.pipeline_depth");
     return settings;
 }
@@ -154,7 +154,7 @@ SeekFulfiller::SeekFulfiller(IDataSource::Ptr store, const Settings& settings, C
     : m_store(Check::present(std::move(store), "A seek fulfiller's store"))
     , m_settings(checked(settings))
     , m_clock(Check::present(std::move(clock), "A seek fulfiller's clock"))
-    , m_found(held_in(m_store), m_settings.search_min_bits, m_settings.refresh, m_clock) {}
+    , m_found(held_in(m_store), m_settings.search_min_bits, m_settings.refresh_ms, m_clock) {}
 
 optional<SeekList> SeekFulfiller::seek_list_in(const Response& answer,
                                                const PeerSession& session) const {
@@ -219,7 +219,7 @@ SeekFulfiller::Sessions SeekFulfiller::_due(const Sessions& sessions) {
     for (const auto& [node_id, session] : open) {
         auto [served, is_new] = m_served.try_emplace(node_id);
 
-        if (is_new || now - served->second.read_at >= m_settings.refresh) {
+        if (is_new || now - served->second.read_at >= m_settings.refresh_ms) {
             served->second.read_at = now;
             due.push_back(session);
         }
@@ -233,7 +233,7 @@ SeekFulfiller::Sessions SeekFulfiller::_due(const Sessions& sessions) {
 void SeekFulfiller::_let_go(const ByNode& open, Clock::time_point now) {
     for (auto served = m_served.begin(); served != m_served.end();) {
         if (open.end() == open.find(served->first)
-            && now - served->second.read_at >= m_settings.refresh) {
+            && now - served->second.read_at >= m_settings.refresh_ms) {
             served = m_served.erase(served);
         } else {
             ++served;

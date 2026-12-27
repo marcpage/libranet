@@ -92,8 +92,8 @@ struct RequestPath {
 };
 
 // How much of text, what follows an identifier, is the "{cipher}/{key}" of a
-// bundle stored encrypted: none, unless it starts with a cipher the node reads,
-// as written, and a key that is not empty (HttpApi §12.1).
+// bundle stored encrypted: none, unless it starts with a cipher the node
+// reads, as written, and a key that is not empty (HttpApi §12.1).
 size_t key_size(string_view text) {
     const auto cipher_end = text.find(separator);
 
@@ -218,8 +218,8 @@ void answer_nothing_there(Response& response) {
 }
 
 // Answers 302, naming path in bundle, with the bundle's key if it has one. The
-// bundle's name is not percent-encoded, as the ":" before an IV would be, since
-// its cipher is read as written (HttpApi §12.1).
+// bundle's name is not percent-encoded, as the ":" before an IV would be,
+// since its cipher is read as written (HttpApi §12.1).
 void answer_moved(const Reader::Name& bundle, const string& path, Response& response) {
     const auto name = visit([](const auto& named) { return named.to_string(); }, bundle);
     Url location;

@@ -75,9 +75,9 @@ Peers checked_peers(Peers peers) {
 // invalid_argument, naming the setting, when one is not.
 Settings checked_settings(const Settings& settings) {
     (void)Check::positive(settings.max_hand_offs, "storage.max_hand_offs");
-    (void)Check::at_least(settings.stored_grace, Milliseconds::zero(),
+    (void)Check::at_least(settings.stored_grace_ms, Milliseconds::zero(),
                           "storage.stored_grace_seconds");
-    (void)Check::positive(settings.candidates_timeout, "storage.candidates_timeout_seconds");
+    (void)Check::positive(settings.candidates_timeout_ms, "storage.candidates_timeout_seconds");
     return settings;
 }
 
@@ -216,7 +216,7 @@ Evictor::~Evictor() {
 
 // Handles message, once what was stored before the grace is forgotten.
 void Evictor::_handle(const IMessage::Ptr& message) {
-    forget_before(m_stored, m_clock() - m_settings.stored_grace);
+    forget_before(m_stored, m_clock() - m_settings.stored_grace_ms);
 
     if (const auto* const stored = value_of<DataStored>(message)) {
         _stored(*stored);
@@ -335,7 +335,7 @@ void Evictor::_evict() {
 void Evictor::_ask(uintmax_t bytes, const Identifiers& kept) {
     const auto now = m_clock();
 
-    if (!m_may_ask || (m_asked_at && now - *m_asked_at < m_settings.candidates_timeout)) {
+    if (!m_may_ask || (m_asked_at && now - *m_asked_at < m_settings.candidates_timeout_ms)) {
         return;
     }
 

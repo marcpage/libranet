@@ -175,8 +175,9 @@ Bundle::Metadata file_metadata(const Json& object) {
     }
 
     Bundle::Metadata recorded;
+    const auto* size = metadata->find("size");
 
-    if (const auto* size = metadata->find("size"); nullptr != size) {
+    if (nullptr != size) {
         recorded.size = size_of(*size, "\"size\"");
     }
 

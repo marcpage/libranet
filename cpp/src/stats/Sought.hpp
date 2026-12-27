@@ -21,7 +21,7 @@ public:
     using ClockFunction = std::function<Clock::time_point()>;
 
     // An hour, as the Python node's is.
-    static constexpr Milliseconds default_entry_ttl{3'600'000};
+    static constexpr Milliseconds default_entry_ttl_ms{3'600'000};
 
     // kind is "data" or "search"; sought_at is in milliseconds since the Unix
     // epoch.
@@ -31,9 +31,9 @@ public:
                                                "sought_at INTEGER NOT NULL, "
                                                "PRIMARY KEY (kind, value))";
 
-    // Throws std::invalid_argument for an entry_ttl not more than zero, or no
-    // clock.
-    Sought(db::Database& database, Milliseconds entry_ttl, ClockFunction clock = &Clock::now);
+    // Throws std::invalid_argument for an entry_ttl_ms not more than zero, or
+    // no clock.
+    Sought(db::Database& database, Milliseconds entry_ttl_ms, ClockFunction clock = &Clock::now);
 
     // Each says whether the seek list did not name it already. Each throws
     // db::SqliteError when SQLite cannot record it.
@@ -51,7 +51,7 @@ private:
     // Mistaken: cppcheck loses the constructors in files `using` the class.
     // cppcheck-suppress uninitMemberVarNoCtor
     db::Database* m_database;
-    Milliseconds m_entry_ttl;
+    Milliseconds m_entry_ttl_ms;
     ClockFunction m_clock;
 };
 

@@ -283,13 +283,14 @@ Recorder::Recorder(const path& database_path, Identifier own_id, vector<string> 
                    Settings settings, ClockFunction clock)
     : m_own_id(std::move(own_id))
     , m_own_endpoints(checked_endpoints(m_own_id, std::move(own_endpoints)))
-    , m_derive_interval(Check::positive(settings.derive_interval, "stats.derive_interval_seconds"))
+    , m_derive_interval_ms(Check::positive(settings.derive_interval_ms,
+                                           "stats.derive_interval_seconds"))
     , m_max_candidates(Check::positive(settings.max_candidates, "storage.max_candidates"))
     , m_clock(clock)
     , m_database(database_path, schema())
     , m_addresses(m_database, settings.limits, clock)
     , m_content_uses(m_database, clock)
-    , m_sought(m_database, settings.seek_entry_ttl, std::move(clock))
+    , m_sought(m_database, settings.seek_entry_ttl_ms, std::move(clock))
     , m_node_list(m_own_id, m_own_endpoints)
     , m_channel({
                     CandidatesRequested::name,
@@ -304,7 +305,7 @@ Recorder::Recorder(const path& database_path, Identifier own_id, vector<string> 
                     derive_due,
                 },
                 [this](const IMessage::Ptr& message) { _handle(message); })
-    , m_timer(derive_due, m_derive_interval) {
+    , m_timer(derive_due, m_derive_interval_ms) {
     Channel::post(derive_due, Timer::Tick{derive_due, 0});
 }
 

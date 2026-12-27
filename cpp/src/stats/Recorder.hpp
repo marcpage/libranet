@@ -104,14 +104,16 @@ public:
     // NOLINTEND(*-non-private-member-variables-in-classes)
 
     // As the Python node's are.
-    static constexpr Milliseconds default_derive_interval{60'000};
+    static constexpr Milliseconds default_derive_interval_ms{60'000};
     static constexpr std::size_t default_max_candidates = 256;
 
     struct Settings {
-        Milliseconds derive_interval = default_derive_interval; // stats.derive_interval_seconds
+        // stats.derive_interval_seconds.
+        Milliseconds derive_interval_ms = default_derive_interval_ms;
         NodeAddresses::Limits limits;
-        Milliseconds seek_entry_ttl = Sought::default_entry_ttl; // stats.seek_entry_ttl_seconds
-        std::size_t max_candidates = default_max_candidates;     // storage.max_candidates
+        // stats.seek_entry_ttl_seconds.
+        Milliseconds seek_entry_ttl_ms = Sought::default_entry_ttl_ms;
+        std::size_t max_candidates = default_max_candidates; // storage.max_candidates
     };
 
     // own_id and own_endpoints are this node's. Throws std::invalid_argument
@@ -135,7 +137,7 @@ private:
 
     storage::Identifier m_own_id;
     std::vector<std::string> m_own_endpoints;
-    Milliseconds m_derive_interval;
+    Milliseconds m_derive_interval_ms;
     // Mistaken: cppcheck loses the constructor in files `using` the class.
     // cppcheck-suppress uninitMemberVarPrivate
     std::size_t m_max_candidates;

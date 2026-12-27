@@ -28,10 +28,10 @@ public:
     [[nodiscard]] bool empty() const;
     [[nodiscard]] std::size_t size() const;
 
-    [[nodiscard]] std::optional<IMessage::Ptr> next_message(Milliseconds timeout = wait_forever);
+    [[nodiscard]] std::optional<IMessage::Ptr> next_message(Milliseconds timeout_ms = wait_forever);
 
     template<typename Type>
-    [[nodiscard]] std::optional<Type> next(Milliseconds timeout = wait_forever);
+    [[nodiscard]] std::optional<Type> next(Milliseconds timeout_ms = wait_forever);
 
     static void post_message(const std::string& name, const IMessage::Ptr& message);
 
@@ -58,8 +58,8 @@ private:
 };
 
 template<typename Type>
-std::optional<Type> Channel::next(Milliseconds timeout) {
-    auto message = next_message(timeout);
+std::optional<Type> Channel::next(Milliseconds timeout_ms) {
+    auto message = next_message(timeout_ms);
 
     if (!message) {
         return std::nullopt;

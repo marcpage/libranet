@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <csignal>
 #include <cstddef>
@@ -47,6 +48,7 @@ using net::Address;
 using node::Node;
 using node::SettingsFile;
 using std::any_of;
+using std::array;
 using std::error_code;
 using std::getenv;
 using std::invalid_argument;
@@ -198,7 +200,9 @@ private:
 ScopedVariable::ScopedVariable(string name, const optional<string>& value)
     : m_name(std::move(name)) {
     // NOLINTNEXTLINE(concurrency-mt-unsafe)
-    if (const char* const previous = getenv(m_name.c_str()); nullptr != previous) {
+    const char* const previous = getenv(m_name.c_str());
+
+    if (nullptr != previous) {
         m_previous = previous;
     }
 
@@ -218,6 +222,70 @@ void ScopedVariable::_set(const optional<string>& value) const {
         (void)::unsetenv(m_name.c_str());
     }
 }
+
+// Settings the node cannot use, each a name and a value.
+constexpr array unusable_settings{
+    pair{"network.listen_port", "x"},
+    pair{"network.listen_port", "65536"},
+    pair{"network.listen_port", "-1"},
+    pair{"network.listen_port", "80.0"},
+    pair{"network.listen_port", "123456"},
+    pair{"network.listen_port", "''"},
+    pair{"network.listen_port", "[80, 81]"},
+    pair{"network.config_port", "x"},
+    pair{"network.config_port", "65536"},
+    pair{"network.config_port", "-1"},
+    pair{"network.config_hosts", "localhost"},
+    pair{"network.config_hosts", R"(["local\0host"])"},
+    pair{"network.listen_address", "[a, b]"},
+    pair{"logging.level", "LOUD"},
+    pair{"logging.level", "info"},
+    pair{"storage.data_dir", "''"},
+    pair{"network.retry_after_seconds", "1.5"},
+    pair{"network.retry_after_seconds", "-1"},
+    pair{"network.app_wait_seconds", "-1"},
+    pair{"network.read_ahead_parts", "-1"},
+    pair{"peers.min_outgoing_connections", "0"},
+    pair{"peers.min_outgoing_connections", "17"},
+    pair{"peers.bucket_prefix_bits", "17"},
+    pair{"peers.min_neighborhood_connections", "17"},
+    pair{"peers.neighborhood_prefix_bits", "0"},
+    pair{"peers.connect_timeout_seconds", "0"},
+    pair{"peers.request_timeout_seconds", "x"},
+    pair{"peers.retry_delay_seconds", "-1"},
+    pair{"peers.turned_away_rest_seconds", ".nan"},
+    pair{"peers.seek_refresh_seconds", "60"},
+    pair{"peers.search_passes", "1"},
+    pair{"peers.search_relays", "-1"},
+    pair{"peers.failed_search_hold_seconds", "10"},
+    pair{"peers.broadcast_hold_seconds", "0.0001"},
+    pair{"peers.search_workers", "0"},
+    pair{"peers.pipeline_depth", "0"},
+    pair{"peers.seed_file", "''"},
+    pair{"storage.min_free_bytes", "-1"},
+    pair{"storage.max_storage_bytes", "99999999999999999999999"},
+    pair{"storage.max_hand_offs", "0"},
+    pair{"storage.candidates_timeout_seconds", "0"},
+    pair{"storage.max_candidates", "0"},
+    pair{"storage.stored_grace_seconds", "-1"},
+    pair{"storage.search_cache_ttl_seconds", "0"},
+    pair{"storage.search_min_bits", "257"},
+    pair{"storage.max_decompressed_list_bytes", "0"},
+    pair{"storage.max_decompressed_bundle_bytes", "0"},
+    pair{"storage.max_object_bytes", "0"},
+    pair{"storage.max_object_bytes", "1048577"},
+    pair{"storage.max_application_store_bytes", "0"},
+    pair{"storage.max_cached_bundles", "0"},
+    pair{"identity.provisional_trust_attempts", "1"},
+    pair{"identity.signature_max_age_seconds", "0"},
+    pair{"identity.signature_clock_skew_seconds", "-1"},
+    pair{"stats.derive_interval_seconds", "1e10"},
+    pair{"stats.max_list_bytes", "63"},
+    pair{"stats.max_list_bytes", "1048577"},
+    pair{"stats.seek_entry_ttl_seconds", "0"},
+    pair{"stats.max_address_failures", "0"},
+    pair{"stats.max_node_failures", "0"},
+};
 
 // The lines the log writes, from any thread.
 struct KeptLines {
@@ -1027,75 +1095,13 @@ TEST_F(NodeTest, LogLevels) {
 // anything.
 TEST_F(NodeTest, RefusesSettingsItCannotUse) {
     const auto unmade = data_dir() / "unmade";
-    const vector<pair<string, string>> unusable = {
-        {"network.listen_port", "x"},
-        {"network.listen_port", "65536"},
-        {"network.listen_port", "-1"},
-        {"network.listen_port", "80.0"},
-        {"network.listen_port", "123456"},
-        {"network.listen_port", "''"},
-        {"network.listen_port", "[80, 81]"},
-        {"network.config_port", "x"},
-        {"network.config_port", "65536"},
-        {"network.config_port", "-1"},
-        {"network.config_hosts", "localhost"},
-        {"network.config_hosts", R"(["local\0host"])"},
-        {"network.listen_address", "[a, b]"},
-        {"logging.level", "LOUD"},
-        {"logging.level", "info"},
-        {"storage.data_dir", "''"},
-        {"network.retry_after_seconds", "1.5"},
-        {"network.retry_after_seconds", "-1"},
-        {"network.app_wait_seconds", "-1"},
-        {"network.read_ahead_parts", "-1"},
-        {"peers.min_outgoing_connections", "0"},
-        {"peers.min_outgoing_connections", "17"},
-        {"peers.bucket_prefix_bits", "17"},
-        {"peers.min_neighborhood_connections", "17"},
-        {"peers.neighborhood_prefix_bits", "0"},
-        {"peers.connect_timeout_seconds", "0"},
-        {"peers.request_timeout_seconds", "x"},
-        {"peers.retry_delay_seconds", "-1"},
-        {"peers.turned_away_rest_seconds", ".nan"},
-        {"peers.seek_refresh_seconds", "60"},
-        {"peers.search_passes", "1"},
-        {"peers.search_relays", "-1"},
-        {"peers.failed_search_hold_seconds", "10"},
-        {"peers.broadcast_hold_seconds", "0.0001"},
-        {"peers.search_workers", "0"},
-        {"peers.pipeline_depth", "0"},
-        {"peers.seed_file", "''"},
-        {"storage.min_free_bytes", "-1"},
-        {"storage.max_storage_bytes", "99999999999999999999999"},
-        {"storage.max_hand_offs", "0"},
-        {"storage.candidates_timeout_seconds", "0"},
-        {"storage.max_candidates", "0"},
-        {"storage.stored_grace_seconds", "-1"},
-        {"storage.search_cache_ttl_seconds", "0"},
-        {"storage.search_min_bits", "257"},
-        {"storage.max_decompressed_list_bytes", "0"},
-        {"storage.max_decompressed_bundle_bytes", "0"},
-        {"storage.max_object_bytes", "0"},
-        {"storage.max_object_bytes", "1048577"},
-        {"storage.max_application_store_bytes", "0"},
-        {"storage.max_cached_bundles", "0"},
-        {"identity.provisional_trust_attempts", "1"},
-        {"identity.signature_max_age_seconds", "0"},
-        {"identity.signature_clock_skew_seconds", "-1"},
-        {"stats.derive_interval_seconds", "1e10"},
-        {"stats.max_list_bytes", "63"},
-        {"stats.max_list_bytes", "1048577"},
-        {"stats.seek_entry_ttl_seconds", "0"},
-        {"stats.max_address_failures", "0"},
-        {"stats.max_node_failures", "0"},
-    };
 
-    for (const auto& [name, value] : unusable) {
+    for (const auto& [name, value] : unusable_settings) {
         auto values = loopback(unmade);
 
         values[name] = value;
 
-        EXPECT_NE(refusal(values).find(name + ":"), string::npos) << name << ": " << value;
+        EXPECT_NE(refusal(values).find(string(name) + ":"), string::npos) << name << ": " << value;
         EXPECT_FALSE(exists(unmade)) << name << ": " << value;
     }
 }

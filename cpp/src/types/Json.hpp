@@ -96,11 +96,6 @@ public:
     // object.
     [[nodiscard]] const Json* find(std::string_view key) const;
 
-    Json& operator[](std::size_t index);
-    const Json& operator[](std::size_t index) const;
-    Json& operator[](const std::string& key);
-    const Json& operator[](const std::string& key) const;
-
     [[nodiscard]] const Json& at(std::size_t index) const;
     Json& at(std::size_t index);
     [[nodiscard]] const Json& at(const std::string& key) const;
@@ -112,12 +107,16 @@ public:
     // that is not UTF-8, which has no characters to escape.
     [[nodiscard]] std::string dump_ascii(int indent = -1) const;
 
+    Json& operator[](std::size_t index);
+    const Json& operator[](std::size_t index) const;
+    Json& operator[](const std::string& key);
+    const Json& operator[](const std::string& key) const;
+
     friend bool operator==(const Json& left, const Json& right);
     friend bool operator!=(const Json& left, const Json& right);
     friend std::ostream& operator<<(std::ostream& out_stream, const Json& value);
     friend std::istream& operator>>(std::istream& in_stream, Json& value);
 
-    // MARK: Internals
 private:
     using VariantType = std::variant<
         std::nullptr_t,
@@ -551,7 +550,7 @@ inline void Json::_escape_string(const std::string& text, std::ostringstream& ou
 
 inline void Json::_serialize(const Json& json, std::ostringstream& out_stream,
                              int indent, int current_indent) {
-    std::visit([&](auto&& value) {
+    std::visit([&out_stream, indent, current_indent](auto&& value) {
         using Kind = std::decay_t<decltype(value)>;
 
         if constexpr (std::is_same_v<Kind, std::nullptr_t>) {

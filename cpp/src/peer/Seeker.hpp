@@ -35,12 +35,12 @@ public:
         // As the Python node's peers.search_workers is.
         static constexpr std::size_t default_workers = 8;
         // How often it looks for a pass that has come due.
-        static constexpr Milliseconds default_check_interval{1'000};
+        static constexpr Milliseconds default_check_interval_ms{1'000};
 
         // The most fetches under way at once.
         std::size_t workers = default_workers;
         PeerSearch::Settings search;
-        Milliseconds check_interval = default_check_interval;
+        Milliseconds check_interval_ms = default_check_interval_ms;
     };
 
     // fetch must outlive this. Throws std::invalid_argument for a setting it

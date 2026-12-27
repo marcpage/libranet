@@ -94,14 +94,14 @@ public:
     };
 
     // How often it looks for closed connections, and nodes whose rest is over.
-    static constexpr Milliseconds default_check_interval{1'000};
+    static constexpr Milliseconds default_check_interval_ms{1'000};
 
     struct Settings {
         Buckets::ExpectedSizes sizes;
         DialPlan::Rests rests;
         PeerConnection::Limits limits;
         std::vector<Seed> seeds;
-        Milliseconds check_interval = default_check_interval;
+        Milliseconds check_interval_ms = default_check_interval_ms;
         SeekFulfiller::Settings fulfiller;
         // The most content a peer sends compressed may decompress to.
         std::size_t content_bytes = types::max_decompressed_content_size;
@@ -136,14 +136,14 @@ private:
 
     static constexpr auto check_due = "peers.check_due";
 
-    Milliseconds m_check_interval;
+    Milliseconds m_check_interval_ms;
     storage::Identifier m_own_id;
     std::shared_ptr<SeekFulfiller> m_fulfiller; // Also first contact's
     FirstContact m_first_contact;
     NodeListPublisher m_publisher;
     PeerConnection::Limits m_limits;
     std::vector<Seed> m_seeds;
-    Milliseconds m_seed_rest;
+    Milliseconds m_seed_rest_ms;
     ClockFunction m_clock;
 
     mutable std::mutex m_mutex;

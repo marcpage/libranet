@@ -18,12 +18,12 @@ public:
     KeptLog();
     ~KeptLog();
 
+    [[nodiscard]] std::vector<std::string> lines() const;
+
     KeptLog(const KeptLog&) = delete;
     KeptLog& operator=(const KeptLog&) = delete;
     KeptLog(KeptLog&&) = delete;
     KeptLog& operator=(KeptLog&&) = delete;
-
-    [[nodiscard]] std::vector<std::string> lines() const;
 
 private:
     struct Kept {

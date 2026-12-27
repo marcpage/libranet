@@ -19,13 +19,13 @@ namespace types {
 class Integer {
 public:
 #ifdef __SIZEOF_INT128__
-    using word_t = std::uint64_t;
-    __extension__ using double_word_t = unsigned __int128;
+    using Word = std::uint64_t;
+    __extension__ using DoubleWord = unsigned __int128;
 #else
-    using word_t = std::uint32_t;
-    using double_word_t = std::uint64_t;
+    using Word = std::uint32_t;
+    using DoubleWord = std::uint64_t;
 #endif
-    static constexpr unsigned int word_bits = std::numeric_limits<word_t>::digits;
+    static constexpr unsigned int word_bits = std::numeric_limits<Word>::digits;
 
     // Integer converts implicitly from the built-in integers, as they convert
     // to each other.
@@ -80,46 +80,46 @@ public:
     Integer() = default;
 
 private:
-    static constexpr word_t decimal_base = 10;
+    static constexpr Word decimal_base = 10;
 
-    static_assert(sizeof(double_word_t) >= 2 * sizeof(word_t)
-                      || (sizeof(double_word_t) > sizeof(word_t)
-                          && sizeof(word_t) >= sizeof(std::uint64_t)),
-                  "double_word_t must be wide enough to hold product/sum carries between words.");
-    static_assert(sizeof(double_word_t) >= sizeof(std::uint64_t),
-                  "double_word_t must be at least as large as std::uint64_t for safe conversions.");
+    static_assert(sizeof(DoubleWord) >= 2 * sizeof(Word)
+                      || (sizeof(DoubleWord) > sizeof(Word)
+                          && sizeof(Word) >= sizeof(std::uint64_t)),
+                  "DoubleWord must be wide enough to hold product/sum carries between words.");
+    static_assert(sizeof(DoubleWord) >= sizeof(std::uint64_t),
+                  "DoubleWord must be at least as large as std::uint64_t for safe conversions.");
 
     bool m_negative = false;
-    std::vector<word_t> m_magnitude; // little-endian, no zero padding
+    std::vector<Word> m_magnitude; // little-endian, no zero padding
 
     void _normalize();
-    static int _compare_magnitudes(const std::vector<word_t>& left,
-                                   const std::vector<word_t>& right) noexcept;
-    static void _add_magnitudes(std::vector<word_t>& left,
-                                const std::vector<word_t>& right);
-    static void _subtract_magnitudes(std::vector<word_t>& left,
-                                     const std::vector<word_t>& right);
-    static std::vector<word_t> _multiply_magnitudes(const std::vector<word_t>& left,
-                                                    const std::vector<word_t>& right);
-    static void _divide_modulo_magnitudes(const std::vector<word_t>& numerator,
-                                          const std::vector<word_t>& denominator,
-                                          std::vector<word_t>& quotient,
-                                          std::vector<word_t>& remainder);
-    static void _shift_left_magnitude(std::vector<word_t>& value, unsigned int shift);
-    static void _shift_right_magnitude(std::vector<word_t>& value, unsigned int shift);
-    static unsigned int _normalization_shift(word_t high_word) noexcept;
-    static double_word_t _calculate_estimated_quotient(
-        const std::vector<word_t>& remainder,
+    static int _compare_magnitudes(const std::vector<Word>& left,
+                                   const std::vector<Word>& right) noexcept;
+    static void _add_magnitudes(std::vector<Word>& left,
+                                const std::vector<Word>& right);
+    static void _subtract_magnitudes(std::vector<Word>& left,
+                                     const std::vector<Word>& right);
+    static std::vector<Word> _multiply_magnitudes(const std::vector<Word>& left,
+                                                  const std::vector<Word>& right);
+    static void _divide_modulo_magnitudes(const std::vector<Word>& numerator,
+                                          const std::vector<Word>& denominator,
+                                          std::vector<Word>& quotient,
+                                          std::vector<Word>& remainder);
+    static void _shift_left_magnitude(std::vector<Word>& value, unsigned int shift);
+    static void _shift_right_magnitude(std::vector<Word>& value, unsigned int shift);
+    static unsigned int _normalization_shift(Word high_word) noexcept;
+    static DoubleWord _calculate_estimated_quotient(
+        const std::vector<Word>& remainder,
         std::size_t divisor_size,
         std::size_t quotient_index,
-        word_t divisor_high_word) noexcept;
-    static void _execute_long_division_loop(const std::vector<word_t>& normalized_divisor,
+        Word divisor_high_word) noexcept;
+    static void _execute_long_division_loop(const std::vector<Word>& normalized_divisor,
                                             std::size_t divisor_size,
-                                            std::vector<word_t>& quotient,
-                                            std::vector<word_t>& remainder);
-    static void _negate_twos_complement(std::vector<word_t>& words) noexcept;
-    [[nodiscard]] std::vector<word_t> _to_twos_complement(std::size_t word_count) const;
-    static Integer _from_twos_complement(std::vector<word_t> words);
+                                            std::vector<Word>& quotient,
+                                            std::vector<Word>& remainder);
+    static void _negate_twos_complement(std::vector<Word>& words) noexcept;
+    [[nodiscard]] std::vector<Word> _to_twos_complement(std::size_t word_count) const;
+    static Integer _from_twos_complement(std::vector<Word> words);
     template<typename Operation>
     static Integer _twos_complement_bitwise(const Integer& left,
                                             const Integer& right,
@@ -141,8 +141,8 @@ inline void Integer::_normalize() {
 // would pay for a check on every word. In the tests, the Debug builds'
 // standard library checks and the sanitizers catch an index out of range.
 // NOLINTBEGIN(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
-inline int Integer::_compare_magnitudes(const std::vector<word_t>& left,
-                                        const std::vector<word_t>& right) noexcept {
+inline int Integer::_compare_magnitudes(const std::vector<Word>& left,
+                                        const std::vector<Word>& right) noexcept {
     if (left.size() != right.size()) {
         return left.size() < right.size() ? -1 : 1;
     }
@@ -156,21 +156,21 @@ inline int Integer::_compare_magnitudes(const std::vector<word_t>& left,
     return 0;
 }
 
-inline void Integer::_add_magnitudes(std::vector<word_t>& left,
-                                     const std::vector<word_t>& right) {
+inline void Integer::_add_magnitudes(std::vector<Word>& left,
+                                     const std::vector<Word>& right) {
     const auto word_count = std::max(left.size(), right.size());
 
     left.resize(word_count, 0);
-    word_t carry = 0;
+    Word carry = 0;
 
     for (std::size_t word_index = 0; word_index < word_count; ++word_index) {
         const auto sum =
-            static_cast<double_word_t>(left[word_index])
+            static_cast<DoubleWord>(left[word_index])
             + (word_index < right.size() ? right[word_index] : 0)
             + carry;
 
-        left[word_index] = static_cast<word_t>(sum);
-        carry = static_cast<word_t>(sum >> word_bits);
+        left[word_index] = static_cast<Word>(sum);
+        carry = static_cast<Word>(sum >> word_bits);
     }
 
     if (carry != 0U) {
@@ -178,40 +178,40 @@ inline void Integer::_add_magnitudes(std::vector<word_t>& left,
     }
 }
 
-inline void Integer::_subtract_magnitudes(std::vector<word_t>& left,
-                                          const std::vector<word_t>& right) {
-    word_t borrow = 0;
+inline void Integer::_subtract_magnitudes(std::vector<Word>& left,
+                                          const std::vector<Word>& right) {
+    Word borrow = 0;
 
     for (std::size_t word_index = 0; word_index < left.size(); ++word_index) {
-        const auto difference = static_cast<double_word_t>(left[word_index])
+        const auto difference = static_cast<DoubleWord>(left[word_index])
                                 - (word_index < right.size() ? right[word_index] : 0) - borrow;
 
-        left[word_index] = static_cast<word_t>(difference);
+        left[word_index] = static_cast<Word>(difference);
         borrow = (difference >> word_bits) != 0U ? 1 : 0;
     }
 }
 
-inline std::vector<Integer::word_t>
-Integer::_multiply_magnitudes(const std::vector<word_t>& left,
-                              const std::vector<word_t>& right) {
+inline std::vector<Integer::Word>
+Integer::_multiply_magnitudes(const std::vector<Word>& left,
+                              const std::vector<Word>& right) {
     if (left.empty() || right.empty()) {
         return {};
     }
 
-    std::vector<word_t> result(left.size() + right.size(), 0);
+    std::vector<Word> result(left.size() + right.size(), 0);
 
     for (std::size_t left_index = 0; left_index < left.size(); ++left_index) {
-        double_word_t carry = 0;
+        DoubleWord carry = 0;
 
         for (std::size_t right_index = 0; right_index < right.size(); ++right_index) {
-            carry += (static_cast<double_word_t>(left[left_index])
+            carry += (static_cast<DoubleWord>(left[left_index])
                       * right[right_index])
                      + result[left_index + right_index];
-            result[left_index + right_index] = static_cast<word_t>(carry);
+            result[left_index + right_index] = static_cast<Word>(carry);
             carry >>= word_bits;
         }
 
-        result[left_index + right.size()] = static_cast<word_t>(carry);
+        result[left_index + right.size()] = static_cast<Word>(carry);
     }
 
     while (!result.empty() && 0 == result.back()) {
@@ -221,10 +221,10 @@ Integer::_multiply_magnitudes(const std::vector<word_t>& left,
     return result;
 }
 
-inline unsigned int Integer::_normalization_shift(word_t high_word) noexcept {
+inline unsigned int Integer::_normalization_shift(Word high_word) noexcept {
     unsigned int shift = 0;
 
-    while (0 == (high_word & (static_cast<word_t>(1) << (word_bits - 1)))) {
+    while (0 == (high_word & (static_cast<Word>(1) << (word_bits - 1)))) {
         high_word <<= 1U;
         ++shift;
     }
@@ -232,15 +232,15 @@ inline unsigned int Integer::_normalization_shift(word_t high_word) noexcept {
     return shift;
 }
 
-inline Integer::double_word_t Integer::_calculate_estimated_quotient(
-    const std::vector<word_t>& remainder,
+inline Integer::DoubleWord Integer::_calculate_estimated_quotient(
+    const std::vector<Word>& remainder,
     std::size_t divisor_size,
     std::size_t quotient_index,
-    word_t divisor_high_word) noexcept {
-    double_word_t estimated_quotient = 0;
+    Word divisor_high_word) noexcept {
+    DoubleWord estimated_quotient = 0;
 
     if (remainder.size() > divisor_size + quotient_index) {
-        estimated_quotient = (static_cast<double_word_t>(remainder[divisor_size + quotient_index])
+        estimated_quotient = (static_cast<DoubleWord>(remainder[divisor_size + quotient_index])
                               << word_bits)
                              | remainder[divisor_size + quotient_index - 1];
         estimated_quotient /= divisor_high_word;
@@ -249,7 +249,7 @@ inline Integer::double_word_t Integer::_calculate_estimated_quotient(
                              / divisor_high_word;
     }
 
-    const auto max_word = static_cast<double_word_t>(std::numeric_limits<word_t>::max());
+    const auto max_word = static_cast<DoubleWord>(std::numeric_limits<Word>::max());
 
     estimated_quotient = std::min(estimated_quotient, max_word);
 
@@ -257,10 +257,10 @@ inline Integer::double_word_t Integer::_calculate_estimated_quotient(
 }
 
 inline void Integer::_execute_long_division_loop(
-    const std::vector<word_t>& normalized_divisor,
+    const std::vector<Word>& normalized_divisor,
     std::size_t divisor_size,
-    std::vector<word_t>& quotient,
-    std::vector<word_t>& remainder) {
+    std::vector<Word>& quotient,
+    std::vector<Word>& remainder) {
     for (std::size_t quotient_index = quotient.size(); quotient_index-- > 0;) {
         auto estimated_quotient = _calculate_estimated_quotient(
             remainder,
@@ -268,7 +268,7 @@ inline void Integer::_execute_long_division_loop(
             quotient_index,
             normalized_divisor.back());
         auto product = _multiply_magnitudes(normalized_divisor,
-                                            {static_cast<word_t>(estimated_quotient)});
+                                            {static_cast<Word>(estimated_quotient)});
 
         product.insert(product.begin(), quotient_index, 0);
 
@@ -276,7 +276,7 @@ inline void Integer::_execute_long_division_loop(
         while (_compare_magnitudes(remainder, product) < 0) {
             --estimated_quotient;
             product = _multiply_magnitudes(normalized_divisor,
-                                           {static_cast<word_t>(estimated_quotient)});
+                                           {static_cast<Word>(estimated_quotient)});
             product.insert(product.begin(), quotient_index, 0);
         }
 
@@ -286,14 +286,14 @@ inline void Integer::_execute_long_division_loop(
             remainder.pop_back();
         }
 
-        quotient[quotient_index] = static_cast<word_t>(estimated_quotient);
+        quotient[quotient_index] = static_cast<Word>(estimated_quotient);
     }
 }
 
-inline void Integer::_divide_modulo_magnitudes(const std::vector<word_t>& numerator,
-                                               const std::vector<word_t>& denominator,
-                                               std::vector<word_t>& quotient,
-                                               std::vector<word_t>& remainder) {
+inline void Integer::_divide_modulo_magnitudes(const std::vector<Word>& numerator,
+                                               const std::vector<Word>& denominator,
+                                               std::vector<Word>& quotient,
+                                               std::vector<Word>& remainder) {
     if (denominator.empty()) {
         throw std::domain_error("Integer: division by zero");
     }
@@ -331,7 +331,7 @@ inline void Integer::_divide_modulo_magnitudes(const std::vector<word_t>& numera
     }
 }
 
-inline void Integer::_shift_left_magnitude(std::vector<word_t>& value, unsigned int shift) {
+inline void Integer::_shift_left_magnitude(std::vector<Word>& value, unsigned int shift) {
     if (0 == shift || value.empty()) {
         return;
     }
@@ -344,10 +344,10 @@ inline void Integer::_shift_left_magnitude(std::vector<word_t>& value, unsigned 
     }
 
     if (bit_shift != 0U) {
-        word_t carry = 0;
+        Word carry = 0;
 
-        for (word_t& word : value) {
-            const word_t next = word >> (word_bits - bit_shift);
+        for (Word& word : value) {
+            const Word next = word >> (word_bits - bit_shift);
 
             word = (word << bit_shift) | carry;
             carry = next;
@@ -359,7 +359,7 @@ inline void Integer::_shift_left_magnitude(std::vector<word_t>& value, unsigned 
     }
 }
 
-inline void Integer::_shift_right_magnitude(std::vector<word_t>& value, unsigned int shift) {
+inline void Integer::_shift_right_magnitude(std::vector<Word>& value, unsigned int shift) {
     if (0 == shift || value.empty()) {
         return;
     }
@@ -377,10 +377,10 @@ inline void Integer::_shift_right_magnitude(std::vector<word_t>& value, unsigned
     }
 
     if (bit_shift != 0U) {
-        word_t carry = 0;
+        Word carry = 0;
 
         for (std::size_t word_index = value.size(); word_index-- > 0;) {
-            const word_t next = value[word_index] << (word_bits - bit_shift);
+            const Word next = value[word_index] << (word_bits - bit_shift);
 
             value[word_index] = (value[word_index] >> bit_shift) | carry;
             carry = next;
@@ -405,7 +405,7 @@ inline Integer::Integer(std::int64_t value) {
         m_negative = true;
 
         while (unsigned_value > 0) {
-            m_magnitude.push_back(static_cast<word_t>(unsigned_value));
+            m_magnitude.push_back(static_cast<Word>(unsigned_value));
 
             if constexpr (word_bits < std::numeric_limits<decltype(unsigned_value)>::digits) {
                 unsigned_value >>= word_bits;
@@ -417,7 +417,7 @@ inline Integer::Integer(std::int64_t value) {
         auto unsigned_value = static_cast<std::uint64_t>(value);
 
         while (unsigned_value > 0) {
-            m_magnitude.push_back(static_cast<word_t>(unsigned_value));
+            m_magnitude.push_back(static_cast<Word>(unsigned_value));
 
             if constexpr (word_bits < std::numeric_limits<decltype(unsigned_value)>::digits) {
                 unsigned_value >>= word_bits;
@@ -450,14 +450,14 @@ inline Integer::Integer(const std::string& text) {
             throw std::invalid_argument("Integer: invalid character");
         }
 
-        auto carry = static_cast<word_t>(digit - '0');
+        auto carry = static_cast<Word>(digit - '0');
 
-        for (word_t& word : m_magnitude) {
-            const double_word_t scaled =
-                (static_cast<double_word_t>(word) * decimal_base) + carry;
+        for (Word& word : m_magnitude) {
+            const DoubleWord scaled =
+                (static_cast<DoubleWord>(word) * decimal_base) + carry;
 
-            word = static_cast<word_t>(scaled);
-            carry = static_cast<word_t>(scaled >> word_bits);
+            word = static_cast<Word>(scaled);
+            carry = static_cast<Word>(scaled >> word_bits);
         }
 
         if (carry != 0U) {
@@ -571,8 +571,8 @@ inline Integer& Integer::operator/=(const Integer& right) {
         return *this;
     }
 
-    std::vector<word_t> quotient;
-    std::vector<word_t> remainder;
+    std::vector<Word> quotient;
+    std::vector<Word> remainder;
 
     _divide_modulo_magnitudes(m_magnitude, right.m_magnitude, quotient, remainder);
     m_magnitude = std::move(quotient);
@@ -590,8 +590,8 @@ inline Integer& Integer::operator%=(const Integer& right) {
         return *this;
     }
 
-    std::vector<word_t> quotient;
-    std::vector<word_t> remainder;
+    std::vector<Word> quotient;
+    std::vector<Word> remainder;
 
     _divide_modulo_magnitudes(m_magnitude, right.m_magnitude, quotient, remainder);
     m_magnitude = std::move(remainder);
@@ -628,9 +628,9 @@ inline Integer& Integer::operator<<=(std::size_t shift) {
     }
 
     if (bit_shift != 0U) {
-        word_t carry = 0;
+        Word carry = 0;
 
-        for (word_t& word : m_magnitude) {
+        for (Word& word : m_magnitude) {
             const auto next = word >> (word_bits - bit_shift);
 
             word = (word << bit_shift) | carry;
@@ -670,7 +670,7 @@ inline Integer& Integer::operator>>=(std::size_t shift) {
     }
 
     if (bit_shift != 0U) {
-        word_t carry = 0;
+        Word carry = 0;
 
         for (auto word_index = m_magnitude.size(); word_index-- > 0;) {
             const auto next = m_magnitude[word_index] << (word_bits - bit_shift);
@@ -712,18 +712,18 @@ inline Integer operator%(Integer left, const Integer& right) {
 }
 
 // -x == ~x + 1, where the 1 carries up through each word that was zero.
-inline void Integer::_negate_twos_complement(std::vector<word_t>& words) noexcept {
+inline void Integer::_negate_twos_complement(std::vector<Word>& words) noexcept {
     bool carry = true;
 
-    for (word_t& word : words) {
+    for (Word& word : words) {
         const bool next_carry = carry && 0U == word;
 
-        word = ~word + static_cast<word_t>(carry);
+        word = ~word + static_cast<Word>(carry);
         carry = next_carry;
     }
 }
 
-inline std::vector<Integer::word_t> Integer::_to_twos_complement(std::size_t word_count) const {
+inline std::vector<Integer::Word> Integer::_to_twos_complement(std::size_t word_count) const {
     auto words = m_magnitude;
 
     words.resize(word_count, 0);
@@ -735,7 +735,7 @@ inline std::vector<Integer::word_t> Integer::_to_twos_complement(std::size_t wor
     return words;
 }
 
-inline Integer Integer::_from_twos_complement(std::vector<word_t> words) {
+inline Integer Integer::_from_twos_complement(std::vector<Word> words) {
     Integer result;
 
     result.m_negative = !words.empty() && (words.back() >> (word_bits - 1U)) != 0U;
@@ -800,10 +800,10 @@ inline Integer operator|(const Integer& left, const Integer& right) {
     for (std::size_t word_index = 0; word_index < word_count; ++word_index) {
         const auto left_value = word_index < left.m_magnitude.size()
                                     ? left.m_magnitude[word_index]
-                                    : static_cast<Integer::word_t>(0);
+                                    : static_cast<Integer::Word>(0);
         const auto right_value = word_index < right.m_magnitude.size()
                                      ? right.m_magnitude[word_index]
-                                     : static_cast<Integer::word_t>(0);
+                                     : static_cast<Integer::Word>(0);
 
         result.m_magnitude[word_index] = left_value | right_value;
     }
@@ -825,10 +825,10 @@ inline Integer operator^(const Integer& left, const Integer& right) {
     for (std::size_t word_index = 0; word_index < word_count; ++word_index) {
         const auto left_value = word_index < left.m_magnitude.size()
                                     ? left.m_magnitude[word_index]
-                                    : static_cast<Integer::word_t>(0);
+                                    : static_cast<Integer::Word>(0);
         const auto right_value = word_index < right.m_magnitude.size()
                                      ? right.m_magnitude[word_index]
-                                     : static_cast<Integer::word_t>(0);
+                                     : static_cast<Integer::Word>(0);
 
         result.m_magnitude[word_index] = left_value ^ right_value;
     }
@@ -893,15 +893,15 @@ inline std::ostream& operator<<(std::ostream& out_stream, const Integer& value) 
     std::string digits;
 
     while (!remaining.empty()) {
-        Integer::word_t remainder = 0;
+        Integer::Word remainder = 0;
 
         for (auto word_index = remaining.size(); word_index-- > 0;) {
-            const Integer::double_word_t current =
-                (static_cast<Integer::double_word_t>(remainder) << Integer::word_bits)
+            const Integer::DoubleWord current =
+                (static_cast<Integer::DoubleWord>(remainder) << Integer::word_bits)
                 | remaining[word_index];
 
-            remaining[word_index] = static_cast<Integer::word_t>(current / Integer::decimal_base);
-            remainder = static_cast<Integer::word_t>(current % Integer::decimal_base);
+            remaining[word_index] = static_cast<Integer::Word>(current / Integer::decimal_base);
+            remainder = static_cast<Integer::Word>(current % Integer::decimal_base);
         }
 
         digits.push_back(static_cast<char>('0' + remainder));

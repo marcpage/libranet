@@ -86,8 +86,8 @@ namespace {
 // limits, once checked. Throws invalid_argument, naming the setting, for a
 // timeout that is not positive, as the Python node refuses one.
 PeerConnection::Limits checked(const PeerConnection::Limits& limits) {
-    (void)Check::positive(limits.connect_timeout, "peers.connect_timeout_seconds");
-    (void)Check::positive(limits.request_timeout, "peers.request_timeout_seconds");
+    (void)Check::positive(limits.connect_timeout_ms, "peers.connect_timeout_seconds");
+    (void)Check::positive(limits.request_timeout_ms, "peers.request_timeout_seconds");
     return limits;
 }
 
@@ -162,7 +162,7 @@ optional<Response> read_final(MeteredReader& reader, const Response::Limits& lim
 // Whether a socket's call failed only as its timeout passed. EAGAIN and
 // EWOULDBLOCK are the same error on Linux and macOS.
 bool is_timeout(const system_error& error) {
-    return error.code() == errc::resource_unavailable_try_again;
+    return errc::resource_unavailable_try_again == error.code();
 }
 
 // What failure says went wrong.
@@ -212,9 +212,9 @@ namespace peer {
 PeerConnection::PeerConnection(Address address, const Limits& limits)
     : m_address(std::move(address))
     , m_limits(checked(limits))
-    , m_socket(ISocket::connect(m_address, m_limits.connect_timeout)) {
+    , m_socket(ISocket::connect(m_address, m_limits.connect_timeout_ms)) {
     // A request takes no longer to send than its answer may take to come.
-    m_socket->set_send_timeout(m_limits.request_timeout);
+    m_socket->set_send_timeout(m_limits.request_timeout_ms);
     m_sender = thread([this] {
         _send_all();
     });
@@ -414,19 +414,19 @@ PeerConnection::Milliseconds PeerConnection::_time_left() const {
     const scoped_lock lock(m_mutex);
 
     if (m_waiting.empty()) {
-        return m_limits.request_timeout;
+        return m_limits.request_timeout_ms;
     }
 
-    const auto waited = std::chrono::floor<Milliseconds>(Clock::now() - m_last_progress);
-    const auto left = m_limits.request_timeout - waited;
+    const auto waited_ms = std::chrono::floor<Milliseconds>(Clock::now() - m_last_progress);
+    const auto left_ms = m_limits.request_timeout_ms - waited_ms;
 
-    if (left.count() <= 0) {
+    if (left_ms.count() <= 0) {
         throw system_error(make_error_code(errc::timed_out),
                            m_address.to_string() + " made no progress for "
-                               + to_string(m_limits.request_timeout.count()) + " ms");
+                               + to_string(m_limits.request_timeout_ms.count()) + " ms");
     }
 
-    return left;
+    return left_ms;
 }
 
 // Notes that the node took a request, or sent something.

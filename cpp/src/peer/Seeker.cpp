@@ -53,7 +53,7 @@ Seeker::Seeker(Fetch& fetch, Peers peers, const Settings& settings,
     , m_search(settings.search, clock)
     , m_channel({DataNotFound::name, SearchRequested::name, pass_due},
                 [this](const IMessage::Ptr& message) { _handle(message); })
-    , m_timer(pass_due, Check::positive(settings.check_interval,
+    , m_timer(pass_due, Check::positive(settings.check_interval_ms,
                                         "The interval passes are looked for at")) {}
 
 Seeker::~Seeker() {

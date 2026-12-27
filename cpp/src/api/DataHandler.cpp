@@ -169,7 +169,7 @@ void answer_not_content(const Identifier& identifier, size_t limit, Response& re
 // that the content was needed, so that they look for it; or 404, while a
 // search for it is held off. Either way, tells them it was asked for.
 void answer_get(const IDataSource& store, const IsHeldOff& is_held_off,
-                Milliseconds retry_after, const Identifier& identifier, Response& response) {
+                Milliseconds retry_after_ms, const Identifier& identifier, Response& response) {
     const auto body = store.get(identifier);
 
     Channel::post(DataRequested{identifier});
@@ -183,7 +183,7 @@ void answer_get(const IDataSource& store, const IsHeldOff& is_held_off,
     if (!body) {
         Channel::post(DataNotFound{identifier});
         Problem::answer_unavailable("The content is not stored here yet; it is being looked for.",
-                                    retry_after, response);
+                                    retry_after_ms, response);
         return;
     }
 
@@ -218,12 +218,12 @@ void answer_put(const IDataSource& store, size_t content_bytes, size_t body_byte
 
 namespace api {
 
-DataHandler::DataHandler(IDataSource::Ptr store, size_t content_bytes, Milliseconds retry_after,
+DataHandler::DataHandler(IDataSource::Ptr store, size_t content_bytes, Milliseconds retry_after_ms,
                          IsHeldOff is_held_off, size_t body_bytes, Handler read_into)
     : m_store(std::move(store))
     , m_content_bytes(content_bytes)
-    , m_retry_after(Check::at_least(retry_after, Milliseconds::zero(),
-                                    "network.retry_after_seconds"))
+    , m_retry_after_ms(Check::at_least(retry_after_ms, Milliseconds::zero(),
+                                       "network.retry_after_seconds"))
     , m_is_held_off(std::move(is_held_off))
     , m_body_bytes(Check::within(body_bytes, size_t{1}, max_body_bytes, "storage.max_object_bytes"))
     , m_read_into(std::move(read_into)) {}
@@ -256,7 +256,7 @@ void DataHandler::operator()(const Request& request, Response& response,
     }
 
     if (get_method == method) {
-        answer_get(*m_store, m_is_held_off, m_retry_after, *identifier, response);
+        answer_get(*m_store, m_is_held_off, m_retry_after_ms, *identifier, response);
     } else {
         answer_put(*m_store, m_content_bytes, m_body_bytes, *identifier, request, response,
                    connection);

@@ -349,8 +349,8 @@ protected:
         return put(library_json());
     }
 
-    // Stores the library encrypted, and the film's parts as they are, and names
-    // it with its key.
+    // Stores the library encrypted, and the film's parts as they are, and
+    // names it with its key.
     [[nodiscard]] string put_encrypted_library() const {
         (void)put(first_part);
         (void)put(second_part);
@@ -468,7 +468,7 @@ void expect_sandboxed(const Answer& answer) {
 // Whether answer is a 400 with problem, which does not show key.
 bool is_refusal(const Answer& answer, string_view problem, string_view key) {
     return bad_request == answer.status() && problem == answer.problem()
-           && answer.body().find(key) == string::npos;
+           && string::npos == answer.body().find(key);
 }
 
 // Whether answer is the whole film, as though no range of it was asked for.

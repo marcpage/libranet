@@ -47,8 +47,8 @@ TEST(ChannelTest, ConstructionAndBasicOperations) {
     EXPECT_FALSE(channel.empty());
     EXPECT_EQ(channel.size(), 1U);
 
-    const auto msg = channel.next_message();
-    EXPECT_TRUE(msg.has_value());
+    const auto message = channel.next_message();
+    EXPECT_TRUE(message.has_value());
     EXPECT_TRUE(channel.empty());
     EXPECT_EQ(channel.size(), 0U);
 

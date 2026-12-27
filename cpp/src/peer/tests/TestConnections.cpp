@@ -363,12 +363,12 @@ protected:
     [[nodiscard]] static Connections::Settings settings(vector<Seed> seeds = {}) {
         Connections::Settings made;
 
-        made.rests.retry_delay = 1h;
-        made.rests.turned_away_rest = 1h;
-        made.limits.connect_timeout = 2s;
-        made.limits.request_timeout = patience;
+        made.rests.retry_delay_ms = 1h;
+        made.rests.turned_away_rest_ms = 1h;
+        made.limits.connect_timeout_ms = 2s;
+        made.limits.request_timeout_ms = patience;
         made.seeds = std::move(seeds);
-        made.check_interval = check_interval;
+        made.check_interval_ms = check_interval;
         return made;
     }
 
@@ -456,7 +456,7 @@ TEST_F(ConnectionsTest, NoPeersAreConnectedAsItStarts) {
 TEST_F(ConnectionsTest, CheckIntervalOfZeroIsRefused) {
     auto refused = settings();
 
-    refused.check_interval = 0ms;
+    refused.check_interval_ms = 0ms;
     EXPECT_THROW(Connections(this_node(), {own_endpoint},
                              make_shared<MemorySource>(), verifier(), refused),
                  invalid_argument);
@@ -726,7 +726,7 @@ TEST_F(ConnectionsTest, SeekListsAreReadAgainWhileConnected) {
     Channel opened(ConnectionOpened::name);
     auto often = settings();
 
-    often.fulfiller.refresh = seek_refresh;
+    often.fulfiller.refresh_ms = seek_refresh;
 
     const auto made = connections_with(often);
     const auto seek_reads = [&node] {

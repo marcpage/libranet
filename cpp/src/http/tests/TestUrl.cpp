@@ -84,18 +84,18 @@ TEST(UrlTest, UrlParsing) {
     EXPECT_FALSE(Url::parse("").has_value());
 }
 
-TEST(UrlTest, PortValidationAndEffectivePorts) {
-    // 1. Valid explicit port boundaries
+TEST(UrlTest, LargestPort) {
     auto max_port_url = Url::parse("http://localhost:65535");
     ASSERT_TRUE(max_port_url.has_value());
     EXPECT_TRUE(max_port_url->port().has_value());
     EXPECT_EQ(max_port_url->port(), 65'535);
     EXPECT_EQ(max_port_url->effective_port(), 65'535);
 
-    // 2. Out of range port (> 65535)
     EXPECT_FALSE(Url::parse("http://localhost:65536").has_value());
+}
 
-    // 3. Port that is not digits alone, or is empty (RFC 3986 §3.2.3)
+// A port is digits alone, or empty (RFC 3986 §3.2.3).
+TEST(UrlTest, PortIsDigitsOrEmpty) {
     EXPECT_FALSE(Url::parse("http://h:abc/").has_value());
     EXPECT_FALSE(Url::parse("http://h:80abc/").has_value());
     EXPECT_FALSE(Url::parse("http://h:+80/").has_value());
@@ -103,15 +103,18 @@ TEST(UrlTest, PortValidationAndEffectivePorts) {
     auto empty_port_url = Url::parse("http://h:/");
     ASSERT_TRUE(empty_port_url.has_value());
     EXPECT_FALSE(empty_port_url->port().has_value());
+}
 
-    // 4. Programmatic port number setter
+TEST(UrlTest, SetsPort) {
     constexpr auto https_port = 443;
     Url url;
     url.set_port(https_port);
     EXPECT_TRUE(url.port().has_value());
     EXPECT_EQ(url.port(), https_port);
+}
 
-    // 5. Effective port fallback resolution based on scheme
+// Where no port is given, it is the one the scheme implies.
+TEST(UrlTest, EffectivePortOfScheme) {
     Url http_url;
     http_url.set_scheme("http");
     EXPECT_FALSE(http_url.port().has_value());

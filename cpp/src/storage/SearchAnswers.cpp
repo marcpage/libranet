@@ -39,8 +39,8 @@ size_t least_bits(const HashPrefix& prefix, size_t min_bits) {
 // Whether an answer that last changed at changed is still kept at now.
 bool is_fresh(SearchAnswers::Clock::time_point changed,
               SearchAnswers::Clock::time_point now,
-              SearchAnswers::Milliseconds ttl) {
-    return now - changed < ttl;
+              SearchAnswers::Milliseconds ttl_ms) {
+    return now - changed < ttl_ms;
 }
 
 // identifiers, the best match for prefix first, each once, and no more of
@@ -95,10 +95,10 @@ vector<Identifier> held_matching(const SearchAnswers::Held& held,
 
 namespace storage {
 
-SearchAnswers::SearchAnswers(Held held, size_t min_bits, Milliseconds ttl, ClockFunction clock)
+SearchAnswers::SearchAnswers(Held held, size_t min_bits, Milliseconds ttl_ms, ClockFunction clock)
     : m_held(Check::present(std::move(held), "The search of what the node holds"))
     , m_min_bits(min_bits)
-    , m_ttl(Check::positive(ttl, "storage.search_cache_ttl_seconds"))
+    , m_ttl_ms(Check::positive(ttl_ms, "storage.search_cache_ttl_seconds"))
     , m_clock(Check::present(std::move(clock), "The clock of SearchAnswers")) {}
 
 vector<Identifier> SearchAnswers::answer(const HashPrefix& prefix) {
@@ -123,7 +123,7 @@ optional<vector<Identifier>> SearchAnswers::_kept(const HashPrefix& prefix) {
     const scoped_lock lock(m_mutex);
     const auto kept = m_answers.find(prefix.to_string());
 
-    if (kept == m_answers.end() || !is_fresh(kept->second.changed, now, m_ttl)) {
+    if (kept == m_answers.end() || !is_fresh(kept->second.changed, now, m_ttl_ms)) {
         return nullopt;
     }
 
@@ -142,7 +142,7 @@ vector<Identifier> SearchAnswers::_merge(const HashPrefix& prefix,
 
     const auto& key = prefix.to_string();
     const auto kept = m_answers.find(key);
-    const bool is_kept = kept != m_answers.end() && is_fresh(kept->second.changed, now, m_ttl);
+    const bool is_kept = kept != m_answers.end() && is_fresh(kept->second.changed, now, m_ttl_ms);
 
     if (is_kept) {
         found.insert(found.end(), kept->second.identifiers.begin(),
@@ -164,12 +164,12 @@ vector<Identifier> SearchAnswers::_merge(const HashPrefix& prefix,
 // none is held more than twice as long as it is kept. The caller holds
 // m_mutex.
 void SearchAnswers::_sweep(Clock::time_point now) {
-    if (now - m_swept < m_ttl) {
+    if (now - m_swept < m_ttl_ms) {
         return;
     }
 
     for (auto kept = m_answers.begin(); kept != m_answers.end();) {
-        if (is_fresh(kept->second.changed, now, m_ttl)) {
+        if (is_fresh(kept->second.changed, now, m_ttl_ms)) {
             ++kept;
         } else {
             kept = m_answers.erase(kept);

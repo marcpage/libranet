@@ -104,13 +104,14 @@ private:
     Query m_query;
     std::string m_fragment;
 
-    static void _extract_fragment(std::string_view& url_string, std::string& fragment);
-    static void _extract_query(std::string_view& url_string, Query& query);
-    static void _extract_scheme(std::string_view& url_string, std::string& scheme);
-    [[nodiscard]] static bool _parse_authority(std::string_view authority, std::string& username,
-                                               std::string& password, std::string& host,
-                                               std::optional<std::uint16_t>& port);
-    static std::optional<std::uint16_t> _parse_port(std::string_view text);
+    // Each gives its part of url_string, and takes it off, or gives an empty
+    // one when url_string has none.
+    [[nodiscard]] static std::string _take_fragment(std::string_view& url_string);
+    [[nodiscard]] static Query _take_query(std::string_view& url_string);
+    [[nodiscard]] static std::string _take_scheme(std::string_view& url_string);
+    [[nodiscard]] bool _read_authority(std::string_view authority);
+    void _append_path(std::string_view relative_path);
+    [[nodiscard]] static std::optional<std::uint16_t> _parse_port(std::string_view text);
     [[nodiscard]] std::string _written_host() const;
     [[nodiscard]] static bool _is_hex_digit(char character) noexcept;
 };
@@ -351,9 +352,9 @@ inline std::optional<Url> Url::parse(std::string_view url_string) {
 
     Url url;
 
-    _extract_fragment(url_string, url.m_fragment);
-    _extract_query(url_string, url.m_query);
-    _extract_scheme(url_string, url.m_scheme);
+    url.m_fragment = _take_fragment(url_string);
+    url.m_query = _take_query(url_string);
+    url.m_scheme = _take_scheme(url_string);
 
     // Separate Authority from Path
     const auto path_start = url_string.find('/');
@@ -368,7 +369,7 @@ inline std::optional<Url> Url::parse(std::string_view url_string) {
         url.m_path = "/";
     }
 
-    if (!_parse_authority(authority, url.m_username, url.m_password, url.m_host, url.m_port)) {
+    if (!url._read_authority(authority)) {
         return std::nullopt;
     }
 
@@ -456,41 +457,51 @@ inline std::string Url::_written_host() const {
     return m_host;
 }
 
-inline void Url::_extract_fragment(std::string_view& url_string, std::string& fragment) {
+inline std::string Url::_take_fragment(std::string_view& url_string) {
     const auto fragment_position = url_string.find('#');
 
-    if (fragment_position != std::string_view::npos) {
-        fragment = std::string(url_string.substr(fragment_position + 1));
-        url_string = url_string.substr(0, fragment_position);
+    if (std::string_view::npos == fragment_position) {
+        return {};
     }
+
+    std::string fragment(url_string.substr(fragment_position + 1));
+
+    url_string = url_string.substr(0, fragment_position);
+    return fragment;
 }
 
-inline void Url::_extract_query(std::string_view& url_string, Query& query) {
+inline Query Url::_take_query(std::string_view& url_string) {
     const auto query_position = url_string.find('?');
 
-    if (query_position != std::string_view::npos) {
-        // With its '?', which Query::parse drops, so that a query that
-        // itself starts with '?' keeps it.
-        query = Query::parse(url_string.substr(query_position));
-        url_string = url_string.substr(0, query_position);
+    if (std::string_view::npos == query_position) {
+        return {};
     }
+
+    // With its '?', which Query::parse drops, so that a query that itself
+    // starts with '?' keeps it.
+    auto query = Query::parse(url_string.substr(query_position));
+
+    url_string = url_string.substr(0, query_position);
+    return query;
 }
 
-inline void Url::_extract_scheme(std::string_view& url_string, std::string& scheme) {
+inline std::string Url::_take_scheme(std::string_view& url_string) {
     const auto scheme_end = url_string.find("://");
 
     // A "://" after the first '/' is in the path, and names no scheme.
-    if (scheme_end != std::string_view::npos && scheme_end < url_string.find('/')) {
-        scheme = std::string(url_string.substr(0, scheme_end));
-        url_string.remove_prefix(scheme_end + 3);
+    if (std::string_view::npos == scheme_end || scheme_end > url_string.find('/')) {
+        return {};
     }
+
+    std::string scheme(url_string.substr(0, scheme_end));
+
+    url_string.remove_prefix(scheme_end + 3);
+    return scheme;
 }
 
-// Returns false for a port that is not one. An empty one is none (RFC 3986
-// §3.2.3).
-inline bool Url::_parse_authority(std::string_view authority, std::string& username,
-                                  std::string& password, std::string& host,
-                                  std::optional<std::uint16_t>& port) {
+// Reads the username, password, host, and port. Returns false for a port that
+// is not one. An empty one is none (RFC 3986 §3.2.3).
+inline bool Url::_read_authority(std::string_view authority) {
     if (authority.empty()) {
         return true;
     }
@@ -502,10 +513,10 @@ inline bool Url::_parse_authority(std::string_view authority, std::string& usern
         const auto colon_position = user_info.find(':');
 
         if (colon_position != std::string_view::npos) {
-            username = std::string(user_info.substr(0, colon_position));
-            password = std::string(user_info.substr(colon_position + 1));
+            m_username = std::string(user_info.substr(0, colon_position));
+            m_password = std::string(user_info.substr(colon_position + 1));
         } else {
-            username = std::string(user_info);
+            m_username = std::string(user_info);
         }
 
         authority.remove_prefix(at_position + 1);
@@ -519,9 +530,9 @@ inline bool Url::_parse_authority(std::string_view authority, std::string& usern
         if (std::string_view::npos == closing_bracket || colon_position > closing_bracket) {
             const auto port_text = authority.substr(colon_position + 1);
 
-            port = _parse_port(port_text);
+            m_port = _parse_port(port_text);
 
-            if (!port && !port_text.empty()) {
+            if (!m_port && !port_text.empty()) {
                 return false;
             }
 
@@ -534,7 +545,7 @@ inline bool Url::_parse_authority(std::string_view authority, std::string& usern
         authority.remove_suffix(1);
     }
 
-    host = std::string(authority);
+    m_host = std::string(authority);
     return true;
 }
 
@@ -556,34 +567,33 @@ inline void Url::append(std::string_view relative_url) {
     }
 
     // 2. Extract fragment if present in the relative reference
-    std::string relative_fragment;
-
-    _extract_fragment(relative_url, relative_fragment);
+    auto relative_fragment = _take_fragment(relative_url);
 
     if (!relative_fragment.empty()) {
         m_fragment = std::move(relative_fragment);
     }
 
     // 3. Extract query if present in the relative reference
-    Query relative_query;
-
-    _extract_query(relative_url, relative_query);
+    auto relative_query = _take_query(relative_url);
 
     if (!relative_query.empty()) {
         m_query = std::move(relative_query);
     }
 
-    if (relative_url.empty()) {
+    // 4. What is left is the path
+    if (!relative_url.empty()) {
+        _append_path(relative_url);
+    }
+}
+
+// A path that starts with '/' replaces the path entirely. Any other is
+// resolved against the current path's directory.
+inline void Url::_append_path(std::string_view relative_path) {
+    if ('/' == relative_path.front()) {
+        m_path = std::string(relative_path);
         return;
     }
 
-    // 4. If relative path starts with '/', it replaces the path entirely
-    if ('/' == relative_url.front()) {
-        m_path = std::string(relative_url);
-        return;
-    }
-
-    // 5. Otherwise, resolve relative path against the current m_path directory
     std::string new_path = m_path;
     const auto last_slash = new_path.rfind('/');
 
@@ -593,7 +603,7 @@ inline void Url::append(std::string_view relative_url) {
         new_path = "/";
     }
 
-    new_path += relative_url;
+    new_path += relative_path;
     m_path = std::move(new_path);
 }
 

@@ -61,7 +61,8 @@ public:
     // Url::is_at_or_beneath() tells.
     [[nodiscard]] bool is_at_or_beneath(std::string_view parent) const;
     [[nodiscard]] std::string_view version() const noexcept;
-    // The method and target, without the version, as a message names the request.
+    // The method and target, without the version, as a message names the
+    // request.
     [[nodiscard]] std::string request_line() const;
 
     [[nodiscard]] const Headers& headers() const noexcept;

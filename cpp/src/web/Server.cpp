@@ -523,7 +523,7 @@ void Server::_serve(ISocket::Ptr client) {
     }
 
     try {
-        client->set_timeout(m_limits.idle);
+        client->set_timeout(m_limits.idle_ms);
     } catch (const system_error& error) {
         // The client may have gone already.
         lDebug << "Not serving a connection whose timeout cannot be set:" << error.what();

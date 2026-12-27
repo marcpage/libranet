@@ -12,7 +12,6 @@ class Jobs {
 public:
     using Job = std::function<void()>;
 
-    Jobs() = default;
     ~Jobs();
 
     // Any thread may call it, a job's too. Does nothing once stopping. A job
@@ -20,6 +19,8 @@ public:
     void start(Job job);
     // Waits for the jobs running, so a job must not call it.
     void stop();
+
+    Jobs() = default;
 
     Jobs(const Jobs&) = delete;
     Jobs& operator=(const Jobs&) = delete;

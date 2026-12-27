@@ -22,14 +22,15 @@ public:
     using Milliseconds = std::chrono::milliseconds;
 
     // As the Python node's are (HandshakeProtocol §2).
-    static constexpr Milliseconds default_max_age = std::chrono::seconds(5);
-    static constexpr Milliseconds default_clock_skew = std::chrono::seconds(30);
+    static constexpr Milliseconds default_max_age_ms = std::chrono::seconds(5);
+    static constexpr Milliseconds default_clock_skew_ms = std::chrono::seconds(30);
 
-    // A signature may be created no more than max_age before the node's clock,
-    // nor ahead of it, each widened by clock_skew, as an expires time is.
+    // A signature may be created no more than max_age_ms before the node's
+    // clock, nor ahead of it, each widened by clock_skew_ms, as an expires
+    // time is.
     struct Window {
-        Milliseconds max_age = default_max_age;
-        Milliseconds clock_skew = default_clock_skew;
+        Milliseconds max_age_ms = default_max_age_ms;
+        Milliseconds clock_skew_ms = default_clock_skew_ms;
     };
 
     // By its keyid.
@@ -39,8 +40,8 @@ public:
         bool verified = false;
     };
 
-    // Throws std::invalid_argument for no keys, a max_age not more than 0, a
-    // negative clock_skew, or no clock.
+    // Throws std::invalid_argument for no keys, a max_age_ms not more than 0,
+    // a negative clock_skew_ms, or no clock.
     MessageVerifier(std::shared_ptr<KnownKeys> keys, Window window,
                     ClockFunction clock = &Clock::now);
 

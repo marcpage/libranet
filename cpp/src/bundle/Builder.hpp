@@ -27,7 +27,8 @@ public:
 
     // Stores the file's parts, in place of any file added at path before. A
     // file is skipped, so that the bundle does not have it, if a bundle cannot
-    // hold its path, or if it is hidden: a segment of its path starts with ".".
+    // hold its path, or if it is hidden: a segment of its path starts with
+    // ".".
     void add(const std::string& path, const Data& content);
     // Each file add() skipped, and why, as {".DS_Store", "Hidden"}.
     [[nodiscard]] const ReasonsByPath& skipped_files() const noexcept;

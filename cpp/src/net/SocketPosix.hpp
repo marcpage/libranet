@@ -15,7 +15,7 @@ public:
     [[nodiscard]] static ISocket::Ptr bind(const Address& address);
     // cppcheck-suppress duplInheritedMember
     [[nodiscard]] static ISocket::Ptr connect(const Address& address,
-                                              Milliseconds timeout = Milliseconds::zero());
+                                              Milliseconds timeout_ms = Milliseconds::zero());
 
     ~SocketPosix() override;
 
@@ -26,8 +26,8 @@ public:
     [[nodiscard]] Address local_address() const override;
     [[nodiscard]] Address remote_address() const override;
     [[nodiscard]] bool is_open() const noexcept override;
-    void set_receive_timeout(ISocket::Milliseconds timeout) override;
-    void set_send_timeout(ISocket::Milliseconds timeout) override;
+    void set_receive_timeout(ISocket::Milliseconds new_timeout_ms) override;
+    void set_send_timeout(ISocket::Milliseconds new_timeout_ms) override;
     void shutdown() override;
     void close() override;
 

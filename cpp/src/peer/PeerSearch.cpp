@@ -66,9 +66,9 @@ constexpr size_t least_passes = 2;
 // one the Python node refuses.
 PeerSearch::Settings checked(const PeerSearch::Settings& settings) {
     (void)Check::at_least(settings.passes, least_passes, "peers.search_passes");
-    (void)Check::at_least(settings.pass_interval, Milliseconds::zero(),
+    (void)Check::at_least(settings.pass_interval_ms, Milliseconds::zero(),
                           "network.retry_after_seconds");
-    (void)Check::positive(settings.hold, "peers.broadcast_hold_seconds");
+    (void)Check::positive(settings.hold_ms, "peers.broadcast_hold_seconds");
     return settings;
 }
 
@@ -232,12 +232,12 @@ void PeerSearch::_made(const Pass& pass) {
 
     if (search.pass < m_settings.passes) {
         ++search.pass;
-        search.due = m_clock() + m_settings.pass_interval;
+        search.due = m_clock() + m_settings.pass_interval_ms;
         return;
     }
 
     m_searches.erase(key);
-    m_held.hold(key, m_clock(), m_settings.hold);
+    m_held.hold(key, m_clock(), m_settings.hold_ms);
     lDebug << "Searched the peers for" << key;
 }
 

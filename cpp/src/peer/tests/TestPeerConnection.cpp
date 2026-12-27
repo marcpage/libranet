@@ -234,7 +234,7 @@ bool refused(PeerConnection& connection, Request turned_down) {
 PeerConnection::Limits waiting(PeerConnection::Milliseconds timeout) {
     PeerConnection::Limits limits;
 
-    limits.request_timeout = timeout;
+    limits.request_timeout_ms = timeout;
     return limits;
 }
 
@@ -378,7 +378,7 @@ TEST(PeerConnectionTest, UnreadableAnswerFailsEveryRequest) {
 
 TEST(PeerConnectionTest, AnswerTooLargeFails) {
     const StandInNode node(reads_then_sends(1, ok("hello")));
-    auto limits = waiting(PeerConnection::default_request_timeout);
+    auto limits = waiting(PeerConnection::default_request_timeout_ms);
 
     limits.answer.body_bytes = 4;
 
@@ -479,8 +479,8 @@ TEST(PeerConnectionTest, TimeoutsMustBePositive) {
     PeerConnection::Limits no_connect;
     PeerConnection::Limits no_request;
 
-    no_connect.connect_timeout = 0ms;
-    no_request.request_timeout = -1ms;
+    no_connect.connect_timeout_ms = 0ms;
+    no_request.request_timeout_ms = -1ms;
 
     EXPECT_THROW((void)PeerConnection(nowhere, no_connect), invalid_argument);
     EXPECT_THROW((void)PeerConnection(nowhere, no_request), invalid_argument);
@@ -496,7 +496,7 @@ TEST(PeerConnectionTest, ConnectTimesOut) {
     vector<unique_ptr<PeerConnection>> held;
     error_code failure;
 
-    limits.connect_timeout = short_timeout;
+    limits.connect_timeout_ms = short_timeout;
     listener->listen(1);
 
     for (auto tries = 0; tries < most_tries && !failure; ++tries) {

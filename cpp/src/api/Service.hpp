@@ -45,15 +45,15 @@ public:
     using Milliseconds = std::chrono::milliseconds;
 
     // As the Python node's is.
-    static constexpr Milliseconds default_search_cache_ttl{300'000};
+    static constexpr Milliseconds default_search_cache_ttl_ms{300'000};
 
     struct Settings {
         // storage.search_min_bits
         std::size_t search_min_bits = storage::SearchAnswers::default_min_bits;
         // storage.search_cache_ttl_seconds
-        Milliseconds search_cache_ttl = default_search_cache_ttl;
+        Milliseconds search_cache_ttl_ms = default_search_cache_ttl_ms;
         // Told to a client asking for content the node will look for.
-        Milliseconds retry_after = DataHandler::default_retry_after;
+        Milliseconds retry_after_ms = DataHandler::default_retry_after_ms;
         // With no function, the node always looks for content it does not
         // hold.
         DataHandler::IsHeldOff is_held_off = nullptr;
@@ -68,7 +68,7 @@ public:
         std::size_t cached_bundles = bundle::Reader::Limits::default_cached_bundles;
         // network.app_wait_seconds: how long a request to read a bundle, or a
         // file in one, waits for what the store lacks.
-        Milliseconds app_wait = bundle::FileReader::Settings::default_part_wait_ms;
+        Milliseconds app_wait_ms = bundle::FileReader::Settings::default_part_wait_ms;
         // network.read_ahead_parts
         std::size_t read_ahead_parts = bundle::FileReader::Settings::default_read_ahead_parts;
         // The largest body a request may have.

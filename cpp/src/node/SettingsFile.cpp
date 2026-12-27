@@ -144,7 +144,9 @@ size_t count_of(const Value& value) {
 // value: CodeQL reads the code without yaml-cpp's headers, and takes a
 // declaration whose first parameter starts with YAML:: for a variable.
 void write_value(const Value& value, YAML::Emitter& out) {
-    if (const auto* text = get_if<string>(&value); nullptr != text) {
+    const auto* text = get_if<string>(&value);
+
+    if (nullptr != text) {
         out << *text;
         return;
     }

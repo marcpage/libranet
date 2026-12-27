@@ -143,8 +143,8 @@ Settings test_settings() {
     settings.max_storage_bytes = limit;
     settings.min_free_bytes = 0;
     settings.max_hand_offs = 1;
-    settings.stored_grace = stored_grace;
-    settings.candidates_timeout = candidates_timeout;
+    settings.stored_grace_ms = stored_grace;
+    settings.candidates_timeout_ms = candidates_timeout;
     return settings;
 }
 
@@ -608,7 +608,7 @@ TEST_F(EvictorTest, WhatWasStoredIsLetGoOfOnceItsGraceIsOver) {
 TEST_F(EvictorTest, WhatWasJustStoredIsKeptEvenWithNoGrace) {
     auto settings = test_settings();
 
-    settings.stored_grace = 0ms;
+    settings.stored_grace_ms = 0ms;
     go_over(settings);
 
     EXPECT_EQ(texts_of(next_request().exclude), texts_of("0b"));
@@ -732,10 +732,10 @@ TEST(EvictorSettingsTest, WhatItCannotUseIsRefused) {
     settings.max_hand_offs = 0;
     EXPECT_TRUE(refused(settings));
     settings = test_settings();
-    settings.stored_grace = -1ms;
+    settings.stored_grace_ms = -1ms;
     EXPECT_TRUE(refused(settings));
     settings = test_settings();
-    settings.candidates_timeout = 0ms;
+    settings.candidates_timeout_ms = 0ms;
     EXPECT_TRUE(refused(settings));
 }
 

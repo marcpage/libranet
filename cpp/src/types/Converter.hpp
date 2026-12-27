@@ -300,7 +300,8 @@ inline std::uint32_t Converter::next_code_point(std::string_view text, std::size
 
     std::uint32_t first = static_cast<unsigned char>(text.at(cursor));
 
-    // Each byte more that a character takes leaves its first byte one bit less.
+    // Each byte more that a character takes leaves its first byte one bit
+    // less.
     if (length > 1) {
         first &= utf8_tail_mask >> (length - 1);
     }

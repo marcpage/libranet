@@ -128,8 +128,8 @@ bool refused(const Buckets::ExpectedSizes& sizes, const DialPlan::Rests& rests,
 TEST(DialPlanTest, DefaultsAreThePythonNodes) {
     const DialPlan::Rests rests;
 
-    EXPECT_EQ(rests.retry_delay, 60s);
-    EXPECT_EQ(rests.turned_away_rest, 3'600s);
+    EXPECT_EQ(rests.retry_delay_ms, 60s);
+    EXPECT_EQ(rests.turned_away_rest_ms, 3'600s);
 }
 
 TEST(DialPlanTest, TheFirstCandidateInEachEmptyBucketIsDialed) {
@@ -200,7 +200,7 @@ TEST(DialPlanTest, AFailedNodeRestsForTheRetryDelay) {
     const auto candidates = candidates_of({"10"});
 
     plan.rest_failed(node_of("10"));
-    clock.advance(DialPlan::Rests::default_retry_delay - 1ms);
+    clock.advance(DialPlan::Rests::default_retry_delay_ms - 1ms);
 
     EXPECT_TRUE(plan.to_dial(candidates, {}).empty());
 
@@ -215,12 +215,12 @@ TEST(DialPlanTest, ANodeThatTurnedThisNodeAwayRestsLonger) {
     const auto candidates = candidates_of({"10"});
 
     plan.rest_turned_away(node_of("10"));
-    clock.advance(DialPlan::Rests::default_retry_delay);
+    clock.advance(DialPlan::Rests::default_retry_delay_ms);
 
     EXPECT_TRUE(plan.to_dial(candidates, {}).empty());
 
-    clock.advance(DialPlan::Rests::default_turned_away_rest - DialPlan::Rests::default_retry_delay
-                  - 1ms);
+    clock.advance(DialPlan::Rests::default_turned_away_rest_ms
+                  - DialPlan::Rests::default_retry_delay_ms - 1ms);
 
     EXPECT_TRUE(plan.to_dial(candidates, {}).empty());
 
@@ -236,7 +236,7 @@ TEST(DialPlanTest, AFailureDoesNotShortenARest) {
 
     plan.rest_turned_away(node_of("10"));
     plan.rest_failed(node_of("10"));
-    clock.advance(DialPlan::Rests::default_turned_away_rest - 1ms);
+    clock.advance(DialPlan::Rests::default_turned_away_rest_ms - 1ms);
 
     EXPECT_TRUE(plan.to_dial(candidates, {}).empty());
 
@@ -282,8 +282,8 @@ TEST(DialPlanTest, RestsOutOfRangeAndNoClockAreRefused) {
     DialPlan::Rests negative_turned_away_rest;
     Buckets::ExpectedSizes no_primary;
 
-    no_retry_delay.retry_delay = 0ms;
-    negative_turned_away_rest.turned_away_rest = -1ms;
+    no_retry_delay.retry_delay_ms = 0ms;
+    negative_turned_away_rest.turned_away_rest_ms = -1ms;
     no_primary.min_primary_connections = 0;
 
     EXPECT_TRUE(refused(Buckets::ExpectedSizes{}, no_retry_delay, clock.function()));

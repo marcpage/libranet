@@ -16,9 +16,9 @@ public:
     using Clock = std::chrono::steady_clock;
     using Milliseconds = std::chrono::milliseconds;
 
-    // Holds key for duration from now, unless it is held longer already, and
-    // drops the keys whose time is past.
-    void hold(Key key, Clock::time_point now, Milliseconds duration);
+    // Holds key for duration_ms from now, unless it is held longer already,
+    // and drops the keys whose time is past.
+    void hold(Key key, Clock::time_point now, Milliseconds duration_ms);
 
     [[nodiscard]] bool is_held(const Key& key, Clock::time_point now) const;
 
@@ -32,8 +32,8 @@ private:
 };
 
 template<typename Key>
-void ExpiringMap<Key>::hold(Key key, Clock::time_point now, Milliseconds duration) {
-    const auto until = now + duration;
+void ExpiringMap<Key>::hold(Key key, Clock::time_point now, Milliseconds duration_ms) {
+    const auto until = now + duration_ms;
 
     _drop_past(now);
 

@@ -35,13 +35,13 @@ public:
     };
 
     // The Python node's.
-    static constexpr Milliseconds default_connect_timeout{std::chrono::seconds(10)};
-    static constexpr Milliseconds default_request_timeout{std::chrono::seconds(30)};
+    static constexpr Milliseconds default_connect_timeout_ms{std::chrono::seconds(10)};
+    static constexpr Milliseconds default_request_timeout_ms{std::chrono::seconds(30)};
 
     struct Limits {
-        Milliseconds connect_timeout{default_connect_timeout};
+        Milliseconds connect_timeout_ms{default_connect_timeout_ms};
         // How long the node may make no progress while a request waits.
-        Milliseconds request_timeout{default_request_timeout};
+        Milliseconds request_timeout_ms{default_request_timeout_ms};
         http::Response::Limits answer;
     };
 

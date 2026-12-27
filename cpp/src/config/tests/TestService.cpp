@@ -248,7 +248,7 @@ bool is_not_found_saying(const string& answer, string_view detail) {
 
     const auto problem = Json::parse(body_of(answer));
 
-    return problem.at("type").string() == "about:blank" && problem.at("detail").string() == detail;
+    return "about:blank" == problem.at("type").string() && problem.at("detail").string() == detail;
 }
 
 // A socket listening at the loopback address, on a port the system picks.

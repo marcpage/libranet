@@ -354,8 +354,8 @@ PeerSearch::Settings two_passes() {
     PeerSearch::Settings settings;
 
     settings.passes = 2;
-    settings.pass_interval = seconds(1);
-    settings.hold = minutes(1);
+    settings.pass_interval_ms = seconds(1);
+    settings.hold_ms = minutes(1);
     return settings;
 }
 
@@ -480,7 +480,7 @@ TEST_F(PeerSearchTest, AsksEachPeerBestMatchFirst) {
     EXPECT_EQ(requests_of(requests), searches);
     EXPECT_EQ(relays_of(requests), (vector<string>{"2", "2", "2"}));
     ASSERT_TRUE(next.has_value());
-    EXPECT_EQ(*next, now() + PeerSearch::Settings::default_pass_interval);
+    EXPECT_EQ(*next, now() + PeerSearch::Settings::default_pass_interval_ms);
 }
 
 TEST_F(PeerSearchTest, PostsWhatEachPeerAnswered) {
@@ -518,12 +518,12 @@ TEST_F(PeerSearchTest, MakesEachPassApartThenEnds) {
     const auto next = search.make_passes(sessions);
 
     ASSERT_TRUE(next.has_value());
-    EXPECT_EQ(*next, now() + settings.pass_interval);
+    EXPECT_EQ(*next, now() + settings.pass_interval_ms);
     EXPECT_EQ(asked().size(), 1U);
     EXPECT_EQ(answered().size(), 1U);
 
     // Not yet due.
-    advance(settings.pass_interval - Milliseconds(1));
+    advance(settings.pass_interval_ms - Milliseconds(1));
     EXPECT_EQ(search.make_passes(sessions), next);
     EXPECT_TRUE(asked().empty());
 
@@ -532,7 +532,7 @@ TEST_F(PeerSearchTest, MakesEachPassApartThenEnds) {
     EXPECT_EQ(asked().size(), 1U);
     EXPECT_EQ(answered().size(), 1U);
 
-    advance(settings.pass_interval);
+    advance(settings.pass_interval_ms);
     EXPECT_FALSE(search.make_passes(sessions).has_value());
     EXPECT_TRUE(asked().empty());
 }
@@ -546,7 +546,7 @@ TEST_F(PeerSearchTest, MakesThePassDueSoonestFirst) {
     EXPECT_TRUE(search.start(HashPrefix::parse("b")));
     (void)search.make_passes(sessions);
     EXPECT_EQ(asked().size(), 1U);
-    advance(settings.pass_interval + Milliseconds(1));
+    advance(settings.pass_interval_ms + Milliseconds(1));
     EXPECT_TRUE(search.start(HashPrefix::parse("a")));
 
     // b's second pass has been due longer than a's first.
@@ -557,7 +557,7 @@ TEST_F(PeerSearchTest, MakesThePassDueSoonestFirst) {
     EXPECT_EQ(requests.at(0).request, "GET /data/search/b");
     EXPECT_EQ(requests.at(1).request, "GET /data/search/a");
     ASSERT_TRUE(next.has_value());
-    EXPECT_EQ(*next, now() + settings.pass_interval);
+    EXPECT_EQ(*next, now() + settings.pass_interval_ms);
 }
 
 TEST_F(PeerSearchTest, StartsNoneWhileOneIsUnderWayOrJustEnded) {
@@ -574,11 +574,11 @@ TEST_F(PeerSearchTest, StartsNoneWhileOneIsUnderWayOrJustEnded) {
     EXPECT_TRUE(search.start(HashPrefix::parse("ab")));
 
     (void)search.make_passes(sessions);
-    advance(settings.pass_interval);
+    advance(settings.pass_interval_ms);
     EXPECT_FALSE(search.make_passes(sessions).has_value());
 
     EXPECT_FALSE(search.start(prefix));
-    advance(settings.hold - Milliseconds(1));
+    advance(settings.hold_ms - Milliseconds(1));
     EXPECT_FALSE(search.start(prefix, asker));
     advance(Milliseconds(1));
     EXPECT_TRUE(search.start(prefix));
@@ -658,7 +658,7 @@ TEST_F(PeerSearchTest, PostsOnlyAnswersNamingSomething) {
     ASSERT_EQ(events.size(), 1U);
     EXPECT_EQ(events.at(0).node.to_string(), finder.id().to_string());
 
-    advance(settings.pass_interval);
+    advance(settings.pass_interval_ms);
     (void)search.make_passes(sessions);
     EXPECT_EQ(asked().size(), 4U);
     EXPECT_EQ(answered().size(), 1U);
@@ -700,7 +700,7 @@ TEST_F(PeerSearchTest, AsksPeersAsTheyAreConnected) {
     EXPECT_EQ(node_ids_of(asked()), (vector<string>{first.id().to_string()}));
 
     sessions.at(0)->close();
-    advance(settings.pass_interval);
+    advance(settings.pass_interval_ms);
     (void)search.make_passes(sessions);
     EXPECT_EQ(node_ids_of(asked()), (vector<string>{later.id().to_string()}));
 }
@@ -713,8 +713,8 @@ TEST_F(PeerSearchTest, SettingsThePythonNodeRefusesAreRefused) {
     auto no_hold = PeerSearch::Settings{};
 
     too_few_passes.passes = 1;
-    negative_interval.pass_interval = Milliseconds(-1);
-    no_hold.hold = Milliseconds::zero();
+    negative_interval.pass_interval_ms = Milliseconds(-1);
+    no_hold.hold_ms = Milliseconds::zero();
 
     EXPECT_EQ(refusal(too_few_passes), "peers.search_passes must be at least 2: 1");
     EXPECT_EQ(refusal(negative_interval),
@@ -728,7 +728,7 @@ TEST_F(PeerSearchTest, SettingsThePythonNodeRefusesAreRefused) {
 TEST_F(PeerSearchTest, PassesMayFollowAtOnce) {
     auto settings = PeerSearch::Settings{};
 
-    settings.pass_interval = Milliseconds::zero();
+    settings.pass_interval_ms = Milliseconds::zero();
 
     PeerSearch search(settings);
 
