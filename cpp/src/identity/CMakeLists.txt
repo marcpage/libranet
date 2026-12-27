@@ -1,4 +1,5 @@
 add_library(libranet_identity STATIC
+    ContentDigest.cpp
     KnownKeys.cpp
     MessageSigner.cpp
     MessageVerifier.cpp

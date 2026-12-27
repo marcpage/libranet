@@ -83,8 +83,9 @@ using Outcome = AddressDialed::Outcome;
 template class msg::Message<CandidatesUpdated>;
 template class msg::Message<NodesUpdated>;
 template class msg::Message<SeekUpdated>;
-// And this, which config::ConnectHandler posts.
+// And these, which config::ConnectHandler and msg::Timer post.
 template class msg::Message<DialRequested>;
+template class msg::Message<Timer::Tick>;
 
 namespace {
 

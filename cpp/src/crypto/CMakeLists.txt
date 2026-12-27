@@ -1,11 +1,31 @@
 find_package(OpenSSL REQUIRED)
 
 add_library(libranet_crypto STATIC
+    AesMacos.cpp
+    AesOpenSsl.cpp
+    Argon2idOpenSsl.cpp
+    Base64.cpp
+    CFBytes.cpp
+    DerReader.cpp
+    Ed25519OpenSsl.cpp
     IEncryptKey.cpp
     IHasher.cpp
     IMultiKey.cpp
     IPasswordHasher.cpp
     ISignKey.cpp
+    OpenSsl.cpp
+    Pem.cpp
+    RsaDer.cpp
+    RsaEncryptKeyMacos.cpp
+    RsaEncryptKeyOpenSsl.cpp
+    RsaMacos.cpp
+    RsaOpenSsl.cpp
+    RsaPemMacos.cpp
+    RsaPemOpenSsl.cpp
+    RsaSignKeyMacos.cpp
+    RsaSignKeyOpenSsl.cpp
+    Sha256Macos.cpp
+    Sha256OpenSsl.cpp
 )
 add_library(libranet::crypto ALIAS libranet_crypto)
 target_include_directories(libranet_crypto PUBLIC ${PROJECT_SOURCE_DIR}/src)

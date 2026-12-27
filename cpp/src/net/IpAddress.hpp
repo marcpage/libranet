@@ -1,10 +1,8 @@
 #pragma once
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -47,37 +45,5 @@ private:
 
     [[nodiscard]] bool _is_ipv4() const;
 };
-
-inline IpAddress::IpAddress(const Bytes& bytes)
-    : m_bytes(bytes) {}
-
-inline bool IpAddress::is_loopback() const {
-    if (_is_ipv4()) {
-        return ipv4_loopback == *std::next(m_bytes.begin(), mapped_prefix_size);
-    }
-
-    return ipv6_loopback == m_bytes;
-}
-
-inline std::string IpAddress::url_host() const {
-    if (_is_ipv4()) {
-        return to_string();
-    }
-
-    return "[" + to_string() + "]";
-}
-
-inline bool operator==(const IpAddress& left, const IpAddress& right) noexcept {
-    return left.m_bytes == right.m_bytes;
-}
-
-inline bool operator!=(const IpAddress& left, const IpAddress& right) noexcept {
-    return !(left == right);
-}
-
-inline bool IpAddress::_is_ipv4() const {
-    return std::equal(mapped_prefix.begin(), std::next(mapped_prefix.begin(), mapped_prefix_size),
-                      m_bytes.begin());
-}
 
 } // namespace net

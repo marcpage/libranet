@@ -1,0 +1,75 @@
+#if __APPLE__
+
+#include "Sha256Macos.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <memory>
+#include <string_view>
+
+#include <CommonCrypto/CommonDigest.h>
+
+#include "IHasher.hpp"
+
+using std::array;
+using std::make_unique;
+using std::size_t;
+using std::string_view;
+using std::transform;
+
+namespace crypto {
+
+Sha256Macos::Sha256Macos() {
+    _start();
+}
+
+void Sha256Macos::update(string_view data) {
+    CC_SHA256_Update(&m_context, data.data(), static_cast<CC_LONG>(data.size()));
+}
+
+void Sha256Macos::update(const Data& data) {
+    CC_SHA256_Update(&m_context, data.data(), static_cast<CC_LONG>(data.size()));
+}
+
+IHasher::Data Sha256Macos::digest(const Data& data) {
+    if (!data.empty()) {
+        update(data);
+    }
+
+    array<unsigned char, CC_SHA256_DIGEST_LENGTH> bytes{};
+    Data result(bytes.size());
+
+    CC_SHA256_Final(bytes.data(), &m_context);
+    _start();
+    transform(bytes.begin(), bytes.end(), result.begin(),
+              [](unsigned char byte) { return static_cast<std::byte>(byte); });
+    return result;
+}
+
+size_t Sha256Macos::digest_size() const noexcept {
+    return CC_SHA256_DIGEST_LENGTH;
+}
+
+size_t Sha256Macos::block_size() const noexcept {
+    return CC_SHA256_BLOCK_BYTES;
+}
+
+IHasher::Ptr Sha256Macos::clone() const {
+    auto cloned = make_unique<Sha256Macos>();
+
+    cloned->m_context = m_context;
+    return cloned;
+}
+
+void Sha256Macos::reset() {
+    _start();
+}
+
+void Sha256Macos::_start() {
+    CC_SHA256_Init(&m_context);
+}
+
+} // namespace crypto
+
+#endif // __APPLE__

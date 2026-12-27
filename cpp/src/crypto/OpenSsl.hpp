@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <memory>
 #include <stdexcept>
@@ -8,10 +7,8 @@
 #include <string_view>
 #include <vector>
 
-#include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/types.h>
-#include <openssl/x509.h>
 
 namespace crypto {
 
@@ -96,33 +93,6 @@ private:
     [[nodiscard]] static std::string _describe(std::string_view what);
 };
 
-// NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast)
-inline unsigned char* OpenSslBytes::of(std::vector<std::byte>& data) noexcept {
-    return reinterpret_cast<unsigned char*>(data.data());
-}
-
-inline unsigned char* OpenSslBytes::of(std::vector<std::byte>& data, std::size_t offset) {
-    if (offset > data.size()) {
-        throw std::out_of_range("Past the end of the bytes");
-    }
-
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-    return of(data) + offset;
-}
-
-inline const unsigned char* OpenSslBytes::of(const std::vector<std::byte>& data) noexcept {
-    return reinterpret_cast<const unsigned char*>(data.data());
-}
-
-inline unsigned char* OpenSslBytes::of(std::string& text) noexcept {
-    return reinterpret_cast<unsigned char*>(text.data());
-}
-
-inline const unsigned char* OpenSslBytes::of(std::string_view text) noexcept {
-    return reinterpret_cast<const unsigned char*>(text.data());
-}
-// NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
-
 template<typename Type, void (*free_object)(Type*)>
 inline void OpenSslFree<Type, free_object>::operator()(Type* object) const noexcept {
     free_object(object);
@@ -145,68 +115,6 @@ inline std::vector<std::byte> OpenSslDer::write(const Type* object,
     }
 
     return bytes;
-}
-
-inline OpenSslKey OpenSslDer::read_private_key(const std::vector<std::byte>& der) {
-    return _read_key(der, d2i_AutoPrivateKey, "Not a private key");
-}
-
-inline OpenSslKey OpenSslDer::read_public_key(const std::vector<std::byte>& der) {
-    return _read_key(der, d2i_PUBKEY, "Not a SubjectPublicKeyInfo public key");
-}
-
-inline OpenSslKey OpenSslDer::read_rsa_public_key(const std::vector<std::byte>& der) {
-    return _read_key(der, _d2i_rsa_public_key, "Not a PKCS #1 public key");
-}
-
-inline OpenSslKey OpenSslDer::_read_key(const std::vector<std::byte>& der, KeyReader read,
-                                        std::string_view what) {
-    const auto* const start = OpenSslBytes::of(der);
-    const auto* next = start;
-    // NOLINTNEXTLINE(google-runtime-int)
-    OpenSslKey key(read(nullptr, &next, static_cast<long>(der.size())));
-
-    if (!key) {
-        ERR_clear_error();
-        throw std::invalid_argument(std::string(what));
-    }
-
-    if (static_cast<std::size_t>(next - start) != der.size()) {
-        throw std::invalid_argument("Bytes after the key in its PEM");
-    }
-
-    return key;
-}
-
-// NOLINTBEGIN(google-runtime-int)
-// Mistaken: cppcheck loses a name that a file is also `using`.
-// cppcheck-suppress funcArgNamesDifferentUnnamed
-inline EVP_PKEY* OpenSslDer::_d2i_rsa_public_key(EVP_PKEY** key, const unsigned char** next,
-                                                 long length) {
-    return d2i_PublicKey(EVP_PKEY_RSA, key, next, length);
-}
-// NOLINTEND(google-runtime-int)
-
-inline OpenSslError::OpenSslError(std::string_view what)
-    : std::runtime_error(_describe(what)) {}
-
-inline std::string OpenSslError::_describe(std::string_view what) {
-    // ERR_error_string_n() writes at most this many characters, ending
-    // with a null.
-    constexpr auto error_text_size = 256;
-    std::string description(what);
-    const auto code = ERR_peek_last_error();
-
-    if (code != 0) {
-        std::array<char, error_text_size> text{};
-
-        ERR_error_string_n(code, text.data(), text.size());
-        description += ": ";
-        description += text.data();
-    }
-
-    ERR_clear_error();
-    return description;
 }
 
 } // namespace crypto

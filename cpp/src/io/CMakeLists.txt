@@ -1,7 +1,11 @@
 add_library(libranet_io STATIC
+    BufferedReader.cpp
     Directories.cpp
     FileReader.cpp
+    IReader.cpp
+    MeteredReader.cpp
     SafeWriteFile.cpp
+    SocketReader.cpp
 )
 add_library(libranet::io ALIAS libranet_io)
 target_include_directories(libranet_io PUBLIC ${PROJECT_SOURCE_DIR}/src)
