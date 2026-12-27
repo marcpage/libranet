@@ -28,7 +28,6 @@ using logger::ILogFormatter;
 using logger::ILogOutput;
 using logger::Logger;
 using logger::StdErrOutput;
-using std::abort;
 using std::any_of;
 using std::atomic;
 using std::distance;
@@ -261,7 +260,7 @@ Logger::~Logger() {
     }
 
     if (Level::Fatal == m_level) {
-        abort();
+        std::abort();
     }
 }
 

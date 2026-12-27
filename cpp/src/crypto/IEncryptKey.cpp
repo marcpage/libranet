@@ -7,10 +7,10 @@
 using AesType = crypto::AesMacos;
 #else
 #include "AesOpenSsl.hpp"
-
-using std::make_unique;
 using AesType = crypto::AesOpenSsl;
 #endif
+
+using std::make_unique;
 
 namespace crypto {
 
