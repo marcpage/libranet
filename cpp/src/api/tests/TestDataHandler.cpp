@@ -277,7 +277,7 @@ TEST(DataHandlerTest, ContentNotHeldIsRetriedAfterWholeSeconds) {
 TEST(DataHandlerTest, ContentHeldOffIsNotFound) {
     const auto asked = make_shared<vector<string>>();
     const DataHandler handler(make_shared<MemoryStore>(), max_decompressed_content_size,
-                              DataHandler::default_retry_after, all_held_off(asked));
+                              DataHandler::default_retry_after_ms, all_held_off(asked));
     Channel not_found(DataNotFound::name);
     Channel requested(DataRequested::name);
 
@@ -297,7 +297,7 @@ TEST(DataHandlerTest, ContentHeldOffIsNotFound) {
 TEST(DataHandlerTest, OnlyContentHeldOffIsNotFound) {
     const auto world_id = Identifier::of(Converter::bytes_of("world"));
     const DataHandler handler(make_shared<MemoryStore>(), max_decompressed_content_size,
-                              DataHandler::default_retry_after,
+                              DataHandler::default_retry_after_ms,
                               [](const Identifier& identifier) {
         return identifier.hash() == hello_hash;
     });
@@ -312,7 +312,7 @@ TEST(DataHandlerTest, HeldContentIsServedWhileHeldOff) {
     const auto store = make_shared<MemoryStore>();
     const auto asked = make_shared<vector<string>>();
     const DataHandler handler(store, max_decompressed_content_size,
-                              DataHandler::default_retry_after, all_held_off(asked));
+                              DataHandler::default_retry_after_ms, all_held_off(asked));
     store->put(hello_id(), Converter::bytes_of(hello));
 
     const auto response = answer(handler, get(hello_path()));
@@ -341,7 +341,7 @@ TEST(DataHandlerTest, BodyBytesItCannotUseAreRefused) {
     for (const auto body_bytes : {size_t{0}, DataHandler::max_body_bytes + 1}) {
         try {
             const DataHandler refused(store, max_decompressed_content_size,
-                                      DataHandler::default_retry_after, nullptr, body_bytes);
+                                      DataHandler::default_retry_after_ms, nullptr, body_bytes);
             FAIL() << "Body bytes of " << body_bytes << " were taken";
         } catch (const invalid_argument& error) {
             EXPECT_EQ(string(error.what()), "storage.max_object_bytes must be from 1 to "
@@ -441,7 +441,7 @@ TEST(DataHandlerTest, OtherPathsAreNotFound) {
 // beneath another endpoint.
 TEST(DataHandlerTest, PathPastTheHashIsHandedOn) {
     const DataHandler handler(make_shared<MemoryStore>(), max_decompressed_content_size,
-                              DataHandler::default_retry_after, nullptr,
+                              DataHandler::default_retry_after_ms, nullptr,
                               DataHandler::max_body_bytes,
                               [](const Request& request, Response& response,
                                  ConnectionInfo& /*connection*/) {
@@ -577,9 +577,9 @@ TEST(DataHandlerTest, PutOverOneMebibyteIsTooLarge) {
 TEST(DataHandlerTest, PutOverTheBodyBytesItTakesIsTooLarge) {
     const auto store = make_shared<MemoryStore>();
     const DataHandler cramped(store, max_decompressed_content_size,
-                              DataHandler::default_retry_after, nullptr, hello.size() - 1);
+                              DataHandler::default_retry_after_ms, nullptr, hello.size() - 1);
     const DataHandler roomy(store, max_decompressed_content_size,
-                            DataHandler::default_retry_after, nullptr, hello.size());
+                            DataHandler::default_retry_after_ms, nullptr, hello.size());
 
     const auto refused = answer(cramped, put(hello_path(), string(hello)));
 

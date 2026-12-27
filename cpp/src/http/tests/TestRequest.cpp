@@ -325,7 +325,8 @@ TEST(RequestTest, ReadOfAHeadLongerThanTheLimitIsRefused) {
 TEST(RequestTest, ReadOfABodyLargerThanTheLimitIsRefused) {
     const string head = "PUT /x HTTP/1.1\r\nContent-Length: ";
 
-    EXPECT_FALSE(refusal_of(head + "5\r\n\r\nhello", {Request::Limits{}.head_bytes, 5}).has_value());
+    EXPECT_FALSE(
+        refusal_of(head + "5\r\n\r\nhello", {Request::Limits{}.head_bytes, 5}).has_value());
 
     for (const auto* const length : {"6", "99999999999999999999999"}) {
         const auto refused = refusal_of(head + length + "\r\n\r\nhello!",

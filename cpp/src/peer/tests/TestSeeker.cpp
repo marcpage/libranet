@@ -206,10 +206,10 @@ protected:
         Seeker::Settings made;
 
         made.workers = workers;
-        made.check_interval = check_interval;
+        made.check_interval_ms = check_interval;
         made.search.passes = search_passes;
-        made.search.pass_interval = pass_interval;
-        made.search.hold = 1h;
+        made.search.pass_interval_ms = pass_interval;
+        made.search.hold_ms = 1h;
         return made;
     }
 
@@ -245,8 +245,8 @@ private:
         Fetch::Settings made;
 
         made.passes = fetch_passes;
-        made.retry_after = 0ms;
-        made.failed_search_hold = 1h;
+        made.retry_after_ms = 0ms;
+        made.failed_search_hold_ms = 1h;
         return made;
     }
 };
@@ -366,7 +366,7 @@ TEST_F(SeekerTest, RefusesSettingsItCannotUse) {
     auto one_pass = settings();
 
     no_workers.workers = 0;
-    no_interval.check_interval = 0ms;
+    no_interval.check_interval_ms = 0ms;
     one_pass.search.passes = 1;
 
     EXPECT_THROW(Seeker(fetch(), searched().function(), no_workers), invalid_argument);

@@ -371,8 +371,8 @@ TEST_F(SignatureGuardTest, SignatureThatFailsClosesTheConnection) {
     EXPECT_EQ(served_count(), 0U);
 }
 
-// The key of a bundle stored encrypted, which its path carries (HttpApi §12.1),
-// is what keeps it unread.
+// The key of a bundle stored encrypted, which its path carries (HttpApi
+// §12.1), is what keeps it unread.
 TEST_F(SignatureGuardTest, KeyInARefusedTargetIsNotLogged) {
     const auto guard = new_guard();
     const auto peer = new_peer("peer");

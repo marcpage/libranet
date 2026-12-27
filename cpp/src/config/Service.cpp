@@ -129,7 +129,7 @@ vector<Port> ports_to_try(Port main_port, optional<Port> port) {
 // Whether error says that a port is taken, or that this process may not
 // listen on it, so that the next may be tried.
 bool is_taken(const system_error& error) {
-    return error.code() == errc::address_in_use || error.code() == errc::permission_denied;
+    return errc::address_in_use == error.code() || errc::permission_denied == error.code();
 }
 
 // A server at config_listen_host on the first of ports it can listen on.

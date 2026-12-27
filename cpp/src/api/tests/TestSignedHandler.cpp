@@ -139,13 +139,13 @@ private:
 };
 
 bool is_served(const Response& response) {
-    return response.code() == Status::Ok
+    return Status::Ok == response.code()
            && Json::parse(response.body()).at("contents") == Json(contents);
 }
 
 // Whether response is a problem of type, with 400.
 bool is_refused(const Response& response, string_view type) {
-    return response.code() == Status::BadRequest
+    return Status::BadRequest == response.code()
            && Json::parse(response.body()).at("type") == Json(type);
 }
 

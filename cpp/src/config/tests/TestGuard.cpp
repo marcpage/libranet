@@ -146,7 +146,7 @@ string problem_type(const Response& response) {
 
 // Whether response is the 401 asking for the /config credential.
 bool is_challenge(const Response& response) {
-    return response.code() == Status::Unauthorized && credential_required == problem_type(response)
+    return Status::Unauthorized == response.code() && credential_required == problem_type(response)
            && challenge == response.headers().get("WWW-Authenticate", "");
 }
 
@@ -158,7 +158,7 @@ string problem_detail(const Response& response) {
 // Whether response is the 403 refusing a request, without asking for the
 // credential.
 bool is_refusal(const Response& response) {
-    return response.code() == Status::Forbidden && about_blank == problem_type(response)
+    return Status::Forbidden == response.code() && about_blank == problem_type(response)
            && !response.headers().has("WWW-Authenticate");
 }
 

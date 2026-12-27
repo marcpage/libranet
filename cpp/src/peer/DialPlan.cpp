@@ -43,8 +43,8 @@ using Place = function<optional<size_t>(const Identifier&)>;
 // rests, once checked. Throws invalid_argument, naming the setting, for a
 // rest that is not more than zero, as the Python node refuses one.
 DialPlan::Rests checked(const DialPlan::Rests& rests) {
-    (void)Check::positive(rests.retry_delay, "peers.retry_delay_seconds");
-    (void)Check::positive(rests.turned_away_rest, "peers.turned_away_rest_seconds");
+    (void)Check::positive(rests.retry_delay_ms, "peers.retry_delay_seconds");
+    (void)Check::positive(rests.turned_away_rest_ms, "peers.turned_away_rest_seconds");
     return rests;
 }
 
@@ -123,11 +123,11 @@ vector<Candidate> DialPlan::to_dial(const vector<Candidate>& candidates,
 }
 
 void DialPlan::rest_failed(const Identifier& node_id) {
-    m_resting.hold(node_id.to_string(), m_clock(), m_rests.retry_delay);
+    m_resting.hold(node_id.to_string(), m_clock(), m_rests.retry_delay_ms);
 }
 
 void DialPlan::rest_turned_away(const Identifier& node_id) {
-    m_resting.hold(node_id.to_string(), m_clock(), m_rests.turned_away_rest);
+    m_resting.hold(node_id.to_string(), m_clock(), m_rests.turned_away_rest_ms);
 }
 
 } // namespace peer

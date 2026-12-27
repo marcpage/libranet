@@ -43,8 +43,8 @@ public:
     [[nodiscard]] const std::string& hash() const noexcept;
     [[nodiscard]] std::string to_string() const;
     // The value of the hash's first bits bits, 1 to 64 of them. Throws
-    // std::invalid_argument for a hash shorter than that, as an identifier made
-    // with no hash has.
+    // std::invalid_argument for a hash shorter than that, as an identifier
+    // made with no hash has.
     [[nodiscard]] std::uint64_t leading_bits(std::size_t bits) const;
     // body itself, when it hashes to this identifier, or what it decompresses
     // to, when that does (HighLevelDesign §4.1.1, HttpApi §8). Nothing when it
@@ -59,12 +59,12 @@ public:
     // "{algorithm}/{hash}". Its hash is not checked, but for having no slash.
     [[nodiscard]] static std::optional<std::string_view> algorithm_in(std::string_view text);
 
-    Identifier() = default;
-
     // By algorithm, then hash.
     friend bool operator==(const Identifier& left, const Identifier& right) noexcept;
     friend bool operator!=(const Identifier& left, const Identifier& right) noexcept;
     friend bool operator<(const Identifier& left, const Identifier& right) noexcept;
+
+    Identifier() = default;
 
 private:
     // HttpApi §5.4 refuses any other. The algorithm names a directory in a

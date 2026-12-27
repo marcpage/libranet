@@ -125,7 +125,8 @@ TEST_F(StoreTest, KeepsAValueInAFileNamedByTheHashOfTheApplication) {
     EXPECT_EQ(store().file("movie"), directory() / movie_file);
     EXPECT_EQ(store().file("/"), directory() / root_file);
     EXPECT_EQ(read_file(directory() / movie_file),
-              R"({"application":"movie","values":{"playlists":[{"bundle":"sha256/00","name":"Films"}]}})");
+              R"({"application":"movie",)"
+              R"("values":{"playlists":[{"bundle":"sha256/00","name":"Films"}]}})");
     EXPECT_EQ(store().values("movie"), (Store::Values{{"playlists", playlists}}));
 }
 

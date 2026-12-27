@@ -43,14 +43,14 @@ public:
     struct Settings {
         // As the Python node's are.
         static constexpr std::size_t default_passes = 3;
-        static constexpr Milliseconds default_failed_search_hold = std::chrono::minutes(5);
-        static constexpr Milliseconds default_retry_after = std::chrono::seconds(5);
+        static constexpr Milliseconds default_failed_search_hold_ms = std::chrono::minutes(5);
+        static constexpr Milliseconds default_retry_after_ms = std::chrono::seconds(5);
 
         std::size_t passes = default_passes;
-        Milliseconds failed_search_hold = default_failed_search_hold;
+        Milliseconds failed_search_hold_ms = default_failed_search_hold_ms;
         // How long a peer that gave no Retry-After is left, and the longest a
         // pass waits to begin.
-        Milliseconds retry_after = default_retry_after;
+        Milliseconds retry_after_ms = default_retry_after_ms;
         // Once decompressed.
         std::size_t content_bytes = types::max_decompressed_content_size;
     };

@@ -236,15 +236,15 @@ Claims claims_of(const InnerList& signature_params) {
 void check_fresh(const Claims& claims, Moment now, const Window& window) {
     const auto age = now - claims.created;
 
-    if (age < -window.clock_skew) {
+    if (age < -window.clock_skew_ms) {
         throw invalid_argument("A signature was created ahead of the node's clock");
     }
 
-    if (age > window.max_age + window.clock_skew) {
+    if (age > window.max_age_ms + window.clock_skew_ms) {
         throw invalid_argument("A signature is too old");
     }
 
-    if (claims.expires && now - *claims.expires > window.clock_skew) {
+    if (claims.expires && now - *claims.expires > window.clock_skew_ms) {
         throw invalid_argument("A signature has expired");
     }
 }
@@ -321,8 +321,8 @@ MessageVerifier::MessageVerifier(shared_ptr<KnownKeys> keys, Window window,
     : m_keys(Check::present(std::move(keys), "A MessageVerifier's keys"))
     , m_window(window)
     , m_clock(Check::present(std::move(clock), "A MessageVerifier's clock")) {
-    (void)Check::positive(m_window.max_age, "identity.signature_max_age_seconds");
-    (void)Check::at_least(m_window.clock_skew, Milliseconds::zero(),
+    (void)Check::positive(m_window.max_age_ms, "identity.signature_max_age_seconds");
+    (void)Check::at_least(m_window.clock_skew_ms, Milliseconds::zero(),
                           "identity.signature_clock_skew_seconds");
 }
 

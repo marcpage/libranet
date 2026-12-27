@@ -65,12 +65,12 @@ SettingsFile::List SettingsReader::list(const string& name, SettingsFile::List f
     }
 }
 
-SettingsReader::Milliseconds SettingsReader::seconds(const string& name, Milliseconds fallback,
+SettingsReader::Milliseconds SettingsReader::seconds(const string& name, Milliseconds fallback_ms,
                                                      Zero zero) {
     constexpr double milliseconds_per_second = 1'000.0;
 
     if (!has(name)) {
-        return fallback;
+        return fallback_ms;
     }
 
     const auto value = text(name, "");
@@ -94,14 +94,14 @@ SettingsReader::Milliseconds SettingsReader::seconds(const string& name, Millise
         throw refused();
     }
 
-    const Milliseconds duration(
+    const Milliseconds duration_ms(
         static_cast<Milliseconds::rep>(llround(number * milliseconds_per_second)));
 
-    if (Zero::Refused == zero && duration <= Milliseconds::zero()) {
+    if (Zero::Refused == zero && duration_ms <= Milliseconds::zero()) {
         throw invalid_argument(name + ": must be at least 0.001 seconds, not '" + value + "'");
     }
 
-    return duration;
+    return duration_ms;
 }
 
 optional<uintmax_t> SettingsReader::whole_given(const string& name, uintmax_t least,

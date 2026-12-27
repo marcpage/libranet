@@ -147,15 +147,15 @@ Connections::AddressDialed::operator string() const {
 Connections::Connections(const NodeIdentity& identity, const vector<string>& own_endpoints,
                          const IDataSource::Ptr& store, MessageVerifier verifier, Settings settings,
                          ClockFunction clock)
-    : m_check_interval(Check::positive(settings.check_interval,
-                                       "The interval connections are checked at"))
+    : m_check_interval_ms(Check::positive(settings.check_interval_ms,
+                                          "The interval connections are checked at"))
     , m_own_id(identity.id())
     , m_fulfiller(make_shared<SeekFulfiller>(store, settings.fulfiller))
     , m_first_contact(identity, store, std::move(verifier), m_fulfiller, settings.content_bytes)
     , m_publisher(m_own_id, own_endpoints)
     , m_limits(settings.limits)
     , m_seeds(std::move(settings.seeds))
-    , m_seed_rest(settings.rests.retry_delay)
+    , m_seed_rest_ms(settings.rests.retry_delay_ms)
     , m_clock(clock)
     , m_plan(m_own_id, settings.sizes, settings.rests, std::move(clock))
     , m_own_list(m_own_id, own_endpoints)
@@ -167,7 +167,7 @@ Connections::Connections(const NodeIdentity& identity, const vector<string>& own
                     check_due,
                 },
                 [this](const IMessage::Ptr& message) { _handle(message); })
-    , m_timer(check_due, m_check_interval) {
+    , m_timer(check_due, m_check_interval_ms) {
     const scoped_lock lock(m_mutex);
 
     // None yet: any named before a restart are gone.
@@ -387,7 +387,7 @@ void Connections::_dial_seed(const Seed& seed) {
         const scoped_lock lock(m_mutex);
 
         m_seeds_dialing.erase(seed.endpoint);
-        m_seeds_resting[seed.endpoint] = m_clock() + m_seed_rest;
+        m_seeds_resting[seed.endpoint] = m_clock() + m_seed_rest_ms;
     }
 
     _maintain();

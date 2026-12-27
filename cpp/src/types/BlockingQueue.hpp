@@ -22,12 +22,12 @@ public:
     void push(Type&& item);
 
     // Whether there was room for item within timeout.
-    [[nodiscard]] bool push(const Type& item, Milliseconds timeout);
-    [[nodiscard]] bool push(Type&& item, Milliseconds timeout);
+    [[nodiscard]] bool push(const Type& item, Milliseconds timeout_ms);
+    [[nodiscard]] bool push(Type&& item, Milliseconds timeout_ms);
 
     Type pop();
     // Nothing when no item comes within timeout.
-    [[nodiscard]] std::optional<Type> pop(Milliseconds timeout);
+    [[nodiscard]] std::optional<Type> pop(Milliseconds timeout_ms);
 
     [[nodiscard]] std::size_t size() const;
     [[nodiscard]] bool empty() const;
@@ -53,7 +53,7 @@ private:
     void _push(Item&& item);
 
     template<typename Item>
-    bool _push(Item&& item, Milliseconds timeout);
+    bool _push(Item&& item, Milliseconds timeout_ms);
 };
 
 template<typename Type>
@@ -86,10 +86,10 @@ void BlockingQueue<Type>::push(Type&& item) {
 
 template<typename Type>
 template<typename Item>
-bool BlockingQueue<Type>::_push(Item&& item, Milliseconds timeout) {
+bool BlockingQueue<Type>::_push(Item&& item, Milliseconds timeout_ms) {
     std::unique_lock lock(m_mutex);
 
-    if (!m_not_full.wait_for(lock, timeout, [this] {
+    if (!m_not_full.wait_for(lock, timeout_ms, [this] {
         return 0 == m_capacity || m_queue.size() < m_capacity;
     })) {
         return false;
@@ -102,13 +102,13 @@ bool BlockingQueue<Type>::_push(Item&& item, Milliseconds timeout) {
 }
 
 template<typename Type>
-bool BlockingQueue<Type>::push(const Type& item, Milliseconds timeout) {
-    return _push(item, timeout);
+bool BlockingQueue<Type>::push(const Type& item, Milliseconds timeout_ms) {
+    return _push(item, timeout_ms);
 }
 
 template<typename Type>
-bool BlockingQueue<Type>::push(Type&& item, Milliseconds timeout) {
-    return _push(std::move(item), timeout);
+bool BlockingQueue<Type>::push(Type&& item, Milliseconds timeout_ms) {
+    return _push(std::move(item), timeout_ms);
 }
 
 template<typename Type>
@@ -125,10 +125,10 @@ Type BlockingQueue<Type>::pop() {
 }
 
 template<typename Type>
-std::optional<Type> BlockingQueue<Type>::pop(Milliseconds timeout) {
+std::optional<Type> BlockingQueue<Type>::pop(Milliseconds timeout_ms) {
     std::unique_lock lock(m_mutex);
 
-    if (!m_not_empty.wait_for(lock, timeout, [this] { return !m_queue.empty(); })) {
+    if (!m_not_empty.wait_for(lock, timeout_ms, [this] { return !m_queue.empty(); })) {
         return std::nullopt;
     }
 

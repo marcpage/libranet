@@ -36,10 +36,10 @@ public:
 
     struct Settings {
         // As the Python node's are.
-        static constexpr Milliseconds default_refresh{30'000};
+        static constexpr Milliseconds default_refresh_ms{30'000};
         static constexpr std::size_t default_pipeline_depth = 8;
 
-        Milliseconds refresh = default_refresh;
+        Milliseconds refresh_ms = default_refresh_ms;
         // The fewest leading bits what is named shares with a prefix that has
         // as many.
         std::size_t search_min_bits = storage::SearchAnswers::default_min_bits;

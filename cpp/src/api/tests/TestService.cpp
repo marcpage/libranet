@@ -515,7 +515,7 @@ TEST_F(ServiceTest, TellsClientsToRetryAfterItsSetting) {
     constexpr auto retry_after = seconds(7);
     Settings settings;
 
-    settings.retry_after = retry_after;
+    settings.retry_after_ms = retry_after;
 
     const Service looking(loopback(), store, identity, registry(), directory.path(), settings);
 
@@ -854,7 +854,7 @@ TEST_F(ServiceTest, ReadsBundlesAsItsSettingsSay) {
     const Registry applications({{"movie", bundle}});
     Settings settings;
 
-    settings.app_wait = Service::Milliseconds::zero();
+    settings.app_wait_ms = Service::Milliseconds::zero();
     settings.read_ahead_parts = 1;
 
     const Service service(loopback(), store, identity, applications, directory.path(), settings);
@@ -890,7 +890,7 @@ TEST_F(ServiceTest, RefusesASearchCacheTtlOfZero) {
     const NodeIdentity identity(directory.path() / "node-key.pem", *store);
     Settings settings;
 
-    settings.search_cache_ttl = Service::Milliseconds::zero();
+    settings.search_cache_ttl_ms = Service::Milliseconds::zero();
 
     EXPECT_THROW(const Service refused(loopback(), store, identity, registry(), directory.path(),
                                        settings),

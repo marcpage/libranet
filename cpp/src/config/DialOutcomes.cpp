@@ -61,8 +61,8 @@ string new_dial_id() {
 
 namespace config {
 
-DialOutcomes::DialOutcomes(const PeerConnection::Limits& limits, Milliseconds report_time)
-    : m_wait_time(limits.connect_timeout + (2 * limits.request_timeout) + report_time)
+DialOutcomes::DialOutcomes(const PeerConnection::Limits& limits, Milliseconds report_time_ms)
+    : m_wait_time_ms(limits.connect_timeout_ms + (2 * limits.request_timeout_ms) + report_time_ms)
     , m_channel(AddressDialed::name, [this](const IMessage::Ptr& message) { _take(message); }) {}
 
 DialOutcomes::~DialOutcomes() {
@@ -73,8 +73,8 @@ DialOutcomes::~DialOutcomes() {
     m_changed.wait(lock, [this] { return m_awaited.empty(); });
 }
 
-Milliseconds DialOutcomes::wait_time() const noexcept {
-    return m_wait_time;
+Milliseconds DialOutcomes::wait_time_ms() const noexcept {
+    return m_wait_time_ms;
 }
 
 optional<AddressDialed> DialOutcomes::await(const Ask& ask) {
@@ -126,7 +126,7 @@ optional<AddressDialed> DialOutcomes::_wait_for(const string& dial_id) {
     unique_lock lock(m_mutex);
     const auto& awaited = m_awaited.at(dial_id);
 
-    m_changed.wait_for(lock, m_wait_time,
+    m_changed.wait_for(lock, m_wait_time_ms,
                        [this, &awaited] { return m_stopped || awaited.has_value(); });
     return awaited;
 }

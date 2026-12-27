@@ -53,9 +53,9 @@ constexpr string_view entries_sql = "SELECT value FROM sought WHERE kind = ?1 AN
                                     "ORDER BY sought_at DESC, value";
 
 // When an entry last sought then, or before, is no longer listed at now:
-// entry_ttl before it.
-Clock::time_point cutoff_of(Clock::time_point now, Sought::Milliseconds entry_ttl) {
-    return now - entry_ttl;
+// entry_ttl_ms before it.
+Clock::time_point cutoff_of(Clock::time_point now, Sought::Milliseconds entry_ttl_ms) {
+    return now - entry_ttl_ms;
 }
 
 // Whether the entry value of kind was last sought after cutoff, and so is
@@ -70,8 +70,8 @@ bool listed(Database& database, string_view kind, string_view value, Clock::time
 // Seeks the entry value of kind from now, and says whether it was not
 // listed before.
 bool seek_entry(Database& database, string_view kind, string_view value, Clock::time_point now,
-                Sought::Milliseconds entry_ttl) {
-    const auto was_listed = listed(database, kind, value, cutoff_of(now, entry_ttl));
+                Sought::Milliseconds entry_ttl_ms) {
+    const auto was_listed = listed(database, kind, value, cutoff_of(now, entry_ttl_ms));
     Statement statement(database, seek_sql);
 
     statement.bind(kind).bind(value).bind(now);
@@ -100,23 +100,23 @@ vector<Entry> entries_of(Database& database, string_view kind, Clock::time_point
 
 namespace stats {
 
-Sought::Sought(Database& database, Milliseconds entry_ttl, ClockFunction clock)
+Sought::Sought(Database& database, Milliseconds entry_ttl_ms, ClockFunction clock)
     : m_database(&database)
-    , m_entry_ttl(Check::positive(entry_ttl, "stats.seek_entry_ttl_seconds"))
+    , m_entry_ttl_ms(Check::positive(entry_ttl_ms, "stats.seek_entry_ttl_seconds"))
     , m_clock(Check::present(std::move(clock), "The clock of Sought")) {}
 
 bool Sought::seek(const Identifier& identifier) {
-    return seek_entry(*m_database, data_kind, identifier.to_string(), m_clock(), m_entry_ttl);
+    return seek_entry(*m_database, data_kind, identifier.to_string(), m_clock(), m_entry_ttl_ms);
 }
 
 bool Sought::seek(const HashPrefix& prefix) {
-    return seek_entry(*m_database, search_kind, prefix.to_string(), m_clock(), m_entry_ttl);
+    return seek_entry(*m_database, search_kind, prefix.to_string(), m_clock(), m_entry_ttl_ms);
 }
 
 bool Sought::found(const Identifier& identifier) {
     const auto value = identifier.to_string();
     const auto was_listed = listed(*m_database, data_kind, value,
-                                   cutoff_of(m_clock(), m_entry_ttl));
+                                   cutoff_of(m_clock(), m_entry_ttl_ms));
     Statement statement(*m_database, found_sql);
 
     statement.bind(data_kind).bind(value);
@@ -127,12 +127,12 @@ bool Sought::found(const Identifier& identifier) {
 void Sought::forget_expired() {
     Statement statement(*m_database, expire_sql);
 
-    statement.bind(cutoff_of(m_clock(), m_entry_ttl));
+    statement.bind(cutoff_of(m_clock(), m_entry_ttl_ms));
     statement.run();
 }
 
 SeekList Sought::seek_list() const {
-    const auto cutoff = cutoff_of(m_clock(), m_entry_ttl);
+    const auto cutoff = cutoff_of(m_clock(), m_entry_ttl_ms);
     auto data = entries_of<Identifier>(*m_database, data_kind, cutoff,
                                        [](const string& text) { return Identifier::parse(text); });
     auto search =

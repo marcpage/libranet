@@ -116,7 +116,7 @@ bool not_opened(string_view data, const Protection::Credentials& credentials,
         const string why = error.what();
 
         return why.find(reason) != string::npos
-               && why.find(credentials.password) == string::npos;
+               && string::npos == why.find(credentials.password);
     }
 
     return false;

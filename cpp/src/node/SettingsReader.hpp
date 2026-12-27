@@ -43,7 +43,7 @@ public:
           std::uintmax_t most = static_cast<std::uintmax_t>(std::numeric_limits<Number>::max()));
 
     // A number of seconds, which may have a fraction, to the millisecond.
-    [[nodiscard]] Milliseconds seconds(const std::string& name, Milliseconds fallback,
+    [[nodiscard]] Milliseconds seconds(const std::string& name, Milliseconds fallback_ms,
                                        Zero zero = Zero::Refused);
 
     // A whole number from least to most, or nothing when the file does not

@@ -5,7 +5,6 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "SettingsReader.hpp"
@@ -76,51 +75,58 @@ Seed seed_of(const string& given) {
     return seed;
 }
 
-// The seeds the seed list at file names, laid out as the node list is, with
-// null for a node id that is not known.
-vector<Seed> seeds_in(const path& file) {
-    const auto* const source = seed_file_setting;
+// The JSON the seed list at file holds. Throws invalid_argument when it cannot
+// be read, or is not JSON.
+Json seed_list_at(const path& file) {
     string contents;
 
     try {
         contents = FileReader(file).read_all();
     } catch (const runtime_error&) {
-        throw invalid_argument(string(source) + ": cannot read " + file.string());
+        throw invalid_argument(string(seed_file_setting) + ": cannot read " + file.string());
     }
-
-    Json document;
 
     try {
-        document = Json::parse(contents);
+        return Json::parse(contents);
     } catch (const invalid_argument& error) {
-        throw invalid_argument(string(source) + ": " + file.string()
+        throw invalid_argument(string(seed_file_setting) + ": " + file.string()
                                + " is not JSON: " + error.what());
     }
+}
 
+// The seed a seed list names, with null for a node id that is not known.
+Seed listed_seed(const string& endpoint, const Json& node_id) {
+    Seed seed{endpoint};
+
+    check_endpoint(endpoint, seed_file_setting);
+
+    if (node_id.is_null()) {
+        return seed;
+    }
+
+    if (!node_id.is_string()) {
+        throw invalid_argument(string(seed_file_setting) + ": the node id of '" + endpoint
+                               + "' is neither text nor null");
+    }
+
+    seed.node_id = node_id_of(node_id.string(), seed_file_setting);
+    return seed;
+}
+
+// The seeds the seed list at file names, laid out as the node list is.
+vector<Seed> seeds_in(const path& file) {
+    const auto document = seed_list_at(file);
     const auto* const nodes = document.find("nodes");
 
     if (nullptr == nodes || !nodes->is_object()) {
-        throw invalid_argument(string(source) + ": " + file.string()
+        throw invalid_argument(string(seed_file_setting) + ": " + file.string()
                                + " does not name its nodes as a node list does");
     }
 
     vector<Seed> seeds;
 
     for (const auto& [endpoint, node_id] : nodes->object()) {
-        Seed seed{endpoint};
-
-        check_endpoint(endpoint, source);
-
-        if (!node_id.is_null()) {
-            if (!node_id.is_string()) {
-                throw invalid_argument(string(source) + ": the node id of '" + endpoint
-                                       + "' is neither text nor null");
-            }
-
-            seed.node_id = node_id_of(node_id.string(), source);
-        }
-
-        seeds.push_back(std::move(seed));
+        seeds.push_back(listed_seed(endpoint, node_id));
     }
 
     return seeds;

@@ -34,7 +34,7 @@ public:
     // than a peer waits between reads of the seek list (30 seconds); as many
     // bytes as the Python node takes in a line; and the largest block, 1 MiB.
     static constexpr std::size_t default_connections = 128;
-    static constexpr std::chrono::milliseconds default_idle{std::chrono::seconds(60)};
+    static constexpr std::chrono::milliseconds default_idle_ms{std::chrono::seconds(60)};
     static constexpr std::size_t default_head_bytes = 64 * types::Kilobyte;
     static constexpr std::size_t default_body_bytes = 1 * types::Megabyte;
     // For start().
@@ -44,7 +44,7 @@ public:
         // At least one. Those beyond it wait until one closes.
         std::size_t connections{default_connections};
         // Without sending or taking a byte; zero for no limit.
-        std::chrono::milliseconds idle{default_idle};
+        std::chrono::milliseconds idle_ms{default_idle_ms};
         // A request's line and headers, line ends included: beyond it, 414 or
         // 431.
         std::size_t head_bytes{default_head_bytes};

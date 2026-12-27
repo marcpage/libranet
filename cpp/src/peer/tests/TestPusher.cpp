@@ -315,8 +315,8 @@ DataStored stored(const Identifier& identifier,
 
 // Whether request puts identifier's content, body, as it is stored.
 bool puts(const Request& request, const Identifier& identifier, const string& body) {
-    return request.method() == "PUT" && request.uri() == "/data/" + identifier.to_string()
-           && request.headers().get("Content-Type") == "application/octet-stream"
+    return "PUT" == request.method() && request.uri() == "/data/" + identifier.to_string()
+           && "application/octet-stream" == request.headers().get("Content-Type")
            && request.body() == body;
 }
 

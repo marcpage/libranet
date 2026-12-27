@@ -214,8 +214,8 @@ protected:
         return {file, span, m_store, m_arrivals, impatient()};
     }
 
-    // Why no reader can be made of span of file, or of all of it, or nothing if
-    // one can.
+    // Why no reader can be made of span of file, or of all of it, or nothing
+    // if one can.
     [[nodiscard]] string refusal(const Bundle::File& file, const optional<Span>& span = nullopt,
                                  const Settings& settings = impatient()) {
         try {

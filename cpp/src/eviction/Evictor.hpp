@@ -78,18 +78,18 @@ public:
         // As the Python node's are.
         static constexpr std::uintmax_t default_min_free_bytes = 1 * types::Gigabyte;
         static constexpr std::size_t default_max_hand_offs = 8;
-        static constexpr Milliseconds default_stored_grace{30'000};
-        static constexpr Milliseconds default_candidates_timeout{60'000};
+        static constexpr Milliseconds default_stored_grace_ms{30'000};
+        static constexpr Milliseconds default_candidates_timeout_ms{60'000};
 
         // None for no limit.
         std::optional<std::uintmax_t> max_storage_bytes = std::nullopt;
         // 0 for no limit.
         std::uintmax_t min_free_bytes = default_min_free_bytes;
         std::size_t max_hand_offs = default_max_hand_offs;
-        Milliseconds stored_grace = default_stored_grace;
+        Milliseconds stored_grace_ms = default_stored_grace_ms;
         // How long a request for a list goes unanswered before it is asked
         // again.
-        Milliseconds candidates_timeout = default_candidates_timeout;
+        Milliseconds candidates_timeout_ms = default_candidates_timeout_ms;
     };
 
     // Read each time it is called. Throws std::filesystem::filesystem_error

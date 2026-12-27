@@ -38,14 +38,14 @@ public:
         // As the Python node's are.
         static constexpr std::size_t default_passes = 3;
         static constexpr std::size_t default_relays = 2;
-        static constexpr Milliseconds default_pass_interval = std::chrono::seconds(5);
-        static constexpr Milliseconds default_hold = std::chrono::minutes(1);
+        static constexpr Milliseconds default_pass_interval_ms = std::chrono::seconds(5);
+        static constexpr Milliseconds default_hold_ms = std::chrono::minutes(1);
 
         std::size_t passes = default_passes;
         std::size_t relays = default_relays;
-        Milliseconds pass_interval = default_pass_interval;
+        Milliseconds pass_interval_ms = default_pass_interval_ms;
         // How long after a search ends another for its prefix starts none.
-        Milliseconds hold = default_hold;
+        Milliseconds hold_ms = default_hold_ms;
         // The most an answer sent compressed may decompress to.
         std::size_t list_bytes = types::max_decompressed_list_size;
     };

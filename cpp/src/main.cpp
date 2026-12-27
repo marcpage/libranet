@@ -100,7 +100,9 @@ CommandLine command_line(const vector<string_view>& arguments) {
         }
     }
 
-    if (const auto config = default_config(); !has_config && config && exists(*config)) {
+    const auto config = default_config();
+
+    if (!has_config && config && exists(*config)) {
         given.settings = SettingsFile::load(*config);
     }
 

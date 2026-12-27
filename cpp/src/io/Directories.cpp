@@ -43,7 +43,9 @@ optional<path> application_support() {
 // set, or else the one at fallback in HOME, as the XDG Base Directory
 // Specification has it.
 optional<path> xdg_home(const char* variable, const path& fallback) {
-    if (const auto directory = environment(variable); !directory.empty()) {
+    const auto directory = environment(variable);
+
+    if (!directory.empty()) {
         return path(directory);
     }
 

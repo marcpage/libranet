@@ -49,7 +49,6 @@ public:
 
     // max_store_size is of an application's file, which is compact JSON.
     Store(const std::filesystem::path& data_dir, std::size_t max_store_size);
-    ~Store() = default;
 
     [[nodiscard]] std::filesystem::path file(std::string_view application) const;
 
@@ -66,6 +65,8 @@ public:
 
     // Whether place held a value. Throws Changed.
     bool remove(const Place& place, const std::optional<ETags>& if_match = std::nullopt);
+
+    ~Store() = default;
 
     Store(const Store&) = delete;
     Store& operator=(const Store&) = delete;

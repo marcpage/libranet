@@ -31,9 +31,9 @@ public:
     // As the Python node's storage.search_min_bits.
     static constexpr std::size_t default_min_bits = 24;
 
-    // Throws std::invalid_argument for a ttl not more than zero, or a function
-    // missing.
-    SearchAnswers(Held held, std::size_t min_bits, Milliseconds ttl,
+    // Throws std::invalid_argument for a ttl_ms not more than zero, or a
+    // function missing.
+    SearchAnswers(Held held, std::size_t min_bits, Milliseconds ttl_ms,
                   ClockFunction clock = &Clock::now);
 
     // The one kept, or else a new one, of what the node holds.
@@ -60,7 +60,7 @@ private:
     // Mistaken: cppcheck loses the constructors in files `using` the class.
     // cppcheck-suppress uninitMemberVarNoCtor
     std::size_t m_min_bits;
-    Milliseconds m_ttl;
+    Milliseconds m_ttl_ms;
     ClockFunction m_clock;
     std::mutex m_mutex;
     std::map<std::string, Answer> m_answers; // By prefix; guarded by m_mutex

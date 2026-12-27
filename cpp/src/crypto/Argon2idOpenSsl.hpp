@@ -77,7 +77,8 @@ private:
         Data m_hash;
 
         [[nodiscard]] static bool _skip(std::string_view& text, std::string_view expected);
-        [[nodiscard]] static bool _read_number(std::string_view& text, std::uint32_t& number);
+        [[nodiscard]] static std::optional<std::uint32_t> _read_number(std::string_view& text,
+                                                                       std::string_view label);
         [[nodiscard]] static std::optional<Data> _read_base64(std::string_view text);
         [[nodiscard]] static std::string _base64(const Data& data);
     };
@@ -180,12 +181,11 @@ inline Argon2idOpenSsl::PhcString::PhcString(Parameters parameters, Data hash)
 
 inline std::optional<Argon2idOpenSsl::PhcString>
 Argon2idOpenSsl::PhcString::parse(std::string_view text) {
-    Parameters parameters{};
+    const auto memory_cost_kib = _read_number(text, prefix);
+    const auto iterations = _read_number(text, ",t=");
+    const auto parallelism = _read_number(text, ",p=");
 
-    if (!_skip(text, prefix) || !_read_number(text, parameters.memory_cost_kib)
-        || !_skip(text, ",t=") || !_read_number(text, parameters.iterations)
-        || !_skip(text, ",p=") || !_read_number(text, parameters.parallelism)
-        || !_skip(text, "$")) {
+    if (!memory_cost_kib || !iterations || !parallelism || !_skip(text, "$")) {
         return std::nullopt;
     }
 
@@ -202,8 +202,8 @@ Argon2idOpenSsl::PhcString::parse(std::string_view text) {
         return std::nullopt;
     }
 
-    parameters.salt = std::move(*salt);
-    return PhcString(std::move(parameters), std::move(*hash));
+    return PhcString({*memory_cost_kib, *iterations, *parallelism, std::move(*salt)},
+                     std::move(*hash));
 }
 
 inline std::string Argon2idOpenSsl::PhcString::to_string() const {
@@ -237,22 +237,27 @@ inline bool Argon2idOpenSsl::PhcString::_skip(std::string_view& text, std::strin
     return true;
 }
 
-// Reads the decimal digits at the start of text, and moves past them. There
-// must be at least one, and the number they make must fit in 32 bits.
-inline bool Argon2idOpenSsl::PhcString::_read_number(std::string_view& text,
-                                                     std::uint32_t& number) {
+// Reads label at the start of text and the decimal digits after it, and moves
+// past them. There must be at least one digit, and the number they make must
+// fit in 32 bits.
+inline std::optional<std::uint32_t>
+Argon2idOpenSsl::PhcString::_read_number(std::string_view& text, std::string_view label) {
+    if (!_skip(text, label)) {
+        return std::nullopt;
+    }
+
     const auto digits = text.substr(0, text.find_first_not_of(types::decimal_digits));
 
     try {
-        number = types::Converter::parse_decimal<std::uint32_t>(digits);
-    } catch (const std::invalid_argument&) {
-        return false;
-    } catch (const std::out_of_range&) {
-        return false;
-    }
+        const auto number = types::Converter::parse_decimal<std::uint32_t>(digits);
 
-    text.remove_prefix(digits.size());
-    return true;
+        text.remove_prefix(digits.size());
+        return number;
+    } catch (const std::invalid_argument&) {
+        return std::nullopt;
+    } catch (const std::out_of_range&) {
+        return std::nullopt;
+    }
 }
 
 // Base64 without padding, as PHC strings have it.

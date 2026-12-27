@@ -16,7 +16,9 @@ StopSignals::StopSignals() {
     (void)sigaddset(&m_signals, SIGINT);
     (void)sigaddset(&m_signals, SIGTERM);
 
-    if (const auto error = pthread_sigmask(SIG_BLOCK, &m_signals, &m_previous); 0 != error) {
+    const auto error = pthread_sigmask(SIG_BLOCK, &m_signals, &m_previous);
+
+    if (0 != error) {
         throw system_error(error, generic_category(), "pthread_sigmask");
     }
 }

@@ -703,8 +703,8 @@ TEST(MessageVerifierTest, AlgorithmOtherThanEd25519IsRefused) {
 
 TEST(MessageVerifierTest, WhatItCannotWorkWithIsRefused) {
     const auto keys = make_shared<KnownKeys>(make_shared<MemorySource>());
-    const auto max_age = MessageVerifier::default_max_age;
-    const auto clock_skew = MessageVerifier::default_clock_skew;
+    const auto max_age = MessageVerifier::default_max_age_ms;
+    const auto clock_skew = MessageVerifier::default_clock_skew_ms;
     const auto zero = MessageVerifier::Milliseconds::zero();
     const auto less_than_zero = MessageVerifier::Milliseconds(-1);
 

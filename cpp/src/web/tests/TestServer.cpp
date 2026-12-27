@@ -748,7 +748,8 @@ TEST_F(ServerTest, BodyWhoseReaderFailsClosesTheConnection) {
     constexpr size_t body_bytes = 5;
 
     server().register_handler("/ends", answer_reading("abc", body_bytes));
-    server().register_handler("/throws", answer_reading("abc", body_bytes, ChunkReader::AtEnd::Throws));
+    server().register_handler("/throws",
+                              answer_reading("abc", body_bytes, ChunkReader::AtEnd::Throws));
     server().register_handler("/hello", answer_with("Hello"));
     start();
 
@@ -874,7 +875,7 @@ TEST_F(ServerTest, IdleConnectionIsClosed) {
     constexpr auto idle = seconds(1);
     Server::Limits limits;
 
-    limits.idle = idle;
+    limits.idle_ms = idle;
     limit(limits);
     server().register_handler("/hello", answer_with("Hello"));
     start();
@@ -1173,8 +1174,8 @@ TEST_F(LoggedServerTest, AnswerToAPathWithNoHandlerIsLogged) {
                         ": 404, " + to_string(not_found.size()) + " bytes"}));
 }
 
-// The key of a bundle stored encrypted, which its path carries (HttpApi §12.1),
-// is what keeps it unread.
+// The key of a bundle stored encrypted, which its path carries (HttpApi
+// §12.1), is what keeps it unread.
 TEST_F(LoggedServerTest, KeyInATargetIsNotLogged) {
     const string bundle = "/data/sha256/aa/AES256-CBC/";
     const string key(64, 'b');

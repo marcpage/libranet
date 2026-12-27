@@ -40,7 +40,8 @@ public:
     // Once verified (HttpApi §11), and nothing before.
     [[nodiscard]] const std::optional<storage::Identifier>& node() const noexcept;
     void set_node(storage::Identifier new_node);
-    // The node(), or, when there is none, the address the connection came from.
+    // The node(), or, when there is none, the address the connection came
+    // from.
     [[nodiscard]] std::string sender() const;
 
     [[nodiscard]] bool is_closing() const noexcept;

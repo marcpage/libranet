@@ -16,12 +16,12 @@ public:
     using Milliseconds = std::chrono::milliseconds;
 
     [[nodiscard]] static Ptr bind(const Address& address);
-    // Tries each address the host resolves to in turn, waiting at most timeout
-    // for each; zero waits as long as the system does. Throws
+    // Tries each address the host resolves to in turn, waiting at most
+    // timeout_ms for each; zero waits as long as the system does. Throws
     // std::system_error when none connects, std::errc::timed_out where it took
     // too long.
     [[nodiscard]] static Ptr connect(const Address& address,
-                                     Milliseconds timeout = Milliseconds::zero());
+                                     Milliseconds timeout_ms = Milliseconds::zero());
 
     virtual void listen(int backlog) = 0;
     [[nodiscard]] virtual Ptr accept() = 0;
@@ -34,9 +34,9 @@ public:
     [[nodiscard]] virtual Address local_address() const = 0;
     [[nodiscard]] virtual Address remote_address() const = 0;
     [[nodiscard]] virtual bool is_open() const noexcept = 0;
-    virtual void set_timeout(Milliseconds timeout);
-    virtual void set_receive_timeout(Milliseconds timeout) = 0;
-    virtual void set_send_timeout(Milliseconds timeout) = 0;
+    virtual void set_timeout(Milliseconds new_timeout_ms);
+    virtual void set_receive_timeout(Milliseconds new_timeout_ms) = 0;
+    virtual void set_send_timeout(Milliseconds new_timeout_ms) = 0;
     virtual void close() = 0;
 
     // Ends a connection both ways, so that a thread blocked on it returns at

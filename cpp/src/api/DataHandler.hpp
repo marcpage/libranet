@@ -25,17 +25,17 @@ public:
     // As sent (HttpApi §7.1).
     static constexpr std::size_t max_body_bytes = 1 * types::Megabyte;
     // As the Python node's is.
-    static constexpr Milliseconds default_retry_after = std::chrono::seconds(5);
+    static constexpr Milliseconds default_retry_after_ms = std::chrono::seconds(5);
 
     // With no is_held_off, no search is held off. Retry-After carries whole
-    // seconds, so a client is told retry_after rounded up to the second.
-    // Throws std::invalid_argument for a negative retry_after, or body_bytes
-    // of zero or more than max_body_bytes. read_into answers a path that goes
-    // on past the hash, /data/{algorithm}/{hash}/{path}; with none, nothing is
-    // there.
+    // seconds, so a client is told retry_after_ms rounded up to the second.
+    // Throws std::invalid_argument for a negative retry_after_ms, or
+    // body_bytes of zero or more than max_body_bytes. read_into answers a path
+    // that goes on past the hash, /data/{algorithm}/{hash}/{path}; with none,
+    // nothing is there.
     explicit DataHandler(storage::IDataSource::Ptr store,
                          std::size_t content_bytes = types::max_decompressed_content_size,
-                         Milliseconds retry_after = default_retry_after,
+                         Milliseconds retry_after_ms = default_retry_after_ms,
                          IsHeldOff is_held_off = nullptr, std::size_t body_bytes = max_body_bytes,
                          Handler read_into = nullptr);
 
@@ -54,7 +54,7 @@ public:
 private:
     storage::IDataSource::Ptr m_store;
     std::size_t m_content_bytes;
-    Milliseconds m_retry_after;
+    Milliseconds m_retry_after_ms;
     IsHeldOff m_is_held_off;
     std::size_t m_body_bytes;
     Handler m_read_into;

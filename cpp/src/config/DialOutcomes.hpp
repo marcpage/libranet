@@ -25,17 +25,17 @@ public:
     using Ask = std::function<void(const std::string& dial_id)>;
 
     // As the Python node allows.
-    static constexpr Milliseconds default_report_time{std::chrono::seconds(5)};
+    static constexpr Milliseconds default_report_time_ms{std::chrono::seconds(5)};
 
     // A request waits as long as one dial may take within limits
-    // (HandshakeProtocol §3), and report_time more.
+    // (HandshakeProtocol §3), and report_time_ms more.
     explicit DialOutcomes(const peer::PeerConnection::Limits& limits,
-                          Milliseconds report_time = default_report_time);
+                          Milliseconds report_time_ms = default_report_time_ms);
     // Lets each request waiting go, and waits for each to leave.
     ~DialOutcomes();
 
     // How long a request waits for what came of its dial.
-    [[nodiscard]] Milliseconds wait_time() const noexcept;
+    [[nodiscard]] Milliseconds wait_time_ms() const noexcept;
 
     // What came of the dial ask asks for: nothing when nothing came in time,
     // or once stopped. Throws what ask throws.
@@ -52,7 +52,7 @@ public:
     DialOutcomes& operator=(DialOutcomes&&) = delete;
 
 private:
-    Milliseconds m_wait_time;
+    Milliseconds m_wait_time_ms;
     std::mutex m_mutex;
     std::condition_variable m_changed;
     std::map<std::string, std::optional<AddressDialed>> m_awaited; // Guarded: by dial id

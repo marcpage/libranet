@@ -56,6 +56,19 @@ public:
     [[nodiscard]] static std::optional<std::string> read_body(io::MeteredReader& reader,
                                                               std::size_t length);
 
+    [[nodiscard]] static std::string_view trim_trailing_cr(std::string_view line) noexcept;
+    [[nodiscard]] static std::string_view trim_whitespace(std::string_view text);
+    [[nodiscard]] static bool is_continuation_line(std::string_view line) noexcept;
+    // The name and value line gives, or nothing for a line with no colon.
+    [[nodiscard]] static std::optional<std::pair<std::string, std::string>>
+    parse_header_line(std::string_view line);
+    // Returns the key line set, or added to, for the line after it.
+    [[nodiscard]] static std::string add_header_line(std::string_view line,
+                                                     const std::string& last_key,
+                                                     Headers& headers);
+    [[nodiscard]] static std::vector<std::string_view> split_spaces(std::string_view text,
+                                                                    std::size_t max_fields);
+
     void set(std::string_view key, std::string_view value);
     [[nodiscard]] std::optional<std::string_view> get(std::string_view key) const noexcept;
     [[nodiscard]] std::string_view get(std::string_view key,
@@ -77,8 +90,8 @@ public:
     // std::invalid_argument for one that is not a length, TransferEncoded, and
     // io::LimitExceeded for more than most_bytes.
     [[nodiscard]] std::size_t body_length(std::size_t most_bytes) const;
-    // Whether each header writes as a line of its own: a name that is a token, a
-    // colon, and a value with no line break in it.
+    // Whether each header writes as a line of its own: a name that is a token,
+    // a colon, and a value with no line break in it.
     [[nodiscard]] bool writes_whole() const;
     [[nodiscard]] std::string to_string() const;
 
@@ -86,16 +99,6 @@ public:
     friend bool operator!=(const Headers& left, const Headers& right) noexcept;
 
     friend std::ostream& operator<<(std::ostream& out_stream, const Headers& headers);
-
-    static std::string_view trim_trailing_cr(std::string_view line) noexcept;
-    static std::string_view trim_whitespace(std::string_view text);
-    static bool is_continuation_line(std::string_view line) noexcept;
-    static bool parse_header_line(std::string_view line, std::string& out_key,
-                                  std::string& out_value);
-    static std::string add_header_line(std::string_view line,
-                                       const std::string& last_key, Headers& headers);
-    static std::vector<std::string_view> split_spaces(
-        std::string_view text, std::size_t max_fields);
 
     Headers() = default;
 
@@ -359,15 +362,14 @@ inline std::string Headers::add_header_line(
         return last_key;
     }
 
-    std::string new_key;
-    std::string new_value;
+    auto header = parse_header_line(line);
 
-    if (!parse_header_line(line, new_key, new_value)) {
+    if (!header.has_value()) {
         throw std::invalid_argument("Missing colon in header line: " + std::string(line));
     }
 
-    headers.set(new_key, new_value);
-    return new_key;
+    headers.set(header->first, header->second);
+    return std::move(header->first);
 }
 
 inline std::string_view Headers::trim_trailing_cr(std::string_view line) noexcept {
@@ -395,18 +397,16 @@ inline bool Headers::is_continuation_line(std::string_view line) noexcept {
     return !line.empty() && (' ' == line.front() || '\t' == line.front());
 }
 
-inline bool Headers::parse_header_line(std::string_view line, std::string& out_key,
-                                       std::string& out_value) {
+inline std::optional<std::pair<std::string, std::string>>
+Headers::parse_header_line(std::string_view line) {
     const auto colon_position = line.find(':');
 
     if (std::string_view::npos == colon_position) {
-        return false;
+        return std::nullopt;
     }
 
-    out_key = std::string(line.substr(0, colon_position));
-    out_value = std::string(trim_whitespace(line.substr(colon_position + 1)));
-
-    return true;
+    return std::pair(std::string(line.substr(0, colon_position)),
+                     std::string(trim_whitespace(line.substr(colon_position + 1))));
 }
 
 inline std::vector<std::string_view> Headers::split_spaces(std::string_view text,
@@ -439,7 +439,7 @@ inline std::vector<std::string_view> Headers::split_spaces(std::string_view text
     }
 
     // If there is remaining text and we need the final catch-all field
-    if (position < text.size() && fields.size() == max_fields - 1) {
+    if (position < text.size() && fields.size() < max_fields) {
         position = text.find_first_not_of(" \t", position);
 
         if (position != std::string_view::npos) {
