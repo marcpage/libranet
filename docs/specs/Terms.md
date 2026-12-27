@@ -971,7 +971,7 @@ See [Node Address](#node-address).
 ### Entry Path
 
 A key of a directory bundle's `contents`: a relative path, `/`-separated, with
-no segment empty, `.`, or `..`, compared byte for byte.
+no segment empty, `.`, or `..`, and no null character, compared byte for byte.
 
 - **Sources:** [Bundle Specification §3.1](BundleSpecification.md#31-fields).
 - **See also:** [Directory Bundle](#directory-bundle),
@@ -2548,9 +2548,12 @@ the block's builder.
 
 An application shipped with the reference node, such as the root application,
 the administration application, the directory application, and the mail
-application. A node may trust these from the start.
+application. A node may trust these from the start. Each is built alike
+everywhere, so nodes shipping the same files give it the same identifier.
 
-- **Sources:** [HTTP API §13.1](HttpApi.md#131-password-protected-apps),
+- **Sources:**
+  [Bundle Specification §3.2](BundleSpecification.md#32-writing-a-bundle-alike),
+  [HTTP API §13.1](HttpApi.md#131-password-protected-apps),
   [§13.5](HttpApi.md#135-trusted-applications), [Known Drops](KnownDrops.md).
 - **See also:** [Administration Application](#administration-application),
   [Directory Application](#directory-application),

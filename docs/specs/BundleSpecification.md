@@ -28,6 +28,12 @@ encoded**. NFC (composed) normalization is **recommended but not enforced** for
 these strings. Regardless, bundles should be internally consistent, and readers
 perform plain byte comparison without normalizing.
 
+A reader ignores a field it does not know, so that one added to the format
+later does not keep it from reading the rest. A known field holding a value
+of another type than this document gives it makes the bundle malformed. A
+reader MAY pass over such a field where it has no use for it, so a writer
+cannot count on every reader refusing the bundle.
+
 ```mermaid
 flowchart TD
     bytes["Bytes read from CAS,<br/>without any CAS placement data (§6.4)"] --> json{"Valid JSON?"}
@@ -74,7 +80,8 @@ flowchart TD
   - `size` — size in bytes
   - `writable`, `executable` — booleans. **Default to `false` if omitted.**
   - `algorithm`, `hash` — the hash algorithm and hash value of the
-    **fully reassembled file** (see §2.3).
+    **fully reassembled file** (see §2.3). Each is given only with the
+    other, and a bundle giving one alone is malformed.
   - `xattrs` — the file's extended attributes (see §2.4).
   - `content_type` — the media type the file is served with
     ([RFC 9110 §8.3.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.3.1)),
@@ -125,6 +132,12 @@ over time **without ever needing to re-hash, migrate, or duplicate existing
 CAS data**. Old data remains valid and dedup-eligible indefinitely; new data
 can immediately use better algorithms. Algorithm adoption is purely additive.
 
+A reader that does not know an algorithm cannot check a part addressed under
+it, and so cannot read that file. It can still read the rest of the
+directory the file is in: a reader looks at what a CAS path names only when
+it follows the path, and does not refuse a bundle for naming an algorithm it
+does not know.
+
 ### 2.3 Whole-file hash
 
 `metadata.algorithm` / `metadata.hash` are **independent of any per-part CAS
@@ -139,7 +152,9 @@ A reader that reads the whole file checks it against this hash. A reader
 that reads only part of a file, as in answering a range request
 ([HTTP API §19](HttpApi.md#19-range-requests)), cannot, and relies instead on
 each part it reads matching its address and its size (§2.1). Either way, a
-part is checked before any of its bytes are used.
+part is checked before any of its bytes are used. A file whose whole-file
+hash is under an algorithm the reader does not know cannot be checked, and
+the reference node serves none of it, not even a range.
 
 ```mermaid
 flowchart TB
@@ -237,24 +252,64 @@ Linux `user.*` attributes.
   Paths use `/` as the separator, and **no segment may be empty, `.`, or
   `..`**. A path therefore cannot start or end with `/`, repeat a `/`, or
   reach outside the directory root. Such spellings would also give one entry
-  more than one name, since readers compare paths byte for byte (§1). A
-  bundle holding such a path is malformed.
+  more than one name, since readers compare paths byte for byte (§1). Nor
+  may a path hold a null character, which no file system can hold in a name.
+  A bundle holding such a path is malformed.
   - A **file entry** is a directory-`contents` value shaped like §2 (a
     `contents` array plus optional `metadata`).
   - A **symlink entry** is `{ "contents": "<relative POSIX-style target>" }`
     — the target is relative to the **symlink's own location**, following
     POSIX symlink convention. The target may use `.` and `..` to reach
     other entries; the restriction on paths above applies only to
-    `contents` keys.
+    `contents` keys. A target that is empty, starts with `/`, or holds a
+    null character makes the bundle malformed. As in POSIX, `..` climbs from
+    wherever the path has got to, which after a link need not be where its
+    spelling suggests, and a path that goes on past a file names nothing,
+    even if the bundle holds entries beneath that file's path.
   - A **metadata-only entry** (no `contents` key at all) is used only when
     an author wants to attach metadata to a directory, and/or to assert that
     an otherwise-unreferenced directory exists (e.g., an empty directory).
     It carries no implication about that directory's children — children are
     established independently via their own full-path keys.
+  - An entry is never a directory bundle of its own, with an object as its
+    `contents`, nor a signed bundle (§5). A reader refuses a bundle holding
+    either.
 - **`versions`** — optional, same semantics as file bundles (§2.1), but each
   entry is a path to a previous **directory bundle**.
 - **`extensions`** — optional. A priority-ordered list of paths to other
   directory bundles whose `contents` should be merged in (see §4).
+
+### 3.2 Writing a bundle alike
+
+A bundle's identifier is the hash of its JSON text, and JSON lets one value
+be written in many ways. A reader takes any of them. But two nodes that build
+a bundle of the same files share it only if they write the same bytes, so an
+encoder SHOULD write a bundle, of a file or of a directory, as the reference
+node does:
+
+- with no space between its tokens;
+- with the keys of every object sorted by Unicode code point, which is the
+  order of their UTF-8 bytes. It is not the order of their UTF-16 code
+  units, by which JavaScript sorts, once a key holds a character beyond
+  U+FFFF;
+- in ASCII. `"` and `\` are escaped with a `\`, and so are the five control
+  characters JSON has a letter for (`\b`, `\t`, `\n`, `\f`, `\r`). Any other
+  character outside U+0020 to U+007E, U+007F among them, is `\u` and four
+  lower-case hex digits, or two such escapes, a surrogate pair, for one
+  beyond U+FFFF. Nothing else is escaped, `/` included;
+- without a field that holds only its default, such as a `false`
+  `executable`, or an empty `metadata`, `versions`, or `extensions`.
+
+The files must be cut into parts alike too. The reference node cuts a file at
+every 1 MiB, the object limit (HighLevelDesign §4.3), so that each part fits
+even uncompressed, or at a block short of it for a part it encrypts (§7.3).
+It records each part's size, and the file's size and SHA-256. An empty file
+has no parts, and its `contents` and `sizes` are empty arrays.
+
+What differs from one copy of a file to the next, such as its times, its
+permissions, and its extended attributes, gives the bundle another
+identifier. A bundle meant to be built alike in many places leaves them out,
+as those of the applications a node ships do (HTTP API §13.1).
 
 ---
 
@@ -290,6 +345,11 @@ Net priority order: **top-level bundle > first extension > the first
 extension's own extensions > second extension > ... > last extension > the
 last extension's own extensions**. Each extension's own extensions rank
 below it and above the next extension, in the same order, recursively.
+
+An extension MUST be a directory bundle, and a reader refuses a directory
+that extends anything else. One reached a second time, along another path,
+has nothing to add, since everything it leads to already ranks higher where
+it was first reached. A reader may therefore read each extension once.
 
 ### 4.2 Overlay semantics
 
@@ -437,6 +497,10 @@ Example descriptor strings:
 - `PW-ARGON2ID-AES256-CBC` (a costly derivation from a username and
   password, §6.2.1)
 
+An IV is one cipher block, 16 bytes for AES, and so 32 hex digits. They are
+written in lower case, and read in either. The rest of a descriptor is read
+only as it is spelled here.
+
 ```mermaid
 flowchart TB
     plain["Raw bundle JSON"] --> z["zlib compress<br/>at a fixed level"]
@@ -564,6 +628,12 @@ resulting blob's content-address lands "close to" a target address for
 distribution purposes. It is generated and consumed entirely by the CAS
 layer and is discarded before any decryption logic runs.
 
+A reader that was not told whether a block is a drop can tell by what follows
+its last null byte: a descriptor starts with `PW-`, or with `PK-` for a block
+encrypted for a person (§8.1), and anything else is a nonce. The nonce of an
+encrypted block therefore SHOULD NOT start with either, or it would be taken
+for a descriptor. The reference node's nonces are decimal digits.
+
 ### 6.5 Decoding (read path)
 
 ```Python
@@ -648,7 +718,13 @@ and so hides both, as a backup does
   is specified, it defaults to all-zero, consistent with §6.3. A mode that
   encrypts whole blocks, such as CBC, pads the plaintext with **PKCS#7**
   first, exactly as §6.1 describes.
-- **`{encryption key}`** — the decryption key, hex-encoded.
+- **`{encryption key}`** — the decryption key, hex-encoded: 64 digits for
+  `AES256-CBC`. It is written in lower case, and read in either, as an IV is
+  (§6.1). The name of the algorithm is read only as it is spelled here.
+
+The key is all that keeps the content unread, and it is in the path. A node
+SHOULD leave it out of everything it logs, and out of any error that names
+the path.
 
 ### 7.2 Convergent key derivation
 

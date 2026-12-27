@@ -542,12 +542,14 @@ of a bundle if one were required.
 
 A request to one of them MUST carry a `Referer` naming a page that the
 node serves at the host and port the request's `Host` header names, and
-MUST be refused with `403 Forbidden` otherwise. The scheme is not
-compared, since `Host` carries none.
+MUST be refused with `403 Forbidden` otherwise. The `Referer` is an `http`
+or `https` address. Its scheme is not compared, since `Host` carries none,
+and a port that either leaves out is the default of the `Referer`'s scheme.
 
 - **On the main port**, the page is an application's: the one whose name
   is its path's first segment, or the root application's, for a path no
-  other application's name begins (§13). A path beneath `/chaos` is the
+  other application's name begins (§13), percent-decoded and matched as a
+  request's path is. A path beneath `/chaos` is the
   Chaos page's (§13.6.6), which counts as a trusted application's page, and
   a path beneath any other reserved name (§2) is no application's page.
 - **On `/config`'s port**, the page is the `/config` application's: a
@@ -596,6 +598,10 @@ pages out, and the sandbox of §13.5 keeps out an application the operator
 has not trusted. A Chaos site cannot use what the Chaos page may, whatever
 `Referer` it sends: its requests come from the Chaos port, another origin,
 or from a sandbox on the main port, and those checks refuse both (§13.6.6).
+
+A `Referer`'s path may be that of a page read from an encrypted bundle, and
+so carry its key (§12.1). A node SHOULD NOT repeat it in what it logs, or in
+a refusal.
 
 For `/config/api`, the `Referer` is checked with the checks of §2.3.3,
 before the request's credentials are looked at, and a request it refuses
@@ -2876,13 +2882,19 @@ which carries the key that decrypts it. A path whose two segments after
 `{hash}`, as written rather than percent-decoded, are an encryption
 algorithm the node knows and a key is read as the second. A bundle entry
 whose path begins that way cannot be read into by the first. A `HEAD` is
-answered as a `GET` would be.
+answered as a `GET` would be, once the node holds the bundle and its
+extensions, without waiting for any of a file's parts.
+
+The second form carries the bundle's key in the request's target, so a node
+SHOULD leave the key out of what it logs of the request
+([Bundle Specification §7.1](BundleSpecification.md#71-fields)).
 
 `{path}` is an entry path, percent-encoded, and may be empty. For the
 first form, an empty path needs its trailing `/`, as
 `/data/{hash-algorithm}/{hash}/`, since without it the object itself is
 retrieved (§5.1). The second form reads into its bundle's root with or
-without one.
+without one. A `/` at the end of any other `{path}` adds nothing, so a
+directory is answered alike with it or without it.
 
 - **A path naming a file** is answered with the file, served as an
   application's file is (§13.2), with range requests (§19). A file
@@ -2904,7 +2916,8 @@ without one.
   bundle gives it, or else one found from its name (§13).
 - **A path reaching a file or a directory through a symbolic link** is
   answered `302 Found`, with the path it leads to, so that each is read at
-  one path.
+  one path. The bundle is named there as the request named it, with its key
+  if it has one.
 - **A path the bundle does not hold** is `404 Not Found`.
 - **Content that is not a bundle, or a bundle the node cannot read,** is
   `400 Bad Request`. A password-protected bundle
@@ -3336,6 +3349,14 @@ literal `/index.html` stored as the root object.
 Application names are case-insensitive. A name is one path segment, neither
 empty, `.`, nor `..`, or `/` for the root application.
 
+A request's path is percent-decoded before its segments are told apart, so a
+`%2F` is a `/` like any other, and a name, a reserved one included, means the
+same however it is spelled. A path that does not decode to UTF-8, or whose
+part after the application's name no bundle could hold
+([Bundle Specification §3.1](BundleSpecification.md#31-fields)), is
+`404 Not Found`. An application answers `GET` and `HEAD`, and any other
+method is `405 Method Not Allowed`.
+
 A trailing slash for the application is optional and maps to the default file in
 the directory bundle (`index.html` if unspecified in the bundle). A node MAY
 answer `/{app-name}` with a `302 Found` to `/{app-name}/`, so that the relative
@@ -3344,6 +3365,8 @@ names the default file of that directory alike, and one that names a
 directory without the `/` MAY be redirected to it with the `/`. A path that
 reaches a file or a directory through a symbolic link MAY be answered
 `302 Found` with the path it leads to, as reading into a bundle is (§12.1).
+Each is a `302` and not a `301`, since the name may be given another bundle
+later. The reference node's carry none of the request's query.
 
 If a directory bundle indicates that it is discoverable, then an index is
 generated whenever a directory within the bundle is referenced directly.
@@ -3360,6 +3383,12 @@ name says it is compressed, such as `.tar.gz`, SHOULD be served as
 `application/octet-stream`, since a type guessed from the name would
 describe the file once decompressed.
 
+An extension is looked up whatever its case. The reference node's table is
+the one in the Python it runs on, which differs from version to version: 3.13
+has no type for `.mkv`, `.flac`, or `.woff2`, and 3.14 has one for each. A
+bundle whose files must be served with a certain type everywhere, as a
+browser needs to play one, therefore gives it as `metadata.content_type`.
+
 If a file requested is not in the bundle, a standard `404` error should be
 returned. Directory bundles may specify a specific `404` page file.
 
@@ -3370,6 +3399,11 @@ Until it does, the default file is `index.html`, no index is generated, and
 a path the bundle does not hold is a plain `404`. A file's content type is
 the `metadata.content_type` its bundle gives it, and is found from its name
 where its bundle gives none.
+
+A bundle that describes a file rather than a directory has no paths, so an
+application served from one is `404` at each. One whose bundle the node
+cannot read is `500 Internal Server Error`, with the problem type
+`unusable-bundle` (§17.2).
 
 Applications are defined on the local node. Each node will have its own list of
 application mappings. This allows someone to configure their specific view and
@@ -3408,6 +3442,10 @@ algorithm specified by the bundle. This would generate the key to decrypt the
 bundle. The bundle would then be expanded into a cache and would no longer have
 to prompt for the password.
 
+The reference node does not ask for a password yet. It answers a
+password-protected application as one whose bundle it cannot read, with `500`
+and `unusable-bundle` (§13).
+
 Note: this Basic Authentication challenge is unrelated to the `/config`
 credential described in §2.3. This one decodes into a bundle-decryption
 password and applies to `/{app-name}` bundle apps; `/config`'s credential
@@ -3423,7 +3461,13 @@ key.
 - Default root application. The reference node ships a root application of
   its own, the `/config` application (§2.3), and a few others, and serves
   each until the operator registers another bundle under its name, or
-  removes it. It trusts each one it ships but `config` (§13.5).
+  removes it. It trusts each one it ships but `config` (§13.5). It builds
+  each as
+  [Bundle Specification §3.2](BundleSpecification.md#32-writing-a-bundle-alike)
+  says, of its files' paths and bytes alone, leaving out hidden files, and
+  cuts them at 1 MiB even if it is set to store smaller objects. So every node
+  shipping the same files gives an application the same identifier, and each
+  can serve its parts to the others.
 - Which characters an application name may hold. The reference node takes
   any name §13 allows that holds no null character, and keeps it
   case-folded.
@@ -3450,8 +3494,19 @@ bounded time, before answering `503`. A `<video>` element does not retry a
 seek, until every part it needs is held. The parts nearest the bytes
 requested SHOULD be asked for first. Once a response has begun, a part that
 does not arrive in time ends it short, as above. The reference node waits
-up to 10 seconds for each object it lacks, by default, and asks, as well,
-for the 8 parts after the one it is sending that it does not hold.
+up to 10 seconds, by default, in all, for the bundle, its extensions, and the
+first part it is to send, and then up to 10 seconds for each part after it.
+It asks, as well, for the 8 parts after the one it is sending that it does
+not hold.
+
+A bundle need not record a file's size
+([Bundle Specification §2.1](BundleSpecification.md#21-fields)). A file with
+neither `sizes` nor `metadata.size` has no known length until its last part
+is read, so its response can carry no `Content-Length`. The reference node
+ends such a response by closing the connection, which leaves a client unable
+to tell a file cut short from a whole one. The C++ node refuses to serve the
+file, as one it cannot read. An encoder SHOULD therefore record at least one
+of them.
 
 An application response is not part of the programmatic API, and its
 signature (§11) MAY cover its headers alone, leaving out the body, so that a
@@ -3473,7 +3528,11 @@ PUT    /data/store/{application}/{key}
 DELETE /data/store/{application}/{key}
 ```
 
-A key is one path segment, percent-encoded. A value is any JSON value, and
+The application's name is one path segment, percent-encoded, so the root
+application's store is `/data/store/%2F`. It is matched ignoring case, as in
+a path (§13). A name no application may have, such as `chaos` (§2), has no
+store. A key is one path segment, percent-encoded, and its case is
+significant. A value is any JSON value, and
 `PUT` takes it as its body. `GET` of the application answers with every
 key it holds:
 
@@ -3498,7 +3557,13 @@ Any client may read the store, and only a local client may change it
 (§2.4), each from a page of the application whose store it is (§2.5). A
 node MAY limit the size of a value, and of an application's
 store, and answers one that would grow past either with
-`413 Content Too Large`.
+`413 Content Too Large`. A `DELETE` makes a store no larger, so it is never
+refused so, and a store over a limit that was since lowered can be brought
+back under it.
+
+A store the node cannot read, as when its file is damaged, is answered
+`500 Internal Server Error`, to a change as well, so that what it held is
+never written over.
 
 The store is not content. It is kept by this node alone, never pushed,
 and lost with the node's own files. What an application needs to keep for
@@ -4335,7 +4400,9 @@ to seek within it.
   `200 OK`.
 - Multipart ranges are not supported. A request naming more than one range is
   answered as though it carried no `Range` header, with the whole file, as RFC
-  9110 §14.2 permits. A `Range` header that cannot be parsed is ignored alike.
+  9110 §14.2 permits. A `Range` header that cannot be parsed, or that is in a
+  unit other than `bytes`, is ignored alike, and so is one on a `HEAD`, since
+  RFC 9110 §14.2 defines a range only for a `GET`.
 
 ---
 

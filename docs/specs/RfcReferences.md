@@ -540,7 +540,7 @@ applications use HTTP's semantics throughout: the methods `GET`, `HEAD`, `PUT`,
 | [§13.1.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1) | `If-Match` on a change to an application's store; a mismatch is `412` |
 | [§13.1.5](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.5) | `If-Range` on a range request for a file |
 | [§13.2.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.2.2) | `If-Match` is checked first, so a `DELETE` of a key not held is `412`, not `404` |
-| [§14](https://www.rfc-editor.org/rfc/rfc9110.html#section-14) | Range requests: one byte range of an application file, or of a file read from a bundle, in any of its three forms, so that a `<video>` can play and seek; `206`, `416`, `Accept-Ranges`, and `Content-Range`. More than one range is answered with the whole file, as §14.2 permits |
+| [§14](https://www.rfc-editor.org/rfc/rfc9110.html#section-14) | Range requests: one byte range of an application file, or of a file read from a bundle, in any of its three forms, so that a `<video>` can play and seek; `206`, `416`, `Accept-Ranges`, and `Content-Range`. More than one range is answered with the whole file, as §14.2 permits, and a range on a `HEAD` is ignored, as §14.2 defines one only for a `GET` |
 | [§15.3.5](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.3.5), [§15.4.5](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.4.5) | A `204` or `304` never carries a body |
 
 **Where.**
@@ -1131,7 +1131,8 @@ seek lists, search results, identity blocks, trust lists, Problem Details,
 Response bodies are written compactly, with no space after `,` or `:`, and a
 value that must stay JSON refuses NaN and the infinities, which JSON has no
 form for ([§6](https://www.rfc-editor.org/rfc/rfc8259.html#section-6)). A
-bundle's encoding is fixed apart from this, since its bytes decide its id.
+bundle's encoding is fixed apart from this, since its bytes decide its id
+([Bundle Specification §3.2](BundleSpecification.md#32-writing-a-bundle-alike)).
 
 **Where.**
 
