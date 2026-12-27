@@ -1,6 +1,6 @@
 #include "StdErrOutput.hpp"
 
-#include <cstdio>
+#include <cstdio> // IWYU pragma: keep (stderr)
 
 #include "StreamOutput.hpp"
 

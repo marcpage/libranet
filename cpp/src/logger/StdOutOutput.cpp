@@ -1,6 +1,6 @@
 #include "StdOutOutput.hpp"
 
-#include <cstdio>
+#include <cstdio> // IWYU pragma: keep (stdout)
 
 #include "StreamOutput.hpp"
 
