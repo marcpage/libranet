@@ -1,27 +1,32 @@
 #include "ApplicationsHandler.hpp"
 
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <utility>
 
 #include "app/Registry.hpp"
+#include "http/ApiPaths.hpp"
+#include "http/MediaTypes.hpp"
+#include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
 #include "logger/Logger.hpp"
-#include "types/Constants.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
 
 using app::Registry;
+using http::applications_path;
+using http::get_method;
+using http::json_content_type;
 using http::Problem;
 using http::Request;
 using http::Response;
+using std::initializer_list;
 using std::string_view;
-using types::applications_path;
 using types::Json;
-using types::json_content_type;
 using web::ConnectionInfo;
 
 namespace {
@@ -29,7 +34,7 @@ namespace {
 using Status = http::ResponseCode::Status;
 
 // The methods /data/applications takes, as Allow names them.
-constexpr string_view allowed_methods = "GET";
+constexpr initializer_list<string_view> allowed_methods{get_method};
 
 // HttpApi §13.4.
 Json list_of(const Registry& registry) {
@@ -61,7 +66,7 @@ void ApplicationsHandler::operator()(const Request& request, Response& response,
         return;
     }
 
-    if ("GET" != request.method()) {
+    if (get_method != request.method()) {
         Problem::answer_method_not_allowed(request, allowed_methods, response);
         return;
     }

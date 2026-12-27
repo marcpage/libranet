@@ -6,6 +6,10 @@
 
 namespace http {
 
+// HttpApi §5, §7.
+constexpr std::string_view json_content_type = "application/json";
+constexpr std::string_view octet_stream_content_type = "application/octet-stream";
+
 // Media types (RFC 9110 §8.3.1): what is one, and which files are served as
 // (HttpApi §13), from a table of the node's own, so that it does not depend
 // on its host's.

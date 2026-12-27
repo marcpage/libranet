@@ -20,7 +20,9 @@
 
 #include "ConnectionInfo.hpp"
 #include "bundle/PartPath.hpp"
+#include "http/HeaderNames.hpp"
 #include "http/Headers.hpp"
+#include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -38,8 +40,12 @@
 #include "types/Converter.hpp"
 
 using bundle::PartPath;
+using http::connection_header;
+using http::content_length_header;
+using http::head_method;
 using http::Problem;
 using http::Request;
+using http::request_path_header;
 using http::Response;
 using http::ResponseCode;
 using http::Url;
@@ -80,9 +86,6 @@ using Handlers = unordered_map<string, Server::RequestHandler>;
 using HeaderValues = vector<pair<string, string>>;
 // A body read as it is sent, or nothing for the response's own.
 using ReadBody = optional<ConnectionInfo::Body>;
-
-// The header that names the request an answer answers.
-constexpr auto request_path_header = "X-Request-Path";
 
 void file_not_found(const Request& /*request*/, Response& response,
                     ConnectionInfo& /*connection*/) {
@@ -163,8 +166,8 @@ optional<Received> read_request(MeteredReader& reader, const Server::Limits& lim
 // its handler had the connection closed.
 bool closes(const Received& received, const Response& response, const ConnectionInfo& connection) {
     return received.refusal.has_value() || connection.is_closing()
-           || received.request.headers().has_option("Connection", "close")
-           || response.headers().has_option("Connection", "close")
+           || received.request.headers().has_option(connection_header, "close")
+           || response.headers().has_option(connection_header, "close")
            || "HTTP/1.0" == received.request.version();
 }
 
@@ -186,15 +189,15 @@ void make_ready(Response& response, ReadBody& read_body, const Received& receive
     auto& headers = response.headers();
 
     if (received.line_read) {
-        headers.set(request_path_header, string(received.request.uri()));
+        headers.set(request_path_header, received.request.uri());
     }
 
     if (closing) {
-        headers.set("Connection", "close");
+        headers.set(connection_header, "close");
     }
 
     if (is_bodiless(response.code())) {
-        headers.remove("Content-Length");
+        headers.remove(content_length_header);
         response.set_body("");
         read_body.reset();
         return;
@@ -204,9 +207,9 @@ void make_ready(Response& response, ReadBody& read_body, const Received& receive
         response.set_body("");
     }
 
-    headers.set("Content-Length", std::to_string(body_size(response, read_body)));
+    headers.set(content_length_header, std::to_string(body_size(response, read_body)));
 
-    if ("HEAD" == received.request.method()) {
+    if (head_method == received.request.method()) {
         response.set_body("");
         read_body.reset();
     }

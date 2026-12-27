@@ -273,7 +273,7 @@ TEST(SignatureBaseTest, PythonRequestWithBody) {
     request.set_method("PUT");
     request.set_uri(std::string(hello_path));
     request.headers().set("Content-Type", "application/octet-stream");
-    request.headers().set("Content-Digest", std::string(python_digest));
+    request.headers().set("Content-Digest", python_digest);
     request.set_body("hello");
 
     const auto base = SignatureBase::of(request, python_parameters());
@@ -312,7 +312,7 @@ TEST(SignatureBaseTest, PythonAnswerWithBody) {
 
     response.set_status_code(http::ResponseCode::Status::Ok);
     response.headers().set("Content-Type", "application/octet-stream");
-    response.headers().set("Content-Digest", std::string(python_digest));
+    response.headers().set("Content-Digest", python_digest);
     response.set_body("hello");
 
     const auto base = SignatureBase::of(response, python_parameters());

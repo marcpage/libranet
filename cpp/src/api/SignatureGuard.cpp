@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "bundle/PartPath.hpp"
+#include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -22,7 +23,9 @@
 
 using api::SignatureGuard;
 using bundle::PartPath;
+using http::post_method;
 using http::Problem;
+using http::put_method;
 using http::Request;
 using http::Response;
 using identity::MessageSigner;
@@ -45,7 +48,7 @@ using Status = http::ResponseCode::Status;
 // Whether request sends what must be attributed to a node, and so must be
 // signed: an upload, or a published list (HandshakeProtocol §2.1).
 bool needs_signature(const Request& request) {
-    return "PUT" == request.method() || "POST" == request.method();
+    return put_method == request.method() || post_method == request.method();
 }
 
 // Answers 401 for an unsigned request that must be signed.

@@ -13,6 +13,7 @@
 #include "config/Credential.hpp"
 #include "config/Guard.hpp"
 #include "http/BasicCredentials.hpp"
+#include "http/HeaderNames.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
@@ -26,6 +27,7 @@
 
 using config::Credential;
 using config::Guard;
+using http::authorization_header;
 using http::BasicCredentials;
 using http::Request;
 using http::Response;
@@ -94,7 +96,7 @@ Request bare(string method, string_view target, const vector<Header>& headers = 
     request.set_uri(string(target));
 
     for (const auto& [name, value] : headers) {
-        request.headers().set(string(name), string(value));
+        request.headers().set(name, value);
     }
 
     return request;
@@ -112,7 +114,7 @@ Request request_of(string method, string_view body = "") {
 
 // request, with field as its Authorization field's value.
 Request giving(string_view field, Request request = request_of("GET")) {
-    request.headers().set(string(BasicCredentials::field_name), string(field));
+    request.headers().set(authorization_header, field);
     return request;
 }
 
@@ -540,11 +542,11 @@ TEST_F(GuardTest, RefusesTheApiToWhatIsNoPageOfConfig) {
         auto request = bare("GET", "/config/api");
 
         if (!host.empty()) {
-            request.headers().set("Host", string(host));
+            request.headers().set("Host", host);
         }
 
         if (!page.empty()) {
-            request.headers().set("Referer", string(page));
+            request.headers().set("Referer", page);
         }
 
         EXPECT_TRUE(is_refusal_for(answer(giving(basic(admin), request)), "Referer"))
@@ -635,7 +637,7 @@ TEST_F(GuardTest, LogsEachRefusalAsAWarningNamingTheHeader) {
     for (const auto& [header, name] : refused) {
         auto request = giving(basic(admin));
 
-        request.headers().set(string(header.name), string(header.value));
+        request.headers().set(header.name, header.value);
         ASSERT_TRUE(is_refusal_for(answer(request), name)) << name;
         EXPECT_TRUE(logged({"[WRN]", "/config/api", string("its ") + string(name) + " header"}))
             << name;

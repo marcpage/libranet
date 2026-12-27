@@ -8,11 +8,14 @@
 #include <utility>
 #include <vector>
 
+#include "http/HeaderNames.hpp"
 #include "http/Headers.hpp"
 #include "http/tests/Fixtures.hpp"
 #include "io/MeteredReader.hpp"
 
 using fixtures::StringReader;
+using http::content_length_header;
+using http::content_type_header;
 using http::Headers;
 using io::LimitExceeded;
 
@@ -57,6 +60,23 @@ bool length_refused(const std::string& length) {
 // check does not follow, or with value(), whose exception gtest reports as
 // a failure.
 // NOLINTBEGIN(bugprone-unchecked-optional-access)
+
+// Names and values are given as views, as the names of headers are constants.
+TEST(HeadersTest, NamesAndValuesAreViews) {
+    constexpr std::string_view longer = "application/json; charset=utf-8";
+    const auto media_type = longer.substr(0, longer.find(';'));
+    Headers headers;
+
+    headers.set(content_type_header, "text/plain");
+    headers.set(content_type_header, media_type);
+    EXPECT_EQ(headers.to_string(), "Content-Type: application/json\r\n\r\n");
+
+    headers.remove(content_length_header);
+    EXPECT_EQ(headers.size(), 1U);
+
+    headers.remove(content_type_header);
+    EXPECT_TRUE(headers.empty());
+}
 
 TEST(HeadersTest, ConstructorsAndBasicAccessors) {
     // Default constructor (empty state)

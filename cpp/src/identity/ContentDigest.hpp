@@ -17,8 +17,6 @@ namespace identity {
 // A Content-Digest field (RFC 9530 §2, HttpApi §11.2).
 class ContentDigest {
 public:
-    static constexpr std::string_view field_name = "Content-Digest";
-
     // Its sha-256.
     [[nodiscard]] static ContentDigest of(std::string_view body);
     // Throws std::invalid_argument for text that is not a dictionary, names no

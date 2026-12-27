@@ -78,7 +78,7 @@ Request put_hello() {
 
     request.set_method("PUT");
     request.set_uri(string(hello_path));
-    request.headers().set("Content-Type", string(content_type));
+    request.headers().set("Content-Type", content_type);
     request.set_body("hello");
     return request;
 }
@@ -188,7 +188,7 @@ TEST_F(MessageSignerTest, PythonAnswerWithBody) {
     Response response;
 
     response.set_status_code(http::ResponseCode::Status::Ok);
-    response.headers().set("Content-Type", string(content_type));
+    response.headers().set("Content-Type", content_type);
     response.set_body("hello");
     python_signer(identity).sign(response);
 

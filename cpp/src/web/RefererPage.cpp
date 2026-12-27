@@ -6,13 +6,15 @@
 #include <string_view>
 #include <utility>
 
-#include "SiteChecks.hpp"
+#include "http/HeaderNames.hpp"
 #include "http/Headers.hpp"
 #include "http/Request.hpp"
 #include "http/Url.hpp"
 #include "types/Converter.hpp"
 
 using http::Headers;
+using http::host_header;
+using http::referer_header;
 using http::Request;
 using http::Url;
 using std::invalid_argument;
@@ -85,7 +87,7 @@ RefererPage RefererPage::of(const Request& request) {
         throw invalid_argument("The Referer is not an address of a page served over HTTP");
     }
 
-    const auto host = headers.get(SiteChecks::host_header).value_or("");
+    const auto host = headers.get(host_header).value_or("");
 
     if (!is_at(*page, host)) {
         throw invalid_argument("The Referer names a page at " + host_and_port(*page)

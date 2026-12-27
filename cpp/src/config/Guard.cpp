@@ -9,15 +9,17 @@
 #include <vector>
 
 #include "Credential.hpp"
+#include "http/ApiPaths.hpp"
 #include "http/BasicCredentials.hpp"
+#include "http/HeaderNames.hpp"
 #include "http/Headers.hpp"
+#include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
 #include "http/Url.hpp"
 #include "logger/Logger.hpp"
-#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "web/ConnectionInfo.hpp"
 #include "web/RefererPage.hpp"
@@ -25,12 +27,29 @@
 
 using config::Credential;
 using config::Guard;
+using http::access_control_allow_credentials_header;
+using http::access_control_allow_headers_header;
+using http::access_control_allow_methods_header;
+using http::access_control_allow_origin_header;
+using http::access_control_allow_private_network_header;
+using http::access_control_expose_headers_header;
+using http::access_control_max_age_header;
+using http::authorization_header;
 using http::BasicCredentials;
+using http::config_api_path;
+using http::config_path;
+using http::content_security_policy_header;
+using http::get_method;
 using http::Headers;
 using http::Problem;
+using http::referer_header;
 using http::Request;
 using http::Response;
+using http::sec_fetch_dest_header;
+using http::sec_fetch_mode_header;
+using http::sec_fetch_site_header;
 using http::Url;
+using http::www_authenticate_header;
 using std::array;
 using std::invalid_argument;
 using std::nullopt;
@@ -38,8 +57,6 @@ using std::optional;
 using std::string;
 using std::string_view;
 using std::vector;
-using types::config_api_path;
-using types::config_path;
 using types::Converter;
 using web::ConnectionInfo;
 using web::RefererPage;
@@ -56,8 +73,6 @@ using Status = http::ResponseCode::Status;
 // into a window, not a frame, where another page could draw over it.
 // Sec-Fetch-User, which says the person using the browser asked for it, is
 // not among them, as WebKit never sends it.
-constexpr string_view fetch_mode_header = "Sec-Fetch-Mode";
-constexpr string_view fetch_dest_header = "Sec-Fetch-Dest";
 constexpr string_view same_site = "same-site";
 constexpr string_view navigate = "navigate";
 constexpr string_view document = "document";
@@ -66,13 +81,13 @@ constexpr string_view document = "document";
 // WHATWG Fetch Standard's CORS protocol, and W3C Private Network Access),
 // none of which a /config answer carries (HttpApi §2.3.3).
 constexpr array cross_origin_grants{
-    "Access-Control-Allow-Origin",
-    "Access-Control-Allow-Credentials",
-    "Access-Control-Allow-Methods",
-    "Access-Control-Allow-Headers",
-    "Access-Control-Expose-Headers",
-    "Access-Control-Max-Age",
-    "Access-Control-Allow-Private-Network",
+    access_control_allow_origin_header,
+    access_control_allow_credentials_header,
+    access_control_allow_methods_header,
+    access_control_allow_headers_header,
+    access_control_expose_headers_header,
+    access_control_max_age_header,
+    access_control_allow_private_network_header,
 };
 
 // Whether request names /config/api, or what is beneath it.
@@ -101,17 +116,17 @@ bool says(const Request& request, string_view name, string_view value) {
 // GET outside /config/api (HttpApi §2.3.3). The page that opens it is of
 // another origin, which can neither read it nor drive it.
 bool is_opened_from_same_site(const Request& request) {
-    return "GET" == request.method() && !names_config_api(request)
-           && says(request, SiteChecks::site_header, same_site)
-           && says(request, fetch_mode_header, navigate)
-           && says(request, fetch_dest_header, document);
+    return get_method == request.method() && !names_config_api(request)
+           && says(request, sec_fetch_site_header, same_site)
+           && says(request, sec_fetch_mode_header, navigate)
+           && says(request, sec_fetch_dest_header, document);
 }
 
 // A refusal of a request beneath /config/api, for reason.
 SiteChecks::Refusal referer_refused(const string& reason) {
     auto detail = "/config/api is served only to the /config application's pages" + reason;
 
-    return {RefererPage::referer_header, std::move(detail)};
+    return {referer_header, std::move(detail)};
 }
 
 // Why request, beneath /config/api, is from no page of /config, as its
@@ -135,11 +150,11 @@ optional<SiteChecks::Refusal> referer_refusal(const Request& request) {
 void keep_to_own_origin(Response& response) {
     auto& headers = response.headers();
 
-    for (const auto* const name : cross_origin_grants) {
+    for (const auto name : cross_origin_grants) {
         headers.remove(name);
     }
 
-    headers.set(string(Guard::policy_header), string(Guard::policy));
+    headers.set(content_security_policy_header, Guard::policy);
 }
 
 // Answers 403 for a request from a client elsewhere (HttpApi §2.3).
@@ -154,7 +169,7 @@ void challenge(Response& response) {
     Problem(Problem::Type::CredentialRequired, Status::Unauthorized,
             "/config requires the username and password this node captured.")
         .answer(response);
-    response.headers().set("WWW-Authenticate",
+    response.headers().set(www_authenticate_header,
                            R"(Basic realm=")" + string(Guard::realm) + R"(", charset="UTF-8")");
 }
 
@@ -182,7 +197,7 @@ optional<SiteChecks::Refusal> refusal(const SiteChecks& checks, const Request& r
 // Whether request gives credential, capturing it when there is none yet. A
 // field that cannot be read gives none, so that it never captures one.
 bool authenticates(const Credential& credential, const Request& request) {
-    const auto field = request.headers().get(BasicCredentials::field_name);
+    const auto field = request.headers().get(authorization_header);
 
     if (!field) {
         return false;

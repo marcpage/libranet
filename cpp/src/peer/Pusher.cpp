@@ -12,6 +12,8 @@
 #include "Parallel.hpp"
 #include "PeerSession.hpp"
 #include "Runs.hpp"
+#include "http/MediaTypes.hpp"
+#include "http/Methods.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "logger/Logger.hpp"
@@ -22,9 +24,10 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
-#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
+using http::octet_stream_content_type;
+using http::put_method;
 using http::Request;
 using http::Response;
 using msg::Channel;
@@ -47,7 +50,6 @@ using storage::IDataSource;
 using storage::Identifier;
 using types::Check;
 using types::Converter;
-using types::octet_stream_content_type;
 
 // The thread takes data.stored, which others post from other files, so
 // nothing here would make its message's virtual to_string(), which
@@ -106,7 +108,7 @@ optional<Request> put_of(const IDataSource& store, const Identifier& identifier)
         return nullopt;
     }
 
-    return Request::make("PUT", data_path(identifier), Converter::text_of(*body),
+    return Request::make(put_method, data_path(identifier), Converter::text_of(*body),
                          octet_stream_content_type);
 }
 

@@ -1,6 +1,7 @@
 #include "StoreHandler.hpp"
 
 #include <algorithm>
+#include <initializer_list>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -10,13 +11,16 @@
 
 #include "app/OwnPages.hpp"
 #include "app/Store.hpp"
+#include "http/ApiPaths.hpp"
+#include "http/HeaderNames.hpp"
+#include "http/MediaTypes.hpp"
+#include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
 #include "http/Url.hpp"
 #include "logger/Logger.hpp"
-#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
@@ -24,10 +28,20 @@
 
 using app::OwnPages;
 using app::Store;
+using http::cache_control_header;
+using http::content_type_header;
+using http::delete_method;
+using http::etag_header;
+using http::get_method;
+using http::if_match_header;
+using http::json_content_type;
 using http::Problem;
+using http::put_method;
 using http::Request;
 using http::Response;
+using http::store_path_prefix;
 using http::Url;
+using std::initializer_list;
 using std::invalid_argument;
 using std::nullopt;
 using std::optional;
@@ -37,8 +51,6 @@ using std::string_view;
 using std::vector;
 using types::Converter;
 using types::Json;
-using types::json_content_type;
-using types::store_path_prefix;
 using web::ConnectionInfo;
 using web::SiteChecks;
 
@@ -47,8 +59,8 @@ namespace {
 using Status = http::ResponseCode::Status;
 
 // The methods a store takes, and a value in one, as Allow names them.
-constexpr string_view store_methods = "GET";
-constexpr string_view value_methods = "GET, PUT, DELETE";
+constexpr initializer_list<string_view> store_methods{get_method};
+constexpr initializer_list<string_view> value_methods{get_method, put_method, delete_method};
 
 // What only a client on this machine is served, as a refusal names it.
 constexpr auto changing = "Changing an application's store";
@@ -113,12 +125,12 @@ void refuse(const Problem& problem, const Request& request, const ConnectionInfo
 }
 
 bool is_change(const Request& request) {
-    return "PUT" == request.method() || "DELETE" == request.method();
+    return put_method == request.method() || delete_method == request.method();
 }
 
 // Whether request says its body is JSON, whatever parameters follow the type.
 bool carries_json(const Request& request) {
-    const auto field = request.headers().get("Content-Type", "");
+    const auto field = request.headers().get(content_type_header, "");
     const auto media_type = Converter::trimmed(field.substr(0, field.find(';')));
 
     return Converter::lower_case(media_type) == json_content_type;
@@ -174,7 +186,7 @@ optional<Problem> refusal(const SiteChecks& checks, const OwnPages& pages,
 // The tags If-Match lists, or nothing when request sends none (RFC 9110
 // §13.1.1). "*" is any value's only when it is all that is sent.
 optional<Store::ETags> asked_etags(const Request& request) {
-    const auto field = request.headers().get("If-Match");
+    const auto field = request.headers().get(if_match_header);
 
     if (!field) {
         return nullopt;
@@ -203,7 +215,7 @@ optional<Store::ETags> asked_etags(const Request& request) {
 // (HttpApi §20).
 void answer_json(const Json& value, Response& response) {
     response.answer(Status::Ok, json_content_type, value.dump());
-    response.headers().set("Cache-Control", "no-cache");
+    response.headers().set(cache_control_header, "no-cache");
 }
 
 void answer_not_held(Response& response) {
@@ -220,7 +232,7 @@ void answer_value(const Store& store, const Store::Place& place, Response& respo
     }
 
     answer_json(held->second, response);
-    response.headers().set("ETag", Store::etag(held->second));
+    response.headers().set(etag_header, Store::etag(held->second));
 }
 
 // With no ETag, as the value is not kept as it was sent (RFC 9110 §9.3.4).
@@ -245,7 +257,7 @@ void serve(Store& store, const Target& target, const Request& request, Response&
     const auto method = request.method();
 
     if (!target.key) {
-        if ("GET" == method) {
+        if (get_method == method) {
             answer_json(Json::Object{{"values", store.values(target.application)}}, response);
         } else {
             Problem::answer_method_not_allowed(request, store_methods, response);
@@ -256,11 +268,11 @@ void serve(Store& store, const Target& target, const Request& request, Response&
 
     const Store::Place place{target.application, *target.key};
 
-    if ("GET" == method) {
+    if (get_method == method) {
         answer_value(store, place, response);
-    } else if ("PUT" == method) {
+    } else if (put_method == method) {
         put_value(store, place, request, response);
-    } else if ("DELETE" == method) {
+    } else if (delete_method == method) {
         remove_value(store, place, request, response);
     } else {
         Problem::answer_method_not_allowed(request, value_methods, response);

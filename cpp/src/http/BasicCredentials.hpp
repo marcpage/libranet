@@ -18,8 +18,6 @@ namespace http {
 // password is wiped from memory as it goes.
 class BasicCredentials {
 public:
-    static constexpr std::string_view field_name = "Authorization";
-
     // The credentials an Authorization field's value gives, whatever the case
     // of its scheme, or none when it names another scheme, or what it gives
     // is not base64, not UTF-8, or holds no ':'.

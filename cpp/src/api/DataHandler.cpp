@@ -4,12 +4,16 @@
 #include <array>
 #include <chrono>
 #include <cstddef>
+#include <initializer_list>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include "http/ApiPaths.hpp"
+#include "http/MediaTypes.hpp"
+#include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -22,16 +26,20 @@
 #include "storage/Identifier.hpp"
 #include "storage/Received.hpp"
 #include "types/Check.hpp"
-#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "web/ConnectionInfo.hpp"
 
+using http::data_path_prefix;
+using http::get_method;
+using http::octet_stream_content_type;
 using http::Problem;
+using http::put_method;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
 using msg::Channel;
 using std::array;
+using std::initializer_list;
 using std::invalid_argument;
 using std::nullopt;
 using std::optional;
@@ -47,8 +55,6 @@ using storage::Received;
 using storage::store_received;
 using types::Check;
 using types::Converter;
-using types::data_path_prefix;
-using types::octet_stream_content_type;
 using web::ConnectionInfo;
 using namespace std::string_view_literals;
 
@@ -66,7 +72,7 @@ struct DataPath {
 };
 
 // The methods /data/{algorithm}/{hash} takes, as Allow names them.
-constexpr string_view allowed_methods = "GET, PUT";
+constexpr initializer_list<string_view> allowed_methods{get_method, put_method};
 
 // The names of the endpoints beneath /data, which are never hash algorithms
 // (HttpApi §5), as the Python node lists them.
@@ -236,7 +242,7 @@ void DataHandler::operator()(const Request& request, Response& response,
 
     const auto method = request.method();
 
-    if ("GET" != method && "PUT" != method) {
+    if (get_method != method && put_method != method) {
         Problem::answer_method_not_allowed(request, allowed_methods, response);
         return;
     }
@@ -247,7 +253,7 @@ void DataHandler::operator()(const Request& request, Response& response,
         return;
     }
 
-    if ("GET" == method) {
+    if (get_method == method) {
         answer_get(*m_store, m_is_held_off, m_retry_after, *identifier, response);
     } else {
         answer_put(*m_store, m_content_bytes, m_body_bytes, *identifier, request, response,

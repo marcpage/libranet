@@ -14,15 +14,13 @@ namespace web {
 // served (HttpApi §2.3.3, §2.4). A request from no browser passes.
 class SiteChecks {
 public:
-    // The header a request is refused for, one of those below, and why.
+    // The header a request is refused for, which is Host, Origin, or
+    // Sec-Fetch-Site, and why.
     struct Refusal {
         std::string_view header;
         std::string reason;
     };
 
-    static constexpr std::string_view host_header = "Host";
-    static constexpr std::string_view site_header = "Sec-Fetch-Site";
-    static constexpr std::string_view origin_header = "Origin";
 
     // hosts are shell-style patterns (network.config_hosts), matched whatever
     // their case, an IPv6 address without brackets. served names what is

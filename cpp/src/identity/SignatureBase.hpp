@@ -26,11 +26,8 @@ public:
         std::optional<Time> expires;
     };
 
-    // The label a libranet signature has (HttpApi §11.2), and the fields
-    // that carry it (RFC 9421 §4).
+    // The label a libranet signature has (HttpApi §11.2).
     static constexpr std::string_view label = "libranet";
-    static constexpr std::string_view signature_input_field = "Signature-Input";
-    static constexpr std::string_view signature_field = "Signature";
 
     // The components a node's signature covers (HttpApi §11).
     static constexpr std::string_view method_component = "@method";

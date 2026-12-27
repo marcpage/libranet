@@ -10,6 +10,8 @@
 #include <vector>
 
 #include "Body.hpp"
+#include "http/HeaderNames.hpp"
+#include "http/MediaTypes.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
 #include "logger/Logger.hpp"
@@ -72,10 +74,10 @@ inline void SearchResults::answer(http::Response& response) const {
     auto written = body();
 
     if (written.compressed) {
-        response.headers().set("Content-Encoding", "deflate");
+        response.headers().set(http::content_encoding_header, "deflate");
     }
 
-    response.answer(http::ResponseCode::Status::Ok, types::json_content_type,
+    response.answer(http::ResponseCode::Status::Ok, http::json_content_type,
                     std::move(written.text));
 }
 

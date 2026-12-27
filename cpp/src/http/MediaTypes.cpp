@@ -7,7 +7,6 @@
 #include <string_view>
 
 #include "Tokens.hpp"
-#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
 using http::Tokens;
@@ -17,7 +16,6 @@ using std::optional;
 using std::string;
 using std::string_view;
 using types::Converter;
-using types::octet_stream_content_type;
 
 namespace {
 

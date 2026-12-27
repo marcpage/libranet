@@ -8,6 +8,7 @@
 #include <string_view>
 #include <utility>
 
+#include "HeaderNames.hpp"
 #include "Headers.hpp"
 #include "ResponseCode.hpp"
 #include "io/MeteredReader.hpp"
@@ -107,7 +108,7 @@ inline void Response::set_body(std::string new_body) {
 inline void Response::answer(ResponseCode::Status new_status_code, std::string_view content_type,
                              std::string new_body) {
     set_status_code(new_status_code);
-    m_headers.set("Content-Type", std::string(content_type));
+    m_headers.set(content_type_header, content_type);
     set_body(std::move(new_body));
 }
 

@@ -239,7 +239,7 @@ Request python_put() {
     auto request = request_of("PUT", std::string(hello_path));
 
     request.headers().set("Content-Type", "application/octet-stream");
-    request.headers().set("Content-Digest", std::string(python_digest));
+    request.headers().set("Content-Digest", python_digest);
     request.set_body("hello");
     return python_signed(request, request_components_with_body, python_put_signature);
 }
@@ -256,7 +256,7 @@ Response python_ok() {
 
     response.set_status_code(http::ResponseCode::Status::Ok);
     response.headers().set("Content-Type", "application/octet-stream");
-    response.headers().set("Content-Digest", std::string(python_digest));
+    response.headers().set("Content-Digest", python_digest);
     response.set_body("hello");
     return python_signed(response, answer_components_with_body, python_ok_signature);
 }
@@ -268,8 +268,8 @@ Response python_not_found() {
 
 // message, with its header name set to value.
 template<typename Message>
-Message with_header(Message message, std::string name, std::string value) {
-    message.headers().set(std::move(name), std::move(value));
+Message with_header(Message message, std::string_view name, std::string_view value) {
+    message.headers().set(name, value);
     return message;
 }
 

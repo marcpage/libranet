@@ -1,6 +1,7 @@
 #include "SignedHandler.hpp"
 
 #include <cstddef>
+#include <initializer_list>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -8,6 +9,10 @@
 #include <utility>
 
 #include "bundle/SignedBundle.hpp"
+#include "http/ApiPaths.hpp"
+#include "http/HeaderNames.hpp"
+#include "http/MediaTypes.hpp"
+#include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -19,16 +24,20 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
-#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
 
 using bundle::SignedBundle;
+using http::cache_control_header;
+using http::get_method;
+using http::json_content_type;
 using http::Problem;
 using http::Request;
 using http::Response;
+using http::signed_path_prefix;
 using msg::Channel;
+using std::initializer_list;
 using std::invalid_argument;
 using std::nullopt;
 using std::optional;
@@ -42,8 +51,6 @@ using storage::Identifier;
 using types::Check;
 using types::Converter;
 using types::Json;
-using types::json_content_type;
-using types::signed_path_prefix;
 using web::ConnectionInfo;
 
 namespace {
@@ -52,7 +59,7 @@ using Milliseconds = api::SignedHandler::Milliseconds;
 using Status = http::ResponseCode::Status;
 
 // The methods /data/signed/{algorithm}/{hash} takes, as Allow names them.
-constexpr string_view allowed_methods = "GET";
+constexpr initializer_list<string_view> allowed_methods{get_method};
 
 // What an identifier names never changes (HttpApi §20).
 constexpr string_view cached_for_good = "public, max-age=31536000, immutable";
@@ -160,7 +167,7 @@ void answer_checked(const SignedBundle& bundle, const IDataSource& store,
         });
 
         response.answer(Status::Ok, json_content_type, answer.dump());
-        response.headers().set("Cache-Control", string(cached_for_good));
+        response.headers().set(cache_control_header, cached_for_good);
     } catch (const SignedBundle::Unverified& error) {
         refuse(identifier, Problem::Type::InvalidBundleSignature, error.what(), response);
     }
@@ -186,7 +193,7 @@ void SignedHandler::operator()(const Request& request, Response& response,
         return;
     }
 
-    if (allowed_methods != request.method()) {
+    if (get_method != request.method()) {
         Problem::answer_method_not_allowed(request, allowed_methods, response);
         return;
     }

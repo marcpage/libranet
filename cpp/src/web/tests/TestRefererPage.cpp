@@ -30,11 +30,11 @@ Request request_with(string_view host, string_view referer) {
     Request request;
 
     if (!host.empty()) {
-        request.headers().set("Host", string(host));
+        request.headers().set("Host", host);
     }
 
     if (!referer.empty()) {
-        request.headers().set("Referer", string(referer));
+        request.headers().set("Referer", referer);
     }
 
     return request;

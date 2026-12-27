@@ -8,11 +8,13 @@
 #include <string_view>
 
 #include "Shipped.hpp"
+#include "http/ApiPaths.hpp"
 #include "http/Url.hpp"
-#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
 using app::Registry;
+using http::config_api_path;
+using http::config_path;
 using http::Url;
 using std::array;
 using std::invalid_argument;
@@ -20,8 +22,6 @@ using std::nullopt;
 using std::optional;
 using std::string;
 using std::string_view;
-using types::config_api_path;
-using types::config_path;
 using types::Converter;
 
 namespace {

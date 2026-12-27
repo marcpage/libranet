@@ -12,8 +12,6 @@ namespace web {
 // so this is not a protection: it keeps out a request that no page made.
 class RefererPage {
 public:
-    static constexpr std::string_view referer_header = "Referer";
-
     // A port either header leaves out is the default of the Referer's scheme,
     // which is not compared, since Host carries none. Throws
     // std::invalid_argument when request names no page there, never giving

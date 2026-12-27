@@ -11,13 +11,18 @@
 
 #include "Parallel.hpp"
 #include "PeerSession.hpp"
+#include "http/ApiPaths.hpp"
+#include "http/MediaTypes.hpp"
+#include "http/Methods.hpp"
 #include "http/Request.hpp"
 #include "http/ResponseCode.hpp"
 #include "logger/Logger.hpp"
 #include "protocol/NodeList.hpp"
 #include "storage/Identifier.hpp"
-#include "types/Constants.hpp"
 
+using http::json_content_type;
+using http::nodes_path;
+using http::post_method;
 using http::Request;
 using http::ResponseCode;
 using peer::NodeListPublisher;
@@ -33,8 +38,6 @@ using std::string;
 using std::to_string;
 using std::vector;
 using storage::Identifier;
-using types::json_content_type;
-using types::nodes_path;
 
 namespace {
 
@@ -52,7 +55,7 @@ Identifier checked_id(const Identifier& own_id) {
 // stay within the size a list may be (HttpApi §10.6), as the Python node
 // sends it, under the type of JSON either way.
 Request post_of(const NodeList& list) {
-    return Request::make("POST", string(nodes_path), list.body().text, json_content_type);
+    return Request::make(post_method, string(nodes_path), list.body().text, json_content_type);
 }
 
 // What is bound for one peer: its session, and the list to post to it.

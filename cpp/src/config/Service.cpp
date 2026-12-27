@@ -18,6 +18,10 @@
 #include "NotOffered.hpp"
 #include "app/Handler.hpp"
 #include "app/Registry.hpp"
+#include "http/ApiPaths.hpp"
+#include "http/HeaderNames.hpp"
+#include "http/MediaTypes.hpp"
+#include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -27,7 +31,6 @@
 #include "logger/Logger.hpp"
 #include "net/Address.hpp"
 #include "storage/IDataSource.hpp"
-#include "types/Constants.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
 #include "web/Server.hpp"
@@ -40,6 +43,13 @@ using config::Guard;
 using config::NodeHandler;
 using config::NotOffered;
 using config::Service;
+using http::config_api_path;
+using http::config_listen_host;
+using http::config_path;
+using http::content_security_policy_header;
+using http::get_method;
+using http::json_content_type;
+using http::post_method;
 using http::Problem;
 using http::Request;
 using http::Response;
@@ -58,11 +68,7 @@ using std::to_string;
 using std::uint32_t;
 using std::vector;
 using storage::IDataSource;
-using types::config_api_path;
-using types::config_listen_host;
-using types::config_path;
 using types::Json;
-using types::json_content_type;
 using web::ConnectionInfo;
 using web::Server;
 using web::ServerThread;
@@ -88,9 +94,9 @@ struct Endpoint {
 
 // Each endpoint /config serves.
 constexpr array endpoints{
-    Endpoint{"GET", config_api_path, "The endpoints /config serves, and what each does"},
-    Endpoint{"GET", NodeHandler::path, "What this node is and where it listens"},
-    Endpoint{"POST", ConnectHandler::path, "Connect to a node at an address"},
+    Endpoint{get_method, config_api_path, "The endpoints /config serves, and what each does"},
+    Endpoint{get_method, NodeHandler::path, "What this node is and where it listens"},
+    Endpoint{post_method, ConnectHandler::path, "Connect to a node at an address"},
 };
 
 // The ports /config may listen on, in the order they are tried: port alone
@@ -172,8 +178,8 @@ void answer_index(const string& index, const Request& request, Response& respons
         return;
     }
 
-    if ("GET" != request.method()) {
-        Problem::answer_method_not_allowed(request, "GET", response);
+    if (get_method != request.method()) {
+        Problem::answer_method_not_allowed(request, {get_method}, response);
         return;
     }
 
@@ -237,7 +243,7 @@ Service::Service(const NodeIdentity& identity, const Registry& registry,
 
     // The answers the server sends by itself, which the guard never sees,
     // carry the policy too.
-    m_server.set_on_every_answer(string(Guard::policy_header), string(Guard::policy));
+    m_server.set_on_every_answer(string(content_security_policy_header), string(Guard::policy));
 
     lInfo << "/config is at http://" + string(config_listen_host) + ":"
                  + to_string(m_local_address.port()) + string(config_path) + "/";

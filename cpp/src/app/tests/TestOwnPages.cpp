@@ -37,7 +37,7 @@ const Registry& registry() {
 Request request_with(const string& referer) {
     Request request;
 
-    request.headers().set("Host", string(node_host));
+    request.headers().set("Host", node_host);
 
     if (!referer.empty()) {
         request.headers().set("Referer", referer);

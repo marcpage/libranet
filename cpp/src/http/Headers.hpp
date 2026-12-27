@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "HeaderNames.hpp"
 #include "io/IReader.hpp"
 #include "io/MeteredReader.hpp"
 #include "types/Constants.hpp"
@@ -54,7 +55,7 @@ public:
     [[nodiscard]] static std::optional<std::string> read_body(io::MeteredReader& reader,
                                                               std::size_t length);
 
-    void set(std::string key, std::string value);
+    void set(std::string_view key, std::string_view value);
     [[nodiscard]] std::optional<std::string_view> get(std::string_view key) const noexcept;
     [[nodiscard]] std::string_view get(std::string_view key,
                                        std::string_view default_value) const noexcept;
@@ -62,7 +63,7 @@ public:
     // Whether the header key, a list set apart by commas, as Connection is,
     // names option, whatever its case.
     [[nodiscard]] bool has_option(std::string_view key, std::string_view option) const;
-    void remove(const std::string& key);
+    void remove(std::string_view key);
     void clear() noexcept;
 
     [[nodiscard]] std::size_t size() const noexcept;
@@ -105,8 +106,8 @@ inline bool Headers::CaseInsensitiveLess::operator()(std::string_view left,
     });
 }
 
-inline void Headers::set(std::string key, std::string value) {
-    m_headers[std::move(key)] = std::move(value);
+inline void Headers::set(std::string_view key, std::string_view value) {
+    m_headers.insert_or_assign(std::string(key), value);
 }
 
 inline std::optional<std::string_view> Headers::get(std::string_view key) const noexcept {
@@ -151,8 +152,12 @@ inline bool Headers::has_option(std::string_view key, std::string_view option) c
     return false;
 }
 
-inline void Headers::remove(const std::string& key) {
-    m_headers.erase(key);
+inline void Headers::remove(std::string_view key) {
+    const auto header = m_headers.find(key);
+
+    if (header != m_headers.end()) {
+        m_headers.erase(header);
+    }
 }
 
 inline void Headers::clear() noexcept {
@@ -269,11 +274,11 @@ inline std::optional<std::string> Headers::read_body(io::MeteredReader& reader,
 // A length is digits alone (RFC 9110 §8.6). With a Transfer-Encoding, where
 // the body ends would not be known (RFC 9112 §6.1).
 inline std::size_t Headers::body_length(std::size_t most_bytes) const {
-    if (has("Transfer-Encoding")) {
+    if (has(transfer_encoding_header)) {
         throw TransferEncoded("A body sent with a Transfer-Encoding cannot be read");
     }
 
-    const auto value = get("Content-Length");
+    const auto value = get(content_length_header);
 
     if (!value.has_value()) {
         return 0;
@@ -331,7 +336,7 @@ inline std::string Headers::add_header_line(
             updated_value.append(cleaned_chunk.data(), cleaned_chunk.size());
         }
 
-        headers.set(last_key, std::move(updated_value));
+        headers.set(last_key, updated_value);
         return last_key;
     }
 
@@ -342,7 +347,7 @@ inline std::string Headers::add_header_line(
         throw std::invalid_argument("Missing colon in header line: " + std::string(line));
     }
 
-    headers.set(new_key, std::move(new_value));
+    headers.set(new_key, new_value);
     return new_key;
 }
 
