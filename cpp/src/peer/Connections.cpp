@@ -153,13 +153,14 @@ Connections::Connections(const NodeIdentity& identity, const vector<string>& own
                                           "The interval connections are checked at"))
     , m_own_id(identity.id())
     , m_fulfiller(make_shared<SeekFulfiller>(store, settings.fulfiller))
-    , m_first_contact(identity, store, std::move(verifier), m_fulfiller, settings.content_bytes)
-    , m_publisher(m_own_id, own_endpoints)
+    , m_first_contact(identity, store, std::move(verifier), m_fulfiller,
+                      settings.max_decompressed_content_bytes)
+    , m_node_list_publisher(m_own_id, own_endpoints)
     , m_limits(settings.limits)
     , m_seeds(std::move(settings.seeds))
     , m_seed_rest_ms(settings.rests.retry_delay_ms)
     , m_clock(clock)
-    , m_plan(m_own_id, settings.sizes, settings.rests, std::move(clock))
+    , m_dial_plan(m_own_id, settings.sizes, settings.rests, std::move(clock))
     , m_own_list(m_own_id, own_endpoints)
     , m_channel({
                     CandidatesUpdated::name,
@@ -223,17 +224,17 @@ void Connections::_handle(const IMessage::Ptr& message) {
             m_candidates = candidates->candidates;
         }
 
-        _maintain();
+        _dial_planned();
     } else if (const auto* const nodes = value_of<NodesUpdated>(message)) {
-        _take_nodes(nodes->nodes, nodes->added);
+        _publish_nodes(nodes->nodes, nodes->added);
     } else if (const auto* const seek = value_of<SeekUpdated>(message)) {
         const scoped_lock lock(m_mutex);
-        m_own_seek = seek->seek;
+        m_own_seek_list = seek->seek_list;
     } else if (const auto* const request = value_of<DialRequested>(message)) {
-        _take_request(*request);
+        _answer_or_dial(*request);
     } else if (nullptr != value_of<Timer::Tick>(message)) {
         _check_closed();
-        _maintain();
+        _dial_planned();
         _refresh_seek_lists();
     } else {
         lWarn << "Not an event connections takes:" << message->to_string();
@@ -243,7 +244,7 @@ void Connections::_handle(const IMessage::Ptr& message) {
 // Keeps nodes, to post at first contact, and posts added, the entries it
 // newly names, to each node connected, on a thread of its own, so that a
 // node slow to answer holds up nothing else.
-void Connections::_take_nodes(const NodeList& nodes, const NodeList& added) {
+void Connections::_publish_nodes(const NodeList& nodes, const NodeList& added) {
     const scoped_lock lock(m_mutex);
     NodeListPublisher::Sessions sessions;
 
@@ -259,7 +260,7 @@ void Connections::_take_nodes(const NodeList& nodes, const NodeList& added) {
 
     // Captured as copies of their own, so that moving the job moves them.
     m_jobs.start([this, to_post = added, sessions = std::move(sessions)] {
-        (void)m_publisher.publish(to_post, sessions);
+        (void)m_node_list_publisher.publish(to_post, sessions);
     });
 }
 
@@ -279,11 +280,11 @@ void Connections::_check_closed() {
         if (session.was_turned_away()) {
             lInfo << session.node_id().to_string() << "at" << peer->second.endpoint
                   << "turned this node away";
-            m_plan.rest_turned_away(session.node_id());
+            m_dial_plan.rest_turned_away(session.node_id());
         } else {
             lInfo << "The connection to" << session.node_id().to_string() << "at"
                   << peer->second.endpoint << "closed";
-            m_plan.rest_failed(session.node_id());
+            m_dial_plan.rest_failed(session.node_id());
         }
 
         peer = m_peers.erase(peer);
@@ -300,11 +301,11 @@ void Connections::_check_closed() {
 void Connections::_refresh_seek_lists() {
     const scoped_lock lock(m_mutex);
 
-    if (m_stopping || m_refreshing || m_peers.empty()) {
+    if (m_stopping || m_refreshing_seek_lists || m_peers.empty()) {
         return;
     }
 
-    m_refreshing = true;
+    m_refreshing_seek_lists = true;
     m_jobs.start([this, open = _open_sessions()] {
         try {
             (void)m_fulfiller->refresh(open);
@@ -313,13 +314,13 @@ void Connections::_refresh_seek_lists() {
         }
 
         const scoped_lock done(m_mutex);
-        m_refreshing = false;
+        m_refreshing_seek_lists = false;
     });
 }
 
 // Dials what the plan says, once the candidates are known; or the seeds,
 // while they name no node.
-void Connections::_maintain() {
+void Connections::_dial_planned() {
     const scoped_lock lock(m_mutex);
 
     if (m_stopping || !m_candidates) {
@@ -343,7 +344,7 @@ void Connections::_maintain() {
         server_ids.push_back(node_id);
     }
 
-    for (const auto& candidate : m_plan.to_dial(*m_candidates, server_ids)) {
+    for (const auto& candidate : m_dial_plan.to_dial(*m_candidates, server_ids)) {
         m_dialing.emplace(candidate.node_id.to_string(), candidate.node_id);
         m_jobs.start([this, to_dial = candidate] { _dial(to_dial); });
     }
@@ -375,7 +376,7 @@ void Connections::_dial_seeds() {
 // and rests it when it is not connected then.
 void Connections::_dial(const Candidate& candidate) {
     for (const auto& endpoint : candidate.endpoints) {
-        if (_reach(endpoint, candidate.node_id)) {
+        if (_try_endpoint(endpoint, candidate.node_id)) {
             break;
         }
 
@@ -393,16 +394,16 @@ void Connections::_dial(const Candidate& candidate) {
         m_dialing.erase(node);
 
         if (0 == m_peers.count(node)) {
-            m_plan.rest_failed(candidate.node_id);
+            m_dial_plan.rest_failed(candidate.node_id);
         }
     }
 
-    _maintain();
+    _dial_planned();
 }
 
 // Dials seed, and rests its endpoint, whatever came of it.
 void Connections::_dial_seed(const Seed& seed) {
-    (void)_reach(seed.endpoint, seed.node_id);
+    (void)_try_endpoint(seed.endpoint, seed.node_id);
 
     {
         const scoped_lock lock(m_mutex);
@@ -411,13 +412,13 @@ void Connections::_dial_seed(const Seed& seed) {
         m_seeds_resting[seed.endpoint] = m_clock() + m_seed_rest_ms;
     }
 
-    _maintain();
+    _dial_planned();
 }
 
 // Answers request at once when a node is connected at its endpoint, or
 // when it is stopping, and otherwise dials the endpoint on a thread of its
 // own, outside the peer mix and whatever its rest.
-void Connections::_take_request(const DialRequested& request) {
+void Connections::_answer_or_dial(const DialRequested& request) {
     const scoped_lock lock(m_mutex);
     const auto connected = find_if(m_peers.begin(), m_peers.end(), [&request](const auto& entry) {
         return entry.second.endpoint == request.endpoint;
@@ -450,7 +451,7 @@ void Connections::_dial_requested(const DialRequested& request) {
     dialed.dial_id = request.dial_id;
 
     try {
-        contact.emplace(_contact(request.endpoint));
+        contact.emplace(_make_first_contact(request.endpoint));
     } catch (const exception& error) {
         lInfo << "Could not reach" << request.endpoint + ":" << error.what();
         dialed.detail = error.what();
@@ -461,7 +462,7 @@ void Connections::_dial_requested(const DialRequested& request) {
     const auto node_id = contact->session.node_id();
 
     dialed.outcome =
-        _admit(make_shared<PeerSession>(std::move(contact->session)), request.endpoint);
+        _add_peer(make_shared<PeerSession>(std::move(contact->session)), request.endpoint);
 
     if (Outcome::Unreached == dialed.outcome) {
         dialed.detail = stopping_detail;
@@ -474,18 +475,18 @@ void Connections::_dial_requested(const DialRequested& request) {
 
 // Dials endpoint and makes first contact with whichever node proves its
 // identity there. Throws, saying why, when none does.
-FirstContact::Contact Connections::_contact(const string& endpoint) {
+FirstContact::Contact Connections::_make_first_contact(const string& endpoint) {
     NodeList own_list;
-    SeekList own_seek;
+    SeekList own_seek_list;
 
     {
         const scoped_lock lock(m_mutex);
         own_list = m_own_list;
-        own_seek = m_own_seek;
+        own_seek_list = m_own_seek_list;
     }
 
     return m_first_contact.make(make_unique<PeerConnection>(address_of(endpoint), m_limits),
-                                own_list, own_seek);
+                                own_list, own_seek_list);
 }
 
 // Dials endpoint, expecting the node expected there, or any node where it
@@ -493,11 +494,11 @@ FirstContact::Contact Connections::_contact(const string& endpoint) {
 // node reached in, if it is wanted. Says whether to dial the node's other
 // endpoints no more: the node expected was reached, or another was taken
 // in.
-bool Connections::_reach(const string& endpoint, const optional<Identifier>& expected) {
+bool Connections::_try_endpoint(const string& endpoint, const optional<Identifier>& expected) {
     optional<FirstContact::Contact> contact;
 
     try {
-        contact.emplace(_contact(endpoint));
+        contact.emplace(_make_first_contact(endpoint));
     } catch (const exception& error) {
         lInfo << "Could not reach" << endpoint + ":" << error.what();
 
@@ -519,8 +520,8 @@ bool Connections::_reach(const string& endpoint, const optional<Identifier>& exp
     }
 
     const auto admitted = Outcome::Connected
-                          == _admit(make_shared<PeerSession>(std::move(contact->session)),
-                                    endpoint);
+                          == _add_peer(make_shared<PeerSession>(std::move(contact->session)),
+                                       endpoint);
 
     return admitted || was_expected;
 }
@@ -530,7 +531,7 @@ bool Connections::_reach(const string& endpoint, const optional<Identifier>& exp
 // A node other than this one proved its identity at endpoint all the same,
 // which is posted. Says what came of it: Connected when it was taken in,
 // and Unreached when this is stopping.
-Outcome Connections::_admit(const shared_ptr<PeerSession>& session, const string& endpoint) {
+Outcome Connections::_add_peer(const shared_ptr<PeerSession>& session, const string& endpoint) {
     const auto& node_id = session->node_id();
     const auto node = node_id.to_string();
     const auto is_this_node = node_id == m_own_id;

@@ -61,7 +61,7 @@ namespace {
 
 using Status = ResponseCode::Status;
 
-constexpr auto content_bytes = max_decompressed_content_size;
+constexpr auto max_decompressed_content_bytes = max_decompressed_content_size;
 constexpr auto retry_after = 5s;
 
 constexpr string_view unusable_bundle = "https://libranet.org/problems/unusable-bundle";
@@ -135,7 +135,7 @@ protected:
 private:
     shared_ptr<MemorySource> m_store = make_shared<MemorySource>();
     ISignKey::Ptr m_key = ISignKey::Ed25519();
-    SignedHandler m_handler{m_store, content_bytes, retry_after};
+    SignedHandler m_handler{m_store, max_decompressed_content_bytes, retry_after};
 };
 
 bool is_served(const Response& response) {
@@ -321,7 +321,7 @@ TEST_F(SignedHandlerTest, OtherPathsAreNotFound) {
 }
 
 TEST_F(SignedHandlerTest, OtherMethodsAreNotAllowed) {
-    const SignedHandler handler(store(), content_bytes, retry_after);
+    const SignedHandler handler(store(), max_decompressed_content_bytes, retry_after);
     const auto uri = "/data/signed/" + signer().to_string();
 
     for (const auto* const method : {"HEAD", "POST", "PUT", "DELETE"}) {
@@ -333,9 +333,10 @@ TEST_F(SignedHandlerTest, OtherMethodsAreNotAllowed) {
 }
 
 TEST_F(SignedHandlerTest, NeedsAStoreAndATimeToRetryAfter) {
-    EXPECT_THROW(SignedHandler(nullptr, content_bytes, retry_after), invalid_argument);
-    EXPECT_THROW(SignedHandler(store(), content_bytes, -1ms), invalid_argument);
-    EXPECT_NO_THROW(SignedHandler(store(), content_bytes, 0ms));
+    EXPECT_THROW(SignedHandler(nullptr, max_decompressed_content_bytes, retry_after),
+                 invalid_argument);
+    EXPECT_THROW(SignedHandler(store(), max_decompressed_content_bytes, -1ms), invalid_argument);
+    EXPECT_NO_THROW(SignedHandler(store(), max_decompressed_content_bytes, 0ms));
 }
 
 // NOLINTEND(bugprone-unchecked-optional-access)

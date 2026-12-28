@@ -132,14 +132,14 @@ TEST(ConnectionInfoTest, AClientFromNoIpAddressIsNotLocal) {
 TEST(ConnectionInfoTest, CountsEachRequest) {
     auto connection = from_remote();
 
-    EXPECT_EQ(connection.requests(), 0U);
+    EXPECT_EQ(connection.request_count(), 0U);
 
-    connection.add_a_request();
-    EXPECT_EQ(connection.requests(), 1U);
+    connection.count_request();
+    EXPECT_EQ(connection.request_count(), 1U);
 
-    connection.add_a_request();
-    connection.add_a_request();
-    EXPECT_EQ(connection.requests(), 3U);
+    connection.count_request();
+    connection.count_request();
+    EXPECT_EQ(connection.request_count(), 3U);
 }
 
 TEST(ConnectionInfoTest, KnowsNoNodeUntilOneIsSet) {

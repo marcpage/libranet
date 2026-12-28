@@ -338,15 +338,15 @@ TEST(DataHandlerTest, NegativeRetryAfterIsRefused) {
 TEST(DataHandlerTest, BodyBytesItCannotUseAreRefused) {
     const auto store = make_shared<MemoryStore>();
 
-    for (const auto body_bytes : {size_t{0}, DataHandler::max_body_bytes + 1}) {
+    for (const auto max_body_bytes : {size_t{0}, DataHandler::protocol_max_body_bytes + 1}) {
         try {
             const DataHandler refused(store, max_decompressed_content_size,
-                                      DataHandler::default_retry_after_ms, nullptr, body_bytes);
-            FAIL() << "Body bytes of " << body_bytes << " were taken";
+                                      DataHandler::default_retry_after_ms, nullptr, max_body_bytes);
+            FAIL() << "Body bytes of " << max_body_bytes << " were taken";
         } catch (const invalid_argument& error) {
             EXPECT_EQ(string(error.what()), "storage.max_object_bytes must be from 1 to "
-                                                + to_string(DataHandler::max_body_bytes)
-                                                + ": " + to_string(body_bytes));
+                                                + to_string(DataHandler::protocol_max_body_bytes)
+                                                + ": " + to_string(max_body_bytes));
         }
     }
 }
@@ -442,7 +442,7 @@ TEST(DataHandlerTest, OtherPathsAreNotFound) {
 TEST(DataHandlerTest, PathPastTheHashIsHandedOn) {
     const DataHandler handler(make_shared<MemoryStore>(), max_decompressed_content_size,
                               DataHandler::default_retry_after_ms, nullptr,
-                              DataHandler::max_body_bytes,
+                              DataHandler::protocol_max_body_bytes,
                               [](const Request& request, Response& response,
                                  ConnectionInfo& /*connection*/) {
         response.set_body("Read " + string(request.uri()));
@@ -556,7 +556,7 @@ TEST(DataHandlerTest, PutOverOneMebibyteIsTooLarge) {
     const auto store = make_shared<MemoryStore>();
     const DataHandler handler(store);
     Channel stored(DataStored::name);
-    const string largest(DataHandler::max_body_bytes, 'a');
+    const string largest(DataHandler::protocol_max_body_bytes, 'a');
     const auto largest_id = Identifier::of(Converter::bytes_of(largest));
     const auto too_large = largest + "a";
 
@@ -569,7 +569,7 @@ TEST(DataHandlerTest, PutOverOneMebibyteIsTooLarge) {
     EXPECT_EQ(problem_type(refused), "https://libranet.org/problems/content-too-large");
     EXPECT_EQ(taken.status_code(), 201);
     EXPECT_TRUE(store->has(largest_id));
-    EXPECT_EQ(store->size(), DataHandler::max_body_bytes);
+    EXPECT_EQ(store->size(), DataHandler::protocol_max_body_bytes);
 }
 
 // A body larger than the handler is told to take is refused, saying how

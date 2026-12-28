@@ -443,7 +443,7 @@ TEST_F(FirstContactTest, ThisNodesKeyIsPutSigned) {
 // than in whatever form the key gives itself in now.
 TEST_F(FirstContactTest, ThisNodesKeyIsPutAsStored) {
     const auto compressed = Converter::text_of(
-        Zlib::compress(Converter::bytes_of(this_node().public_pem()), Zlib::balance_level));
+        Zlib::compress(Converter::bytes_of(this_node().public_pem()), Zlib::balanced_level));
 
     store()->put(this_node().id(), Converter::bytes_of(compressed));
 
@@ -493,10 +493,10 @@ TEST_F(FirstContactTest, PeersSeekListIsGiven) {
     const StandInNode node(peer_answers());
     const auto contact = contact_at(node.address());
 
-    ASSERT_EQ(contact.seek.data().size(), 1U);
-    EXPECT_EQ(contact.seek.data().at(0).to_string(), peer_seek().data().at(0).to_string());
-    ASSERT_EQ(contact.seek.search().size(), 1U);
-    EXPECT_EQ(contact.seek.search().at(0).to_string(), "abcdef");
+    ASSERT_EQ(contact.seek_list.data().size(), 1U);
+    EXPECT_EQ(contact.seek_list.data().at(0).to_string(), peer_seek().data().at(0).to_string());
+    ASSERT_EQ(contact.seek_list.search().size(), 1U);
+    EXPECT_EQ(contact.seek_list.search().at(0).to_string(), "abcdef");
 }
 
 // The peer named itself at localhost, which is the host dialed, and at a
@@ -628,10 +628,11 @@ TEST_F(FirstContactTest, ContentTooLargeOnceDecompressedIsNotKept) {
     answers["GET " + data_path(identifier)] =
         signed_by(peer_signer(), answer(Status::Ok, compressed));
 
-    const auto contact_taking = [this, &answers, &identifier](size_t content_bytes) {
+    const auto contact_taking = [this, &answers,
+                                 &identifier](size_t max_decompressed_content_bytes) {
         const StandInNode node(answers);
         const FirstContact first_contact(this_node(), store(), verifier(), fulfiller(),
-                                         content_bytes);
+                                         max_decompressed_content_bytes);
         const auto contact = first_contact.make(
             make_unique<PeerConnection>(node.address(), PeerConnection::Limits{}),
             own_list(), SeekList({identifier}, {}));
@@ -741,8 +742,8 @@ TEST_F(FirstContactTest, ListsThatCannotBeReadAreNone) {
     const StandInNode node(std::move(answers));
     const auto contact = contact_at(node.address());
 
-    EXPECT_TRUE(contact.seek.data().empty());
-    EXPECT_TRUE(contact.seek.search().empty());
+    EXPECT_TRUE(contact.seek_list.data().empty());
+    EXPECT_TRUE(contact.seek_list.search().empty());
     EXPECT_FALSE(received.next<NodesReceived>(0ms).has_value());
     EXPECT_TRUE(contact.session.is_open());
 }
@@ -750,14 +751,14 @@ TEST_F(FirstContactTest, ListsThatCannotBeReadAreNone) {
 // Lists sent compressed are read only if they decompress to no more than
 // the fulfiller takes.
 TEST_F(FirstContactTest, ListsTooLargeOnceDecompressedAreNone) {
-    constexpr size_t list_bytes = 16;
+    constexpr size_t max_decompressed_list_bytes = 16;
     const auto compressed = [](const string& text) {
         return Converter::text_of(Zlib::compress(Converter::bytes_of(text), Zlib::max_level));
     };
     auto answers = peer_answers();
     SeekFulfiller::Settings settings;
 
-    settings.list_bytes = list_bytes;
+    settings.max_decompressed_list_bytes = max_decompressed_list_bytes;
     answers["GET /data/seek"] =
         signed_by(peer_signer(), answer(Status::Ok, compressed(peer_seek_text())));
     answers["GET /data/nodes"] =
@@ -767,8 +768,8 @@ TEST_F(FirstContactTest, ListsTooLargeOnceDecompressedAreNone) {
     const StandInNode node(std::move(answers));
     const auto contact = contact_at(node.address(), {}, settings);
 
-    EXPECT_TRUE(contact.seek.data().empty());
-    EXPECT_TRUE(contact.seek.search().empty());
+    EXPECT_TRUE(contact.seek_list.data().empty());
+    EXPECT_TRUE(contact.seek_list.search().empty());
     EXPECT_FALSE(received.next<NodesReceived>(0ms).has_value());
     EXPECT_TRUE(contact.session.is_open());
 }

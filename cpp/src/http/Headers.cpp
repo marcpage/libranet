@@ -256,7 +256,7 @@ bool Headers::has_option(string_view key, string_view option) const {
     return false;
 }
 
-bool Headers::says(string_view key, string_view value) const {
+bool Headers::has_value(string_view key, string_view value) const {
     return has(key)
            && Converter::equal_ignoring_case(trim_whitespace(get(key, "")), value);
 }
@@ -283,7 +283,7 @@ bool Headers::empty() const noexcept {
 
 // A length is digits alone (RFC 9110 §8.6). With a Transfer-Encoding, where
 // the body ends would not be known (RFC 9112 §6.1).
-size_t Headers::body_length(size_t most_bytes) const {
+size_t Headers::body_length(size_t max_bytes) const {
     if (has(transfer_encoding_header)) {
         throw TransferEncoded("A body sent with a Transfer-Encoding cannot be read");
     }
@@ -305,15 +305,15 @@ size_t Headers::body_length(size_t most_bytes) const {
         fits = false;
     }
 
-    if (!fits || length > most_bytes) {
-        throw LimitExceeded("The body is larger than " + std::to_string(most_bytes)
+    if (!fits || length > max_bytes) {
+        throw LimitExceeded("The body is larger than " + std::to_string(max_bytes)
                             + " bytes");
     }
 
     return length;
 }
 
-bool Headers::writes_whole() const {
+bool Headers::is_safe_to_write() const {
     return all_of(m_headers.begin(), m_headers.end(), [](const auto& header) {
         return Tokens::is_token(header.first)
                && string::npos == header.second.find_first_of("\r\n");

@@ -16,7 +16,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Constants.hpp"
-#include "types/ExpiringMap.hpp"
+#include "types/ExpiringSet.hpp"
 #include "types/SharedSettings.hpp"
 
 namespace peer {
@@ -53,7 +53,7 @@ public:
         // pass waits to begin.
         Milliseconds retry_after_ms = default_retry_after_ms;
         // Once decompressed.
-        std::size_t content_bytes = types::max_decompressed_content_size;
+        std::size_t max_decompressed_content_bytes = types::max_decompressed_content_size;
     };
 
     // Throws std::invalid_argument for a setting it cannot use, no store, or a
@@ -86,10 +86,10 @@ private:
     Settings m_settings;
     ClockFunction m_clock;
     mutable std::mutex m_mutex;
-    std::condition_variable m_stopping;     // stop() was called
-    bool m_stopped{false};                  // Guarded by m_mutex
-    std::set<std::string> m_under_way;      // Guarded by m_mutex
-    types::ExpiringMap<std::string> m_held; // Guarded by m_mutex
+    std::condition_variable m_stopping;         // stop() was called
+    bool m_stopped{false};                      // Guarded by m_mutex
+    std::set<std::string> m_searches_under_way; // Guarded by m_mutex
+    types::ExpiringSet<std::string> m_held_off; // Guarded by m_mutex
 
     [[nodiscard]] std::optional<Outcome> _start(const storage::Identifier& identifier);
     [[nodiscard]] Outcome _search(const storage::Identifier& identifier);

@@ -54,7 +54,7 @@ bool length_refused(const string& length) {
     headers.set("Content-Length", length);
 
     try {
-        (void)headers.body_length(Headers::default_body_bytes);
+        (void)headers.body_length(Headers::default_max_body_bytes);
     } catch (const invalid_argument&) {
         return true;
     }
@@ -63,12 +63,12 @@ bool length_refused(const string& length) {
 }
 
 // Whether headers, with one of key and value among them, write whole.
-bool writes_whole(string_view key, string_view value) {
+bool is_safe_to_write(string_view key, string_view value) {
     Headers headers;
 
     headers.set("Accept", "*/*");
     headers.set(key, value);
-    return headers.writes_whole();
+    return headers.is_safe_to_write();
 }
 
 } // namespace
@@ -320,18 +320,18 @@ TEST(HeadersTest, ContinuationOfAMissingHeaderIsRefused) {
 }
 
 TEST(HeadersTest, BodyLengthIsTheContentLength) {
-    constexpr size_t most_bytes = 5;
+    constexpr size_t max_bytes = 5;
     Headers headers;
 
-    EXPECT_EQ(headers.body_length(most_bytes), 0U);
+    EXPECT_EQ(headers.body_length(max_bytes), 0U);
 
     headers.set("Content-Length", "5");
-    EXPECT_EQ(headers.body_length(most_bytes), 5U);
-    EXPECT_THROW((void)headers.body_length(most_bytes - 1), LimitExceeded);
+    EXPECT_EQ(headers.body_length(max_bytes), 5U);
+    EXPECT_THROW((void)headers.body_length(max_bytes - 1), LimitExceeded);
 
     // Too large to hold, so larger than any limit.
     headers.set("Content-Length", "99999999999999999999999");
-    EXPECT_THROW((void)headers.body_length(most_bytes), LimitExceeded);
+    EXPECT_THROW((void)headers.body_length(max_bytes), LimitExceeded);
 }
 
 // A length is digits alone (RFC 9110 §8.6), as anything else leaves where
@@ -349,7 +349,7 @@ TEST(HeadersTest, BodyLengthWithATransferEncodingIsRefused) {
     headers.set("Transfer-Encoding", "chunked");
     headers.set("Content-Length", "5");
 
-    EXPECT_THROW((void)headers.body_length(Headers::default_body_bytes),
+    EXPECT_THROW((void)headers.body_length(Headers::default_max_body_bytes),
                  Headers::TransferEncoded);
 }
 
@@ -371,26 +371,26 @@ TEST(HeadersTest, SaysAValueInAnyCaseAndSpacing) {
 
     headers.set("Sec-Fetch-Mode", " Navigate ");
 
-    EXPECT_TRUE(headers.says("sec-fetch-mode", "navigate"));
-    EXPECT_FALSE(headers.says("Sec-Fetch-Mode", "cors"));
-    EXPECT_FALSE(headers.says("Sec-Fetch-Dest", "navigate"));
-    EXPECT_FALSE(headers.says("Sec-Fetch-Dest", ""));
+    EXPECT_TRUE(headers.has_value("sec-fetch-mode", "navigate"));
+    EXPECT_FALSE(headers.has_value("Sec-Fetch-Mode", "cors"));
+    EXPECT_FALSE(headers.has_value("Sec-Fetch-Dest", "navigate"));
+    EXPECT_FALSE(headers.has_value("Sec-Fetch-Dest", ""));
 }
 
 // A header that would write as more than its own line, or as none, could end
 // the headers early, or add another.
 TEST(HeadersTest, WritesWholeOnlyWhenEachIsALine) {
-    EXPECT_TRUE(Headers().writes_whole());
-    EXPECT_TRUE(writes_whole("X-Note", "a: b"));
-    EXPECT_TRUE(writes_whole("X-Note", ""));
-    EXPECT_FALSE(writes_whole("X-Note", "a\r\nX-Other: b"));
-    EXPECT_FALSE(writes_whole("X-Note", "a\nb"));
-    EXPECT_FALSE(writes_whole("X-Note", "a\rb"));
+    EXPECT_TRUE(Headers().is_safe_to_write());
+    EXPECT_TRUE(is_safe_to_write("X-Note", "a: b"));
+    EXPECT_TRUE(is_safe_to_write("X-Note", ""));
+    EXPECT_FALSE(is_safe_to_write("X-Note", "a\r\nX-Other: b"));
+    EXPECT_FALSE(is_safe_to_write("X-Note", "a\nb"));
+    EXPECT_FALSE(is_safe_to_write("X-Note", "a\rb"));
 }
 
 TEST(HeadersTest, WritesWholeOnlyWhenEachNameIsAToken) {
-    EXPECT_FALSE(writes_whole("X Note", "a"));
-    EXPECT_FALSE(writes_whole("X-Note\r\nX-Other", "a"));
-    EXPECT_FALSE(writes_whole("X-Note:a", "b"));
-    EXPECT_FALSE(writes_whole("", "a"));
+    EXPECT_FALSE(is_safe_to_write("X Note", "a"));
+    EXPECT_FALSE(is_safe_to_write("X-Note\r\nX-Other", "a"));
+    EXPECT_FALSE(is_safe_to_write("X-Note:a", "b"));
+    EXPECT_FALSE(is_safe_to_write("", "a"));
 }

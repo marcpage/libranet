@@ -103,9 +103,9 @@ bool is_config_page(string_view path) {
 // another origin, which can neither read it nor drive it.
 bool is_opened_from_same_site(const Request& request) {
     return get_method == request.method() && !request.is_at_or_beneath(config_api_path)
-           && request.headers().says(sec_fetch_site_header, same_site)
-           && request.headers().says(sec_fetch_mode_header, navigate)
-           && request.headers().says(sec_fetch_dest_header, document);
+           && request.headers().has_value(sec_fetch_site_header, same_site)
+           && request.headers().has_value(sec_fetch_mode_header, navigate)
+           && request.headers().has_value(sec_fetch_dest_header, document);
 }
 
 // A refusal of a request beneath /config/api, for reason.
@@ -140,7 +140,7 @@ void keep_to_own_origin(Response& response) {
         headers.remove(name);
     }
 
-    headers.set(content_security_policy_header, Guard::policy);
+    headers.set(content_security_policy_header, Guard::content_security_policy);
 }
 
 // Answers 403 for a request from a client elsewhere (HttpApi §2.3).

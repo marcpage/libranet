@@ -89,7 +89,7 @@ SettingsReader::Milliseconds SettingsReader::seconds(const string& name, Millise
     }
 
     if (used != value.size() || !isfinite(number) || number < 0.0
-        || number > static_cast<double>(most_seconds)
+        || number > static_cast<double>(max_seconds)
         || (Zero::Refused == zero && number <= 0.0)) {
         throw refused();
     }
@@ -104,8 +104,8 @@ SettingsReader::Milliseconds SettingsReader::seconds(const string& name, Millise
     return duration_ms;
 }
 
-optional<uintmax_t> SettingsReader::whole_given(const string& name, uintmax_t least,
-                                                uintmax_t most) {
+optional<uintmax_t> SettingsReader::optional_whole_number(const string& name, uintmax_t least,
+                                                          uintmax_t most) {
     if (!has(name)) {
         return nullopt;
     }
@@ -141,7 +141,7 @@ bool SettingsReader::is_used(const string& name) const {
     return m_used.find(name) != m_used.end();
 }
 
-string SettingsReader::as_given(const string& name) const {
+string SettingsReader::given_text(const string& name) const {
     try {
         return m_settings.value(name);
     } catch (const domain_error&) {

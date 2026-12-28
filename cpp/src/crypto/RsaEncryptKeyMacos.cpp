@@ -26,7 +26,8 @@ RsaEncryptKeyMacos::RsaEncryptKeyMacos(SecKeyRef private_key, SecKeyRef public_k
     , m_public_key(public_key, CFObject<SecKeyRef>::Policy::Retain) {}
 
 IEncryptKey::Data RsaEncryptKeyMacos::encrypt(
-    string_view plaintext, [[maybe_unused]] const InitializationVector& vector) const {
+    string_view plaintext,
+    [[maybe_unused]] const InitializationVector& initialization_vector) const {
     if (!m_public_key) {
         throw runtime_error("RSA public key required for encryption");
     }
@@ -40,7 +41,7 @@ IEncryptKey::Data RsaEncryptKeyMacos::encrypt(
     CFObject<CFErrorRef> error;
     const CFObject<CFDataRef> cipher_data(
         SecKeyCreateEncryptedData(m_public_key, kSecKeyAlgorithmRSAEncryptionOAEPSHA256,
-                                  input_data, error.put()),
+                                  input_data, error.reset_for_output()),
         CFObject<CFDataRef>::Policy::TakeOwnership);
 
     if (!cipher_data) {
@@ -51,7 +52,8 @@ IEncryptKey::Data RsaEncryptKeyMacos::encrypt(
 }
 
 string RsaEncryptKeyMacos::decrypt(
-    const Data& ciphertext, [[maybe_unused]] const InitializationVector& vector) const {
+    const Data& ciphertext,
+    [[maybe_unused]] const InitializationVector& initialization_vector) const {
     if (!m_private_key) {
         throw runtime_error("RSA private key required for decryption");
     }
@@ -65,7 +67,7 @@ string RsaEncryptKeyMacos::decrypt(
     CFObject<CFErrorRef> error;
     const CFObject<CFDataRef> plain_data(
         SecKeyCreateDecryptedData(m_private_key, kSecKeyAlgorithmRSAEncryptionOAEPSHA256,
-                                  cipher_data, error.put()),
+                                  cipher_data, error.reset_for_output()),
         CFObject<CFDataRef>::Policy::TakeOwnership);
 
     if (!plain_data) {

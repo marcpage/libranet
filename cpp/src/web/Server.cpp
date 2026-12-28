@@ -41,7 +41,7 @@
 #include "types/Converter.hpp"
 
 using bundle::PartPath;
-using http::close_option;
+using http::connection_close_option;
 using http::connection_header;
 using http::content_length_header;
 using http::head_method;
@@ -79,7 +79,7 @@ using std::unordered_map;
 using std::vector;
 using types::Check;
 using types::Converter;
-using types::piece_size;
+using types::read_chunk_size;
 using web::ConnectionInfo;
 using web::Server;
 
@@ -112,21 +112,21 @@ Problem unreadable() {
     return {Status::BadRequest, "The request could not be read."};
 }
 
-// Why a request whose body is larger than most_bytes is refused (HttpApi
+// Why a request whose body is larger than max_bytes is refused (HttpApi
 // §17.2).
-Problem too_large(size_t most_bytes) {
+Problem too_large(size_t max_bytes) {
     // Mistaken: the problem keeps its own copy of the detail, not a view of
     // the temporary. cppcheck loses Problem's constructors in a file that
     // names it with `using http::Problem;` (see Problem.hpp).
     // cppcheck-suppress returnDanglingLifetime
     return {Problem::Type::ContentTooLarge, Status::PayloadTooLarge,
-            "The request's body is larger than " + to_string(most_bytes)
+            "The request's body is larger than " + to_string(max_bytes)
                 + " bytes, the most the server takes."};
 }
 
 // Why a request that Request::read() refused for reason is, by a server that
-// takes a body of most_bytes.
-Problem problem_of(Reason reason, size_t most_bytes) {
+// takes a body of max_bytes.
+Problem problem_of(Reason reason, size_t max_bytes) {
     switch (reason) {
         case Reason::LineTooLong:
             return {Status::UriTooLong, "The request line is longer than the server reads."};
@@ -134,7 +134,7 @@ Problem problem_of(Reason reason, size_t most_bytes) {
             return {Status::RequestHeaderFieldsTooLarge,
                     "The request's headers are longer than the server reads."};
         case Reason::BodyTooLarge:
-            return too_large(most_bytes);
+            return too_large(max_bytes);
         case Reason::TransferEncoded:
             return {Status::NotImplemented,
                     "A body sent with a Transfer-Encoding cannot be read."};
@@ -149,7 +149,7 @@ Problem problem_of(Reason reason, size_t most_bytes) {
 // before it was all sent, as a client's does once it is done.
 optional<Received> read_request(MeteredReader& reader, const Server::Limits& limits) {
     try {
-        auto request = Request::read(reader, {limits.head_bytes, limits.body_bytes});
+        auto request = Request::read(reader, {limits.max_head_bytes, limits.max_body_bytes});
 
         if (!request) {
             return nullopt;
@@ -161,7 +161,7 @@ optional<Received> read_request(MeteredReader& reader, const Server::Limits& lim
         return Received{
             refused.request(),
             !refused.request().method().empty(),
-            problem_of(refused.reason(), limits.body_bytes),
+            problem_of(refused.reason(), limits.max_body_bytes),
         };
     }
 }
@@ -172,8 +172,8 @@ optional<Received> read_request(MeteredReader& reader, const Server::Limits& lim
 // its handler had the connection closed.
 bool closes(const Received& received, const Response& response, const ConnectionInfo& connection) {
     return received.refusal.has_value() || connection.is_closing()
-           || received.request.headers().has_option(connection_header, close_option)
-           || response.headers().has_option(connection_header, close_option)
+           || received.request.headers().has_option(connection_header, connection_close_option)
+           || response.headers().has_option(connection_header, connection_close_option)
            || "HTTP/1.0" == received.request.version();
 }
 
@@ -194,7 +194,7 @@ void make_ready(Response& response, ReadBody& read_body, const Received& receive
     }
 
     if (closing) {
-        headers.set(connection_header, close_option);
+        headers.set(connection_header, connection_close_option);
     }
 
     if (response.code().is_bodiless()) {
@@ -281,7 +281,7 @@ void end(ISocket& client) noexcept {
 }
 
 Server::Limits checked(const Server::Limits& limits) {
-    (void)Check::positive(limits.connections, "The most connections a server takes");
+    (void)Check::positive(limits.max_connections, "The most connections a server takes");
     return limits;
 }
 
@@ -331,7 +331,7 @@ bool send_body(ISocket& client, const ConnectionInfo::Body& body) {
     size_t sent = 0;
 
     while (sent < body.length) {
-        const auto piece = next_piece(*body.reader, min(piece_size, body.length - sent));
+        const auto piece = next_piece(*body.reader, min(read_chunk_size, body.length - sent));
 
         if (piece.empty()) {
             lWarn << "Ended an answer after" << sent << "of the" << body.length
@@ -358,7 +358,7 @@ bool answer_next(const Server::Limits& limits, const Handlers& handlers,
         return false;
     }
 
-    connection.add_a_request();
+    connection.count_request();
 
     Response response;
 
@@ -406,8 +406,8 @@ void Server::register_handler(string_view path, RequestHandler handler) {
     m_handlers[string(path)] = std::move(handler);
 }
 
-void Server::set_on_every_answer(string name, string value) {
-    m_every_answer.emplace_back(std::move(name), std::move(value));
+void Server::set_header_on_every_answer(string name, string value) {
+    m_every_answer_headers.emplace_back(std::move(name), std::move(value));
 }
 
 Address Server::local_address() const {
@@ -495,7 +495,7 @@ bool Server::_wait_for_room() {
                 return nullptr != connection.socket;
             });
 
-            return !m_running || static_cast<size_t>(open) < m_limits.connections;
+            return !m_running || static_cast<size_t>(open) < m_limits.max_connections;
         });
         running = m_running;
 
@@ -525,7 +525,7 @@ void Server::_serve(ISocket::Ptr client) {
     }
 
     try {
-        client->set_timeout(m_limits.idle_ms);
+        client->set_timeout(m_limits.idle_timeout_ms);
     } catch (const system_error& error) {
         // The client may have gone already.
         lDebug << "Not serving a connection whose timeout cannot be set:" << error.what();
@@ -544,7 +544,7 @@ void Server::_serve(ISocket::Ptr client) {
 
     try {
         connection.thread = thread([this, &connection] {
-            _converse(connection);
+            _answer_requests(connection);
         });
     } catch (const system_error& error) {
         // No thread is left to serve it, which ends only this connection.
@@ -555,7 +555,7 @@ void Server::_serve(ISocket::Ptr client) {
 
 // Answers the requests on the client's connection, one at a time in the
 // order they came, until it is to close, and then closes it.
-void Server::_converse(Client& client) {
+void Server::_answer_requests(Client& client) {
     try {
         // Only this thread changes client.socket, so it reads it unguarded.
         auto& socket = *client.socket;
@@ -563,10 +563,11 @@ void Server::_converse(Client& client) {
         // One reader for the connection, whose buffer keeps what was sent
         // after one request, as the next, for the next read.
         auto buffered = make_unique<BufferedReader>(make_unique<SocketReader>(socket));
-        MeteredReader reader(std::move(buffered), m_limits.head_bytes);
+        MeteredReader reader(std::move(buffered), m_limits.max_head_bytes);
 
         while (m_running
-               && answer_next(m_limits, m_handlers, m_every_answer, socket, reader, connection)) {
+               && answer_next(m_limits, m_handlers, m_every_answer_headers, socket, reader,
+                              connection)) {
         }
         // The client may go, send nothing for too long, or its connection
         // fail. Only that connection ends; the server goes on.

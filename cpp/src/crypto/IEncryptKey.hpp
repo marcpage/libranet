@@ -34,9 +34,9 @@ public:
     [[nodiscard]] static Ptr Aes(const Data& raw_key, AesMode mode, AesPadding padding);
 
     [[nodiscard]] virtual Data encrypt(std::string_view plaintext,
-                                       const InitializationVector& vector) const = 0;
-    [[nodiscard]] virtual std::string decrypt(const Data& ciphertext,
-                                              const InitializationVector& vector) const = 0;
+                                       const InitializationVector& initialization_vector) const = 0;
+    [[nodiscard]] virtual std::string
+    decrypt(const Data& ciphertext, const InitializationVector& initialization_vector) const = 0;
 
     virtual ~IEncryptKey() = default;
     IEncryptKey(IEncryptKey&&) noexcept = default;

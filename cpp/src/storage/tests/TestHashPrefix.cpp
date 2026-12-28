@@ -37,7 +37,7 @@ size_t matching_bits(const string& left, const string& right) {
 string covering(size_t bits) {
     string prefixes;
 
-    for (const auto& prefix : HashPrefix::parse("2cf2").covering(bits)) {
+    for (const auto& prefix : HashPrefix::parse("2cf2").prefixes_covering(bits)) {
         prefixes += prefix.to_string() + " ";
     }
 
@@ -174,13 +174,13 @@ TEST(HashPrefixTest, PrefersMoreMatchingBitsThenTheFirstInOrder) {
     const Identifier ones("sha256", string(64, '1'));
     const Identifier eights("sha256", string(64, '8'));
 
-    EXPECT_TRUE(prefix.prefers(best, zeros));
-    EXPECT_FALSE(prefix.prefers(zeros, best));
+    EXPECT_TRUE(prefix.is_better_match(best, zeros));
+    EXPECT_FALSE(prefix.is_better_match(zeros, best));
     // Each shares two bits with it, and the next two none.
-    EXPECT_TRUE(prefix.prefers(zeros, ones));
-    EXPECT_FALSE(prefix.prefers(ones, zeros));
-    EXPECT_TRUE(prefix.prefers(ones, eights));
-    EXPECT_FALSE(prefix.prefers(best, best));
+    EXPECT_TRUE(prefix.is_better_match(zeros, ones));
+    EXPECT_FALSE(prefix.is_better_match(ones, zeros));
+    EXPECT_TRUE(prefix.is_better_match(ones, eights));
+    EXPECT_FALSE(prefix.is_better_match(best, best));
 }
 
 TEST(HashPrefixTest, CoveringPrefixesShareTheBits) {

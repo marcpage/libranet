@@ -680,13 +680,13 @@ TEST_F(SeekFulfillerTest, ListThatCannotBeReadIsNotCounted) {
 // A list sent compressed is read only if it decompresses to no more than
 // the fulfiller takes.
 TEST_F(SeekFulfillerTest, ListTooLargeOnceDecompressedIsNotCounted) {
-    constexpr size_t list_bytes = 16;
+    constexpr size_t max_decompressed_list_bytes = 16;
     const auto held = id_of(other_digits, 1);
     StandInNode node(first_signer());
     const auto session = first_at(node.address());
     SeekFulfiller::Settings settings;
 
-    settings.list_bytes = list_bytes;
+    settings.max_decompressed_list_bytes = max_decompressed_list_bytes;
     hold(held);
     node.seeks_compressed(seeking({held}));
 
@@ -751,12 +751,12 @@ TEST_F(SeekFulfillerTest, PipelineDepthIsGiven) {
 }
 
 TEST_F(SeekFulfillerTest, ListBytesIsGiven) {
-    constexpr size_t list_bytes = 1'000;
+    constexpr size_t max_decompressed_list_bytes = 1'000;
     SeekFulfiller::Settings settings;
 
-    settings.list_bytes = list_bytes;
+    settings.max_decompressed_list_bytes = max_decompressed_list_bytes;
 
-    EXPECT_EQ(fulfiller(settings)->list_bytes(), list_bytes);
+    EXPECT_EQ(fulfiller(settings)->max_decompressed_list_bytes(), max_decompressed_list_bytes);
 }
 
 TEST_F(SeekFulfillerTest, SettingsThatCannotBeWorkedWithAreRefused) {

@@ -18,7 +18,7 @@ Received store_received(const IDataSource& store, const Identifier& identifier,
                         const IDataSource::Data& body, size_t limit,
                         const optional<Identifier>& node) {
     if (!identifier.content_of(body, limit)) {
-        return Received::NotContent;
+        return Received::WrongContent;
     }
 
     if (store.has(identifier)) {

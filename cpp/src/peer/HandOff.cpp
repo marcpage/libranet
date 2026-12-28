@@ -63,7 +63,7 @@ optional<Identifier> HandOff::hand_off(const Identifier& identifier) const {
     }
 
     const auto body = Converter::text_of(*stored);
-    const auto ranked = PeerSession::ranked(m_peers(), identifier);
+    const auto ranked = PeerSession::open_by_best_match(m_peers(), identifier);
     const auto taker = find_if(ranked.begin(), ranked.end(),
                                [&identifier, &body](const Session& session) {
         return took(*session, identifier, body);

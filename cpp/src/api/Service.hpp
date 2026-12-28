@@ -62,33 +62,33 @@ public:
         std::size_t provisional_trust_attempts =
             SignatureGuard::default_provisional_trust_attempts;
         // identity.max_tracked_signers
-        std::size_t tracked_signers = SignatureGuard::default_tracked_signers;
+        std::size_t max_tracked_signers = SignatureGuard::default_max_tracked_signers;
         // The most a list sent compressed may decompress to.
-        std::size_t list_bytes = types::max_decompressed_list_size;
+        std::size_t max_decompressed_list_bytes = types::max_decompressed_list_size;
         // The most content sent compressed may decompress to.
-        std::size_t content_bytes = types::max_decompressed_content_size;
+        std::size_t max_decompressed_content_bytes = types::max_decompressed_content_size;
         // storage.max_cached_bundles
-        std::size_t cached_bundles = bundle::Reader::Limits::default_cached_bundles;
+        std::size_t max_cached_bundles = bundle::Reader::Limits::default_max_cached_bundles;
         // network.app_wait_seconds: how long a request to read a bundle, or a
         // file in one, waits for what the store lacks.
         Milliseconds app_wait_ms = bundle::FileReader::Settings::default_part_wait_ms;
         // network.read_ahead_parts
         std::size_t read_ahead_parts = bundle::FileReader::Settings::default_read_ahead_parts;
         // The largest body a request may have.
-        std::size_t object_bytes = DataHandler::max_body_bytes;
+        std::size_t max_object_bytes = DataHandler::protocol_max_body_bytes;
         // The lists served are each sent in fewer bytes.
-        std::size_t served_list_bytes = protocol::Body::max_size;
+        std::size_t max_served_list_bytes = protocol::Body::max_size;
         // storage.max_application_store_bytes
-        std::size_t application_store_bytes = 1 * types::Megabyte;
+        std::size_t max_application_store_bytes = 1 * types::Megabyte;
         // Those a page may change its application's store at, besides this
         // machine's name and the address reached (network.config_hosts).
         std::vector<std::string> hosts;
         // network.max_incoming_connections
-        std::size_t connections = web::Server::default_connections;
+        std::size_t max_connections = web::Server::default_max_connections;
         // network.idle_timeout_seconds
-        Milliseconds idle_ms = web::Server::default_idle_ms;
+        Milliseconds idle_timeout_ms = web::Server::default_idle_timeout_ms;
         // network.max_header_bytes
-        std::size_t head_bytes = web::Server::default_head_bytes;
+        std::size_t max_head_bytes = web::Server::default_max_head_bytes;
         // network.listen_backlog
         int backlog = web::Server::default_backlog;
     };

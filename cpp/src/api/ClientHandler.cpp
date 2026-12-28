@@ -41,7 +41,7 @@ ClientHandler::ClientHandler(OwnPages pages)
 
 void ClientHandler::operator()(const Request& request, Response& response,
                                const ConnectionInfo& connection) const {
-    if (!Problem::admits(client_path, request, get_method, response)) {
+    if (!Problem::accept_or_answer(client_path, request, get_method, response)) {
         return;
     }
 

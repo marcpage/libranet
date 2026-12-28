@@ -13,10 +13,10 @@
 #include <vector>
 
 #include "AnsweredList.hpp"
+#include "Batches.hpp"
 #include "DataPath.hpp"
 #include "PeerConnection.hpp"
 #include "PeerSession.hpp"
-#include "Runs.hpp"
 #include "SeekFulfiller.hpp"
 #include "http/ApiPaths.hpp"
 #include "http/MediaTypes.hpp"
@@ -56,11 +56,11 @@ using identity::NodeIdentity;
 using msg::Channel;
 using net::Address;
 using peer::AnsweredList;
+using peer::Batches;
 using peer::DataPath;
 using peer::FirstContact;
 using peer::PeerConnection;
 using peer::PeerSession;
-using peer::Runs;
 using peer::SeekFulfiller;
 using protocol::NodeList;
 using protocol::SeekList;
@@ -198,9 +198,9 @@ Recorder::NodesReceived received_from(const NodeList& sent, const Identifier& pe
 // Keeps in store what the node node_id sent in answer to a request for
 // identifier, as it was sent, and posts it as data.stored, from that node,
 // once it is shown to be the content, decompressing to no more than
-// content_bytes, unless store holds it already. What is not kept is logged.
+// max_decompressed_content_bytes, unless store holds it already. What is not kept is logged.
 void keep(const Identifier& identifier, const Response& answer, const Identifier& node_id,
-          const IDataSource& store, size_t content_bytes) {
+          const IDataSource& store, size_t max_decompressed_content_bytes) {
     if (answer.code() != Status::Ok) {
         lDebug << node_id.to_string() << "did not send" << identifier.to_string()
                << "but answered" << answer.status_code();
@@ -209,49 +209,53 @@ void keep(const Identifier& identifier, const Response& answer, const Identifier
 
     const auto body = Converter::bytes_of(answer.body());
 
-    if (Received::NotContent == store_received(store, identifier, body, content_bytes, node_id)) {
+    if (Received::WrongContent
+        == store_received(store, identifier, body, max_decompressed_content_bytes, node_id)) {
         lInfo << node_id.to_string() << "sent what is not" << identifier.to_string();
     }
 }
 
 // Step 7: asks the node of session for each of sought that store does not
-// hold, in runs of depth, and keeps what it sends that is the content, no
-// more than content_bytes once decompressed.
+// hold, in batches of depth, and keeps what it sends that is the content, no
+// more than max_decompressed_content_bytes once decompressed.
 void ask_for(PeerSession& session, const vector<Identifier>& sought, const IDataSource& store,
-             size_t depth, size_t content_bytes) {
+             size_t depth, size_t max_decompressed_content_bytes) {
     vector<Identifier> lacked;
 
     copy_if(sought.begin(), sought.end(), back_inserter(lacked),
             [&store](const Identifier& identifier) { return !store.has(identifier); });
 
-    for (const auto& run : Runs::of(lacked, depth)) {
+    for (const auto& batch : Batches::of(lacked, depth)) {
         vector<Request> gets;
 
-        transform(run.begin(), run.end(), back_inserter(gets), &DataPath::get);
+        transform(batch.begin(), batch.end(), back_inserter(gets), &DataPath::get);
 
         const auto answers = session.exchange(std::move(gets));
 
         for (size_t index = 0; index < answers.size(); ++index) {
-            keep(run.at(index), answers.at(index), session.node_id(), store, content_bytes);
+            keep(batch.at(index), answers.at(index), session.node_id(), store,
+                 max_decompressed_content_bytes);
         }
     }
 }
 
 // Steps 6 and 7, unless the node of session has turned this node away, as
 // it may in any answer, and so takes no more requests: fulfills seek, the
-// list it sent, with fulfiller, then asks it for what own_seek names by
-// identifier, keeping what decompresses to no more than content_bytes.
+// list it sent, with fulfiller, then asks it for what own_seek_list names by
+// identifier, keeping what decompresses to no more than max_decompressed_content_bytes.
 // Throws what PeerSession::exchange() throws, but for the connection having
 // closed as the node turned this node away.
-void trade(PeerSession& session, const SeekList& seek, const SeekList& own_seek,
-           SeekFulfiller& fulfiller, const IDataSource& store, size_t content_bytes) {
+void trade(PeerSession& session, const SeekList& seek, const SeekList& own_seek_list,
+           SeekFulfiller& fulfiller, const IDataSource& store,
+           size_t max_decompressed_content_bytes) {
     try {
         if (session.is_open()) {
             fulfiller.fulfill(session, seek);
         }
 
         if (session.is_open()) {
-            ask_for(session, own_seek.data(), store, fulfiller.pipeline_depth(), content_bytes);
+            ask_for(session, own_seek_list.data(), store, fulfiller.pipeline_depth(),
+                    max_decompressed_content_bytes);
         }
     } catch (const Unauthenticated&) {
         // One the node did not sign does not show that it turned this node
@@ -337,17 +341,17 @@ namespace peer {
 
 FirstContact::FirstContact(const NodeIdentity& identity, IDataSource::Ptr store,
                            MessageVerifier verifier, shared_ptr<SeekFulfiller> fulfiller,
-                           size_t content_bytes)
+                           size_t max_decompressed_content_bytes)
     : m_identity(&identity)
     , m_store(Check::present(std::move(store), "First contact's store"))
     , m_signer(identity)
     , m_verifier(std::move(verifier))
     , m_fulfiller(Check::present(std::move(fulfiller), "First contact's seek fulfiller"))
-    , m_content_bytes(content_bytes) {}
+    , m_max_decompressed_content_bytes(max_decompressed_content_bytes) {}
 
 FirstContact::Contact FirstContact::make(unique_ptr<PeerConnection> connection,
                                          const NodeList& own_list,
-                                         const SeekList& own_seek) const {
+                                         const SeekList& own_seek_list) const {
     connection = Check::present(std::move(connection), "First contact's connection");
 
     const auto node_id = identify(*m_identity, *m_store, m_signer, m_verifier, *connection);
@@ -361,10 +365,10 @@ FirstContact::Contact FirstContact::make(unique_ptr<PeerConnection> connection,
         Request::make(get_method, string(nodes_path)),
     });
 
-    const auto list_bytes = m_fulfiller->list_bytes();
+    const auto max_decompressed_list_bytes = m_fulfiller->max_decompressed_list_bytes();
 
-    if (const auto nodes = AnsweredList::read<NodeList>(answers.at(2), list_bytes, NodeList::kind,
-                                                        session.description())) {
+    if (const auto nodes = AnsweredList::read<NodeList>(answers.at(2), max_decompressed_list_bytes,
+                                                        NodeList::kind, session.description())) {
         auto received =
             received_from(*nodes, node_id, m_identity->id(), session.address().host());
 
@@ -375,7 +379,7 @@ FirstContact::Contact FirstContact::make(unique_ptr<PeerConnection> connection,
 
     auto seek = m_fulfiller->seek_list_in(answers.at(1), session).value_or(SeekList());
 
-    trade(session, seek, own_seek, *m_fulfiller, *m_store, m_content_bytes);
+    trade(session, seek, own_seek_list, *m_fulfiller, *m_store, m_max_decompressed_content_bytes);
     return {std::move(session), std::move(seek)};
 }
 

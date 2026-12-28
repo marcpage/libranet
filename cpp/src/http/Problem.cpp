@@ -159,8 +159,8 @@ void Problem::answer_method_not_allowed(const Request& request,
     response.headers().set(allow_header, methods);
 }
 
-bool Problem::admits(string_view path, const Request& request, string_view method,
-                     Response& response) {
+bool Problem::accept_or_answer(string_view path, const Request& request, string_view method,
+                               Response& response) {
     if (request.path() != path) {
         answer_not_found(response);
         return false;

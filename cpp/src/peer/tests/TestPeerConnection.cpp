@@ -380,7 +380,7 @@ TEST(PeerConnectionTest, AnswerTooLargeFails) {
     const StandInNode node(reads_then_sends(1, ok("hello")));
     auto limits = waiting(PeerConnection::default_request_timeout_ms);
 
-    limits.answer.body_bytes = 4;
+    limits.answer.max_body_bytes = 4;
 
     PeerConnection connection(node.address(), limits);
     auto answer = connection.send(request("GET", "/large"));

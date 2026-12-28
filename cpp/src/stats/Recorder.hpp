@@ -96,7 +96,7 @@ public:
     struct SeekUpdated {
         static constexpr auto name = "seek.updated";
 
-        protocol::SeekList seek;
+        protocol::SeekList seek_list;
 
         explicit operator std::string() const;
     };

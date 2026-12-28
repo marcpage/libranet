@@ -155,15 +155,15 @@ TEST(SeekHandlerTest, ListSetIsServed) {
 
 // The list served is sent in fewer bytes than the handler is told.
 TEST(SeekHandlerTest, ListSetIsServedWithinTheBytesItIsGiven) {
-    constexpr size_t served_bytes = 32;
-    SeekHandler cramped(max_decompressed_list_size, served_bytes);
+    constexpr size_t max_served_bytes = 32;
+    SeekHandler cramped(max_decompressed_list_size, max_served_bytes);
     SeekHandler roomy;
 
     cramped.set_list(hello_list());
     roomy.set_list(hello_list());
 
-    EXPECT_LT(served(cramped).size(), served_bytes);
-    EXPECT_GE(served(roomy).size(), served_bytes);
+    EXPECT_LT(served(cramped).size(), max_served_bytes);
+    EXPECT_GE(served(roomy).size(), max_served_bytes);
 }
 
 // A query does not change what the path names.
@@ -220,8 +220,8 @@ TEST(SeekHandlerTest, PostThatIsNotAListIsBadRequest) {
 // decompressed is refused, as the protocol sets no limit of its own. One
 // sent as it is is held to none.
 TEST(SeekHandlerTest, ListTooLargeOnceDecompressedIsBadRequest) {
-    constexpr size_t list_bytes = 16;
-    const SeekHandler handler(list_bytes);
+    constexpr size_t max_decompressed_list_bytes = 16;
+    const SeekHandler handler(max_decompressed_list_bytes);
     const auto compressed =
         Converter::text_of(Zlib::compress(Converter::bytes_of(hello_list_text), Zlib::max_level));
 

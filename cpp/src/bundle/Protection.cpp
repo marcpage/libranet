@@ -53,7 +53,7 @@ constexpr char separator = '\0';
 constexpr string_view descriptor_prefix = "PW-";
 constexpr string_view sha256_scheme = "PW-SHA256-AES256-CBC";
 constexpr string_view argon2id_scheme = "PW-ARGON2ID-AES256-CBC";
-constexpr auto vector_prefix = PartPath::vector_prefix;
+constexpr auto initialization_vector_prefix = PartPath::initialization_vector_prefix;
 
 // An AES block, and so an IV; and an AES-256 key.
 constexpr auto block_size = IEncryptKey::aes_block_size;
@@ -111,12 +111,12 @@ Derivation derivation_of(string_view scheme) {
 
 // The IV that option, "-IV:" and its hex, names, or all zeros when there is
 // no option. Throws invalid_argument for hex that is not an IV's.
-Data vector_of(string_view option) {
+Data initialization_vector_of(string_view option) {
     if (option.empty()) {
         return Data(block_size);
     }
 
-    return Converter::bytes_of_hex(option.substr(vector_prefix.size()), block_size,
+    return Converter::bytes_of_hex(option.substr(initialization_vector_prefix.size()), block_size,
                                    "A password-protected bundle's IV");
 }
 
@@ -161,12 +161,12 @@ Data key_of(Derivation derivation, const Credentials& credentials) {
 
 // Throws invalid_argument when key does not decrypt ciphertext to what is
 // padded as it should be, as nearly no wrong key does.
-string decrypted(const Data& ciphertext, const Data& key, const Data& vector) {
+string decrypted(const Data& ciphertext, const Data& key, const Data& initialization_vector) {
     const auto cipher =
         IEncryptKey::Aes(key, IEncryptKey::AesMode::Cbc, IEncryptKey::AesPadding::Pkcs7);
 
     try {
-        return cipher->decrypt(ciphertext, vector);
+        return cipher->decrypt(ciphertext, initialization_vector);
     } catch (const runtime_error&) {
         throw invalid_argument("The username or password does not open the bundle");
     }
@@ -200,22 +200,23 @@ Protection Protection::parse(string_view data) {
     }
 
     const auto descriptor = content.substr(end + 1);
-    const auto scheme = descriptor.substr(0, descriptor.find(vector_prefix));
+    const auto scheme = descriptor.substr(0, descriptor.find(initialization_vector_prefix));
     const auto derivation = derivation_of(scheme);
-    auto vector = vector_of(descriptor.substr(scheme.size()));
+    auto initialization_vector = initialization_vector_of(descriptor.substr(scheme.size()));
 
     // Checked here, so that no key is derived for what none can decrypt.
     if (0 == end || end % block_size != 0) {
         throw invalid_argument("What a password-protected bundle holds must be whole AES blocks");
     }
 
-    return Protection(derivation, std::move(vector), Converter::bytes_of(content.substr(0, end)));
+    return Protection(derivation, std::move(initialization_vector),
+                      Converter::bytes_of(content.substr(0, end)));
 }
 
 string Protection::open(const Credentials& credentials, size_t limit) const {
     auto key = key_of(m_derivation, credentials);
     const Wiper wiper(key);
-    auto content = decrypted(m_ciphertext, key, m_vector);
+    auto content = decrypted(m_ciphertext, key, m_initialization_vector);
 
     // Read as it is from an encoder that did not compress it
     // (BundleSpecification §6.5).
@@ -234,9 +235,9 @@ string Protection::open(const Credentials& credentials, size_t limit) const {
     return Converter::text_of(*decompressed);
 }
 
-Protection::Protection(Derivation derivation, Data vector, Data ciphertext)
+Protection::Protection(Derivation derivation, Data initialization_vector, Data ciphertext)
     : m_derivation(derivation)
-    , m_vector(std::move(vector))
+    , m_initialization_vector(std::move(initialization_vector))
     , m_ciphertext(std::move(ciphertext)) {}
 
 } // namespace bundle

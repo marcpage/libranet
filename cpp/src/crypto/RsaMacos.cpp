@@ -59,7 +59,7 @@ IMultiKey::Ptr RsaMacos::for_bit_size(size_t key_bits) {
 
     CFObject<CFErrorRef> error;
     const CFObject<SecKeyRef> private_key(
-        SecKeyCreateRandomKey(parameters, error.put()),
+        SecKeyCreateRandomKey(parameters, error.reset_for_output()),
         CFObject<SecKeyRef>::Policy::TakeOwnership);
 
     if (!private_key) {

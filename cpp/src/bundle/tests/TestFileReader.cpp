@@ -322,7 +322,7 @@ TEST_F(BundleFileReaderTest, FileWithNoSizesIsReadOnlyWhole) {
 TEST_F(BundleFileReaderTest, EmptyFileHasNoPartToWaitFor) {
     auto reader = reader_of(file_of({}));
 
-    EXPECT_TRUE(reader.begin(Clock::now()));
+    EXPECT_TRUE(reader.await_first_part(Clock::now()));
     EXPECT_EQ(reader.size(), 0U);
     EXPECT_EQ(text_of(reader), "");
     // One that should hold something is found out before any answer is begun.
@@ -405,7 +405,7 @@ TEST_F(BundleFileReaderTest, PartThatIsNotItsSizeIsNotRead) {
 TEST_F(BundleFileReaderTest, PartThatDecompressesPastTheLimitIsNotRead) {
     auto settings = impatient();
 
-    settings.part_bytes = first.size() - 1;
+    settings.max_part_bytes = first.size() - 1;
     source()->put(id_of(first), Zlib::compress(Converter::bytes_of(first), Zlib::max_level));
 
     auto reader = reader_of(file_of({first}), settings);
@@ -457,7 +457,7 @@ TEST_F(BundleFileReaderTest, PartsReadAheadAreRequestedAndAskedForOnce) {
 
     auto reader = reader_of(file_of({first, second, third}), settings);
 
-    ASSERT_TRUE(reader.begin(Clock::now()));
+    ASSERT_TRUE(reader.await_first_part(Clock::now()));
     EXPECT_EQ(posted<DataRequested>(requested), paths_of({first, second}));
     EXPECT_EQ(posted<DataNotFound>(lacked), paths_of({second}));
 
@@ -472,8 +472,8 @@ TEST_F(BundleFileReaderTest, BeginningReadsOnlyTheFirstPart) {
 
     auto reader = reader_of(file_of({first, second}));
 
-    EXPECT_TRUE(reader.begin(Clock::now()));
-    EXPECT_TRUE(reader.begin(Clock::now()));
+    EXPECT_TRUE(reader.await_first_part(Clock::now()));
+    EXPECT_TRUE(reader.await_first_part(Clock::now()));
     EXPECT_EQ(failure_of(reader).read, first);
 }
 
@@ -481,13 +481,13 @@ TEST_F(BundleFileReaderTest, WaitsForAPartNoLongerThanTheDeadline) {
     auto reader = reader_of(file_of({first}));
     const auto deadline = Clock::now() + brief;
 
-    EXPECT_FALSE(reader.begin(deadline));
+    EXPECT_FALSE(reader.await_first_part(deadline));
     EXPECT_GE(Clock::now(), deadline);
     EXPECT_NE(failure_of(reader).why.find("did not come in time"), string::npos);
 
     // It may still come later.
     store(first);
-    EXPECT_TRUE(reader.begin(Clock::now()));
+    EXPECT_TRUE(reader.await_first_part(Clock::now()));
     EXPECT_EQ(text_of(reader), first);
 }
 
@@ -538,6 +538,6 @@ TEST_F(BundleFileReaderTest, StoppingTheArrivalsEndsTheWait) {
 
     arrivals().stop();
 
-    EXPECT_FALSE(reader.begin(start + patience));
+    EXPECT_FALSE(reader.await_first_part(start + patience));
     EXPECT_LT(Clock::now() - start, patience);
 }

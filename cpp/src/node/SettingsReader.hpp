@@ -28,7 +28,7 @@ public:
 
     // The longest a duration may be: far longer than any setting needs, and
     // short enough that no clock overflows reaching it.
-    static constexpr std::uintmax_t most_seconds = 1'000'000'000;
+    static constexpr std::uintmax_t max_seconds = 1'000'000'000;
 
     explicit SettingsReader(SettingsFile settings);
 
@@ -39,8 +39,9 @@ public:
     [[nodiscard]] SettingsFile::List list(const std::string& name, SettingsFile::List fallback);
     template<typename Number>
     [[nodiscard]] Number
-    whole(const std::string& name, Number fallback, std::uintmax_t least,
-          std::uintmax_t most = static_cast<std::uintmax_t>(std::numeric_limits<Number>::max()));
+    whole_number(const std::string& name, Number fallback, std::uintmax_t least,
+                 std::uintmax_t most = static_cast<std::uintmax_t>(
+                     std::numeric_limits<Number>::max()));
 
     // A number of seconds, which may have a fraction, to the millisecond.
     [[nodiscard]] Milliseconds seconds(const std::string& name, Milliseconds fallback_ms,
@@ -49,8 +50,8 @@ public:
     // A whole number from least to most, or nothing when the file does not
     // give it.
     [[nodiscard]] std::optional<std::uintmax_t>
-    whole_given(const std::string& name, std::uintmax_t least,
-                std::uintmax_t most = std::numeric_limits<std::uintmax_t>::max());
+    optional_whole_number(const std::string& name, std::uintmax_t least,
+                          std::uintmax_t most = std::numeric_limits<std::uintmax_t>::max());
 
     // Those the file gives, in order.
     [[nodiscard]] std::vector<std::string> names() const;
@@ -60,7 +61,7 @@ public:
 
     // For the log: one value, or a list of them, as YAML writes one on a line.
     // Throws std::out_of_range if the file does not give it.
-    [[nodiscard]] std::string as_given(const std::string& name) const;
+    [[nodiscard]] std::string given_text(const std::string& name) const;
 
 private:
     SettingsFile m_settings;
@@ -68,9 +69,9 @@ private:
 };
 
 template<typename Number>
-Number SettingsReader::whole(const std::string& name, Number fallback, std::uintmax_t least,
-                             std::uintmax_t most) {
-    const auto given = whole_given(name, least, most);
+Number SettingsReader::whole_number(const std::string& name, Number fallback, std::uintmax_t least,
+                                    std::uintmax_t most) {
+    const auto given = optional_whole_number(name, least, most);
 
     return given ? static_cast<Number>(*given) : fallback;
 }

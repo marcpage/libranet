@@ -214,9 +214,9 @@ TEST(NodesHandlerTest, ServesALargeListCompressed) {
 // The list served is sent in fewer bytes than the handler is told, leaving
 // out the entries at its end that do not fit.
 TEST(NodesHandlerTest, ServesTheListWithinTheBytesItIsGiven) {
-    constexpr size_t served_bytes = 64;
+    constexpr size_t max_served_bytes = 64;
     NodesHandler handler(own_id(), {string(own_endpoint)}, max_decompressed_list_size,
-                         served_bytes);
+                         max_served_bytes);
     const auto nodes = list_of({{own_endpoint, '0'}, {"http://192.0.2.5:4300", '2'}});
 
     handler.set_list(nodes);
@@ -225,7 +225,7 @@ TEST(NodesHandlerTest, ServesTheListWithinTheBytesItIsGiven) {
     const auto served = NodeList::from_body(response.body());
 
     EXPECT_EQ(response.status_code(), 200);
-    EXPECT_LT(response.body().size(), served_bytes);
+    EXPECT_LT(response.body().size(), max_served_bytes);
     EXPECT_LT(served.entries().size(), nodes.entries().size());
 }
 
@@ -304,8 +304,8 @@ TEST(NodesHandlerTest, CompressedListIsRead) {
 // decompressed is refused, and not posted. One sent as it is is held to
 // none.
 TEST(NodesHandlerTest, ListTooLargeOnceDecompressedIsInvalid) {
-    constexpr size_t list_bytes = 16;
-    const NodesHandler handler(own_id(), {string(own_endpoint)}, list_bytes);
+    constexpr size_t max_decompressed_list_bytes = 16;
+    const NodesHandler handler(own_id(), {string(own_endpoint)}, max_decompressed_list_bytes);
     Channel received(NodesReceived::name);
     const auto sent = list_of({{"http://192.0.2.5:4300", '2'}});
     const auto compressed = Zlib::compress(Converter::bytes_of(sent.to_string()), Zlib::max_level);

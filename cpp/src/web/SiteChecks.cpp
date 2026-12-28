@@ -135,23 +135,23 @@ string quoted(string_view text) {
 }
 
 // How a refusal of a request another site's page made starts.
-string own_pages_only(const string& served) {
-    return served + " is served only to this node's own pages; ";
+string own_pages_only(const string& resource_name) {
+    return resource_name + " is served only to this node's own pages; ";
 }
 
-optional<SiteChecks::Refusal> site_refusal(const string& served, string_view site) {
+optional<SiteChecks::Refusal> site_refusal(const string& resource_name, string_view site) {
     const auto said = Converter::lower_case(Headers::trim_whitespace(site));
 
     if (same_origin == said || user_initiated == said) {
         return nullopt;
     }
 
-    auto reason = own_pages_only(served) + "Sec-Fetch-Site is " + quoted(site) + ".";
+    auto reason = own_pages_only(resource_name) + "Sec-Fetch-Site is " + quoted(site) + ".";
 
     return SiteChecks::Refusal{sec_fetch_site_header, std::move(reason)};
 }
 
-optional<SiteChecks::Refusal> origin_refusal(const string& served, const Headers& headers) {
+optional<SiteChecks::Refusal> origin_refusal(const string& resource_name, const Headers& headers) {
     const auto origin = headers.get(origin_header);
     const auto host = headers.get(host_header);
 
@@ -159,7 +159,7 @@ optional<SiteChecks::Refusal> origin_refusal(const string& served, const Headers
         return nullopt;
     }
 
-    auto reason = own_pages_only(served) + "Origin is " + quoted(*origin) + " and Host is "
+    auto reason = own_pages_only(resource_name) + "Origin is " + quoted(*origin) + " and Host is "
                   + quoted(host.value_or("")) + ".";
 
     return SiteChecks::Refusal{origin_header, std::move(reason)};
@@ -169,10 +169,10 @@ optional<SiteChecks::Refusal> origin_refusal(const string& served, const Headers
 
 namespace web {
 
-SiteChecks::SiteChecks(vector<string> hosts, string served)
+SiteChecks::SiteChecks(vector<string> hosts, string resource_name)
     : m_hosts(checked_hosts(std::move(hosts)))
     , m_machine_name(machine_name())
-    , m_served(std::move(served)) {}
+    , m_resource_name(std::move(resource_name)) {}
 
 optional<SiteChecks::Refusal> SiteChecks::refusal(const Request& request,
                                                   const ConnectionInfo& connection) const {
@@ -190,11 +190,11 @@ optional<SiteChecks::Refusal> SiteChecks::host_refusal(const Request& request,
                                                        const ConnectionInfo& connection) const {
     const auto host = request.headers().get(host_header);
 
-    if (!host || serves_as(*host) || names_address(*host, connection.local_address().host())) {
+    if (!host || is_served_host(*host) || names_address(*host, connection.local_address().host())) {
         return nullopt;
     }
 
-    auto reason = m_served + " is not served as " + quoted(*host)
+    auto reason = m_resource_name + " is not served as " + quoted(*host)
                   + ", which the Host header names (it is served as the address it is reached "
                     "at, this machine's own name, and as "
                   + config_hosts_setting + " lists).";
@@ -206,13 +206,13 @@ optional<SiteChecks::Refusal> SiteChecks::page_refusal(const Request& request) c
     const auto& headers = request.headers();
 
     if (const auto site = headers.get(sec_fetch_site_header)) {
-        return site_refusal(m_served, *site);
+        return site_refusal(m_resource_name, *site);
     }
 
-    return origin_refusal(m_served, headers);
+    return origin_refusal(m_resource_name, headers);
 }
 
-bool SiteChecks::serves_as(string_view authority) const {
+bool SiteChecks::is_served_host(string_view authority) const {
     const auto url = host_url(authority);
 
     if (!url) {

@@ -70,11 +70,11 @@ PeerSearch::Settings checked(const PeerSearch::Settings& settings) {
     return settings;
 }
 
-// The sessions of sessions to ask for prefix, as PeerSession::ranked() ranks
+// The sessions of sessions to ask for prefix, as PeerSession::open_by_best_match() ranks
 // them, but the one with asker.
 Sessions to_ask(const Sessions& sessions, const HashPrefix& prefix,
                 const optional<Identifier>& asker) {
-    const auto ranked = PeerSession::ranked(sessions, prefix);
+    const auto ranked = PeerSession::open_by_best_match(sessions, prefix);
     Sessions asked;
 
     copy_if(ranked.begin(), ranked.end(), back_inserter(asked),
@@ -95,15 +95,16 @@ Request search_request(const HashPrefix& prefix, size_t relays) {
 
 // Asks session's peer for prefix, telling it it may pass the search on
 // relays times more, and posts what it answered, unless it named nothing.
-void ask(PeerSession& session, const HashPrefix& prefix, size_t relays, size_t list_bytes) {
+void ask(PeerSession& session, const HashPrefix& prefix, size_t relays,
+         size_t max_decompressed_list_bytes) {
     const auto answer = session.try_ask(search_request(prefix, relays));
 
     if (!answer) {
         return;
     }
 
-    const auto named = AnsweredList::read<SearchResults>(*answer, list_bytes, SearchResults::kind,
-                                                         session.description());
+    const auto named = AnsweredList::read<SearchResults>(
+        *answer, max_decompressed_list_bytes, SearchResults::kind, session.description());
 
     if (!named || named->results().empty()) {
         return;
@@ -140,7 +141,7 @@ bool PeerSearch::start(const HashPrefix& prefix, const optional<Asker>& asker) {
     const scoped_lock lock(m_mutex);
     const auto now = m_clock();
 
-    if (0 != m_searches.count(key) || m_held.is_held(key, now)) {
+    if (0 != m_searches.count(key) || m_held_off.is_held(key, now)) {
         lDebug << "Not searching the peers for" << key << "again so soon";
         return false;
     }
@@ -153,10 +154,10 @@ bool PeerSearch::start(const HashPrefix& prefix, const optional<Asker>& asker) {
 optional<PeerSearch::Clock::time_point> PeerSearch::make_passes(const Sessions& sessions) {
     while (const auto pass = _take_due()) {
         for (const auto& session : to_ask(sessions, pass->prefix, pass->asker)) {
-            ask(*session, pass->prefix, pass->relays, m_settings.list_bytes);
+            ask(*session, pass->prefix, pass->relays, m_settings.max_decompressed_list_bytes);
         }
 
-        _made(*pass);
+        _finish_pass(*pass);
     }
 
     return _next_due();
@@ -190,7 +191,7 @@ optional<PeerSearch::Pass> PeerSearch::_take_due() {
 // Readies the next pass of the search pass was made for, or after its last,
 // ends it, holding off another for its prefix. Nothing else ends a search, so
 // it is still under way.
-void PeerSearch::_made(const Pass& pass) {
+void PeerSearch::_finish_pass(const Pass& pass) {
     const auto key = pass.prefix.to_string();
     const scoped_lock lock(m_mutex);
     auto& search = m_searches.at(key);
@@ -202,7 +203,7 @@ void PeerSearch::_made(const Pass& pass) {
     }
 
     m_searches.erase(key);
-    m_held.hold(key, m_clock(), m_settings.hold_ms);
+    m_held_off.hold(key, m_clock(), m_settings.hold_ms);
     lDebug << "Searched the peers for" << key;
 }
 

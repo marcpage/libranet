@@ -50,7 +50,8 @@ RsaEncryptKeyOpenSsl::RsaEncryptKeyOpenSsl(OpenSslKey key, bool has_private)
     : m_key(std::move(key)), m_has_private(has_private) {}
 
 IEncryptKey::Data RsaEncryptKeyOpenSsl::encrypt(
-    string_view plaintext, [[maybe_unused]] const InitializationVector& vector) const {
+    string_view plaintext,
+    [[maybe_unused]] const InitializationVector& initialization_vector) const {
     const auto context = make_context(m_key.get());
 
     if (EVP_PKEY_encrypt_init(context.get()) <= 0) {
@@ -80,7 +81,8 @@ IEncryptKey::Data RsaEncryptKeyOpenSsl::encrypt(
 }
 
 string RsaEncryptKeyOpenSsl::decrypt(
-    const Data& ciphertext, [[maybe_unused]] const InitializationVector& vector) const {
+    const Data& ciphertext,
+    [[maybe_unused]] const InitializationVector& initialization_vector) const {
     if (!m_has_private) {
         throw runtime_error("RSA private key required for decryption");
     }

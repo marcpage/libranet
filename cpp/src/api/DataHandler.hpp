@@ -24,21 +24,21 @@ public:
     using Handler = web::Server::RequestHandler;
 
     // As sent (HttpApi §7.1).
-    static constexpr std::size_t max_body_bytes = types::max_block_size;
+    static constexpr std::size_t protocol_max_body_bytes = types::max_block_size;
     // As the Python node's is.
     static constexpr Milliseconds default_retry_after_ms = types::default_retry_after_ms;
 
     // With no is_held_off, no search is held off. Retry-After carries whole
     // seconds, so a client is told retry_after_ms rounded up to the second.
     // Throws std::invalid_argument for a negative retry_after_ms, or
-    // body_bytes of zero or more than max_body_bytes. read_into answers a path
+    // max_body_bytes of zero or more than protocol_max_body_bytes. read_into answers a path
     // that goes on past the hash, /data/{algorithm}/{hash}/{path}; with none,
     // nothing is there.
-    explicit DataHandler(storage::IDataSource::Ptr store,
-                         std::size_t content_bytes = types::max_decompressed_content_size,
-                         Milliseconds retry_after_ms = default_retry_after_ms,
-                         IsHeldOff is_held_off = nullptr, std::size_t body_bytes = max_body_bytes,
-                         Handler read_into = nullptr);
+    explicit DataHandler(
+        storage::IDataSource::Ptr store,
+        std::size_t max_decompressed_content_bytes = types::max_decompressed_content_size,
+        Milliseconds retry_after_ms = default_retry_after_ms, IsHeldOff is_held_off = nullptr,
+        std::size_t max_body_bytes = protocol_max_body_bytes, Handler read_into = nullptr);
 
     // Throws what the store throws, and std::bad_alloc if zlib runs out of
     // memory.
@@ -54,10 +54,10 @@ public:
 
 private:
     storage::IDataSource::Ptr m_store;
-    std::size_t m_content_bytes;
+    std::size_t m_max_decompressed_content_bytes;
     Milliseconds m_retry_after_ms;
     IsHeldOff m_is_held_off;
-    std::size_t m_body_bytes;
+    std::size_t m_max_body_bytes;
     Handler m_read_into;
 };
 

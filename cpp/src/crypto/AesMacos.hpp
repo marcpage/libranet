@@ -16,9 +16,10 @@ public:
     AesMacos(Data key, AesMode mode, AesPadding padding);
 
     [[nodiscard]] Data encrypt(std::string_view plaintext,
-                               const InitializationVector& vector) const override;
-    [[nodiscard]] std::string decrypt(const Data& ciphertext,
-                                      const InitializationVector& vector) const override;
+                               const InitializationVector& initialization_vector) const override;
+    [[nodiscard]] std::string
+    decrypt(const Data& ciphertext,
+            const InitializationVector& initialization_vector) const override;
 
     ~AesMacos() override = default;
     AesMacos(AesMacos&&) noexcept = default;
@@ -33,7 +34,7 @@ private:
     AesPadding m_padding;
 
     [[nodiscard]] Data _process(CCOperation operation, std::string_view input,
-                                const InitializationVector& vector) const;
+                                const InitializationVector& initialization_vector) const;
 };
 
 } // namespace crypto

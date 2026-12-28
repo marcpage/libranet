@@ -105,7 +105,7 @@ public:
         Milliseconds check_interval_ms = default_check_interval_ms;
         SeekFulfiller::Settings fulfiller;
         // The most content a peer sends compressed may decompress to.
-        std::size_t content_bytes = types::max_decompressed_content_size;
+        std::size_t max_decompressed_content_bytes = types::max_decompressed_content_size;
     };
 
     // identity must outlive it. A peer's key that is not held is put in store,
@@ -141,22 +141,22 @@ private:
     storage::Identifier m_own_id;
     std::shared_ptr<SeekFulfiller> m_fulfiller; // Also first contact's
     FirstContact m_first_contact;
-    NodeListPublisher m_publisher;
+    NodeListPublisher m_node_list_publisher;
     PeerConnection::Limits m_limits;
     std::vector<Seed> m_seeds;
     Milliseconds m_seed_rest_ms;
     ClockFunction m_clock;
 
     mutable std::mutex m_mutex;
-    DialPlan m_plan;                                          // Guarded by m_mutex
+    DialPlan m_dial_plan;                                     // Guarded by m_mutex
     std::optional<std::vector<Candidate>> m_candidates;       // Guarded: none until the first
     protocol::NodeList m_own_list;                            // Guarded: posted at first contact
-    protocol::SeekList m_own_seek;                            // Guarded: asked at first contact
+    protocol::SeekList m_own_seek_list;                       // Guarded: asked at first contact
     std::map<std::string, Peer> m_peers;                      // Guarded: by node id
     std::map<std::string, storage::Identifier> m_dialing;     // Guarded: by node id
     std::set<std::string> m_seeds_dialing;                    // Guarded: by endpoint
     std::map<std::string, Clock::time_point> m_seeds_resting; // Guarded: until, by endpoint
-    bool m_refreshing = false;                                // Guarded: seek lists
+    bool m_refreshing_seek_lists = false;                     // Guarded: seek lists
     bool m_stopping = false;                                  // Guarded by m_mutex
     msg::Jobs m_jobs;                                         // Dials, posts, reads
 
@@ -165,20 +165,20 @@ private:
     msg::Timer m_timer;
 
     void _handle(const msg::IMessage::Ptr& message);
-    void _take_nodes(const protocol::NodeList& nodes, const protocol::NodeList& added);
+    void _publish_nodes(const protocol::NodeList& nodes, const protocol::NodeList& added);
     void _check_closed();
     void _refresh_seek_lists();
-    void _maintain();
+    void _dial_planned();
     void _dial_seeds();
     void _dial(const Candidate& candidate);
     void _dial_seed(const Seed& seed);
-    void _take_request(const DialRequested& request);
+    void _answer_or_dial(const DialRequested& request);
     void _dial_requested(const DialRequested& request);
-    [[nodiscard]] FirstContact::Contact _contact(const std::string& endpoint);
-    [[nodiscard]] bool _reach(const std::string& endpoint,
-                              const std::optional<storage::Identifier>& expected);
-    [[nodiscard]] AddressDialed::Outcome _admit(const std::shared_ptr<PeerSession>& session,
-                                                const std::string& endpoint);
+    [[nodiscard]] FirstContact::Contact _make_first_contact(const std::string& endpoint);
+    [[nodiscard]] bool _try_endpoint(const std::string& endpoint,
+                                     const std::optional<storage::Identifier>& expected);
+    [[nodiscard]] AddressDialed::Outcome _add_peer(const std::shared_ptr<PeerSession>& session,
+                                                   const std::string& endpoint);
     void _post_connected() const;
     [[nodiscard]] std::vector<std::shared_ptr<PeerSession>> _open_sessions() const;
 };

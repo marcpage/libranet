@@ -35,10 +35,10 @@ public:
 
     // From the product of the floors to 1. last_used is when it was last asked
     // for or stored; none counts as unused the longest.
-    [[nodiscard]] double of(const storage::Identifier& identifier,
-                            std::size_t size,
-                            std::int64_t requests,
-                            std::optional<Clock::time_point> last_used) const;
+    [[nodiscard]] double score(const storage::Identifier& identifier,
+                               std::size_t size,
+                               std::int64_t requests,
+                               std::optional<Clock::time_point> last_used) const;
 
 private:
     storage::HashPrefix m_node;

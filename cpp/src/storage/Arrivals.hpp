@@ -63,7 +63,7 @@ private:
     [[nodiscard]] Awaited::iterator _expect(const Identifier& identifier);
     [[nodiscard]] bool _wait_for(Awaited::const_iterator awaited, Clock::time_point deadline);
     void _forget(Awaited::const_iterator awaited);
-    void _take(const msg::IMessage::Ptr& message);
+    void _handle(const msg::IMessage::Ptr& message);
 };
 
 } // namespace storage

@@ -25,7 +25,7 @@ using std::streamsize;
 using std::string;
 using std::filesystem::is_directory;
 using std::filesystem::path;
-using types::piece_size;
+using types::read_chunk_size;
 
 namespace {
 
@@ -64,7 +64,7 @@ FileReader::FileReader(path file)
 
 string FileReader::read_all() {
     string contents;
-    string piece(piece_size, '\0');
+    string piece(read_chunk_size, '\0');
 
     while (true) {
         const auto read = read_into(m_stream, m_file, piece.data(), piece.size());

@@ -15,14 +15,14 @@ namespace api {
 class PostedList {
 public:
     // The List the body of request, on connection, holds, decompressed to no
-    // more than list_bytes; or nothing when it holds none, having answered 400
+    // more than max_decompressed_list_bytes; or nothing when it holds none, having answered 400
     // saying why (HttpApi §10.5,
     // §10.7.2).
     template<typename List>
     [[nodiscard]] static std::optional<List> read(const http::Request& request,
                                                   http::Response& response,
                                                   const web::ConnectionInfo& connection,
-                                                  std::size_t list_bytes);
+                                                  std::size_t max_decompressed_list_bytes);
 
     PostedList() = delete;
     ~PostedList() = delete;
@@ -39,9 +39,9 @@ private:
 template<typename List>
 std::optional<List> PostedList::read(const http::Request& request, http::Response& response,
                                      const web::ConnectionInfo& connection,
-                                     std::size_t list_bytes) {
+                                     std::size_t max_decompressed_list_bytes) {
     try {
-        return List::from_body(request.body(), list_bytes);
+        return List::from_body(request.body(), max_decompressed_list_bytes);
     } catch (const std::invalid_argument& error) {
         _refuse(error, request, response, connection);
         return std::nullopt;

@@ -176,7 +176,7 @@ string index_of_endpoints() {
 // Answers request, for /config/api or a path beneath it, with index, the
 // endpoints /config serves, for a GET of /config/api itself.
 void answer_index(const string& index, const Request& request, Response& response) {
-    if (!Problem::admits(config_api_path, request, get_method, response)) {
+    if (!Problem::accept_or_answer(config_api_path, request, get_method, response)) {
         return;
     }
 
@@ -240,7 +240,8 @@ Service::Service(const NodeIdentity& identity, const Registry& registry,
 
     // The answers the server sends by itself, which the guard never sees,
     // carry the policy too.
-    m_server.set_on_every_answer(string(content_security_policy_header), string(Guard::policy));
+    m_server.set_header_on_every_answer(string(content_security_policy_header),
+                                        string(Guard::content_security_policy));
 
     lInfo << "/config is at http://" + string(config_listen_host) + ":"
                  + to_string(m_local_address.port()) + string(config_path) + "/";

@@ -45,13 +45,14 @@ size_t header_size(size_t size) {
 // Stops the program if element, read at offset, is not all within the input,
 // in the form DER has for it.
 void check(const DerReader::Element& element, size_t offset, size_t size) {
-    if (element.begin != offset || element.start < element.begin || element.end < element.start
-        || element.end > size) {
+    if (element.begin != offset || element.contents_start < element.begin
+        || element.end < element.contents_start || element.end > size) {
         cerr << "An element that is not within the input\n";
         abort();
     }
 
-    if (element.start - element.begin != header_size(element.end - element.start)) {
+    if (element.contents_start - element.begin
+        != header_size(element.end - element.contents_start)) {
         cerr << "An element whose length is not in its shortest form\n";
         abort();
     }

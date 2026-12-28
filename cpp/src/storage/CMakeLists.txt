@@ -2,10 +2,10 @@ find_package(ZLIB REQUIRED)
 
 add_library(libranet_storage STATIC
     Arrivals.cpp
+    CombinedSource.cpp
     DataDir.cpp
     HashPrefix.cpp
     Identifier.cpp
-    Manager.cpp
     MemorySource.cpp
     Received.cpp
     SearchAnswers.cpp
@@ -29,6 +29,7 @@ target_compile_definitions(libranet_storage PRIVATE ZLIB_CONST)
 if(BUILD_TESTING)
     add_executable(storage_tests
         tests/TestArrivals.cpp
+        tests/TestCombinedSource.cpp
         tests/TestDataDeleted.cpp
         tests/TestDataDir.cpp
         tests/TestDataNotFound.cpp
@@ -36,7 +37,6 @@ if(BUILD_TESTING)
         tests/TestDataStored.cpp
         tests/TestHashPrefix.cpp
         tests/TestIdentifier.cpp
-        tests/TestManager.cpp
         tests/TestMemorySource.cpp
         tests/TestReceived.cpp
         tests/TestSearchAnswered.cpp

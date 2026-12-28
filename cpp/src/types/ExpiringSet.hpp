@@ -11,7 +11,7 @@ namespace types {
 // Keys, each held until a time of its own. The caller reads the clock, and
 // keeps other threads out.
 template<typename Key>
-class ExpiringMap {
+class ExpiringSet {
 public:
     using Clock = std::chrono::steady_clock;
     using Milliseconds = std::chrono::milliseconds;
@@ -26,18 +26,18 @@ public:
     [[nodiscard]] std::vector<Key> held(Clock::time_point now) const;
 
 private:
-    std::map<Key, Clock::time_point> m_until;
+    std::map<Key, Clock::time_point> m_held_until;
 
-    void _drop_past(Clock::time_point now);
+    void _drop_expired(Clock::time_point now);
 };
 
 template<typename Key>
-void ExpiringMap<Key>::hold(Key key, Clock::time_point now, Milliseconds duration_ms) {
+void ExpiringSet<Key>::hold(Key key, Clock::time_point now, Milliseconds duration_ms) {
     const auto until = now + duration_ms;
 
-    _drop_past(now);
+    _drop_expired(now);
 
-    const auto [entry, added] = m_until.try_emplace(std::move(key), until);
+    const auto [entry, added] = m_held_until.try_emplace(std::move(key), until);
 
     if (!added) {
         entry->second = std::max(entry->second, until);
@@ -45,17 +45,17 @@ void ExpiringMap<Key>::hold(Key key, Clock::time_point now, Milliseconds duratio
 }
 
 template<typename Key>
-bool ExpiringMap<Key>::is_held(const Key& key, Clock::time_point now) const {
-    const auto entry = m_until.find(key);
+bool ExpiringSet<Key>::is_held(const Key& key, Clock::time_point now) const {
+    const auto entry = m_held_until.find(key);
 
-    return entry != m_until.end() && now < entry->second;
+    return entry != m_held_until.end() && now < entry->second;
 }
 
 template<typename Key>
-std::vector<Key> ExpiringMap<Key>::held(Clock::time_point now) const {
+std::vector<Key> ExpiringSet<Key>::held(Clock::time_point now) const {
     std::vector<Key> keys;
 
-    for (const auto& [key, until] : m_until) {
+    for (const auto& [key, until] : m_held_until) {
         if (now < until) {
             keys.push_back(key);
         }
@@ -65,10 +65,10 @@ std::vector<Key> ExpiringMap<Key>::held(Clock::time_point now) const {
 }
 
 template<typename Key>
-void ExpiringMap<Key>::_drop_past(Clock::time_point now) {
-    for (auto entry = m_until.begin(); entry != m_until.end();) {
+void ExpiringSet<Key>::_drop_expired(Clock::time_point now) {
+    for (auto entry = m_held_until.begin(); entry != m_held_until.end();) {
         if (entry->second <= now) {
-            entry = m_until.erase(entry);
+            entry = m_held_until.erase(entry);
         } else {
             ++entry;
         }

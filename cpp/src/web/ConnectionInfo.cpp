@@ -48,12 +48,12 @@ bool ConnectionInfo::has_local_client() const {
     return source->is_loopback() || source == IpAddress::try_parse(m_local_address.host());
 }
 
-size_t ConnectionInfo::requests() const noexcept {
-    return m_requests;
+size_t ConnectionInfo::request_count() const noexcept {
+    return m_request_count;
 }
 
-void ConnectionInfo::add_a_request() noexcept {
-    ++m_requests;
+void ConnectionInfo::count_request() noexcept {
+    ++m_request_count;
 }
 
 const optional<Identifier>& ConnectionInfo::node() const noexcept {

@@ -437,7 +437,7 @@ TEST_F(PeerSessionTest, RankedPutsTheBestMatchesFirstAndLeavesOutThoseNotOpen) {
     closed->close();
 
     const auto ranked =
-        PeerSession::ranked({other_session, nullptr, first, closed, second}, peer_id());
+        PeerSession::open_by_best_match({other_session, nullptr, first, closed, second}, peer_id());
 
     ASSERT_EQ(ranked.size(), 3U);
     EXPECT_EQ(ranked.at(0), first);
@@ -459,8 +459,8 @@ TEST_F(PeerSessionTest, RankedPutsThoseThatMatchAlikeInTheOrderOfTheirIds) {
     const auto one = shared_session(one_node.address(), id_of("1"));
     const vector<shared_ptr<PeerSession>> expected{eight, nine, ten, one};
 
-    EXPECT_EQ(PeerSession::ranked({one, ten, eight, nine}, id_of("f")), expected);
-    EXPECT_EQ(PeerSession::ranked({nine, eight, ten, one}, id_of("f")), expected);
+    EXPECT_EQ(PeerSession::open_by_best_match({one, ten, eight, nine}, id_of("f")), expected);
+    EXPECT_EQ(PeerSession::open_by_best_match({nine, eight, ten, one}, id_of("f")), expected);
 }
 
 // Both match 9 in all four of its bits, so the second, whose id is later,
@@ -473,6 +473,6 @@ TEST_F(PeerSessionTest, RankedByAPrefixCountsNoMoreThanItsBits) {
     const auto second = shared_session(second_node.address(), id_of("99"));
     const auto other = shared_session(other_node.address(), id_of("8"));
 
-    EXPECT_EQ(PeerSession::ranked({other, second, first}, HashPrefix::parse("9")),
+    EXPECT_EQ(PeerSession::open_by_best_match({other, second, first}, HashPrefix::parse("9")),
               (vector<shared_ptr<PeerSession>>{first, second, other}));
 }

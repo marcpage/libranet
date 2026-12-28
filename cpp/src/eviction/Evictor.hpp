@@ -123,24 +123,24 @@ private:
     // Used only by the thread.
     // Mistaken: cppcheck loses the constructor in files `using` the class.
     // cppcheck-suppress uninitMemberVarPrivate
-    std::uintmax_t m_held;                             // Counted where limited
-    std::map<std::string, Clock::time_point> m_stored; // Within the grace
-    std::map<std::string, Held> m_handing_off;         // By identifier
-    std::deque<Held> m_candidates;                     // The list, as left
-    std::optional<Clock::time_point> m_asked_at;       // While asking
-    bool m_may_ask = false;                            // Since the last ask
-    bool m_held_off = false;                           // Until the next store
-    msg::Jobs m_jobs;                                  // The hand-offs
+    std::uintmax_t m_held_bytes;                            // Counted where limited
+    std::map<std::string, Clock::time_point> m_stored_at;   // Within the grace
+    std::map<std::string, Held> m_handing_off;              // By identifier
+    std::deque<Held> m_candidates;                          // The list, as left
+    std::optional<Clock::time_point> m_candidates_asked_at; // While asking
+    bool m_may_ask_candidates = false;                      // Since the last ask
+    bool m_hand_offs_held_off = false;                      // Until the next store
+    msg::Jobs m_jobs;                                       // The hand-offs
 
     // Made last, and so stopped first.
     msg::AsyncChannel m_channel;
 
     void _handle(const msg::IMessage::Ptr& message);
-    void _stored(const storage::DataStored& stored);
-    void _take(const Candidates& candidates);
-    void _handed_off(const HandedOff& handed_off);
+    void _handle_stored(const storage::DataStored& stored);
+    void _take_candidates(const Candidates& candidates);
+    void _handle_handed_off(const HandedOff& handed_off);
     void _evict();
-    void _ask(std::uintmax_t bytes, const Identifiers& kept);
+    void _ask_candidates(std::uintmax_t bytes, const Identifiers& kept);
     void _hand_off(const Held& held);
     void _delete(const Held& held, const storage::Identifier& holder);
     void _forget(const Held& held);

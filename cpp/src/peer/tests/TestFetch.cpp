@@ -439,7 +439,7 @@ TEST_F(FetchTest, ContentSentIsStoredAndPosted) {
 // kept compressed (HighLevelDesign §4.3).
 TEST_F(FetchTest, CompressedContentIsStoredAsSent) {
     const auto compressed = Converter::text_of(
-        Zlib::compress(Converter::bytes_of(content_text), Zlib::balance_level));
+        Zlib::compress(Converter::bytes_of(content_text), Zlib::balanced_level));
     Channel stored(DataStored::name);
     const StandInNode peer(sending(MessageSigner(first()), compressed));
     Connected connected({session_with(peer, first())});

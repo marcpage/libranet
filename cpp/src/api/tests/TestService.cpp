@@ -471,7 +471,7 @@ TEST_F(ServiceTest, KeepsApplicationsValuesAsItsSettingsSay) {
     const string small = R"({"application":"movie","values":{"last":1}})";
     Settings settings;
 
-    settings.application_store_bytes = small.size();
+    settings.max_application_store_bytes = small.size();
     settings.hosts = {"*.example"};
 
     const Service service(identity, registry(), store, directory.path(), loopback(), settings);
@@ -537,7 +537,7 @@ TEST_F(ServiceTest, RefusesBodiesLargerThanItsSetting) {
     const auto hello_put = request_of("PUT", "/data/" + hello_id().to_string(), hello);
     Settings settings;
 
-    settings.object_bytes = string_view(hello).size() - 1;
+    settings.max_object_bytes = string_view(hello).size() - 1;
 
     const Service cramped(identity, registry(), store, directory.path(), loopback(), settings);
     const auto refused = answer_to(cramped.local_address(), hello_put);
@@ -877,7 +877,7 @@ TEST_F(ServiceTest, RefusesToKeepNoBundlesInMemory) {
     const NodeIdentity identity(directory.path() / "node-key.pem", *store);
     Settings settings;
 
-    settings.cached_bundles = 0;
+    settings.max_cached_bundles = 0;
 
     EXPECT_THROW(const Service refused(identity, registry(), store, directory.path(), loopback(),
                                        settings),
@@ -916,7 +916,7 @@ TEST_F(ServiceTest, RefusesToTrackNoSigners) {
     const NodeIdentity identity(directory.path() / "node-key.pem", *store);
     Settings settings;
 
-    settings.tracked_signers = 0;
+    settings.max_tracked_signers = 0;
 
     EXPECT_THROW(const Service refused(identity, registry(), store, directory.path(), loopback(),
                                        settings),

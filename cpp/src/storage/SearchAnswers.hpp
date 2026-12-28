@@ -23,7 +23,7 @@ public:
     using Clock = std::chrono::steady_clock;
     using Milliseconds = std::chrono::milliseconds;
     // In any order. Called from the threads searching, several at once.
-    using Held = std::function<std::vector<Identifier>(const HashPrefix&)>;
+    using FindHeld = std::function<std::vector<Identifier>(const HashPrefix&)>;
     using ClockFunction = std::function<Clock::time_point()>;
 
     // So that what peers name cannot grow an answer without end.
@@ -33,7 +33,7 @@ public:
 
     // Throws std::invalid_argument for a ttl_ms not more than zero, or a
     // function missing.
-    SearchAnswers(Held held, std::size_t min_bits, Milliseconds ttl_ms,
+    SearchAnswers(FindHeld find_held, std::size_t min_bits, Milliseconds ttl_ms,
                   ClockFunction clock = &Clock::now);
 
     // The one kept, or else a new one, of what the node holds.
@@ -53,10 +53,10 @@ public:
 private:
     struct Answer {
         std::vector<Identifier> identifiers; // Best first
-        Clock::time_point changed;
+        Clock::time_point changed_at;
     };
 
-    Held m_held;
+    FindHeld m_find_held;
     // Mistaken: cppcheck loses the constructors in files `using` the class.
     // cppcheck-suppress uninitMemberVarNoCtor
     std::size_t m_min_bits;
@@ -64,9 +64,9 @@ private:
     ClockFunction m_clock;
     std::mutex m_mutex;
     std::map<std::string, Answer> m_answers; // By prefix; guarded by m_mutex
-    Clock::time_point m_swept;               // Guarded by m_mutex
+    Clock::time_point m_last_sweep;          // Guarded by m_mutex
 
-    [[nodiscard]] std::optional<std::vector<Identifier>> _kept(const HashPrefix& prefix);
+    [[nodiscard]] std::optional<std::vector<Identifier>> _find_kept(const HashPrefix& prefix);
     [[nodiscard]] std::vector<Identifier> _merge(const HashPrefix& prefix,
                                                  std::vector<Identifier> found);
     void _sweep(Clock::time_point now);

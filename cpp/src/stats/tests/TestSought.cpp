@@ -131,41 +131,41 @@ TEST_F(SoughtTest, NothingIsSoughtAtFirst) {
 }
 
 TEST_F(SoughtTest, ContentSoughtIsListedAsData) {
-    EXPECT_TRUE(sought().seek(content('a')));
+    EXPECT_TRUE(sought().record_sought(content('a')));
     EXPECT_EQ(data(), Texts{content('a').to_string()});
     EXPECT_TRUE(search().empty());
 }
 
 TEST_F(SoughtTest, APrefixSoughtIsListedAsASearch) {
-    EXPECT_TRUE(sought().seek(prefix("0123ABCD")));
+    EXPECT_TRUE(sought().record_sought(prefix("0123ABCD")));
     EXPECT_TRUE(data().empty());
     EXPECT_EQ(search(), Texts{"0123abcd"});
 }
 
 TEST_F(SoughtTest, WhatIsSoughtAgainIsNotNewAndListedOnce) {
-    (void)sought().seek(content('a'));
-    (void)sought().seek(prefix("0123"));
+    (void)sought().record_sought(content('a'));
+    (void)sought().record_sought(prefix("0123"));
     advance(1s);
 
-    EXPECT_FALSE(sought().seek(content('a')));
-    EXPECT_FALSE(sought().seek(prefix("0123")));
+    EXPECT_FALSE(sought().record_sought(content('a')));
+    EXPECT_FALSE(sought().record_sought(prefix("0123")));
     EXPECT_EQ(data(), Texts{content('a').to_string()});
     EXPECT_EQ(search(), Texts{"0123"});
 }
 
 TEST_F(SoughtTest, TheMostRecentlySoughtComeFirst) {
-    (void)sought().seek(content('a'));
-    (void)sought().seek(prefix("aa"));
+    (void)sought().record_sought(content('a'));
+    (void)sought().record_sought(prefix("aa"));
     advance(1s);
-    (void)sought().seek(content('c'));
-    (void)sought().seek(content('b'));
-    (void)sought().seek(prefix("cc"));
-    (void)sought().seek(prefix("bb"));
+    (void)sought().record_sought(content('c'));
+    (void)sought().record_sought(content('b'));
+    (void)sought().record_sought(prefix("cc"));
+    (void)sought().record_sought(prefix("bb"));
     advance(1s);
-    (void)sought().seek(content('d'));
-    (void)sought().seek(prefix("dd"));
+    (void)sought().record_sought(content('d'));
+    (void)sought().record_sought(prefix("dd"));
     advance(1s);
-    (void)sought().seek(content('a'));
+    (void)sought().record_sought(content('a'));
 
     // Those sought at the same time are in the order of their text.
     EXPECT_EQ(data(), (Texts{content('a').to_string(), content('d').to_string(),
@@ -174,33 +174,33 @@ TEST_F(SoughtTest, TheMostRecentlySoughtComeFirst) {
 }
 
 TEST_F(SoughtTest, ContentFoundIsNoLongerSought) {
-    (void)sought().seek(content('a'));
-    (void)sought().seek(content('b'));
+    (void)sought().record_sought(content('a'));
+    (void)sought().record_sought(content('b'));
 
-    EXPECT_TRUE(sought().found(content('a')));
+    EXPECT_TRUE(sought().record_found(content('a')));
     EXPECT_EQ(data(), Texts{content('b').to_string()});
-    EXPECT_FALSE(sought().found(content('a')));
+    EXPECT_FALSE(sought().record_found(content('a')));
 }
 
 TEST_F(SoughtTest, ContentFoundThatWasNotSoughtChangesNothing) {
-    (void)sought().seek(content('a'));
+    (void)sought().record_sought(content('a'));
 
-    EXPECT_FALSE(sought().found(content('b')));
+    EXPECT_FALSE(sought().record_found(content('b')));
     EXPECT_EQ(data(), Texts{content('a').to_string()});
 }
 
 TEST_F(SoughtTest, ContentFoundLeavesTheSearchesItMatchesSought) {
-    (void)sought().seek(prefix("aaaa"));
-    (void)sought().seek(content('a'));
+    (void)sought().record_sought(prefix("aaaa"));
+    (void)sought().record_sought(content('a'));
 
-    EXPECT_TRUE(sought().found(content('a')));
+    EXPECT_TRUE(sought().record_found(content('a')));
     EXPECT_TRUE(data().empty());
     EXPECT_EQ(search(), Texts{"aaaa"});
 }
 
 TEST_F(SoughtTest, AnEntryIsListedUntilItsTtlHasPassed) {
-    (void)sought().seek(content('a'));
-    (void)sought().seek(prefix("0123"));
+    (void)sought().record_sought(content('a'));
+    (void)sought().record_sought(prefix("0123"));
     advance(entry_ttl - 1ms);
 
     EXPECT_EQ(data(), Texts{content('a').to_string()});
@@ -213,38 +213,38 @@ TEST_F(SoughtTest, AnEntryIsListedUntilItsTtlHasPassed) {
 }
 
 TEST_F(SoughtTest, AnEntrySoughtAgainIsListedForItsTtlFromThen) {
-    (void)sought().seek(content('a'));
+    (void)sought().record_sought(content('a'));
     advance(entry_ttl - 1s);
-    (void)sought().seek(content('a'));
+    (void)sought().record_sought(content('a'));
     advance(entry_ttl - 1s);
 
     EXPECT_EQ(data(), Texts{content('a').to_string()});
 }
 
 TEST_F(SoughtTest, AnEntryWhoseTtlHasPassedIsNewWhenSoughtAgain) {
-    (void)sought().seek(content('a'));
-    (void)sought().seek(prefix("0123"));
+    (void)sought().record_sought(content('a'));
+    (void)sought().record_sought(prefix("0123"));
     advance(entry_ttl);
 
-    EXPECT_TRUE(sought().seek(content('a')));
-    EXPECT_TRUE(sought().seek(prefix("0123")));
+    EXPECT_TRUE(sought().record_sought(content('a')));
+    EXPECT_TRUE(sought().record_sought(prefix("0123")));
     EXPECT_EQ(data(), Texts{content('a').to_string()});
 }
 
 TEST_F(SoughtTest, ContentFoundOnceItsTtlHasPassedWasNotListed) {
-    (void)sought().seek(content('a'));
+    (void)sought().record_sought(content('a'));
     advance(entry_ttl);
 
-    EXPECT_FALSE(sought().found(content('a')));
+    EXPECT_FALSE(sought().record_found(content('a')));
     EXPECT_TRUE(rows().empty());
 }
 
 TEST_F(SoughtTest, OnlyWhatHasExpiredIsForgotten) {
-    (void)sought().seek(content('a'));
-    (void)sought().seek(prefix("aa"));
+    (void)sought().record_sought(content('a'));
+    (void)sought().record_sought(prefix("aa"));
     advance(1s);
-    (void)sought().seek(content('b'));
-    (void)sought().seek(prefix("bb"));
+    (void)sought().record_sought(content('b'));
+    (void)sought().record_sought(prefix("bb"));
     advance(entry_ttl - 1s);
 
     EXPECT_EQ(rows().size(), 4U);
@@ -270,22 +270,22 @@ TEST_F(SoughtTest, TheTableIsNeeded) {
     Database other(in_memory, "");
     Sought elsewhere(other, entry_ttl);
 
-    EXPECT_THROW((void)elsewhere.seek(content('a')), SqliteError);
-    EXPECT_THROW((void)elsewhere.seek(prefix("0123")), SqliteError);
-    EXPECT_THROW((void)elsewhere.found(content('a')), SqliteError);
+    EXPECT_THROW((void)elsewhere.record_sought(content('a')), SqliteError);
+    EXPECT_THROW((void)elsewhere.record_sought(prefix("0123")), SqliteError);
+    EXPECT_THROW((void)elsewhere.record_found(content('a')), SqliteError);
     EXPECT_THROW(elsewhere.forget_expired(), SqliteError);
     EXPECT_THROW((void)elsewhere.seek_list(), SqliteError);
 }
 
 TEST_F(SoughtTest, ARowThatIsNoIdentifierIsRefused) {
-    (void)sought().seek(content('a'));
+    (void)sought().record_sought(content('a'));
     database().execute("UPDATE sought SET value = 'sha256/not-a-hash'");
 
     EXPECT_THROW((void)sought().seek_list(), invalid_argument);
 }
 
 TEST_F(SoughtTest, ARowThatIsNoPrefixIsRefused) {
-    (void)sought().seek(prefix("0123"));
+    (void)sought().record_sought(prefix("0123"));
     database().execute("UPDATE sought SET value = 'not hex'");
 
     EXPECT_THROW((void)sought().seek_list(), invalid_argument);

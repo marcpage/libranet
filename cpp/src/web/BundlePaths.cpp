@@ -299,7 +299,7 @@ void answer_sent(const Bundle::File& file, const string& path, const optional<By
 // one that does not check, and what the store throws.
 bool has_begun(FileReader& reader, BundlePaths::Clock::time_point deadline) {
     try {
-        return reader.begin(deadline);
+        return reader.await_first_part(deadline);
     } catch (const system_error&) {
         // The store failed, whatever the bundle is.
         throw;
@@ -341,7 +341,7 @@ bool await_all(const IDataSource& store, Arrivals& arrivals,
                FileReader::Milliseconds retry_after_ms, const Reader::Missing& missing,
                BundlePaths::Clock::time_point deadline) {
     const auto ask_again = BundlePaths::Clock::now()
-                           + max(retry_after_ms, FileReader::Settings::shortest_retry_ms);
+                           + max(retry_after_ms, FileReader::Settings::min_retry_ms);
     const auto until = min(deadline, ask_again);
 
     for (const auto& identifier : missing) {

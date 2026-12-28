@@ -87,7 +87,7 @@ Settings checked_settings(const Settings& settings) {
 
 // How far short of each limit settings have eviction aim: as many objects as
 // large as one may be (HighLevelDesign §4.3) as may be handed off at once.
-uintmax_t headroom_of(const Settings& settings) {
+uintmax_t headroom_bytes_of(const Settings& settings) {
     return static_cast<uintmax_t>(settings.max_hand_offs) * Megabyte;
 }
 
@@ -97,7 +97,7 @@ uintmax_t beyond(uintmax_t amount, uintmax_t limit) {
 }
 
 // The bytes the objects being handed off take.
-uintmax_t bytes_of(const map<string, Held>& handing_off) {
+uintmax_t total_bytes_of(const map<string, Held>& handing_off) {
     uintmax_t bytes = 0;
 
     for (const auto& [name, held] : handing_off) {
@@ -108,7 +108,7 @@ uintmax_t bytes_of(const map<string, Held>& handing_off) {
 }
 
 // Whether identifiers names identifier.
-bool names(const vector<Identifier>& identifiers, const Identifier& identifier) {
+bool contains(const vector<Identifier>& identifiers, const Identifier& identifier) {
     return identifiers.end() != find(identifiers.begin(), identifiers.end(), identifier);
 }
 
@@ -145,7 +145,7 @@ bool passes_over(const map<string, Held>& handing_off,
                  const vector<Identifier>& kept) {
     const auto name = identifier.to_string();
 
-    return names(kept, identifier) || 0 != handing_off.count(name) || 0 != stored.count(name);
+    return contains(kept, identifier) || 0 != handing_off.count(name) || 0 != stored.count(name);
 }
 
 // The keys signatures are checked against now: those of the nodes connected
@@ -160,8 +160,8 @@ vector<Identifier> kept_keys(const Peers& peers, const Identifier& own_id) {
 // The bytes to let go of for storage to be headroom within each of the limits
 // settings sets, with free_space() bytes free and held bytes held; 0 when it
 // is.
-uintmax_t excess_of(const Settings& settings, const FreeSpace& free_space, uintmax_t held,
-                    uintmax_t headroom) {
+uintmax_t excess_bytes_of(const Settings& settings, const FreeSpace& free_space, uintmax_t held,
+                          uintmax_t headroom) {
     uintmax_t excess = 0;
 
     if (settings.min_free_bytes > 0) {
@@ -209,7 +209,7 @@ Evictor::Evictor(Identifier own_id, IDataSource::Ptr store, Peers peers, FreeSpa
     , m_free_space(Check::present(std::move(free_space), "An evictor's reading of the bytes free"))
     , m_settings(checked_settings(settings))
     , m_clock(Check::present(std::move(clock), "An evictor's clock"))
-    , m_held(m_settings.max_storage_bytes ? m_store->size() : 0)
+    , m_held_bytes(m_settings.max_storage_bytes ? m_store->size() : 0)
     , m_channel({DataStored::name, Candidates::name, HandedOff::name},
                 [this](const IMessage::Ptr& message) { _handle(message); }) {}
 
@@ -220,14 +220,14 @@ Evictor::~Evictor() {
 
 // Handles message, once what was stored before the grace is forgotten.
 void Evictor::_handle(const IMessage::Ptr& message) {
-    forget_before(m_stored, m_clock() - m_settings.stored_grace_ms);
+    forget_before(m_stored_at, m_clock() - m_settings.stored_grace_ms);
 
     if (const auto* const stored = value_of<DataStored>(message)) {
-        _stored(*stored);
+        _handle_stored(*stored);
     } else if (const auto* const candidates = value_of<Candidates>(message)) {
-        _take(*candidates);
+        _take_candidates(*candidates);
     } else if (const auto* const handed_off = value_of<HandedOff>(message)) {
-        _handed_off(*handed_off);
+        _handle_handed_off(*handed_off);
     } else {
         lWarn << "Not an event eviction takes:" << message->to_string();
     }
@@ -235,22 +235,22 @@ void Evictor::_handle(const IMessage::Ptr& message) {
 
 // Keeps stored for its grace, counts it, and checks storage, with new
 // hand-offs, and a new list, allowed again.
-void Evictor::_stored(const DataStored& stored) {
-    m_stored[stored.identifier.to_string()] = m_clock();
+void Evictor::_handle_stored(const DataStored& stored) {
+    m_stored_at[stored.identifier.to_string()] = m_clock();
 
     if (m_settings.max_storage_bytes) {
-        m_held += stored.size;
+        m_held_bytes += stored.size;
     }
 
-    m_held_off = false;
-    m_may_ask = true;
+    m_hand_offs_held_off = false;
+    m_may_ask_candidates = true;
     _evict();
 }
 
 // Works through candidates, the list asked for. One that is empty leaves
 // nothing to let go of until the next data.stored.
-void Evictor::_take(const Candidates& candidates) {
-    m_asked_at.reset();
+void Evictor::_take_candidates(const Candidates& candidates) {
+    m_candidates_asked_at.reset();
     m_candidates.assign(candidates.objects.begin(), candidates.objects.end());
 
     if (!m_candidates.empty()) {
@@ -258,7 +258,7 @@ void Evictor::_take(const Candidates& candidates) {
         return;
     }
 
-    const auto over = excess_of(m_settings, m_free_space, m_held, 0);
+    const auto over = excess_bytes_of(m_settings, m_free_space, m_held_bytes, 0);
 
     if (over > 0 && m_handing_off.empty()) {
         lWarn << "Storage is" << over << "bytes over its limits, with nothing left to let go of";
@@ -269,18 +269,18 @@ void Evictor::_take(const Candidates& candidates) {
 
 // Deletes what a peer took, unless it is to be kept now, and carries on.
 // What no peer took holds off new hand-offs until the next data.stored.
-void Evictor::_handed_off(const HandedOff& handed_off) {
+void Evictor::_handle_handed_off(const HandedOff& handed_off) {
     const auto& held = handed_off.held;
 
     m_handing_off.erase(held.identifier.to_string());
 
     if (!handed_off.holder) {
         lInfo << "No peer took" << held.identifier.to_string() + ", so it is kept for now";
-        m_held_off = true;
+        m_hand_offs_held_off = true;
         return;
     }
 
-    if (passes_over(m_handing_off, m_stored, held.identifier, kept_keys(m_peers, m_own_id))) {
+    if (passes_over(m_handing_off, m_stored_at, held.identifier, kept_keys(m_peers, m_own_id))) {
         lInfo << held.identifier.to_string() << "is to be kept now, so it is not deleted";
     } else {
         _delete(held, *handed_off.holder);
@@ -293,23 +293,24 @@ void Evictor::_handed_off(const HandedOff& handed_off) {
 // those under way would bring storage the headroom within its limits once
 // they are deleted, or as many are under way as may be.
 void Evictor::_evict() {
-    const auto excess = excess_of(m_settings, m_free_space, m_held, headroom_of(m_settings));
+    const auto excess =
+        excess_bytes_of(m_settings, m_free_space, m_held_bytes, headroom_bytes_of(m_settings));
 
     if (0 == excess) {
         m_candidates.clear();
         return;
     }
 
-    if (m_held_off) {
+    if (m_hand_offs_held_off) {
         return;
     }
 
     const auto kept = kept_keys(m_peers, m_own_id);
-    auto freeing = bytes_of(m_handing_off);
+    auto freeing = total_bytes_of(m_handing_off);
 
     while (freeing < excess && m_handing_off.size() < m_settings.max_hand_offs) {
         if (m_candidates.empty()) {
-            _ask(excess - freeing, kept);
+            _ask_candidates(excess - freeing, kept);
             return;
         }
 
@@ -317,7 +318,7 @@ void Evictor::_evict() {
 
         m_candidates.pop_front();
 
-        if (passes_over(m_handing_off, m_stored, held.identifier, kept)) {
+        if (passes_over(m_handing_off, m_stored_at, held.identifier, kept)) {
             continue;
         }
 
@@ -336,10 +337,12 @@ void Evictor::_evict() {
 // out kept and what is being handed off or is within its grace: unless no
 // list may be asked for since the last, or the last asked for is not yet
 // overdue.
-void Evictor::_ask(uintmax_t bytes, const Identifiers& kept) {
+void Evictor::_ask_candidates(uintmax_t bytes, const Identifiers& kept) {
     const auto now = m_clock();
 
-    if (!m_may_ask || (m_asked_at && now - *m_asked_at < m_settings.candidates_timeout_ms)) {
+    if (!m_may_ask_candidates
+        || (m_candidates_asked_at
+            && now - *m_candidates_asked_at < m_settings.candidates_timeout_ms)) {
         return;
     }
 
@@ -349,12 +352,12 @@ void Evictor::_ask(uintmax_t bytes, const Identifiers& kept) {
         request.exclude.push_back(held.identifier);
     }
 
-    for (const auto& [name, stored_at] : m_stored) {
+    for (const auto& [name, stored_at] : m_stored_at) {
         request.exclude.push_back(Identifier::parse(name));
     }
 
-    m_may_ask = false;
-    m_asked_at = now;
+    m_may_ask_candidates = false;
+    m_candidates_asked_at = now;
     Channel::post(std::move(request));
     lDebug << "Asked for content to free" << bytes << "bytes";
 }
@@ -386,8 +389,8 @@ void Evictor::_delete(const Held& held, const Identifier& holder) {
 // Counts held as no longer held, and posts it, so that it is not listed
 // again; and allows a new list, as there is less to let go of.
 void Evictor::_forget(const Held& held) {
-    m_held -= min(m_held, static_cast<uintmax_t>(held.size));
-    m_may_ask = true;
+    m_held_bytes -= min(m_held_bytes, static_cast<uintmax_t>(held.size));
+    m_may_ask_candidates = true;
     Channel::post(DataDeleted{held.identifier, held.size});
 }
 

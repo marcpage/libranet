@@ -37,10 +37,10 @@ public:
 
     // Each says whether the seek list did not name it already. Each throws
     // db::SqliteError when SQLite cannot record it.
-    bool seek(const storage::Identifier& identifier);
-    bool seek(const storage::HashPrefix& prefix);
+    bool record_sought(const storage::Identifier& identifier);
+    bool record_sought(const storage::HashPrefix& prefix);
     // Says whether the seek list named it.
-    bool found(const storage::Identifier& identifier);
+    bool record_found(const storage::Identifier& identifier);
     void forget_expired();
 
     // The most recently sought first of each kind. Throws db::SqliteError, or

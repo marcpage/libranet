@@ -294,7 +294,7 @@ TEST_F(HandOffTest, PeerThatHoldsItTakesIt) {
 // (HttpApi §7.1).
 TEST_F(HandOffTest, ContentIsOfferedAsStored) {
     const auto compressed = Converter::text_of(
-        Zlib::compress(Converter::bytes_of(content_text), Zlib::balance_level));
+        Zlib::compress(Converter::bytes_of(content_text), Zlib::balanced_level));
     const StandInNode peer(taking(MessageSigner(first())));
     const auto hand_off = hand_off_to({session_with(peer, first())});
 

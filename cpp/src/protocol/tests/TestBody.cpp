@@ -38,7 +38,7 @@ constexpr size_t enough = 1'048'576;
 
 // text as one zlib stream.
 string compressed(string_view text) {
-    return Converter::text_of(Zlib::compress(Converter::bytes_of(text), Zlib::balance_level));
+    return Converter::text_of(Zlib::compress(Converter::bytes_of(text), Zlib::balanced_level));
 }
 
 // What Body::read() says of text it turns down, or nothing when it does not.

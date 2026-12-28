@@ -1,4 +1,4 @@
-#include "Manager.hpp"
+#include "CombinedSource.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -31,19 +31,19 @@ using std::filesystem::path;
 
 namespace storage {
 
-Manager::Ptr Manager::create() {
-    return make_shared<Manager>();
+CombinedSource::Ptr CombinedSource::create() {
+    return make_shared<CombinedSource>();
 }
 
-void Manager::add(path directory) {
+void CombinedSource::add(path directory) {
     add(DataDir::create(std::move(directory)));
 }
 
-void Manager::add(IDataSource::Ptr source) {
+void CombinedSource::add(IDataSource::Ptr source) {
     m_sources.push_back(std::move(source));
 }
 
-void Manager::scan(const path& directory) {
+void CombinedSource::add_subdirectories(const path& directory) {
     if (!exists(directory)) {
         return;
     }
@@ -55,14 +55,14 @@ void Manager::scan(const path& directory) {
     }
 }
 
-bool Manager::has(const Identifier& identifier) const {
+bool CombinedSource::has(const Identifier& identifier) const {
     return any_of(m_sources.begin(), m_sources.end(),
                   [&identifier](const auto& store) {
         return store->has(identifier);
     });
 }
 
-optional<IDataSource::Data> Manager::get(const Identifier& identifier) const {
+optional<IDataSource::Data> CombinedSource::get(const Identifier& identifier) const {
     for (const auto& store : m_sources) {
         auto value = store->get(identifier);
 
@@ -74,7 +74,7 @@ optional<IDataSource::Data> Manager::get(const Identifier& identifier) const {
     return nullopt;
 }
 
-void Manager::put(const Identifier& identifier, const Data& body) const {
+void CombinedSource::put(const Identifier& identifier, const Data& body) const {
     if (m_sources.empty()) {
         throw invalid_argument("Trying to add data before first store added");
     }
@@ -82,7 +82,7 @@ void Manager::put(const Identifier& identifier, const Data& body) const {
     m_sources.front()->put(identifier, body);
 }
 
-bool Manager::remove(const Identifier& identifier) const {
+bool CombinedSource::remove(const Identifier& identifier) const {
     auto removed = false;
 
     for (const auto& store : m_sources) {
@@ -92,14 +92,14 @@ bool Manager::remove(const Identifier& identifier) const {
     return removed;
 }
 
-uintmax_t Manager::size() const {
+uintmax_t CombinedSource::size() const {
     return accumulate(m_sources.begin(), m_sources.end(), uintmax_t{0},
                       [](uintmax_t total, const auto& store) {
         return total + store->size();
     });
 }
 
-IDataSource::Identifiers Manager::starting_with(const HashPrefix& prefix) const {
+IDataSource::Identifiers CombinedSource::starting_with(const HashPrefix& prefix) const {
     Identifiers found;
     set<string> named;
 

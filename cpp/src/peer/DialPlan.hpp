@@ -8,7 +8,7 @@
 #include "Buckets.hpp"
 #include "stats/NodeAddresses.hpp"
 #include "storage/Identifier.hpp"
-#include "types/ExpiringMap.hpp"
+#include "types/ExpiringSet.hpp"
 
 namespace peer {
 
@@ -54,7 +54,7 @@ private:
     std::string m_own_id;
     Rests m_rests;
     ClockFunction m_clock;
-    types::ExpiringMap<std::string> m_resting; // By node id
+    types::ExpiringSet<std::string> m_resting; // By node id
 };
 
 } // namespace peer

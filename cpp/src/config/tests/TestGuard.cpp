@@ -683,7 +683,8 @@ TEST_F(GuardTest, EveryAnswerCarriesThePolicy) {
              answer(refused),
              answer(giving(basic(admin)), connection_from(elsewhere)),
          }) {
-        EXPECT_EQ(response.headers().get("Content-Security-Policy", ""), Guard::policy)
+        EXPECT_EQ(response.headers().get("Content-Security-Policy", ""),
+                  Guard::content_security_policy)
             << response.status_code();
     }
 }
@@ -720,7 +721,8 @@ TEST_F(GuardTest, NoAnswerGrantsACrossOriginRequest) {
         EXPECT_FALSE(response.headers().has(grant)) << grant;
     }
 
-    EXPECT_EQ(response.headers().get("Content-Security-Policy", ""), Guard::policy);
+    EXPECT_EQ(response.headers().get("Content-Security-Policy", ""),
+              Guard::content_security_policy);
 }
 
 TEST_F(GuardTest, TurnsDownAHostHoldingANul) {

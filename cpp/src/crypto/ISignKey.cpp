@@ -62,7 +62,7 @@ optional<DerReader::Element> algorithm(const Pem::Unwrapped& pem) {
         size_t offset = 0;
         const auto info = DerReader::read(der, offset, der.size(), DerReader::sequence_tag);
 
-        offset = info.start;
+        offset = info.contents_start;
 
         if (Pem::private_key_label == pem.label) {
             (void)DerReader::read(der, offset, info.end, DerReader::integer_tag);
@@ -70,7 +70,7 @@ optional<DerReader::Element> algorithm(const Pem::Unwrapped& pem) {
 
         const auto identifier = DerReader::read(der, offset, info.end, DerReader::sequence_tag);
 
-        offset = identifier.start;
+        offset = identifier.contents_start;
         return DerReader::read(der, offset, identifier.end, DerReader::object_identifier_tag);
     } catch (const invalid_argument&) {
         // Not DER, or of another shape.
@@ -84,12 +84,12 @@ template<size_t size>
 bool is_for(const Pem::Unwrapped& pem, const array<uint8_t, size>& expected) {
     const auto found = algorithm(pem);
 
-    if (!found || found->end - found->start != size) {
+    if (!found || found->end - found->contents_start != size) {
         return false;
     }
 
     return equal(expected.begin(), expected.end(),
-                 next(pem.der_bytes.begin(), static_cast<ptrdiff_t>(found->start)),
+                 next(pem.der_bytes.begin(), static_cast<ptrdiff_t>(found->contents_start)),
                  [](uint8_t wanted, byte held) {
         return byte{wanted} == held;
     });

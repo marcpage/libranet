@@ -134,7 +134,7 @@ RsaDer::Data RsaDer::pkcs1_from_spki(const Data& spki) {
         throw invalid_argument("Bytes after the SubjectPublicKeyInfo");
     }
 
-    offset = info.start;
+    offset = info.contents_start;
 
     const auto algorithm = DerReader::read(spki, offset, info.end, DerReader::sequence_tag);
     const auto bits = DerReader::read(spki, offset, info.end, DerReader::bit_string_tag);
@@ -143,11 +143,12 @@ RsaDer::Data RsaDer::pkcs1_from_spki(const Data& spki) {
         throw invalid_argument("Not an RSA public key");
     }
 
-    if (offset != info.end || bits.start == bits.end || spki.at(bits.start) != std::byte{0x00}) {
+    if (offset != info.end || bits.contents_start == bits.end
+        || spki.at(bits.contents_start) != std::byte{0x00}) {
         throw invalid_argument("Not a SubjectPublicKeyInfo public key");
     }
 
-    return contents_of(spki, bits.start + 1, bits.end);
+    return contents_of(spki, bits.contents_start + 1, bits.end);
 }
 
 RsaDer::Data RsaDer::pkcs1_from_pkcs8(const Data& pkcs8) {
@@ -158,7 +159,7 @@ RsaDer::Data RsaDer::pkcs1_from_pkcs8(const Data& pkcs8) {
         throw invalid_argument("Bytes after the PKCS #8 private key");
     }
 
-    offset = info.start;
+    offset = info.contents_start;
 
     const auto version = DerReader::read(pkcs8, offset, info.end, DerReader::integer_tag);
     const auto algorithm = DerReader::read(pkcs8, offset, info.end, DerReader::sequence_tag);
@@ -174,7 +175,7 @@ RsaDer::Data RsaDer::pkcs1_from_pkcs8(const Data& pkcs8) {
         throw invalid_argument("Not a PKCS #8 private key");
     }
 
-    return contents_of(pkcs8, key.start, key.end);
+    return contents_of(pkcs8, key.contents_start, key.end);
 }
 
 } // namespace crypto

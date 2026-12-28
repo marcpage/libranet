@@ -21,9 +21,10 @@ public:
     ~AesOpenSsl() override;
 
     [[nodiscard]] Data encrypt(std::string_view plaintext,
-                               const InitializationVector& vector) const override;
-    [[nodiscard]] std::string decrypt(const Data& ciphertext,
-                                      const InitializationVector& vector) const override;
+                               const InitializationVector& initialization_vector) const override;
+    [[nodiscard]] std::string
+    decrypt(const Data& ciphertext,
+            const InitializationVector& initialization_vector) const override;
 
     AesOpenSsl(AesOpenSsl&&) noexcept = default;
     AesOpenSsl& operator=(AesOpenSsl&&) noexcept = default;
@@ -39,7 +40,7 @@ private:
     const EVP_CIPHER* m_cipher;
 
     [[nodiscard]] Data _process(bool encrypting, const unsigned char* input, std::size_t size,
-                                const InitializationVector& vector) const;
+                                const InitializationVector& initialization_vector) const;
 };
 
 } // namespace crypto

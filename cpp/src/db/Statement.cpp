@@ -59,7 +59,7 @@ constexpr Kind blob_kind{SQLITE_BLOB, "a blob"};
 // The most SQL SQLite is given to read, as it counts its length in an int.
 // SQLite refuses SQL longer than its own limit, a billion bytes unless
 // built with another, so SQL cut to this is refused as it would be whole.
-constexpr auto most_sql = static_cast<size_t>(numeric_limits<int>::max());
+constexpr auto max_sql_size = static_cast<size_t>(numeric_limits<int>::max());
 
 // What SQLite last said went wrong on connection.
 string error_of(sqlite3* connection) {
@@ -81,7 +81,7 @@ void validate(bool condition, string_view message = "", sqlite3* connection = nu
 // CodeQL reads the code without building it, and may take a declaration
 // that starts with a type of SQLite's for a variable.
 auto* prepare(sqlite3& connection, string_view sql) {
-    const auto length = static_cast<int>(min(sql.size(), most_sql));
+    const auto length = static_cast<int>(min(sql.size(), max_sql_size));
     // SQLite refuses SQL at no address, where empty text may be.
     const auto* text = sql.empty() ? "" : sql.data();
     sqlite3_stmt* statement = nullptr;
@@ -274,7 +274,7 @@ optional<Statement::Time> Statement::optional_time(int column) const {
     return time(column);
 }
 
-string Statement::label(int column) const {
+string Statement::column_name(int column) const {
     validate<out_of_range>(column >= 0 && column < sqlite3_column_count(m_statement.get()),
                            "No column " + to_string(column) + " in the statement's rows");
 

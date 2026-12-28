@@ -42,11 +42,11 @@ using bundle::Layers;
 using bundle::PartPath;
 using bundle::Reader;
 using http::cache_control_header;
-using http::cached_for_good;
 using http::content_security_policy_header;
 using http::data_path_prefix;
 using http::get_method;
 using http::head_method;
+using http::immutable_cache_control;
 using http::json_content_type;
 using http::MediaTypes;
 using http::Problem;
@@ -417,7 +417,7 @@ void BundleReadHandler::operator()(const Request& request, Response& response,
 
     // What an id names never changes (HttpApi §20).
     if (!response.code().is_error()) {
-        headers.set(cache_control_header, cached_for_good);
+        headers.set(cache_control_header, immutable_cache_control);
     }
 }
 

@@ -69,7 +69,7 @@ Seeker::~Seeker() {
         const scoped_lock lock(m_mutex);
 
         m_stopping = true;
-        m_waiting.clear();
+        m_waiting_to_fetch.clear();
     }
 
     m_timer.stop();
@@ -80,11 +80,11 @@ Seeker::~Seeker() {
 
 void Seeker::_handle(const IMessage::Ptr& message) {
     if (const auto* const lacked = value_of<DataNotFound>(message)) {
-        _lacked(lacked->identifier);
+        _queue_fetch(lacked->identifier);
     } else if (const auto* const requested = value_of<SearchRequested>(message)) {
         _search(*requested);
     } else if (nullptr != value_of<Timer::Tick>(message)) {
-        _pass_if_due();
+        _start_passes_if_due();
     } else {
         lWarn << "Not an event the seeker takes:" << message->to_string();
     }
@@ -93,22 +93,23 @@ void Seeker::_handle(const IMessage::Ptr& message) {
 // Fetches identifier's content, on a thread of its own, unless as many
 // fetches are under way as may be, when it waits its turn, unless it waits
 // already.
-void Seeker::_lacked(const Identifier& identifier) {
+void Seeker::_queue_fetch(const Identifier& identifier) {
     const scoped_lock lock(m_mutex);
 
     if (m_stopping) {
         return;
     }
 
-    if (m_fetching >= m_workers) {
-        if (m_waiting.end() == find(m_waiting.begin(), m_waiting.end(), identifier)) {
-            m_waiting.push_back(identifier);
+    if (m_active_fetches >= m_workers) {
+        if (m_waiting_to_fetch.end()
+            == find(m_waiting_to_fetch.begin(), m_waiting_to_fetch.end(), identifier)) {
+            m_waiting_to_fetch.push_back(identifier);
         }
 
         return;
     }
 
-    ++m_fetching;
+    ++m_active_fetches;
     m_jobs.start([this, to_fetch = identifier] { _fetch_from(to_fetch); });
 }
 
@@ -127,33 +128,33 @@ void Seeker::_search(const SearchRequested& requested) {
 
     const scoped_lock lock(m_mutex);
 
-    if (m_passing) {
+    if (m_making_passes) {
         m_pass_again = true;
         return;
     }
 
-    _pass();
+    _start_passes();
 }
 
 // Makes the passes due now, unless they are being made, or none is due.
-void Seeker::_pass_if_due() {
+void Seeker::_start_passes_if_due() {
     const scoped_lock lock(m_mutex);
 
-    if (m_passing || !m_due || m_clock() < *m_due) {
+    if (m_making_passes || !m_next_pass_due || m_clock() < *m_next_pass_due) {
         return;
     }
 
-    _pass();
+    _start_passes();
 }
 
 // Makes the passes due now, on a thread of its own. Called holding m_mutex.
-void Seeker::_pass() {
+void Seeker::_start_passes() {
     if (m_stopping) {
         return;
     }
 
-    m_passing = true;
-    m_due.reset();
+    m_making_passes = true;
+    m_next_pass_due.reset();
     m_jobs.start([this] { _make_passes(); });
 }
 
@@ -171,12 +172,12 @@ void Seeker::_fetch_from(Identifier identifier) {
 
         const scoped_lock lock(m_mutex);
 
-        if (m_stopping || m_waiting.empty()) {
-            --m_fetching;
+        if (m_stopping || m_waiting_to_fetch.empty()) {
+            --m_active_fetches;
             next = nullopt;
         } else {
-            next = m_waiting.front();
-            m_waiting.pop_front();
+            next = m_waiting_to_fetch.front();
+            m_waiting_to_fetch.pop_front();
         }
     }
 }
@@ -194,8 +195,8 @@ void Seeker::_make_passes() {
 
     const scoped_lock lock(m_mutex);
 
-    m_passing = false;
-    m_due = m_pass_again ? m_clock() : next;
+    m_making_passes = false;
+    m_next_pass_due = m_pass_again ? m_clock() : next;
     m_pass_again = false;
 }
 

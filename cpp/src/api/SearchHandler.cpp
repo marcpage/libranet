@@ -131,9 +131,9 @@ void answer_get(SearchAnswers& answers, const HashPrefix& prefix, const Request&
 
 // Tells the node's other parts what the node whose signature the
 // connection carries named for prefix, decompressed to no more than
-// decompressed_bytes; or says why not.
-void answer_post(size_t decompressed_bytes, const HashPrefix& prefix, const Request& request,
-                 Response& response, const ConnectionInfo& connection) {
+// max_decompressed_list_bytes; or says why not.
+void answer_post(size_t max_decompressed_list_bytes, const HashPrefix& prefix,
+                 const Request& request, Response& response, const ConnectionInfo& connection) {
     const auto& node = connection.node();
 
     if (!node) {
@@ -144,7 +144,7 @@ void answer_post(size_t decompressed_bytes, const HashPrefix& prefix, const Requ
     }
 
     const auto named =
-        PostedList::read<SearchResults>(request, response, connection, decompressed_bytes);
+        PostedList::read<SearchResults>(request, response, connection, max_decompressed_list_bytes);
 
     if (!named) {
         return;
@@ -161,9 +161,9 @@ void answer_post(size_t decompressed_bytes, const HashPrefix& prefix, const Requ
 
 namespace api {
 
-SearchHandler::SearchHandler(shared_ptr<SearchAnswers> answers, size_t decompressed_bytes)
+SearchHandler::SearchHandler(shared_ptr<SearchAnswers> answers, size_t max_decompressed_list_bytes)
     : m_answers(Check::present(std::move(answers), "A SearchHandler's answers"))
-    , m_decompressed_bytes(decompressed_bytes) {}
+    , m_max_decompressed_list_bytes(max_decompressed_list_bytes) {}
 
 void SearchHandler::operator()(const Request& request, Response& response,
                                const ConnectionInfo& connection) const {
@@ -190,7 +190,7 @@ void SearchHandler::operator()(const Request& request, Response& response,
     if (get_method == method) {
         answer_get(*m_answers, *prefix, request, response, connection);
     } else {
-        answer_post(m_decompressed_bytes, *prefix, request, response, connection);
+        answer_post(m_max_decompressed_list_bytes, *prefix, request, response, connection);
     }
 }
 

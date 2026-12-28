@@ -30,13 +30,13 @@ public:
     static constexpr std::size_t min_provisional_trust_attempts = 2;
     // Signers whose keys are not held yet whose requests are counted, as the
     // Python node counts them; the one seen least recently is forgotten first.
-    static constexpr std::size_t default_tracked_signers = 4'096;
+    static constexpr std::size_t default_max_tracked_signers = 4'096;
 
     // Throws std::invalid_argument for provisional_trust_attempts less than
-    // min_provisional_trust_attempts, or no tracked_signers.
+    // min_provisional_trust_attempts, or no max_tracked_signers.
     SignatureGuard(identity::MessageVerifier verifier, identity::MessageSigner signer,
                    std::size_t provisional_trust_attempts = default_provisional_trust_attempts,
-                   std::size_t tracked_signers = default_tracked_signers);
+                   std::size_t max_tracked_signers = default_max_tracked_signers);
 
     // To be registered with the server in handler's place; this must outlive
     // it. What handler or the store throws is thrown on.
@@ -58,7 +58,7 @@ private:
     // Mistaken: cppcheck loses the constructors in files `using` the class.
     // cppcheck-suppress-begin uninitMemberVarNoCtor
     std::size_t m_provisional_trust_attempts;
-    std::size_t m_tracked_signers;
+    std::size_t m_max_tracked_signers;
     // cppcheck-suppress-end uninitMemberVarNoCtor
     std::mutex m_mutex;
     Attempts m_attempts;                                           // Guarded by m_mutex
@@ -66,8 +66,8 @@ private:
 
     void _serve(const Handler& handler, const http::Request& request, http::Response& response,
                 web::ConnectionInfo& connection);
-    [[nodiscard]] bool _admits(const http::Request& request, http::Response& response,
-                               web::ConnectionInfo& connection);
+    [[nodiscard]] bool _verify_or_answer(const http::Request& request, http::Response& response,
+                                         web::ConnectionInfo& connection);
     [[nodiscard]] std::size_t _attempt(const storage::Identifier& node_id);
     void _forget(const storage::Identifier& node_id);
 };

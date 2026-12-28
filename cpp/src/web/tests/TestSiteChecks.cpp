@@ -114,8 +114,8 @@ string machine_name() {
 }
 
 // Whether the default checks serve as the host that authority names.
-bool serves_as(string_view authority) {
-    return default_checks().serves_as(authority);
+bool is_served_host(string_view authority) {
+    return default_checks().is_served_host(authority);
 }
 
 } // namespace
@@ -127,34 +127,34 @@ TEST(SiteChecksTest, NoneOfTheHeadersPasses) {
 }
 
 TEST(SiteChecksTest, HostServedAsPassesWhateverItsPort) {
-    EXPECT_TRUE(serves_as("localhost:8180"));
-    EXPECT_TRUE(serves_as("localhost"));
-    EXPECT_TRUE(serves_as("127.0.0.1:8180"));
-    EXPECT_TRUE(serves_as("[::1]:8180"));
-    EXPECT_TRUE(serves_as("[::1]"));
-    EXPECT_TRUE(serves_as(" localhost:8180 "));
+    EXPECT_TRUE(is_served_host("localhost:8180"));
+    EXPECT_TRUE(is_served_host("localhost"));
+    EXPECT_TRUE(is_served_host("127.0.0.1:8180"));
+    EXPECT_TRUE(is_served_host("[::1]:8180"));
+    EXPECT_TRUE(is_served_host("[::1]"));
+    EXPECT_TRUE(is_served_host(" localhost:8180 "));
 }
 
 TEST(SiteChecksTest, HostIsMatchedWhateverItsCase) {
     const SiteChecks checks({"Node.Example"}, "/config");
 
-    EXPECT_TRUE(serves_as("LocalHost:8180"));
-    EXPECT_TRUE(checks.serves_as("node.example:8180"));
-    EXPECT_TRUE(checks.serves_as("NODE.EXAMPLE"));
+    EXPECT_TRUE(is_served_host("LocalHost:8180"));
+    EXPECT_TRUE(checks.is_served_host("node.example:8180"));
+    EXPECT_TRUE(checks.is_served_host("NODE.EXAMPLE"));
 }
 
 TEST(SiteChecksTest, HostsAreShellStylePatterns) {
     const SiteChecks checks({"*.example", "node?.test", "[ab].lan", "back\\slash"}, "/config");
 
-    EXPECT_TRUE(checks.serves_as("node.example:8180"));
-    EXPECT_TRUE(checks.serves_as("a.b.example"));
-    EXPECT_FALSE(checks.serves_as("example"));
-    EXPECT_TRUE(checks.serves_as("node1.test"));
-    EXPECT_FALSE(checks.serves_as("node12.test"));
-    EXPECT_TRUE(checks.serves_as("b.lan"));
-    EXPECT_FALSE(checks.serves_as("c.lan"));
-    EXPECT_TRUE(checks.serves_as("back\\slash"));
-    EXPECT_FALSE(checks.serves_as("backslash"));
+    EXPECT_TRUE(checks.is_served_host("node.example:8180"));
+    EXPECT_TRUE(checks.is_served_host("a.b.example"));
+    EXPECT_FALSE(checks.is_served_host("example"));
+    EXPECT_TRUE(checks.is_served_host("node1.test"));
+    EXPECT_FALSE(checks.is_served_host("node12.test"));
+    EXPECT_TRUE(checks.is_served_host("b.lan"));
+    EXPECT_FALSE(checks.is_served_host("c.lan"));
+    EXPECT_TRUE(checks.is_served_host("back\\slash"));
+    EXPECT_FALSE(checks.is_served_host("backslash"));
 }
 
 TEST(SiteChecksTest, HostOfAnotherNameIsRefused) {
@@ -168,30 +168,30 @@ TEST(SiteChecksTest, HostOfAnotherNameIsRefused) {
 TEST(SiteChecksTest, HostHoldingANulIsRefused) {
     const auto host = "localhost\0.attacker.example"s;
 
-    EXPECT_FALSE(serves_as(host));
+    EXPECT_FALSE(is_served_host(host));
     EXPECT_EQ(refused_for({{"Host", host}}), "Host");
 }
 
 TEST(SiteChecksTest, HostWhoseBracketsAreNotClosedIsRefused) {
     const SiteChecks checks({"*"}, "/config");
 
-    EXPECT_TRUE(checks.serves_as("anything.example"));
-    EXPECT_FALSE(checks.serves_as("[::1:8180"));
-    EXPECT_FALSE(checks.serves_as(":8180"));
+    EXPECT_TRUE(checks.is_served_host("anything.example"));
+    EXPECT_FALSE(checks.is_served_host("[::1:8180"));
+    EXPECT_FALSE(checks.is_served_host(":8180"));
 }
 
 // A Host header names only a host and a port (RFC 9110 §7.2).
 TEST(SiteChecksTest, HostNamingMoreThanAHostAndPortIsRefused) {
     const SiteChecks checks({"*"}, "/config");
 
-    EXPECT_TRUE(checks.serves_as("localhost:8180"));
-    EXPECT_FALSE(checks.serves_as("attacker.example@localhost"));
-    EXPECT_FALSE(checks.serves_as("user:password@localhost:8180"));
-    EXPECT_FALSE(checks.serves_as("http://localhost:8180"));
-    EXPECT_FALSE(checks.serves_as("localhost:8180/config"));
-    EXPECT_FALSE(checks.serves_as("localhost?query"));
-    EXPECT_FALSE(checks.serves_as("localhost#fragment"));
-    EXPECT_FALSE(checks.serves_as("[::1]x:8180"));
+    EXPECT_TRUE(checks.is_served_host("localhost:8180"));
+    EXPECT_FALSE(checks.is_served_host("attacker.example@localhost"));
+    EXPECT_FALSE(checks.is_served_host("user:password@localhost:8180"));
+    EXPECT_FALSE(checks.is_served_host("http://localhost:8180"));
+    EXPECT_FALSE(checks.is_served_host("localhost:8180/config"));
+    EXPECT_FALSE(checks.is_served_host("localhost?query"));
+    EXPECT_FALSE(checks.is_served_host("localhost#fragment"));
+    EXPECT_FALSE(checks.is_served_host("[::1]x:8180"));
 }
 
 TEST(SiteChecksTest, ThisMachinesOwnNameIsServedAs) {
@@ -199,9 +199,9 @@ TEST(SiteChecksTest, ThisMachinesOwnNameIsServedAs) {
     const SiteChecks checks({}, "/config");
 
     ASSERT_FALSE(name.empty());
-    EXPECT_TRUE(checks.serves_as(name + ":8180"));
-    EXPECT_TRUE(checks.serves_as(Converter::lower_case(name)));
-    EXPECT_FALSE(checks.serves_as(name + ".attacker.example"));
+    EXPECT_TRUE(checks.is_served_host(name + ":8180"));
+    EXPECT_TRUE(checks.is_served_host(Converter::lower_case(name)));
+    EXPECT_FALSE(checks.is_served_host(name + ".attacker.example"));
 }
 
 // A site can point a name at this machine, but not an address.

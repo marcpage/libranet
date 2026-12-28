@@ -28,8 +28,8 @@ using Status = ResponseCode::Status;
 
 namespace config {
 
-bool NotOffered::Feature::has(string_view requested) const {
-    return beneath ? Url::is_at_or_beneath(requested, path) : requested == path;
+bool NotOffered::Feature::covers(string_view requested) const {
+    return includes_beneath ? Url::is_at_or_beneath(requested, path) : requested == path;
 }
 
 NotOffered::NotOffered(const Feature& feature) noexcept
@@ -37,7 +37,7 @@ NotOffered::NotOffered(const Feature& feature) noexcept
 
 void NotOffered::operator()(const Request& request, Response& response,
                             const ConnectionInfo& /*connection*/) const {
-    if (!m_feature.has(request.path())) {
+    if (!m_feature.covers(request.path())) {
         Problem::answer_not_found(response);
         return;
     }

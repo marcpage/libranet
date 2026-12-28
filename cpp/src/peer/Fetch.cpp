@@ -74,13 +74,13 @@ using Session = Fetch::Session;
 constexpr std::chrono::seconds longest_retry_after_seconds = hours(24);
 
 // Calls end as it goes, however the scope it is in ends.
-class AtEnd {
+class RunAtScopeExit {
 public:
-    explicit AtEnd(function<void()> end)
+    explicit RunAtScopeExit(function<void()> end)
         : m_end(std::move(end)) {}
     // A destructor may not throw, and what end failed to do cannot be done
     // after, so then nothing is safe but to end the program.
-    ~AtEnd() {
+    ~RunAtScopeExit() {
         try {
             m_end();
         } catch (const exception& error) {
@@ -88,10 +88,10 @@ public:
         }
     }
 
-    AtEnd(const AtEnd&) = delete;
-    AtEnd& operator=(const AtEnd&) = delete;
-    AtEnd(AtEnd&&) = delete;
-    AtEnd& operator=(AtEnd&&) = delete;
+    RunAtScopeExit(const RunAtScopeExit&) = delete;
+    RunAtScopeExit& operator=(const RunAtScopeExit&) = delete;
+    RunAtScopeExit(RunAtScopeExit&&) = delete;
+    RunAtScopeExit& operator=(RunAtScopeExit&&) = delete;
 
 private:
     function<void()> m_end;
@@ -149,15 +149,15 @@ optional<Milliseconds> retry_after_of(const Response& answer, const PeerSession&
 // once decompressed to no more than limit bytes. When it is, store keeps it
 // as it came, and it is posted as stored from that node, unless store held
 // it already.
-bool kept(const IDataSource& store, const Identifier& identifier, const PeerSession& session,
-          const Response& answer, size_t limit) {
+bool store_if_content(const IDataSource& store, const Identifier& identifier,
+                      const PeerSession& session, const Response& answer, size_t limit) {
     if (ResponseCode::Status::Ok != answer.code().status()) {
         return false;
     }
 
     const auto body = Converter::bytes_of(answer.body());
 
-    if (Received::NotContent
+    if (Received::WrongContent
         == store_received(store, identifier, body, limit, session.node_id())) {
         lInfo << session.address().to_string() << "sent what is not" << identifier.to_string();
         return false;
@@ -199,22 +199,22 @@ private:
     Fetch::Settings m_settings;
     Fetch::ClockFunction m_clock;
     size_t m_pass{1}; // Counting from 1
-    size_t m_asks{0};
-    set<string> m_passed;                 // This pass's, asked or passed over, by node id
-    map<string, Clock::time_point> m_due; // When each may be asked again, by node id
+    size_t m_ask_count{0};
+    set<string> m_handled_this_pass;               // This pass's, asked or passed over, by node id
+    map<string, Clock::time_point> m_ask_again_at; // When each may be asked again, by node id
 };
 
 Session Search::next_peer(const vector<Session>& peers, Clock::time_point now) {
     for (const auto& session : peers) {
         auto node_id = session->node_id().to_string();
-        const auto due = m_due.find(node_id);
+        const auto due = m_ask_again_at.find(node_id);
 
-        if (!m_passed.insert(std::move(node_id)).second) {
+        if (!m_handled_this_pass.insert(std::move(node_id)).second) {
             continue;
         }
 
-        if (due == m_due.end() || due->second <= now) {
-            ++m_asks;
+        if (due == m_ask_again_at.end() || due->second <= now) {
+            ++m_ask_count;
             return session;
         }
     }
@@ -225,13 +225,15 @@ Session Search::next_peer(const vector<Session>& peers, Clock::time_point now) {
 bool Search::ask(PeerSession& session) {
     const auto answer = session.try_ask(DataPath::get(m_identifier));
 
-    if (answer && kept(*m_store, m_identifier, session, *answer, m_settings.content_bytes)) {
+    if (answer
+        && store_if_content(*m_store, m_identifier, session, *answer,
+                            m_settings.max_decompressed_content_bytes)) {
         return true;
     }
 
     const auto retry_after_ms = answer ? retry_after_of(*answer, session) : nullopt;
 
-    m_due[session.node_id().to_string()] =
+    m_ask_again_at[session.node_id().to_string()] =
         m_clock() + retry_after_ms.value_or(m_settings.retry_after_ms);
     return false;
 }
@@ -244,12 +246,12 @@ Clock::time_point Search::start_next_pass(const vector<Session>& peers, Clock::t
     auto resume = now;
 
     ++m_pass;
-    m_passed.clear();
+    m_handled_this_pass.clear();
 
     for (const auto& session : peers) {
-        const auto due = m_due.find(session->node_id().to_string());
+        const auto due = m_ask_again_at.find(session->node_id().to_string());
 
-        if (due != m_due.end()) {
+        if (due != m_ask_again_at.end()) {
             resume = max(resume, due->second);
         }
     }
@@ -258,7 +260,7 @@ Clock::time_point Search::start_next_pass(const vector<Session>& peers, Clock::t
 }
 
 bool Search::has_asked() const noexcept {
-    return m_asks > 0;
+    return m_ask_count > 0;
 }
 
 } // namespace
@@ -278,7 +280,7 @@ Fetch::Outcome Fetch::fetch(const Identifier& identifier) {
     }
 
     // However the search ends, a new one may start after it.
-    const AtEnd ended([this, &identifier] { _end(identifier); });
+    const RunAtScopeExit ended([this, &identifier] { _end(identifier); });
 
     return _search(identifier);
 }
@@ -286,7 +288,7 @@ Fetch::Outcome Fetch::fetch(const Identifier& identifier) {
 bool Fetch::is_held_off(const Identifier& identifier) const {
     const scoped_lock lock(m_mutex);
 
-    return m_held.is_held(identifier.to_string(), m_clock());
+    return m_held_off.is_held(identifier.to_string(), m_clock());
 }
 
 void Fetch::stop() {
@@ -309,12 +311,12 @@ optional<Fetch::Outcome> Fetch::_start(const Identifier& identifier) {
         return Outcome::Stopped;
     }
 
-    if (m_held.is_held(key, m_clock())) {
+    if (m_held_off.is_held(key, m_clock())) {
         lDebug << "Not searching for" << key << "yet: the last search found nothing";
         return Outcome::HeldOff;
     }
 
-    if (!m_under_way.insert(std::move(key)).second) {
+    if (!m_searches_under_way.insert(std::move(key)).second) {
         return Outcome::Searching;
     }
 
@@ -331,7 +333,7 @@ Fetch::Outcome Fetch::_search(const Identifier& identifier) {
             return Outcome::Found;
         }
 
-        const auto peers = PeerSession::ranked(m_peers(), identifier);
+        const auto peers = PeerSession::open_by_best_match(m_peers(), identifier);
         const auto now = m_clock();
 
         if (const auto session = search.next_peer(peers, now)) {
@@ -375,14 +377,14 @@ void Fetch::_wait_until(Clock::time_point until) {
 void Fetch::_hold_off(const Identifier& identifier) {
     const scoped_lock lock(m_mutex);
 
-    m_held.hold(identifier.to_string(), m_clock(), m_settings.failed_search_hold_ms);
+    m_held_off.hold(identifier.to_string(), m_clock(), m_settings.failed_search_hold_ms);
 }
 
 // Lets a new search for identifier start, as this one has ended.
 void Fetch::_end(const Identifier& identifier) {
     const scoped_lock lock(m_mutex);
 
-    m_under_way.erase(identifier.to_string());
+    m_searches_under_way.erase(identifier.to_string());
 }
 
 } // namespace peer

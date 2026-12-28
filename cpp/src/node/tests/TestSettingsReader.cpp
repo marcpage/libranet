@@ -53,7 +53,7 @@ string refusal(const function<void()>& read) {
 // from least to most.
 string whole_refusal(const string& value, uintmax_t least, uintmax_t most) {
     return refusal([&value, least, most] {
-        (void)reader_of(value).whole_given("node.setting", least, most);
+        (void)reader_of(value).optional_whole_number("node.setting", least, most);
     });
 }
 
@@ -75,8 +75,8 @@ TEST(SettingsReaderTest, SettingsNotGivenAreTheirFallbacks) {
     EXPECT_FALSE(reader.has("node.setting"));
     EXPECT_EQ(reader.text("node.setting", "fallback"), "fallback");
     EXPECT_EQ(reader.list("node.setting", listed), listed);
-    EXPECT_EQ(reader.whole("node.setting", number, 0), number);
-    EXPECT_EQ(reader.whole_given("node.setting", 0), nullopt);
+    EXPECT_EQ(reader.whole_number("node.setting", number, 0), number);
+    EXPECT_EQ(reader.optional_whole_number("node.setting", 0), nullopt);
     EXPECT_EQ(reader.seconds("node.setting", duration), duration);
 }
 
@@ -109,10 +109,10 @@ TEST(SettingsReaderTest, ReadsWholeNumbersFromLeastToMost) {
     constexpr size_t most = 10;
     constexpr size_t fallback = 7;
 
-    EXPECT_EQ(reader_of("5").whole("node.setting", fallback, least, most), 5U);
-    EXPECT_EQ(reader_of("10").whole("node.setting", fallback, least, most), 10U);
-    EXPECT_EQ(reader_of("10").whole_given("node.setting", least, most), 10U);
-    EXPECT_EQ(reader_of("18446744073709551615").whole_given("node.setting", 0),
+    EXPECT_EQ(reader_of("5").whole_number("node.setting", fallback, least, most), 5U);
+    EXPECT_EQ(reader_of("10").whole_number("node.setting", fallback, least, most), 10U);
+    EXPECT_EQ(reader_of("10").optional_whole_number("node.setting", least, most), 10U);
+    EXPECT_EQ(reader_of("18446744073709551615").optional_whole_number("node.setting", 0),
               numeric_limits<uint64_t>::max());
 }
 
@@ -133,8 +133,8 @@ TEST(SettingsReaderTest, RefusesWhatIsNotAWholeNumberInRange) {
 TEST(SettingsReaderTest, WholeNumbersFitTheirType) {
     constexpr uint16_t fallback = 1;
 
-    EXPECT_EQ(reader_of("65535").whole("node.setting", fallback, 0), 65535);
-    EXPECT_EQ(refusal([] { (void)reader_of("65536").whole("node.setting", fallback, 0); }),
+    EXPECT_EQ(reader_of("65535").whole_number("node.setting", fallback, 0), 65535);
+    EXPECT_EQ(refusal([] { (void)reader_of("65536").whole_number("node.setting", fallback, 0); }),
               "node.setting: must be a whole number from 0 to 65535, not '65536'");
 }
 
@@ -144,7 +144,7 @@ TEST(SettingsReaderTest, ReadsSecondsToTheMillisecond) {
     EXPECT_EQ(reader_of("2").seconds("node.setting", fallback), milliseconds(2000));
     EXPECT_EQ(reader_of("0.25").seconds("node.setting", fallback), milliseconds(250));
     EXPECT_EQ(reader_of("1000000000").seconds("node.setting", fallback),
-              seconds(SettingsReader::most_seconds));
+              seconds(SettingsReader::max_seconds));
     EXPECT_EQ(reader_of("0").seconds("node.setting", fallback, Zero::Allowed),
               milliseconds::zero());
 }
@@ -189,9 +189,9 @@ TEST(SettingsReaderTest, RecordsWhatItIsAskedFor) {
     (void)reader.seconds("node.duration", milliseconds(1));
     (void)reader.list("node.listed", {});
     (void)reader.has("node.looked_for");
-    (void)reader.whole_given("node.number", 0);
+    (void)reader.optional_whole_number("node.number", 0);
     (void)reader.text("node.text", "");
-    (void)reader.whole("node.whole", 1, 0);
+    (void)reader.whole_number("node.whole", 1, 0);
     (void)reader.text("node.not_given", "");
 
     EXPECT_EQ(reader.names(), given);
@@ -207,8 +207,8 @@ TEST(SettingsReaderTest, RecordsWhatItIsAskedFor) {
 TEST(SettingsReaderTest, ShowsSettingsAsGiven) {
     const auto listed = reader_of("[a, '*.b']");
 
-    EXPECT_EQ(listed.as_given("node.setting"), "[a, *.b]");
+    EXPECT_EQ(listed.given_text("node.setting"), "[a, *.b]");
     EXPECT_FALSE(listed.is_used("node.setting"));
-    EXPECT_EQ(reader_of("5.0").as_given("node.setting"), "5.0");
-    EXPECT_EQ(reader_of("[]").as_given("node.setting"), "[]");
+    EXPECT_EQ(reader_of("5.0").given_text("node.setting"), "5.0");
+    EXPECT_EQ(reader_of("[]").given_text("node.setting"), "[]");
 }

@@ -15,10 +15,10 @@
 #include <vector>
 
 #include "AnsweredList.hpp"
+#include "Batches.hpp"
 #include "DataPath.hpp"
 #include "Parallel.hpp"
 #include "PeerSession.hpp"
-#include "Runs.hpp"
 #include "http/ApiPaths.hpp"
 #include "http/HeaderNames.hpp"
 #include "http/HeaderValues.hpp"
@@ -49,10 +49,10 @@ using http::ResponseCode;
 using http::search_path_prefix;
 using http::seek_path;
 using peer::AnsweredList;
+using peer::Batches;
 using peer::DataPath;
 using peer::Parallel;
 using peer::PeerSession;
-using peer::Runs;
 using peer::SeekFulfiller;
 using protocol::SearchResults;
 using protocol::SeekList;
@@ -91,7 +91,7 @@ SeekFulfiller::Settings checked(const SeekFulfiller::Settings& settings) {
 }
 
 // What store holds whose hash begins with a prefix, for a search of it.
-SearchAnswers::Held held_in(const IDataSource::Ptr& store) {
+SearchAnswers::FindHeld held_in(const IDataSource::Ptr& store) {
     return [store](const HashPrefix& prefix) { return store->starting_with(prefix); };
 }
 
@@ -151,12 +151,13 @@ SeekFulfiller::SeekFulfiller(IDataSource::Ptr store, const Settings& settings, C
     : m_store(Check::present(std::move(store), "A seek fulfiller's store"))
     , m_settings(checked(settings))
     , m_clock(Check::present(std::move(clock), "A seek fulfiller's clock"))
-    , m_found(held_in(m_store), m_settings.search_min_bits, m_settings.refresh_ms, m_clock) {}
+    , m_held_matches(held_in(m_store), m_settings.search_min_bits, m_settings.refresh_ms,
+                     m_clock) {}
 
 optional<SeekList> SeekFulfiller::seek_list_in(const Response& answer,
                                                const PeerSession& session) const {
-    return AnsweredList::read<SeekList>(answer, m_settings.list_bytes, SeekList::kind,
-                                        session.description());
+    return AnsweredList::read<SeekList>(answer, m_settings.max_decompressed_list_bytes,
+                                        SeekList::kind, session.description());
 }
 
 void SeekFulfiller::fulfill(PeerSession& session, const SeekList& seek) {
@@ -172,7 +173,7 @@ void SeekFulfiller::fulfill(PeerSession& session, const SeekList& seek) {
 }
 
 size_t SeekFulfiller::refresh(const Sessions& sessions) {
-    return Parallel::sum(_due(sessions), [this](const shared_ptr<PeerSession>& session) {
+    return Parallel::sum(_take_due(sessions), [this](const shared_ptr<PeerSession>& session) {
         return _refresh(*session);
     });
 }
@@ -181,14 +182,14 @@ size_t SeekFulfiller::pipeline_depth() const noexcept {
     return m_settings.pipeline_depth;
 }
 
-size_t SeekFulfiller::list_bytes() const noexcept {
-    return m_settings.list_bytes;
+size_t SeekFulfiller::max_decompressed_list_bytes() const noexcept {
+    return m_settings.max_decompressed_list_bytes;
 }
 
 // Of sessions, those that are open and whose node's list is due to be read,
 // the first of each node's, each now marked as read now. What was pushed and
 // named to a node none is open to is let go once its list is due.
-SeekFulfiller::Sessions SeekFulfiller::_due(const Sessions& sessions) {
+SeekFulfiller::Sessions SeekFulfiller::_take_due(const Sessions& sessions) {
     ByNode open;
 
     for (const auto& session : sessions) {
@@ -201,7 +202,7 @@ SeekFulfiller::Sessions SeekFulfiller::_due(const Sessions& sessions) {
     const scoped_lock lock(m_mutex);
     Sessions due;
 
-    _let_go(open, now);
+    _forget_closed(open, now);
 
     for (const auto& [node_id, session] : open) {
         auto [served, is_new] = m_served.try_emplace(node_id);
@@ -217,7 +218,7 @@ SeekFulfiller::Sessions SeekFulfiller::_due(const Sessions& sessions) {
 
 // Lets go of what was pushed and named to each node that is not among open,
 // and whose list is due at now. The caller holds m_mutex.
-void SeekFulfiller::_let_go(const ByNode& open, Clock::time_point now) {
+void SeekFulfiller::_forget_closed(const ByNode& open, Clock::time_point now) {
     for (auto served = m_served.begin(); served != m_served.end();) {
         if (open.end() == open.find(served->first)
             && now - served->second.read_at >= m_settings.refresh_ms) {
@@ -251,13 +252,13 @@ bool SeekFulfiller::_refresh(PeerSession& session) {
 // searches it names.
 void SeekFulfiller::_fulfill(PeerSession& session, const SeekList& seek) {
     _push(session, seek.data());
-    _name(session, seek.search());
+    _post_matches(session, seek.search());
 }
 
 // Puts to the node of session each of sought that the store holds and that
-// has not been pushed to it, once, in runs of peers.pipeline_depth.
+// has not been pushed to it, once, in batches of peers.pipeline_depth.
 void SeekFulfiller::_push(PeerSession& session, const vector<Identifier>& sought) {
-    const auto pushed = _pushed(session.node_id().to_string());
+    const auto pushed = _pushed_to(session.node_id().to_string());
     set<string> chosen;
     vector<Identifier> wanted;
 
@@ -270,18 +271,18 @@ void SeekFulfiller::_push(PeerSession& session, const vector<Identifier>& sought
         }
     }
 
-    for (const auto& run : Runs::of(wanted, m_settings.pipeline_depth)) {
-        _push_run(session, run);
+    for (const auto& batch : Batches::of(wanted, m_settings.pipeline_depth)) {
+        _push_batch(session, batch);
     }
 }
 
-// Puts to the node of session each of run the store still holds, and notes
+// Puts to the node of session each of batch the store still holds, and notes
 // each as pushed to it once it is answered. One not taken is logged.
-void SeekFulfiller::_push_run(PeerSession& session, const vector<Identifier>& run) {
+void SeekFulfiller::_push_batch(PeerSession& session, const vector<Identifier>& batch) {
     vector<Identifier> sent;
     vector<Request> puts;
 
-    for (const auto& identifier : run) {
+    for (const auto& identifier : batch) {
         if (const auto body = m_store->get(identifier)) {
             puts.push_back(DataPath::put(identifier, Converter::text_of(*body)));
             sent.push_back(identifier);
@@ -306,11 +307,12 @@ void SeekFulfiller::_push_run(PeerSession& session, const vector<Identifier>& ru
 
 // Posts to the node of session, for each of searches, what the store holds
 // that a search of it finds, less what has been pushed to the node, or named
-// to it while the entry has been listed, in runs of peers.pipeline_depth.
+// to it while the entry has been listed, in batches of peers.pipeline_depth.
 // What is posted counts as named from now on. One not accepted is logged.
-void SeekFulfiller::_name(PeerSession& session, const vector<HashPrefix>& searches) {
+void SeekFulfiller::_post_matches(PeerSession& session, const vector<HashPrefix>& searches) {
     const auto node_id = session.node_id().to_string();
-    const auto unnamed = _unnamed(node_id, matches_of(m_found, searches, _pushed(node_id)));
+    const auto unnamed =
+        _claim_unnamed(node_id, matches_of(m_held_matches, searches, _pushed_to(node_id)));
     vector<string> prefixes;
 
     for (const auto& [prefix, identifiers] : unnamed) {
@@ -319,11 +321,11 @@ void SeekFulfiller::_name(PeerSession& session, const vector<HashPrefix>& search
         }
     }
 
-    for (const auto& run : Runs::of(prefixes, m_settings.pipeline_depth)) {
+    for (const auto& batch : Batches::of(prefixes, m_settings.pipeline_depth)) {
         vector<Request> posts;
 
-        posts.reserve(run.size());
-        transform(run.begin(), run.end(), back_inserter(posts),
+        posts.reserve(batch.size());
+        transform(batch.begin(), batch.end(), back_inserter(posts),
                   [&unnamed](const string& prefix) {
             return post_of(prefix, unnamed.at(prefix));
         });
@@ -332,7 +334,7 @@ void SeekFulfiller::_name(PeerSession& session, const vector<HashPrefix>& search
 
         for (size_t index = 0; index < answers.size(); ++index) {
             if (answers.at(index).code() != Status::Accepted) {
-                lDebug << session.description() << "took no identifiers for" << run.at(index)
+                lDebug << session.description() << "took no identifiers for" << batch.at(index)
                        << "but answered" << answers.at(index).status_code();
             }
         }
@@ -340,7 +342,7 @@ void SeekFulfiller::_name(PeerSession& session, const vector<HashPrefix>& search
 }
 
 // What has been pushed to node_id on the connection to it now.
-set<string> SeekFulfiller::_pushed(const string& node_id) {
+set<string> SeekFulfiller::_pushed_to(const string& node_id) {
     const scoped_lock lock(m_mutex);
     const auto served = m_served.find(node_id);
 
@@ -370,7 +372,8 @@ void SeekFulfiller::_note_pushed(const string& node_id, const vector<Identifier>
 // has been listed, which counts as named from now on. What was named for a
 // prefix matches leaves out is let go, as the entry is no longer listed, so
 // that what matches it is named again if it is listed again.
-SeekFulfiller::Matches SeekFulfiller::_unnamed(const string& node_id, const Matches& matches) {
+SeekFulfiller::Matches SeekFulfiller::_claim_unnamed(const string& node_id,
+                                                     const Matches& matches) {
     const scoped_lock lock(m_mutex);
     const auto served = m_served.find(node_id);
     map<string, set<string>> named;

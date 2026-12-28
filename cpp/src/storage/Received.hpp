@@ -13,7 +13,7 @@ namespace storage {
 enum class Received : std::uint8_t {
     Stored,
     AlreadyHeld,
-    NotContent,
+    WrongContent,
 };
 
 // Puts body in store, as it came, and posts it as data.stored, from node,

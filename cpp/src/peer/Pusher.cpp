@@ -8,10 +8,10 @@
 #include <utility>
 #include <vector>
 
+#include "Batches.hpp"
 #include "DataPath.hpp"
 #include "Parallel.hpp"
 #include "PeerSession.hpp"
-#include "Runs.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "logger/Logger.hpp"
@@ -30,11 +30,11 @@ using http::Response;
 using msg::Channel;
 using msg::IMessage;
 using msg::value_of;
+using peer::Batches;
 using peer::DataPath;
 using peer::Parallel;
 using peer::PeerSession;
 using peer::Pusher;
-using peer::Runs;
 using std::exception;
 using std::map;
 using std::nullopt;
@@ -73,7 +73,7 @@ map<string, Bound> bound_for(const Pusher::Stored& stored, const vector<Session>
 
     for (const auto& new_content : stored) {
         const auto& identifier = new_content.identifier;
-        const auto ranked = PeerSession::ranked(sessions, identifier);
+        const auto ranked = PeerSession::open_by_best_match(sessions, identifier);
 
         if (ranked.empty()) {
             lDebug << "No peer to push" << identifier.to_string() << "to";
@@ -125,15 +125,15 @@ bool was_taken(const PeerSession& session, const Identifier& identifier,
     return false;
 }
 
-// Puts what store still holds of run to session's node in one run of
+// Puts what store still holds of batch to session's node in one batch of
 // requests, and gives how many it took. Throws what PeerSession::exchange()
 // throws.
-size_t put_run(PeerSession& session, const IDataSource& store, const vector<Identifier>& run) {
+size_t put_batch(PeerSession& session, const IDataSource& store, const vector<Identifier>& batch) {
     vector<Request> requests;
     vector<Identifier> put;
     size_t taken = 0;
 
-    for (const auto& identifier : run) {
+    for (const auto& identifier : batch) {
         if (auto request = put_of(store, identifier)) {
             requests.push_back(std::move(*request));
             put.push_back(identifier);
@@ -155,18 +155,18 @@ size_t put_run(PeerSession& session, const IDataSource& store, const vector<Iden
     return taken;
 }
 
-// Puts what is bound for its peer in runs of run_length at most, one after
-// another, and gives how many it took. A run that fails ends the pushes, as
+// Puts what is bound for its peer in batches of batch_size at most, one after
+// another, and gives how many it took. A batch that fails ends the pushes, as
 // the session has ended, and is logged.
-size_t put_all(const Bound& bound, const IDataSource& store, size_t run_length) {
+size_t put_all(const Bound& bound, const IDataSource& store, size_t batch_size) {
     auto& session = *bound.session;
     size_t taken = 0;
 
-    for (const auto& run : Runs::of(bound.identifiers, run_length)) {
+    for (const auto& batch : Batches::of(bound.identifiers, batch_size)) {
         try {
-            taken += put_run(session, store, run);
+            taken += put_batch(session, store, batch);
         } catch (const exception& error) {
-            lInfo << "Could not push" << to_string(run.size()) << "to"
+            lInfo << "Could not push" << to_string(batch.size()) << "to"
                   << session.description() + ":" << error.what();
             break;
         }
@@ -176,10 +176,10 @@ size_t put_all(const Bound& bound, const IDataSource& store, size_t run_length) 
 }
 
 // The new content first announces, and what else is waiting to be pushed
-// behind it on channel, run_length in all at most. Nothing is waited for, so
+// behind it on channel, batch_size in all at most. Nothing is waited for, so
 // content is taken together only when it was stored while the last was
 // pushed.
-Pusher::Stored take_waiting(Channel& channel, size_t run_length, const IMessage::Ptr& first) {
+Pusher::Stored take_waiting(Channel& channel, size_t batch_size, const IMessage::Ptr& first) {
     Pusher::Stored stored;
     optional<IMessage::Ptr> next = first;
 
@@ -190,7 +190,7 @@ Pusher::Stored take_waiting(Channel& channel, size_t run_length, const IMessage:
             lWarn << "Not new content to push:" << (*next)->to_string();
         }
 
-        if (stored.size() >= run_length) {
+        if (stored.size() >= batch_size) {
             break;
         }
 
@@ -201,10 +201,10 @@ Pusher::Stored take_waiting(Channel& channel, size_t run_length, const IMessage:
 }
 
 // Has pusher push the new content first announces, and what else is waiting
-// to be pushed behind it on channel, run_length in all at most.
-void push_waiting(const Pusher& pusher, Channel& channel, size_t run_length,
+// to be pushed behind it on channel, batch_size in all at most.
+void push_waiting(const Pusher& pusher, Channel& channel, size_t batch_size,
                   const IMessage::Ptr& first) {
-    const auto stored = take_waiting(channel, run_length, first);
+    const auto stored = take_waiting(channel, batch_size, first);
 
     if (!stored.empty()) {
         (void)pusher.push(stored);
@@ -215,18 +215,18 @@ void push_waiting(const Pusher& pusher, Channel& channel, size_t run_length,
 
 namespace peer {
 
-Pusher::Pusher(IDataSource::Ptr store, Peers peers, size_t run_length)
+Pusher::Pusher(IDataSource::Ptr store, Peers peers, size_t batch_size)
     : m_store(Check::present(std::move(store), "A pusher's store"))
     , m_peers(Check::present(std::move(peers), "A pusher's peers"))
-    , m_run_length(Check::positive(run_length, pipeline_depth_setting))
+    , m_batch_size(Check::positive(batch_size, pipeline_depth_setting))
     , m_channel(DataStored::name,
                 [this](const IMessage::Ptr& message) {
-                    push_waiting(*this, m_channel, m_run_length, message);
+                    push_waiting(*this, m_channel, m_batch_size, message);
                 }) {}
 
 size_t Pusher::push(const Stored& stored) const {
     return Parallel::sum(bound_for(stored, m_peers()), [this](const auto& to_peer) {
-        return put_all(to_peer.second, *m_store, m_run_length);
+        return put_all(to_peer.second, *m_store, m_batch_size);
     });
 }
 

@@ -64,7 +64,7 @@ private:
     [[nodiscard]] std::optional<std::string> _expect();
     [[nodiscard]] std::optional<AddressDialed> _wait_for(const std::string& dial_id);
     void _forget(const std::string& dial_id);
-    void _take(const msg::IMessage::Ptr& message);
+    void _handle(const msg::IMessage::Ptr& message);
 };
 
 } // namespace config

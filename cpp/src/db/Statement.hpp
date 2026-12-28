@@ -70,7 +70,7 @@ public:
     // Its AS clause's name, or without one, a name SQLite picks, which may
     // change from one release to the next. Throws std::out_of_range for no
     // such column.
-    [[nodiscard]] std::string label(int column) const;
+    [[nodiscard]] std::string column_name(int column) const;
 
     ~Statement() = default;
     Statement(Statement&&) noexcept = default;
