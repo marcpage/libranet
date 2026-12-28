@@ -101,7 +101,7 @@ void answer_reached(const string& endpoint, const string& node_id, const Address
         {"outcome", Json(dialed.outcome_name())},
     });
 
-    response.answer(Status::Ok, json_content_type, answer.dump());
+    response.answer(Status::Ok, json_content_type, answer.to_string());
 }
 
 // Answers what came of dialing endpoint, as dialed says, or 504 when nothing

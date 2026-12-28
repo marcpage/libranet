@@ -207,7 +207,7 @@ TEST(JsonTest, SerializationAndStreams) {
     };
 
     // Serialized output test
-    const string json_text = user.dump();
+    const string json_text = user.to_string();
     EXPECT_FALSE(json_text.empty());
 
     // Stream operator test
@@ -245,14 +245,14 @@ TEST(JsonTest, ParseValues) {
     EXPECT_TRUE(Json::parse("[1,2]").is_array());
     EXPECT_TRUE(Json::parse(R"({"key":"value"})").is_object());
 
-    EXPECT_EQ(Json::parse("null").dump(), "null");
-    EXPECT_EQ(Json::parse("true").dump(), "true");
-    EXPECT_EQ(Json::parse("false").dump(), "false");
-    EXPECT_EQ(Json::parse("-12").dump(), "-12");
-    EXPECT_EQ(Json::parse("2.5").dump(), "2.5");
-    EXPECT_EQ(Json::parse("\"text\"").dump(), "\"text\"");
-    EXPECT_EQ(Json::parse("[1,2]").dump(), "[1,2]");
-    EXPECT_EQ(Json::parse(R"({"key":"value"})").dump(), R"({"key":"value"})");
+    EXPECT_EQ(Json::parse("null").to_string(), "null");
+    EXPECT_EQ(Json::parse("true").to_string(), "true");
+    EXPECT_EQ(Json::parse("false").to_string(), "false");
+    EXPECT_EQ(Json::parse("-12").to_string(), "-12");
+    EXPECT_EQ(Json::parse("2.5").to_string(), "2.5");
+    EXPECT_EQ(Json::parse("\"text\"").to_string(), "\"text\"");
+    EXPECT_EQ(Json::parse("[1,2]").to_string(), "[1,2]");
+    EXPECT_EQ(Json::parse(R"({"key":"value"})").to_string(), R"({"key":"value"})");
 }
 
 TEST(JsonTest, NumbersOutOfRange) {
@@ -265,7 +265,7 @@ TEST(JsonTest, NestingLimit) {
     constexpr size_t deepest = 128;
 
     const string deepest_arrays = string(deepest, '[') + string(deepest, ']');
-    EXPECT_EQ(Json::parse(deepest_arrays).dump().size(), 2 * deepest);
+    EXPECT_EQ(Json::parse(deepest_arrays).to_string().size(), 2 * deepest);
 
     const string deeper_arrays =
         string(deepest + 1, '[') + string(deepest + 1, ']');
@@ -297,11 +297,11 @@ TEST(JsonTest, RealsReadBackAsTheSameReal) {
     constexpr double precise = 0.1234567;
     constexpr double large = 1e20;
 
-    EXPECT_EQ(Json(whole).dump(), "2.0");
+    EXPECT_EQ(Json(whole).to_string(), "2.0");
 
     // Read back as a real, not an integer, and as the same real.
     for (const double value : {whole, precise, large, -whole}) {
-        EXPECT_EQ(Json::parse(Json(value).dump()), Json(value)) << value;
+        EXPECT_EQ(Json::parse(Json(value).to_string()), Json(value)) << value;
     }
 }
 
@@ -324,53 +324,53 @@ TEST(JsonTest, UnicodeEscapesRefused) {
 TEST(JsonTest, ControlCharactersEscaped) {
     // A control character is written as an escape, and read back as itself.
     const Json control(string("\x01"));
-    EXPECT_EQ(control.dump(), R"("\u0001")");
-    EXPECT_EQ(Json::parse(control.dump()), control);
+    EXPECT_EQ(control.to_string(), R"("\u0001")");
+    EXPECT_EQ(Json::parse(control.to_string()), control);
 }
 
 TEST(JsonTest, EscapesWritten) {
     const Json text(string("\"\\\b\f\n\r\t/"));
 
-    EXPECT_EQ(text.dump(), R"("\"\\\b\f\n\r\t/")");
+    EXPECT_EQ(text.to_string(), R"("\"\\\b\f\n\r\t/")");
 }
 
 // Each expected text is what Python's json.dumps writes.
 TEST(JsonTest, AsciiEscapesWritten) {
     // The first and last characters of each length in UTF-8, and those on
     // either side of the surrogates.
-    EXPECT_EQ(Json("~\x7f").dump_ascii(), R"("~\u007f")");
-    EXPECT_EQ(Json("\xc2\x80\xdf\xbf").dump_ascii(), R"("\u0080\u07ff")");
-    EXPECT_EQ(Json("\xe0\xa0\x80\xef\xbf\xbf").dump_ascii(), R"("\u0800\uffff")");
-    EXPECT_EQ(Json("\xed\x9f\xbf\xee\x80\x80").dump_ascii(), R"("\ud7ff\ue000")");
-    EXPECT_EQ(Json("\xf0\x90\x80\x80\xf4\x8f\xbf\xbf").dump_ascii(),
+    EXPECT_EQ(Json("~\x7f").to_ascii_string(), R"("~\u007f")");
+    EXPECT_EQ(Json("\xc2\x80\xdf\xbf").to_ascii_string(), R"("\u0080\u07ff")");
+    EXPECT_EQ(Json("\xe0\xa0\x80\xef\xbf\xbf").to_ascii_string(), R"("\u0800\uffff")");
+    EXPECT_EQ(Json("\xed\x9f\xbf\xee\x80\x80").to_ascii_string(), R"("\ud7ff\ue000")");
+    EXPECT_EQ(Json("\xf0\x90\x80\x80\xf4\x8f\xbf\xbf").to_ascii_string(),
               R"("\ud800\udc00\udbff\udfff")");
-    EXPECT_EQ(Json("\xf0\x9f\x98\x80").dump_ascii(), R"("\ud83d\ude00")");
-    // What dump() escapes is escaped once.
-    EXPECT_EQ(Json("\"\\\n\x01/").dump_ascii(), R"("\"\\\n\u0001/")");
+    EXPECT_EQ(Json("\xf0\x9f\x98\x80").to_ascii_string(), R"("\ud83d\ude00")");
+    // What to_string() escapes is escaped once.
+    EXPECT_EQ(Json("\"\\\n\x01/").to_ascii_string(), R"("\"\\\n\u0001/")");
 }
 
 TEST(JsonTest, AsciiKeysAndNestedStrings) {
     const Json list(Json::Array{Json("\xe2\x82\xac"), Json(1)});
     const Json value(Json::Object{{"caf\xc3\xa9", list}});
 
-    EXPECT_EQ(value.dump_ascii(), R"({"caf\u00e9":["\u20ac",1]})");
-    EXPECT_EQ(value.dump_ascii(2), "{\n"
-                                   "  \"caf\\u00e9\": [\n"
-                                   "    \"\\u20ac\",\n"
-                                   "    1\n"
-                                   "  ]\n"
-                                   "}");
-    EXPECT_EQ(Json::parse(value.dump_ascii()), value);
-    // dump() still writes each character as it is.
-    EXPECT_EQ(value.dump(), "{\"caf\xc3\xa9\":[\"\xe2\x82\xac\",1]}");
+    EXPECT_EQ(value.to_ascii_string(), R"({"caf\u00e9":["\u20ac",1]})");
+    EXPECT_EQ(value.to_ascii_string(2), "{\n"
+                                        "  \"caf\\u00e9\": [\n"
+                                        "    \"\\u20ac\",\n"
+                                        "    1\n"
+                                        "  ]\n"
+                                        "}");
+    EXPECT_EQ(Json::parse(value.to_ascii_string()), value);
+    // to_string() still writes each character as it is.
+    EXPECT_EQ(value.to_string(), "{\"caf\xc3\xa9\":[\"\xe2\x82\xac\",1]}");
 }
 
 TEST(JsonTest, AsciiNeedsUtf8) {
     const Json stray_byte("\xff");
     const Json cut_short("\xe2\x82");
 
-    EXPECT_THROW((void)stray_byte.dump_ascii(), domain_error);
-    EXPECT_THROW((void)cut_short.dump_ascii(), domain_error);
+    EXPECT_THROW((void)stray_byte.to_ascii_string(), domain_error);
+    EXPECT_THROW((void)cut_short.to_ascii_string(), domain_error);
 }
 
 // An escape JSON does not name is read as the character escaped.
@@ -406,10 +406,10 @@ TEST(JsonTest, EmptyContainers) {
 
     EXPECT_TRUE(object.is_object());
     EXPECT_TRUE(object.empty());
-    EXPECT_EQ(object.dump(), "{}");
-    EXPECT_EQ(object.dump(2), "{}");
+    EXPECT_EQ(object.to_string(), "{}");
+    EXPECT_EQ(object.to_string(2), "{}");
     EXPECT_TRUE(array.is_array());
-    EXPECT_EQ(array.dump(), "[]");
+    EXPECT_EQ(array.to_string(), "[]");
 }
 
 // An integer reads as a real too, but no other kind of value does.
@@ -455,8 +455,8 @@ TEST(JsonTest, NonFiniteRealsNotWritten) {
     const Json infinite(numeric_limits<double>::infinity());
     const Json not_a_number(numeric_limits<double>::quiet_NaN());
 
-    EXPECT_THROW((void)infinite.dump(), domain_error);
-    EXPECT_THROW((void)not_a_number.dump(), domain_error);
+    EXPECT_THROW((void)infinite.to_string(), domain_error);
+    EXPECT_THROW((void)not_a_number.to_string(), domain_error);
 }
 
 // No arguments make null, and arguments that are not all [key, value] pairs
@@ -539,18 +539,18 @@ TEST(JsonTest, IntegerNamesWhatItNeeds) {
 TEST(JsonTest, PrettyPrinted) {
     const Json value = {{"a", {1, 2}}, {"b", {{"c", true}}}, {"d", Json::Array()}};
 
-    EXPECT_EQ(value.dump(2), "{\n"
-                             "  \"a\": [\n"
-                             "    1,\n"
-                             "    2\n"
-                             "  ],\n"
-                             "  \"b\": {\n"
-                             "    \"c\": true\n"
-                             "  },\n"
-                             "  \"d\": []\n"
-                             "}");
-    EXPECT_EQ(value.dump(), R"({"a":[1,2],"b":{"c":true},"d":[]})");
-    EXPECT_EQ(Json::parse(value.dump(2)), value);
+    EXPECT_EQ(value.to_string(2), "{\n"
+                                  "  \"a\": [\n"
+                                  "    1,\n"
+                                  "    2\n"
+                                  "  ],\n"
+                                  "  \"b\": {\n"
+                                  "    \"c\": true\n"
+                                  "  },\n"
+                                  "  \"d\": []\n"
+                                  "}");
+    EXPECT_EQ(value.to_string(), R"({"a":[1,2],"b":{"c":true},"d":[]})");
+    EXPECT_EQ(Json::parse(value.to_string(2)), value);
 }
 
 TEST(JsonTest, EveryKindOfWhitespaceSkipped) {

@@ -50,7 +50,7 @@ TEST(UrlTest, ConstructorsAndBasicAccessors) {
 
 TEST(UrlTest, UrlParsing) {
     // Comprehensive URL parsing test
-    auto parsed = Url::parse(
+    auto parsed = Url::try_parse(
         "https://john:doe@sub.example.com:9000/path/to/page?foo=bar&baz=123#anchor");
     ASSERT_TRUE(parsed.has_value());
 
@@ -73,7 +73,7 @@ TEST(UrlTest, UrlParsing) {
     EXPECT_EQ(baz_value, "123");
 
     // Minimal URL parsing test (defaults and implicit paths)
-    auto minimal = Url::parse("http://example.com");
+    auto minimal = Url::try_parse("http://example.com");
     ASSERT_TRUE(minimal.has_value());
     EXPECT_EQ(minimal->scheme(), "http");
     EXPECT_EQ(minimal->host(), "example.com");
@@ -81,26 +81,26 @@ TEST(UrlTest, UrlParsing) {
     EXPECT_FALSE(minimal->port().has_value());
 
     // Invalid or empty URL checks
-    EXPECT_FALSE(Url::parse("").has_value());
+    EXPECT_FALSE(Url::try_parse("").has_value());
 }
 
 TEST(UrlTest, LargestPort) {
-    auto max_port_url = Url::parse("http://localhost:65535");
+    auto max_port_url = Url::try_parse("http://localhost:65535");
     ASSERT_TRUE(max_port_url.has_value());
     EXPECT_TRUE(max_port_url->port().has_value());
     EXPECT_EQ(max_port_url->port(), 65'535);
     EXPECT_EQ(max_port_url->effective_port(), 65'535);
 
-    EXPECT_FALSE(Url::parse("http://localhost:65536").has_value());
+    EXPECT_FALSE(Url::try_parse("http://localhost:65536").has_value());
 }
 
 // A port is digits alone, or empty (RFC 3986 §3.2.3).
 TEST(UrlTest, PortIsDigitsOrEmpty) {
-    EXPECT_FALSE(Url::parse("http://h:abc/").has_value());
-    EXPECT_FALSE(Url::parse("http://h:80abc/").has_value());
-    EXPECT_FALSE(Url::parse("http://h:+80/").has_value());
+    EXPECT_FALSE(Url::try_parse("http://h:abc/").has_value());
+    EXPECT_FALSE(Url::try_parse("http://h:80abc/").has_value());
+    EXPECT_FALSE(Url::try_parse("http://h:+80/").has_value());
 
-    auto empty_port_url = Url::parse("http://h:/");
+    auto empty_port_url = Url::try_parse("http://h:/");
     ASSERT_TRUE(empty_port_url.has_value());
     EXPECT_FALSE(empty_port_url->port().has_value());
 }
@@ -160,28 +160,29 @@ TEST(UrlTest, UrlEncodingAndDecoding) {
     EXPECT_EQ(Url::decode(encoded_form, Url::EncodeContext::FormUrl), raw);
 
     // 3. Custom allowed characters overload test
-    const string custom_encoded = Url::encode("path/to/resource", "/", false);
+    const string custom_encoded = Url::encode("path/to/resource", "/",
+                                              Url::EncodeContext::UriComponent);
     EXPECT_EQ(custom_encoded, "path/to/resource");
 }
 
 TEST(UrlTest, DecodeOnlyAcceptsTwoHexDigits) {
     // Valid escapes decode, in either case
-    EXPECT_EQ(Url::decode("%2F%2f%41", false), "//A");
-    EXPECT_EQ(Url::decode("a%41", false), "aA");
+    EXPECT_EQ(Url::decode("%2F%2f%41", Url::EncodeContext::UriComponent), "//A");
+    EXPECT_EQ(Url::decode("a%41", Url::EncodeContext::UriComponent), "aA");
 
     // A '%' not followed by two hex digits is kept as-is
-    EXPECT_EQ(Url::decode("%Ax", false), "%Ax");
-    EXPECT_EQ(Url::decode("%A/b", false), "%A/b");
-    EXPECT_EQ(Url::decode("%4G", false), "%4G");
-    EXPECT_EQ(Url::decode("%G4", false), "%G4");
-    EXPECT_EQ(Url::decode("% A", false), "% A");
-    EXPECT_EQ(Url::decode("%-1", false), "%-1");
-    EXPECT_EQ(Url::decode("%+1", false), "%+1");
-    EXPECT_EQ(Url::decode("%A", false), "%A");
-    EXPECT_EQ(Url::decode("%", false), "%");
+    EXPECT_EQ(Url::decode("%Ax", Url::EncodeContext::UriComponent), "%Ax");
+    EXPECT_EQ(Url::decode("%A/b", Url::EncodeContext::UriComponent), "%A/b");
+    EXPECT_EQ(Url::decode("%4G", Url::EncodeContext::UriComponent), "%4G");
+    EXPECT_EQ(Url::decode("%G4", Url::EncodeContext::UriComponent), "%G4");
+    EXPECT_EQ(Url::decode("% A", Url::EncodeContext::UriComponent), "% A");
+    EXPECT_EQ(Url::decode("%-1", Url::EncodeContext::UriComponent), "%-1");
+    EXPECT_EQ(Url::decode("%+1", Url::EncodeContext::UriComponent), "%+1");
+    EXPECT_EQ(Url::decode("%A", Url::EncodeContext::UriComponent), "%A");
+    EXPECT_EQ(Url::decode("%", Url::EncodeContext::UriComponent), "%");
 
     // The digits after a rejected '%' are not consumed
-    EXPECT_EQ(Url::decode("%%41", false), "%A");
+    EXPECT_EQ(Url::decode("%%41", Url::EncodeContext::UriComponent), "%A");
 }
 
 TEST(UrlTest, PathIsAtOrBeneathItsParents) {
@@ -218,7 +219,7 @@ TEST(UrlTest, EncodeNonAsciiBytes) {
     EXPECT_EQ(Url::encode(e_acute, Url::EncodeContext::UriComponent), "%C3%A9");
     EXPECT_EQ(Url::encode(e_acute, Url::EncodeContext::FormUrl), "%C3%A9");
     EXPECT_EQ(Url::encode("caf\xC3\xA9 au lait"), "caf%C3%A9+au+lait");
-    EXPECT_EQ(Url::encode("\x80\xFF\x01", "", false), "%80%FF%01");
+    EXPECT_EQ(Url::encode("\x80\xFF\x01", "", Url::EncodeContext::UriComponent), "%80%FF%01");
 
     // Encoded bytes decode back to the original
     EXPECT_EQ(Url::decode(Url::encode(e_acute)), e_acute);
@@ -257,8 +258,8 @@ TEST(UrlTest, TransparentComponentEncoding) {
     EXPECT_EQ(missing_value.value_or("default"), "default");
 
     // 3. Verify case-insensitive comparison operators
-    const Url url1 = Url::parse("HTTPS://Example.COM:443/path").value();
-    const Url url2 = Url::parse("https://example.com:443/path").value();
+    const Url url1 = Url::try_parse("HTTPS://Example.COM:443/path").value();
+    const Url url2 = Url::try_parse("https://example.com:443/path").value();
     EXPECT_TRUE(url1 == url2);
     EXPECT_FALSE(url1 < url2);
 }
@@ -286,7 +287,7 @@ TEST(UrlTest, HasAndRemoveQuery) {
 }
 
 TEST(UrlTest, UrlAppend) {
-    auto base = Url::parse("https://example.com/api/v1/posts");
+    auto base = Url::try_parse("https://example.com/api/v1/posts");
     ASSERT_TRUE(base.has_value());
 
     auto& url = base.value();
@@ -310,7 +311,7 @@ TEST(UrlTest, UrlAppend) {
 
 TEST(UrlTest, SerializationAndReconstruction) {
     const string original_text = "https://user:pass@example.com:8443/search?q=cpp#top";
-    auto parsed = Url::parse(original_text);
+    auto parsed = Url::try_parse(original_text);
     ASSERT_TRUE(parsed.has_value());
 
     const string serialized = parsed.value().to_string();
@@ -318,7 +319,7 @@ TEST(UrlTest, SerializationAndReconstruction) {
 }
 
 TEST(UrlTest, StreamOperatorsAndParsing) {
-    auto url = Url::parse("ftp://files.example.com/pub/file.txt");
+    auto url = Url::try_parse("ftp://files.example.com/pub/file.txt");
     ASSERT_TRUE(url.has_value());
 
     ostringstream out_stream;
@@ -346,24 +347,24 @@ TEST(UrlTest, StreamOperatorsAndParsing) {
 
 TEST(UrlTest, WrittenAsRead) {
     // A password with no username keeps both.
-    EXPECT_EQ(Url::parse("http://:secret@example.com/").value().to_string(),
+    EXPECT_EQ(Url::try_parse("http://:secret@example.com/").value().to_string(),
               "http://:secret@example.com/");
 
     // A query that itself starts with '?' keeps it.
-    const Url doubled = Url::parse("http://example.com/path??x=1").value();
+    const Url doubled = Url::try_parse("http://example.com/path??x=1").value();
     EXPECT_EQ(doubled.query().to_string(), "?x=1");
     EXPECT_EQ(doubled.to_string(), "http://example.com/path??x=1");
 
     // A "://" in the path names no scheme.
-    const Url in_path = Url::parse("example.com/a://b").value();
+    const Url in_path = Url::try_parse("example.com/a://b").value();
     EXPECT_TRUE(in_path.scheme().empty());
     EXPECT_EQ(in_path.host(), "example.com");
     EXPECT_EQ(in_path.path(), "/a://b");
 
     // Brackets belong only around an IPv6 address.
-    EXPECT_FALSE(Url::parse("http://[[]]/").has_value());
-    EXPECT_FALSE(Url::parse("http://exa]mple.com/").has_value());
-    EXPECT_EQ(Url::parse("http://[::1]:8080/").value().host(), "::1");
+    EXPECT_FALSE(Url::try_parse("http://[[]]/").has_value());
+    EXPECT_FALSE(Url::try_parse("http://exa]mple.com/").has_value());
+    EXPECT_EQ(Url::try_parse("http://[::1]:8080/").value().host(), "::1");
 }
 
 namespace {
@@ -378,8 +379,8 @@ bool comes_before(const Url& first, const Url& second) {
 // Urls are the same when each part is, schemes and hosts without regard to
 // case.
 TEST(UrlTest, SchemeAndHostComparedWithoutCase) {
-    const Url url = Url::parse("http://user:pass@example.com:8080/path?a=1#top").value();
-    const Url other_case = Url::parse("HTTP://user:pass@EXAMPLE.com:8080/path?a=1#top").value();
+    const Url url = Url::try_parse("http://user:pass@example.com:8080/path?a=1#top").value();
+    const Url other_case = Url::try_parse("HTTP://user:pass@EXAMPLE.com:8080/path?a=1#top").value();
 
     EXPECT_EQ(url, other_case);
     EXPECT_FALSE(url < other_case);
@@ -389,7 +390,7 @@ TEST(UrlTest, SchemeAndHostComparedWithoutCase) {
 // Urls are ordered by the first part that is not the same: the scheme,
 // username, password, host, port, path, query, then fragment.
 TEST(UrlTest, OrderedByTheFirstPartThatDiffers) {
-    const Url url = Url::parse("http://user:pass@example.com:8080/path?a=1#top").value();
+    const Url url = Url::try_parse("http://user:pass@example.com:8080/path?a=1#top").value();
 
     // Each comes after url, in one part.
     for (const char* text : {
@@ -402,12 +403,12 @@ TEST(UrlTest, OrderedByTheFirstPartThatDiffers) {
              "http://user:pass@example.com:8080/path?a=2#top",
              "http://user:pass@example.com:8080/path?a=1#uop",
          }) {
-        EXPECT_TRUE(comes_before(url, Url::parse(text).value())) << text;
+        EXPECT_TRUE(comes_before(url, Url::try_parse(text).value())) << text;
     }
 }
 
 TEST(UrlTest, UsernameWithoutPassword) {
-    EXPECT_EQ(Url::parse("http://user@example.com/").value().to_string(),
+    EXPECT_EQ(Url::try_parse("http://user@example.com/").value().to_string(),
               "http://user@example.com/");
 }
 
@@ -451,7 +452,7 @@ TEST(UrlTest, UnreadableUrlStreamedIn) {
 
 // Nothing, or an absolute Url that cannot be read, leaves the Url as it was.
 TEST(UrlTest, AppendNothing) {
-    Url url = Url::parse("http://example.com/a/b").value();
+    Url url = Url::try_parse("http://example.com/a/b").value();
 
     url.append("");
     EXPECT_EQ(url.to_string(), "http://example.com/a/b");
@@ -470,13 +471,13 @@ TEST(UrlTest, AppendToAPathWithoutSlash) {
 }
 
 TEST(UrlTest, PortTooLargeToRead) {
-    EXPECT_FALSE(Url::parse("http://localhost:99999999999999999999999/").has_value());
+    EXPECT_FALSE(Url::try_parse("http://localhost:99999999999999999999999/").has_value());
 }
 
 // The rest of the URL is left out, as it may not be fit to repeat.
 TEST(UrlTest, HostAndPort) {
     const auto host_and_port = [](const string& text) {
-        return Url::parse(text).value().host_and_port();
+        return Url::try_parse(text).value().host_and_port();
     };
 
     EXPECT_EQ(host_and_port("http://me:secret@example.com/a?b=c#d"), "example.com:80");

@@ -207,7 +207,7 @@ optional<Store::ETags> asked_etags(const Request& request) {
 // Answers with value, which may have changed by the next time it is asked for
 // (HttpApi §20).
 void answer_json(const Json& value, Response& response) {
-    response.answer(Status::Ok, json_content_type, value.dump());
+    response.answer(Status::Ok, json_content_type, value.to_string());
     response.headers().set(cache_control_header, "no-cache");
 }
 

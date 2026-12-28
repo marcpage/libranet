@@ -39,13 +39,13 @@ const Address& ConnectionInfo::local_address() const noexcept {
 // replies to it never leave this machine. An IPv4-mapped address is the IPv4
 // address it maps, and one that is no IP address is no client's here.
 bool ConnectionInfo::has_local_client() const {
-    const auto source = IpAddress::parse(m_remote_address.host());
+    const auto source = IpAddress::try_parse(m_remote_address.host());
 
     if (!source) {
         return false;
     }
 
-    return source->is_loopback() || source == IpAddress::parse(m_local_address.host());
+    return source->is_loopback() || source == IpAddress::try_parse(m_local_address.host());
 }
 
 size_t ConnectionInfo::requests() const noexcept {

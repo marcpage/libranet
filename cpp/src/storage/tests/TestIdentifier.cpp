@@ -66,23 +66,23 @@ bool refused(const string& text) {
     return false;
 }
 
-// What Identifier::from_text() makes of text, as text, or "nothing".
+// What Identifier::try_parse() makes of text, as text, or "nothing".
 string read_from(string_view text) {
-    const auto identifier = Identifier::from_text(text);
+    const auto identifier = Identifier::try_parse(text);
 
     return identifier ? identifier->to_string() : "nothing";
 }
 
-// What Identifier::from_json() makes of value, as text, or "nothing".
+// What Identifier::try_from_json() makes of value, as text, or "nothing".
 string made_from(const Json& value) {
-    const auto identifier = Identifier::from_json(value);
+    const auto identifier = Identifier::try_from_json(value);
 
     return identifier ? identifier->to_string() : "nothing";
 }
 
-// Whether Identifier::from_json() makes nothing of value.
+// Whether Identifier::try_from_json() makes nothing of value.
 bool names_none(const Json& value) {
-    return !Identifier::from_json(value).has_value();
+    return !Identifier::try_from_json(value).has_value();
 }
 
 // text, with its letters in upper case.
@@ -123,7 +123,7 @@ template<typename Function>
 
 // Reads value as an identifier, as run_and_exit() runs it.
 [[noreturn]] void read_and_exit(const Json& value) {
-    run_and_exit([&value] { (void)Identifier::from_json(value); });
+    run_and_exit([&value] { (void)Identifier::try_from_json(value); });
 }
 
 } // namespace

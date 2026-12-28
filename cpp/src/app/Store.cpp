@@ -87,7 +87,7 @@ string store_text(const string& application, Store::Values values) {
 
     store.emplace(application_member, application);
     store.emplace(values_member, std::move(values));
-    return Json(std::move(store)).dump();
+    return Json(std::move(store)).to_string();
 }
 
 // Throws Store::Changed when there is an if_match, and values holds none at
@@ -115,7 +115,7 @@ void check_match(const Store::Values& values, const string& key,
 namespace app {
 
 string Store::etag(const Json& value) {
-    return "\"sha256-" + sha256_of(value.dump()) + "\"";
+    return "\"sha256-" + sha256_of(value.to_string()) + "\"";
 }
 
 Store::Store(const path& data_dir, size_t max_store_size)

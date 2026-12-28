@@ -23,17 +23,16 @@ public:
     // RFC 3986 §2.3, besides letters and digits.
     static constexpr std::string_view unreserved = "-_.~";
 
-    [[nodiscard]] static std::optional<Url> parse(std::string_view url_string);
+    [[nodiscard]] static std::optional<Url> try_parse(std::string_view url_string);
 
     [[nodiscard]] static std::string encode(std::string_view value,
                                             EncodeContext context = EncodeContext::FormUrl);
     [[nodiscard]] static std::string encode(std::string_view value,
                                             std::string_view allowed_characters,
-                                            bool space_to_plus);
+                                            EncodeContext context);
 
     [[nodiscard]] static std::string decode(std::string_view value,
                                             EncodeContext context = EncodeContext::FormUrl);
-    [[nodiscard]] static std::string decode(std::string_view value, bool plus_to_space);
 
     // Whether path, without a query, is parent, or beneath it: /data/x is
     // beneath /data, but /database is not. A parent that ends in a slash, such
@@ -85,10 +84,8 @@ public:
 
 private:
     // The characters a username or password keeps unencoded (RFC 3986
-    // §3.2.1), and that the setters do not write a space as '+', as only a
-    // form does.
+    // §3.2.1).
     static constexpr std::string_view userinfo_allowed = "-_.~!$&'()*+,;=";
-    static constexpr bool not_space_to_plus = false;
 
     std::string m_scheme;
     std::string m_username;

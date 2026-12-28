@@ -41,7 +41,7 @@ constexpr auto seed_file_setting = "peers.seed_file";
 // Throws invalid_argument, naming source, unless endpoint is an http URL
 // naming a host, as the node dials only http (HttpApi §3.1).
 void check_endpoint(const string& endpoint, const string& source) {
-    const auto url = Url::parse(endpoint);
+    const auto url = Url::try_parse(endpoint);
 
     if (!url || !url->effective_port() || "http" != Converter::lower_case(url->scheme())
         || url->host().empty()) {
@@ -52,7 +52,7 @@ void check_endpoint(const string& endpoint, const string& source) {
 // The node id named, as "{algorithm}/{hash}". Throws invalid_argument,
 // naming source, for what names none.
 Identifier node_id_of(const string& named, const string& source) {
-    auto node_id = Identifier::from_text(named);
+    auto node_id = Identifier::try_parse(named);
 
     if (!node_id) {
         throw invalid_argument(source + ": '" + named + "' is not a node id");

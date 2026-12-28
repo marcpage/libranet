@@ -40,16 +40,16 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     constexpr int indented = 2;
 
     for (const int indent : {compact, indented}) {
-        const string text = value.dump(indent);
+        const string text = value.to_string(indent);
         const Json reread = Json::parse(text);
 
-        if (reread != value || reread.dump(indent) != text) {
+        if (reread != value || reread.to_string(indent) != text) {
             cerr << "Json did not read back what it wrote: " << text << '\n';
             abort();
         }
 
         if (Converter::is_utf8(text)
-            && Json::parse(value.dump_ascii(indent)) != value) {
+            && Json::parse(value.to_ascii_string(indent)) != value) {
             cerr << "Json did not read back what it wrote in ASCII: " << text << '\n';
             abort();
         }

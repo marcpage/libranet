@@ -36,7 +36,7 @@ bool read_request_line(Request& request, MeteredReader& reader) {
         return false;
     }
 
-    if (!request.parse_request_line(*line)) {
+    if (!request.try_parse_request_line(*line)) {
         // Without the line, as it may hold a bundle's key, which is not to be
         // logged.
         throw invalid_argument("Not an HTTP request line");
@@ -188,7 +188,7 @@ void Request::set_body(string new_body) {
     m_body = std::move(new_body);
 }
 
-bool Request::parse_request_line(string_view line) {
+bool Request::try_parse_request_line(string_view line) {
     line = Headers::trim_trailing_cr(line);
 
     if (!line.empty() && '\n' == line.back()) {

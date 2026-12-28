@@ -78,7 +78,7 @@ Identifier Identifier::parse(string_view text) {
     return Identifier(string(*algorithm), string(text.substr(algorithm->size() + 1)));
 }
 
-optional<Identifier> Identifier::from_text(string_view text) {
+optional<Identifier> Identifier::try_parse(string_view text) {
     try {
         return parse(text);
     } catch (const invalid_argument&) {
@@ -91,12 +91,12 @@ Identifier Identifier::of(const Data& data) {
     return Identifier(string(sha256), IHasher::Sha256()->hex_digest(data));
 }
 
-optional<Identifier> Identifier::from_json(const Json& value) {
+optional<Identifier> Identifier::try_from_json(const Json& value) {
     if (!value.is_string()) {
         return nullopt;
     }
 
-    return from_text(value.string());
+    return try_parse(value.string());
 }
 
 Identifier::Identifier(string algorithm, string hash)

@@ -187,7 +187,7 @@ bool authenticates(const Credential& credential, const Request& request) {
         return false;
     }
 
-    const auto credentials = BasicCredentials::parse(*field);
+    const auto credentials = BasicCredentials::try_parse(*field);
 
     return credentials && credential.authenticate(credentials->user_pass());
 }

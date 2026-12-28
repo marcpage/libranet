@@ -29,7 +29,7 @@ namespace {
 // The page referer, as a Referer header gives it, names: an address of a page
 // served over HTTP. Nothing when it names none.
 optional<Url> page_named_by(string_view referer) {
-    auto page = Url::parse(Headers::trim_whitespace(referer));
+    auto page = Url::try_parse(Headers::trim_whitespace(referer));
 
     if (!page || page->host().empty()) {
         return nullopt;
@@ -48,7 +48,7 @@ optional<Url> page_named_by(string_view referer) {
 // names. A port host leaves out is the default of page's scheme. The scheme
 // is not compared, since host carries none.
 bool is_at(const Url& page, string_view host) {
-    auto here = Url::parse(Headers::trim_whitespace(host));
+    auto here = Url::try_parse(Headers::trim_whitespace(host));
 
     if (!here || !here->scheme().empty() || here->host().empty()) {
         return false;

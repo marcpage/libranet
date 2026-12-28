@@ -21,7 +21,6 @@ using std::invalid_argument;
 using std::optional;
 using std::string;
 using std::string_view;
-using std::to_string;
 using std::chrono::milliseconds;
 using types::Json;
 
@@ -57,7 +56,7 @@ Definition definition_of(Type type) {
         case Type::WrongKey: return {"wrong-key", "Wrong key"};
     }
 
-    throw invalid_argument("Not a problem type: " + to_string(static_cast<int>(type)));
+    throw invalid_argument("Not a problem type: " + std::to_string(static_cast<int>(type)));
 }
 
 ResponseCode::Status checked(ResponseCode::Status status) {
@@ -65,7 +64,7 @@ ResponseCode::Status checked(ResponseCode::Status status) {
 
     if (!code.is_error()) {
         throw invalid_argument("A problem's status must be an error: "
-                               + to_string(code.code()));
+                               + std::to_string(code.code()));
     }
 
     return status;
@@ -128,7 +127,7 @@ Json Problem::to_json() const {
 }
 
 void Problem::answer(Response& response) const {
-    response.answer(m_status, content_type, to_json().dump());
+    response.answer(m_status, content_type, to_json().to_string());
 }
 
 void Problem::answer_not_found(Response& response) {
@@ -172,8 +171,8 @@ void Problem::answer_unavailable(string detail,
     const auto seconds = std::chrono::ceil<std::chrono::seconds>(retry_after_ms).count();
 
     body["retry_after"] = seconds;
-    response.answer(problem.status(), content_type, body.dump());
-    response.headers().set(retry_after_header, to_string(seconds));
+    response.answer(problem.status(), content_type, body.to_string());
+    response.headers().set(retry_after_header, std::to_string(seconds));
     response.headers().set(cache_control_header, "no-store");
 }
 

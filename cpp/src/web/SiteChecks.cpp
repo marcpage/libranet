@@ -86,7 +86,7 @@ vector<string> checked_hosts(vector<string> hosts) {
 // §7.2), as a URL of no scheme. Nothing when it names no host, or more than a
 // host and port. Url gives a URL with no path the path "/".
 optional<Url> host_url(string_view authority) {
-    auto url = Url::parse(Headers::trim_whitespace(authority));
+    auto url = Url::try_parse(Headers::trim_whitespace(authority));
 
     if (!url || url->host().empty() || !url->scheme().empty() || !url->username().empty()
         || !url->password().empty() || "/" != url->path() || !url->query().empty()
@@ -107,15 +107,15 @@ bool matches(const string& pattern, const string& name) {
 // IPv4-mapped address names the IPv4 address it maps.
 bool names_address(string_view authority, string_view address) {
     const auto url = host_url(authority);
-    const auto named = url ? IpAddress::parse(url->host()) : nullopt;
+    const auto named = url ? IpAddress::try_parse(url->host()) : nullopt;
 
-    return named.has_value() && named == IpAddress::parse(address);
+    return named.has_value() && named == IpAddress::try_parse(address);
 }
 
 // Whether origin, as an Origin header gives it, names the host and port host
 // does. "null" names neither, so it never does.
 bool same_authority(string_view origin, string_view host) {
-    const auto origin_url = Url::parse(Headers::trim_whitespace(origin));
+    const auto origin_url = Url::try_parse(Headers::trim_whitespace(origin));
     auto host_named = host_url(host);
 
     if (!origin_url || !host_named || origin_url->scheme().empty()) {

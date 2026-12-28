@@ -65,7 +65,7 @@ string text_field(const Json& object, const string& key) {
 Identifier signer_of(const Json& object) {
     (void)text_field(object, "signer");
 
-    auto signer = Identifier::from_json(object.at("signer"));
+    auto signer = Identifier::try_from_json(object.at("signer"));
 
     if (!signer) {
         throw invalid_argument("A signed bundle's \"signer\" must be the path of a key, under a "

@@ -72,7 +72,7 @@ void check_key(const string& input) {
     });
 
     store.put(signer, key);
-    check_contents(SignedBundle::parse(bundle.dump()), store);
+    check_contents(SignedBundle::parse(bundle.to_string()), store);
 }
 
 } // namespace

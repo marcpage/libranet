@@ -25,7 +25,7 @@ constexpr auto largest = numeric_limits<uint64_t>::max();
 // The Content-Range that answers text, a Range field's value, for a file of
 // size bytes, or none when the field is ignored.
 optional<string> answer(string_view text, uint64_t size = file_size) {
-    const auto range = ByteRange::parse(text, size);
+    const auto range = ByteRange::try_parse(text, size);
 
     if (!range) {
         return nullopt;
@@ -36,7 +36,7 @@ optional<string> answer(string_view text, uint64_t size = file_size) {
 
 // Whether text, a Range field's value, is ignored.
 bool ignored(string_view text) {
-    return !ByteRange::parse(text, file_size).has_value();
+    return !ByteRange::try_parse(text, file_size).has_value();
 }
 
 // Whether ByteRange turns down span, of a file of file_size, as invalid.

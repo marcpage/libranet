@@ -323,7 +323,7 @@ optional<ByteRange> range_of(const Bundle::File& file, const optional<string>& e
         return nullopt;
     }
 
-    auto range = ByteRange::parse(*asked, *size);
+    auto range = ByteRange::try_parse(*asked, *size);
 
     if (!range) {
         lDebug << "Sent all of a file, ignoring the range asked for:" << *asked;

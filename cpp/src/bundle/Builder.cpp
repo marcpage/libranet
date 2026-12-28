@@ -156,7 +156,7 @@ const Builder::ReasonsByPath& Builder::skipped_files() const noexcept {
 }
 
 Identifier Builder::store_bundle() const {
-    const auto text = json_of(m_files).dump_ascii();
+    const auto text = json_of(m_files).to_ascii_string();
 
     return store_object(Converter::bytes_of(text), *m_store, m_max_object_bytes);
 }

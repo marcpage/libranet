@@ -220,8 +220,8 @@ void keep(NodesHandler& nodes_handler, SeekHandler& seek_handler, SearchAnswers&
 
 namespace api {
 
-Service::Service(const Address& address, const IDataSource::Ptr& store,
-                 const NodeIdentity& identity, const Registry& registry, const path& data_dir,
+Service::Service(const NodeIdentity& identity, const Registry& registry,
+                 const IDataSource::Ptr& store, const path& data_dir, const Address& address,
                  Settings settings)
     : m_application_handler(registry, store, m_arrivals, bundle_limits_of(settings),
                             parts_of(settings))

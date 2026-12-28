@@ -53,7 +53,7 @@ string json_text(const Identifiers& results, size_t count) {
         return Json(identifier.to_string());
     });
     members.emplace(results_member, std::move(entries));
-    return Json(std::move(members)).dump();
+    return Json(std::move(members)).to_string();
 }
 
 // The identifiers an answer names, in its order, less its entries that name
@@ -71,7 +71,7 @@ Identifiers identifiers_in(const Json& value) {
     Identifiers identifiers;
 
     for (const auto& entry : entries) {
-        auto identifier = Identifier::from_json(entry);
+        auto identifier = Identifier::try_from_json(entry);
 
         if (identifier) {
             identifiers.push_back(std::move(*identifier));

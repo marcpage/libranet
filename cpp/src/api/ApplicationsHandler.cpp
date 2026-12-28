@@ -79,7 +79,7 @@ void ApplicationsHandler::operator()(const Request& request, Response& response,
         return;
     }
 
-    response.answer(Status::Ok, json_content_type, list_of(*m_registry).dump());
+    response.answer(Status::Ok, json_content_type, list_of(*m_registry).to_string());
 }
 
 } // namespace api

@@ -20,10 +20,10 @@ public:
     // supported algorithm, which is warned of as the constructor warns of it.
     [[nodiscard]] static Identifier parse(std::string_view text);
     // Nothing for text that parse() refuses.
-    [[nodiscard]] static std::optional<Identifier> from_text(std::string_view text);
+    [[nodiscard]] static std::optional<Identifier> try_parse(std::string_view text);
     [[nodiscard]] static Identifier of(const Data& data);
-    // Nothing for a value that is not a string from_text() reads.
-    [[nodiscard]] static std::optional<Identifier> from_json(const types::Json& value);
+    // Nothing for a value that is not a string try_parse() reads.
+    [[nodiscard]] static std::optional<Identifier> try_from_json(const types::Json& value);
 
     // Throws std::invalid_argument for an algorithm that is not supported, or
     // a hash that is not its digest's hex digits. The hash is kept in lower

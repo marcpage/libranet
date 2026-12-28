@@ -65,7 +65,7 @@ namespace http {
 
 // A field that cannot be read gives none, so that it never stands for
 // credentials that were not sent.
-optional<BasicCredentials> BasicCredentials::parse(string_view text) {
+optional<BasicCredentials> BasicCredentials::try_parse(string_view text) {
     const auto space = min(text.find(' '), text.size());
 
     if (!Converter::equal_ignoring_case(text.substr(0, space), basic_scheme)) {

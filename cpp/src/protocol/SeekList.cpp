@@ -117,7 +117,7 @@ SeekList SeekList::from_body(string_view body, size_t decompressed_limit) {
         throw invalid_argument("A seek list must be a JSON object");
     }
 
-    auto data = entries_in<Identifier>(list, data_key, &Identifier::from_text);
+    auto data = entries_in<Identifier>(list, data_key, &Identifier::try_parse);
     auto search = entries_in<HashPrefix>(list, search_key, &HashPrefix::parse);
 
     return SeekList(std::move(data), std::move(search));
@@ -141,7 +141,7 @@ Body SeekList::body(size_t limit) const {
     const auto count_of_each = max(m_data.size(), m_search.size());
 
     return Body::write(body_kind, count_of_each, [this](size_t count) {
-        return json_of(m_data, m_search, count).dump();
+        return json_of(m_data, m_search, count).to_string();
     }, limit);
 }
 

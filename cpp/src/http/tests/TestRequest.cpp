@@ -122,27 +122,27 @@ TEST(RequestTest, ParseRequestLine) {
     Request request;
 
     // Valid request line
-    const bool success = request.parse_request_line("GET /index.html HTTP/1.1\r\n");
+    const bool success = request.try_parse_request_line("GET /index.html HTTP/1.1\r\n");
     EXPECT_TRUE(success);
     EXPECT_EQ(request.method(), "GET");
     EXPECT_EQ(request.uri(), "/index.html");
     EXPECT_EQ(request.version(), "HTTP/1.1");
 
     // Valid request line with extra spacing
-    const bool success_spaced = request.parse_request_line("   POST   /submit   HTTP/1.1   ");
+    const bool success_spaced = request.try_parse_request_line("   POST   /submit   HTTP/1.1   ");
     EXPECT_TRUE(success_spaced);
     EXPECT_EQ(request.method(), "POST");
     EXPECT_EQ(request.uri(), "/submit");
     EXPECT_EQ(request.version(), "HTTP/1.1");
 
     // Malformed: missing version
-    EXPECT_FALSE(request.parse_request_line("GET /index.html"));
+    EXPECT_FALSE(request.try_parse_request_line("GET /index.html"));
 
     // Malformed: missing URI and version
-    EXPECT_FALSE(request.parse_request_line("GET"));
+    EXPECT_FALSE(request.try_parse_request_line("GET"));
 
     // Malformed: empty line
-    EXPECT_FALSE(request.parse_request_line(""));
+    EXPECT_FALSE(request.try_parse_request_line(""));
 }
 
 TEST(RequestTest, Serialization) {

@@ -6,6 +6,7 @@
 #include <iostream>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace types {
@@ -21,11 +22,14 @@ public:
 #endif
     static constexpr unsigned int word_bits = std::numeric_limits<Word>::digits;
 
+    // Reads decimal digits, which may follow a sign. Throws
+    // std::invalid_argument for text that is not those.
+    [[nodiscard]] static Integer parse(std::string_view text);
+
     // Integer converts implicitly from the built-in integers, as they convert
     // to each other.
     // NOLINTNEXTLINE(*-explicit-constructor)
     Integer(std::int64_t value);
-    explicit Integer(const std::string& text);
 
     [[nodiscard]] bool is_zero() const noexcept;
     [[nodiscard]] bool is_negative() const noexcept;

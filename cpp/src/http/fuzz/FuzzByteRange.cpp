@@ -1,8 +1,8 @@
-// libFuzzer calls this with inputs it makes up. ByteRange::parse() turns down
-// a field it cannot read with an empty optional; anything else it does with
-// an input, such as crash, hang, or throw, is a fault. The bytes of a range
-// it reads, asked for by their first and last, must be read as the same
-// range.
+// libFuzzer calls this with inputs it makes up. ByteRange::try_parse() turns
+// down a field it cannot read with an empty optional; anything else it does
+// with an input, such as crash, hang, or throw, is a fault. The bytes of a
+// range it reads, asked for by their first and last, must be read as the
+// same range.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -29,7 +29,7 @@ namespace {
 // Reads field for a file of file_size, and ends the program if what it reads
 // is not read back the same.
 void check(const string& field, uint64_t file_size) {
-    const auto range = ByteRange::parse(field, file_size);
+    const auto range = ByteRange::try_parse(field, file_size);
 
     if (!range || !range->is_satisfiable()) {
         return;
@@ -37,7 +37,7 @@ void check(const string& field, uint64_t file_size) {
 
     const auto last = range->start() + range->size() - 1;
     const auto text = "bytes=" + to_string(range->start()) + "-" + to_string(last);
-    const auto reread = ByteRange::parse(text, file_size);
+    const auto reread = ByteRange::try_parse(text, file_size);
 
     if (!reread || reread->content_range() != range->content_range()) {
         cerr << "ByteRange did not read back what it read: " << text << '\n';

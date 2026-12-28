@@ -15,7 +15,7 @@ class IpAddress {
 public:
     // As inet_pton() reads one, without brackets or a zone. Nothing when text
     // names none, as a host name does.
-    [[nodiscard]] static std::optional<IpAddress> parse(std::string_view text);
+    [[nodiscard]] static std::optional<IpAddress> try_parse(std::string_view text);
 
     // In 127.0.0.0/8 (RFC 1122 §3.2.1.3), or ::1 (RFC 4291 §2.5.3).
     [[nodiscard]] bool is_loopback() const;

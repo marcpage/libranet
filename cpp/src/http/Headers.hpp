@@ -56,7 +56,7 @@ public:
     [[nodiscard]] static bool is_continuation_line(std::string_view line) noexcept;
     // The name and value line gives, or nothing for a line with no colon.
     [[nodiscard]] static std::optional<std::pair<std::string, std::string>>
-    parse_header_line(std::string_view line);
+    try_parse_header_line(std::string_view line);
     // Returns the key line set, or added to, for the line after it.
     [[nodiscard]] static std::string add_header_line(std::string_view line,
                                                      const std::string& last_key,

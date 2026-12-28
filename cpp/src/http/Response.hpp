@@ -38,7 +38,7 @@ public:
     void answer(ResponseCode::Status new_status_code, std::string_view content_type,
                 std::string new_body);
 
-    bool parse_status_line(std::string_view line);
+    bool try_parse_status_line(std::string_view line);
     [[nodiscard]] std::string to_string() const;
 
     Response() = default;

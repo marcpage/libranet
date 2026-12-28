@@ -895,19 +895,19 @@ Json& Json::at(const std::string& key) {
     return member->second;
 }
 
-std::string Json::dump(int indent) const {
+std::string Json::to_string(int indent) const {
     ostringstream out_stream;
 
     serialize(*this, out_stream, indent, 0);
     return out_stream.str();
 }
 
-std::string Json::dump_ascii(int indent) const {
+std::string Json::to_ascii_string(int indent) const {
     // DEL is ASCII, but Python escapes it too.
     constexpr uint32_t first_escaped = 0x7F;
     // Only strings hold what is escaped here, so all of the text can be
     // escaped as one.
-    const std::string text = dump(indent);
+    const std::string text = to_string(indent);
 
     if (!Converter::is_utf8(text)) {
         throw domain_error("Json: a string that is not UTF-8 cannot be written in ASCII");
@@ -987,7 +987,7 @@ bool operator!=(const Json& left, const Json& right) {
 }
 
 ostream& operator<<(ostream& out_stream, const Json& value) {
-    return out_stream << value.dump();
+    return out_stream << value.to_string();
 }
 
 istream& operator>>(istream& in_stream, Json& value) {

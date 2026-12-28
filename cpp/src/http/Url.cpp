@@ -133,7 +133,7 @@ string resolved_path(string path, string_view relative_path) {
 
 namespace http {
 
-optional<Url> Url::parse(string_view url_string) {
+optional<Url> Url::try_parse(string_view url_string) {
     if (url_string.empty()) {
         return nullopt;
     }
@@ -171,12 +171,11 @@ optional<Url> Url::parse(string_view url_string) {
 }
 
 string Url::encode(string_view value, EncodeContext context) {
-    const bool space_to_plus = (EncodeContext::FormUrl == context);
-    return encode(value, unreserved, space_to_plus);
+    return encode(value, unreserved, context);
 }
 
 string Url::encode(string_view value, string_view allowed_characters,
-                   bool space_to_plus) {
+                   EncodeContext context) {
     ostringstream escaped;
 
     // fill() returns the old fill character, which is not needed.
@@ -189,7 +188,7 @@ string Url::encode(string_view value, string_view allowed_characters,
         const auto byte = static_cast<unsigned char>(character);
 
         if (' ' == character) {
-            if (space_to_plus) {
+            if (EncodeContext::FormUrl == context) {
                 escaped << '+';
             } else {
                 escaped << "%20";
@@ -208,11 +207,7 @@ string Url::encode(string_view value, string_view allowed_characters,
 }
 
 string Url::decode(string_view value, EncodeContext context) {
-    const bool decode_plus = (EncodeContext::FormUrl == context);
-    return decode(value, decode_plus);
-}
-
-string Url::decode(string_view value, bool plus_to_space) {
+    const bool plus_to_space = (EncodeContext::FormUrl == context);
     string decoded;
     decoded.reserve(value.size());
 
@@ -356,11 +351,11 @@ void Url::set_scheme(string new_scheme) {
 }
 
 void Url::set_username(string_view new_username) {
-    m_username = encode(new_username, userinfo_allowed, not_space_to_plus);
+    m_username = encode(new_username, userinfo_allowed, EncodeContext::UriComponent);
 }
 
 void Url::set_password(string_view new_password) {
-    m_password = encode(new_password, userinfo_allowed, not_space_to_plus);
+    m_password = encode(new_password, userinfo_allowed, EncodeContext::UriComponent);
 }
 
 void Url::set_host(string new_host) {
@@ -379,7 +374,7 @@ void Url::set_port(uint16_t new_port) {
 void Url::set_path(string_view new_path) {
     constexpr string_view unreserved_and_slash = "-_.~/";
 
-    m_path = encode(new_path, unreserved_and_slash, not_space_to_plus);
+    m_path = encode(new_path, unreserved_and_slash, EncodeContext::UriComponent);
 }
 
 void Url::set_query(Query new_query) {
@@ -389,7 +384,7 @@ void Url::set_query(Query new_query) {
 void Url::set_fragment(string_view new_fragment) {
     constexpr string_view fragment_allowed = "-_.~!$&'()*+,;=/?";
 
-    m_fragment = encode(new_fragment, fragment_allowed, not_space_to_plus);
+    m_fragment = encode(new_fragment, fragment_allowed, EncodeContext::UriComponent);
 }
 
 void Url::append(string_view relative_url) {
@@ -400,7 +395,7 @@ void Url::append(string_view relative_url) {
     // 1. If it's an absolute URL (contains a scheme), parse and replace
     // entirely
     if (relative_url.find("://") != string_view::npos) {
-        auto absolute_url = Url::parse(relative_url);
+        auto absolute_url = Url::try_parse(relative_url);
 
         if (absolute_url.has_value()) {
             *this = std::move(absolute_url.value());
@@ -534,7 +529,7 @@ istream& operator>>(istream& in_stream, Url& url) {
         return in_stream;
     }
 
-    const auto parsed_url = Url::parse(url_text);
+    const auto parsed_url = Url::try_parse(url_text);
 
     if (!parsed_url.has_value()) {
         in_stream.setstate(ios_base::failbit);

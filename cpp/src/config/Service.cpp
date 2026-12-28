@@ -170,7 +170,7 @@ string index_of_endpoints() {
         });
     }
 
-    return Json(Json::Object{{"endpoints", Json(std::move(listed))}}).dump();
+    return Json(Json::Object{{"endpoints", Json(std::move(listed))}}).to_string();
 }
 
 // Answers request, for /config/api or a path beneath it, with index, the

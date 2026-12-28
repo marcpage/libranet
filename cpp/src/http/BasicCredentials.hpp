@@ -13,7 +13,7 @@ public:
     // The credentials an Authorization field's value gives, whatever the case
     // of its scheme, or none when it names another scheme, or what it gives
     // is not base64, not UTF-8, or holds no ':'.
-    [[nodiscard]] static std::optional<BasicCredentials> parse(std::string_view text);
+    [[nodiscard]] static std::optional<BasicCredentials> try_parse(std::string_view text);
 
     // Throws std::invalid_argument for user_pass with no ':', or not in UTF-8.
     explicit BasicCredentials(std::string_view user_pass);

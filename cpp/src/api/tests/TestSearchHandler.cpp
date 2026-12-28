@@ -140,7 +140,7 @@ string answer_naming(const vector<Identifier>& identifiers) {
         results.emplace_back(identifier.to_string());
     }
 
-    return Json(Json::Object{{"results", Json(std::move(results))}}).dump();
+    return Json(Json::Object{{"results", Json(std::move(results))}}).to_string();
 }
 
 // How many times more a GET from a node, saying relays, may be passed on,

@@ -125,7 +125,7 @@ string node_bundle_with(const string& key, const Json& value) {
     auto bundle = Json::parse(node_bundle);
 
     bundle[key] = value;
-    return bundle.dump();
+    return bundle.to_string();
 }
 
 // A bundle of the node's contents that pem's key is said to have signed.
@@ -134,7 +134,7 @@ string signed_by(string_view pem, string_view signature) {
 
     bundle["signer"] = Identifier::of(Converter::bytes_of(pem)).to_string();
     bundle["signature"] = string(signature);
-    return bundle.dump();
+    return bundle.to_string();
 }
 
 // Whether SignedBundle::parse() turns down data, giving reason among its why.
@@ -206,7 +206,7 @@ TEST(SignedBundleTest, EachFieldMustBeAString) {
         EXPECT_TRUE(refused(node_bundle_with(key, nullptr), reason));
 
         without.erase(key);
-        EXPECT_TRUE(refused(Json(without).dump(), "\"" + key + "\""));
+        EXPECT_TRUE(refused(Json(without).to_string(), "\"" + key + "\""));
     }
 }
 
@@ -239,7 +239,7 @@ TEST(SignedBundleTest, SignatureMustBeOfTheContents) {
 
         changed["contents"] = other;
         changed["hash"] = other_hash;
-        EXPECT_TRUE(unverified(changed.dump(), pem, reason));
+        EXPECT_TRUE(unverified(changed.to_string(), pem, reason));
         EXPECT_TRUE(unverified(signed_by(pem, ""), pem, reason));
     }
 
