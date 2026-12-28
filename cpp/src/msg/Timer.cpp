@@ -10,12 +10,12 @@
 #include <utility>
 
 #include "Channel.hpp"
+#include "logger/Logger.hpp"
 #include "types/Check.hpp"
 
 using std::exception;
 using std::scoped_lock;
 using std::string;
-using std::terminate;
 using std::thread;
 using std::to_string;
 using std::uint64_t;
@@ -64,8 +64,8 @@ Timer::~Timer() {
     // would.
     try {
         stop();
-    } catch (const exception&) {
-        terminate();
+    } catch (const exception& error) {
+        lFatal << "Could not stop a timer's thread:" << error.what();
     }
 }
 

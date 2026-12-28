@@ -17,7 +17,6 @@ using std::future_status;
 using std::launch;
 using std::list;
 using std::scoped_lock;
-using std::terminate;
 using std::chrono::milliseconds;
 
 namespace {
@@ -40,8 +39,8 @@ Jobs::~Jobs() {
     // nothing is safe but to end the program, as thread's destructor would.
     try {
         stop();
-    } catch (const exception&) {
-        terminate();
+    } catch (const exception& error) {
+        lFatal << "Could not stop the jobs running:" << error.what();
     }
 }
 

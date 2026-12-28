@@ -22,12 +22,14 @@
 #include "storage/SearchAnswered.hpp"
 #include "storage/SearchAnswers.hpp"
 #include "storage/Zlib.hpp"
+#include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
 
 using api::SearchHandler;
 using fixtures::answer;
+using fixtures::is_logged_by;
 using fixtures::problem_type;
 using fixtures::request_of;
 using fixtures::status_of;
@@ -237,6 +239,13 @@ TEST(SearchHandlerTest, UnusableRelaysAreNone) {
     EXPECT_EQ(relays_posted("two"), 0U);
     EXPECT_EQ(relays_posted("99999999999999999999999"), numeric_limits<size_t>::max());
     EXPECT_EQ(relays_posted("99999999999999999999999x"), 0U);
+}
+
+TEST(SearchHandlerTest, OnlyUnusableRelaysAreLogged) {
+    const string logged = "Ignoring the X-Search-Relays";
+
+    EXPECT_TRUE(is_logged_by([] { (void)relays_posted("two"); }, logged));
+    EXPECT_FALSE(is_logged_by([] { (void)relays_posted("17"); }, logged));
 }
 
 TEST(SearchHandlerTest, InvalidPrefixIsBadRequest) {

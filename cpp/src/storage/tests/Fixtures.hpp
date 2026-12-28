@@ -14,13 +14,14 @@
 #include <vector>
 
 #include "logger/ILogOutput.hpp"
+#include "logger/Logger.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 
 // What more than one of the storage tests uses: some data and its hash, a
 // directory of a test's own to store them in, a source of data that keeps it
-// in memory, and a log output that keeps what is logged.
+// in memory, and what keeps and looks through what is logged.
 namespace fixtures {
 
 // "hello", and its SHA-256 digest, as `shasum -a 256` gives it.
@@ -146,5 +147,25 @@ public:
 private:
     std::shared_ptr<std::vector<std::string>> m_lines;
 };
+
+// Whether a line logged, at Debug and above, while run runs holds text.
+template<typename Function>
+[[nodiscard]] bool is_logged_by(Function run, const std::string& text) {
+    const auto lines = std::make_shared<std::vector<std::string>>();
+    std::string logged;
+
+    logger::Logger::remove_all_outputs();
+    logger::Logger::add_output(std::make_unique<KeepingOutput>(lines));
+    logger::Logger::reset_levels(logger::Logger::Level::Debug);
+    run();
+    logger::Logger::remove_all_outputs();
+    logger::Logger::reset_levels(logger::Logger::Level::Info);
+
+    for (const auto& line : *lines) {
+        logged += line + '\n';
+    }
+
+    return std::string::npos != logged.find(text);
+}
 
 } // namespace fixtures

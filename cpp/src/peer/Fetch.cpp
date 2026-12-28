@@ -12,7 +12,6 @@
 #include <set>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -49,7 +48,6 @@ using std::scoped_lock;
 using std::set;
 using std::size_t;
 using std::string;
-using std::string_view;
 using std::uint64_t;
 using std::unique_lock;
 using std::vector;
@@ -117,18 +115,23 @@ Fetch::Settings checked(const Fetch::Settings& settings) {
 // How long answer's Retry-After asks it be left, when it gives a number of
 // seconds (HttpApi §5.2), and no longer than longest_retry_after_seconds.
 // Nothing for none, or for the HTTP date RFC 9110 §10.2.3 also allows, as the
-// Python node reads it.
-optional<Milliseconds> retry_after_of(const Response& answer) {
+// Python node reads it, which is logged as session's node's.
+optional<Milliseconds> retry_after_of(const Response& answer, const PeerSession& session) {
     const auto header = answer.headers().get(retry_after_header);
-    const auto text = header ? Headers::trim_whitespace(*header) : string_view();
+
+    if (!header) {
+        return nullopt;
+    }
 
     try {
-        const auto seconds = Converter::parse_decimal<uint64_t>(text);
+        const auto seconds =
+            Converter::parse_decimal<uint64_t>(Headers::trim_whitespace(*header));
 
         if (seconds < static_cast<uint64_t>(longest_retry_after_seconds.count())) {
             return std::chrono::seconds(seconds);
         }
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& error) {
+        lDebug << "Ignoring the Retry-After from" << session.description() + ":" << error.what();
         return nullopt;
     } catch (const out_of_range&) {
         return longest_retry_after_seconds;
@@ -221,7 +224,7 @@ bool Search::ask(PeerSession& session) {
         return true;
     }
 
-    const auto retry_after_ms = answer ? retry_after_of(*answer) : nullopt;
+    const auto retry_after_ms = answer ? retry_after_of(*answer, session) : nullopt;
 
     m_due[session.node_id().to_string()] =
         m_clock() + retry_after_ms.value_or(m_settings.retry_after_ms);

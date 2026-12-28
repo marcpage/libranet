@@ -17,6 +17,7 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
+#include "logger/Logger.hpp"
 #include "msg/Channel.hpp"
 #include "protocol/SearchResults.hpp"
 #include "stats/Recorder.hpp"
@@ -99,7 +100,7 @@ optional<HashPrefix> prefix_of(string_view text, const Request& request, Respons
 // a whole number: none when it says nothing usable, and as many as can be
 // counted when it says more, which the node then holds to what it allows
 // (HttpApi §6).
-size_t relays_of(const Request& request) {
+size_t relays_of(const Request& request, const ConnectionInfo& connection) {
     const auto said = request.headers().get(search_relays_header);
 
     if (!said) {
@@ -108,7 +109,9 @@ size_t relays_of(const Request& request) {
 
     try {
         return Converter::parse_decimal<size_t>(*said);
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& error) {
+        lDebug << "Ignoring the" << search_relays_header << "of"
+               << Refusals::description_of(request, connection) << error.what();
         return 0;
     } catch (const out_of_range&) {
         return numeric_limits<size_t>::max();
@@ -123,7 +126,7 @@ void answer_get(SearchAnswers& answers, const HashPrefix& prefix, const Request&
     const auto& node = connection.node();
 
     SearchResults(answers.answer(prefix)).answer(response);
-    Channel::post(SearchRequested{prefix, node, node ? relays_of(request) : 0});
+    Channel::post(SearchRequested{prefix, node, node ? relays_of(request, connection) : 0});
 }
 
 // Tells the node's other parts what the node whose signature the

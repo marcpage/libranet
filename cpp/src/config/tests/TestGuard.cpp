@@ -293,6 +293,16 @@ TEST_F(GuardTest, AFieldThatCannotBeReadCapturesNothing) {
     EXPECT_FALSE(captured());
 }
 
+// What it held is not logged, as it may be a password.
+TEST_F(GuardTest, ACredentialThatCannotBeReadIsLoggedWithoutIt) {
+    Logger::reset_levels(Logger::Level::Debug);
+
+    EXPECT_TRUE(is_challenge(answer(giving("Basic c2VjcmV0"))));
+    EXPECT_TRUE(logged({"Authorization"}));
+    EXPECT_FALSE(logged({"c2VjcmV0"}));
+    EXPECT_FALSE(logged({"secret"}));
+}
+
 // A challenged request never reaches the handler, so nothing reads its body.
 TEST_F(GuardTest, AChallengedRequestsBodyIsNotRead) {
     constexpr string_view dial = R"({"address": "192.0.2.9:8080"})";

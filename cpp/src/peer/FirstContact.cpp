@@ -257,10 +257,13 @@ void trade(PeerSession& session, const SeekList& seek, const SeekList& own_seek,
         // One the node did not sign does not show that it turned this node
         // away, whatever it says.
         throw;
-    } catch (const PeerSession::Ended&) {
+    } catch (const PeerSession::Ended& error) {
         if (!session.was_turned_away()) {
             throw;
         }
+
+        lDebug << "First contact with" << session.description()
+               << "was cut short:" << error.what();
     }
 }
 

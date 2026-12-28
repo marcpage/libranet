@@ -191,7 +191,13 @@ bool authenticates(const Credential& credential, const Request& request) {
 
     const auto credentials = BasicCredentials::try_parse(*field);
 
-    return credentials && credential.authenticate(credentials->user_pass());
+    if (!credentials) {
+        // The field is not shown, as it may hold a password.
+        lDebug << "Ignoring an Authorization that is not a Basic username and password";
+        return false;
+    }
+
+    return credential.authenticate(credentials->user_pass());
 }
 
 // Has handler answer request, if it is from a client on this machine, from
