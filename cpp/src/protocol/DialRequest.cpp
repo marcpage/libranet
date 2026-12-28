@@ -22,10 +22,8 @@ using types::Json;
 
 namespace {
 
-// The only scheme the node dials (HttpApi §3.1), and its port, for an
-// address that names none.
-constexpr string_view http_scheme = "http://";
-constexpr uint16_t http_port = 80;
+// How an address starts: with the only scheme the node dials (HttpApi §3.1).
+constexpr string_view http_start = "http://";
 
 // Why address is refused when it names its host by neither a name nor an IP
 // address.
@@ -39,15 +37,15 @@ invalid_argument not_a_host(string_view address) {
 // fragment, less any user info, which the node does not dial with. Throws
 // invalid_argument for an address that is not an http URL.
 string_view authority_of(string_view address) {
-    const auto scheme = Converter::lower_case(address.substr(0, http_scheme.size()));
+    const auto scheme = Converter::lower_case(address.substr(0, http_start.size()));
 
-    if (http_scheme != scheme) {
+    if (http_start != scheme) {
         throw invalid_argument("An address must start with http://, as "
                                "http://192.168.1.10:8080 does: "
                                + string(address));
     }
 
-    auto authority = address.substr(http_scheme.size());
+    auto authority = address.substr(http_start.size());
 
     authority = authority.substr(0, authority.find_first_of("/?#"));
 
@@ -129,7 +127,7 @@ string_view port_text_of(string_view authority, const string& host, string_view 
 // node can be dialed at.
 uint16_t port_of(string_view text, string_view address) {
     if (text.empty()) {
-        return http_port;
+        return Url::http_port;
     }
 
     uint16_t port = 0;
@@ -160,7 +158,7 @@ string written(string_view address) {
     endpoint.set_port(port_of(port_text_of(authority, host, address), address));
     endpoint.set_path("");
 
-    return string(http_scheme) + endpoint.to_string();
+    return string(http_start) + endpoint.to_string();
 }
 
 } // namespace

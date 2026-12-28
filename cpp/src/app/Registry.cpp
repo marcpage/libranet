@@ -7,11 +7,13 @@
 #include <string>
 #include <string_view>
 
+#include "OwnPages.hpp"
 #include "Shipped.hpp"
 #include "http/ApiPaths.hpp"
 #include "http/Url.hpp"
 #include "types/Converter.hpp"
 
+using app::OwnPages;
 using app::Registry;
 using http::config_api_path;
 using http::config_path;
@@ -31,7 +33,12 @@ namespace {
 constexpr char separator = '/';
 
 // HttpApi §2.
-constexpr array<string_view, 4> reserved_names{"data", "web", "chaos", Registry::config_name};
+constexpr array<string_view, 4> reserved_names{
+    "data",
+    "web",
+    OwnPages::chaos_name,
+    Registry::config_name,
+};
 
 // Whether name, in lower case, is reserved.
 bool is_reserved(string_view name) {

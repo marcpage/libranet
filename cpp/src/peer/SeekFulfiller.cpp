@@ -21,6 +21,7 @@
 #include "Runs.hpp"
 #include "http/ApiPaths.hpp"
 #include "http/HeaderNames.hpp"
+#include "http/HeaderValues.hpp"
 #include "http/MediaTypes.hpp"
 #include "http/Methods.hpp"
 #include "http/Request.hpp"
@@ -35,8 +36,10 @@
 #include "storage/SearchAnswers.hpp"
 #include "types/Check.hpp"
 #include "types/Converter.hpp"
+#include "types/SharedSettings.hpp"
 
 using http::content_encoding_header;
+using http::deflate_encoding;
 using http::get_method;
 using http::json_content_type;
 using http::post_method;
@@ -71,6 +74,8 @@ using storage::Identifier;
 using storage::SearchAnswers;
 using types::Check;
 using types::Converter;
+using types::pipeline_depth_setting;
+using types::seek_refresh_setting;
 
 namespace {
 
@@ -80,8 +85,8 @@ using Status = ResponseCode::Status;
 // settings, once each is known to be one that can be worked with. Throws
 // invalid_argument, naming the setting, for one that cannot.
 SeekFulfiller::Settings checked(const SeekFulfiller::Settings& settings) {
-    (void)Check::positive(settings.refresh_ms, "peers.seek_refresh_seconds");
-    (void)Check::positive(settings.pipeline_depth, "peers.pipeline_depth");
+    (void)Check::positive(settings.refresh_ms, seek_refresh_setting);
+    (void)Check::positive(settings.pipeline_depth, pipeline_depth_setting);
     return settings;
 }
 
@@ -104,7 +109,7 @@ Request post_of(const string& prefix, const vector<Identifier>& identifiers) {
                                  std::move(body.text), json_content_type);
 
     if (body.compressed) {
-        request.headers().set(content_encoding_header, "deflate");
+        request.headers().set(content_encoding_header, deflate_encoding);
     }
 
     return request;
@@ -150,7 +155,7 @@ SeekFulfiller::SeekFulfiller(IDataSource::Ptr store, const Settings& settings, C
 
 optional<SeekList> SeekFulfiller::seek_list_in(const Response& answer,
                                                const PeerSession& session) const {
-    return AnsweredList::read<SeekList>(answer, m_settings.list_bytes, "seek list",
+    return AnsweredList::read<SeekList>(answer, m_settings.list_bytes, SeekList::kind,
                                         session.description());
 }
 

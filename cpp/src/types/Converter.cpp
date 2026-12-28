@@ -27,10 +27,10 @@ using std::tolower;
 using std::transform;
 using std::uint32_t;
 using std::uint64_t;
+using types::high_surrogate_first;
+using types::surrogates_end;
 
 namespace {
-
-constexpr size_t digits_per_byte = 2;
 
 // The bytes a character in UTF-8 may start with, first_low to first_high;
 // those its second byte may be, second_low to second_high; and how many
@@ -67,11 +67,9 @@ constexpr unsigned int utf8_tail_bits = 6;
 // surrogates UTF-16 takes (RFC 3629 §3).
 bool is_character(uint32_t code_point) noexcept {
     constexpr uint32_t last_code_point = 0x10FFFF;
-    constexpr uint32_t surrogates_begin = 0xD800;
-    constexpr uint32_t surrogates_end = 0xE000;
 
     return code_point <= last_code_point
-           && (code_point < surrogates_begin || surrogates_end <= code_point);
+           && (code_point < high_surrogate_first || surrogates_end <= code_point);
 }
 
 // Whether text holds the bytes after the first of the character it starts
@@ -163,23 +161,24 @@ string Converter::hex_of(const Converter::Bytes& bytes) {
 }
 
 Converter::Bytes Converter::bytes_of_hex(string_view hex_text) {
-    if (hex_text.size() % digits_per_byte != 0) {
+    if (hex_text.size() % hex_digits_per_byte != 0) {
         throw invalid_argument("Bytes in hex must have two digits each");
     }
 
     Bytes bytes;
 
-    bytes.reserve(hex_text.size() / digits_per_byte);
+    bytes.reserve(hex_text.size() / hex_digits_per_byte);
 
-    for (size_t start = 0; start < hex_text.size(); start += digits_per_byte) {
-        bytes.push_back(static_cast<std::byte>(parse_hex(hex_text.substr(start, digits_per_byte))));
+    for (size_t start = 0; start < hex_text.size(); start += hex_digits_per_byte) {
+        bytes.push_back(
+            static_cast<std::byte>(parse_hex(hex_text.substr(start, hex_digits_per_byte))));
     }
 
     return bytes;
 }
 
 Converter::Bytes Converter::bytes_of_hex(string_view hex_text, size_t size, const string& what) {
-    if (hex_text.size() != size * digits_per_byte
+    if (hex_text.size() != size * hex_digits_per_byte
         || hex_text.find_first_not_of(hex_digits_either_case) != string_view::npos) {
         throw invalid_argument(what + " must be " + to_string(size) + " bytes in hex");
     }
@@ -229,14 +228,13 @@ uint32_t Converter::next_hex4(string_view text, size_t& cursor) {
 }
 
 string_view Converter::trimmed(string_view text) {
-    constexpr string_view whitespace = " \t\n\v\f\r";
-    const auto first = text.find_first_not_of(whitespace);
+    const auto first = text.find_first_not_of(ascii_whitespace);
 
     if (string_view::npos == first) {
         return {};
     }
 
-    return text.substr(first, text.find_last_not_of(whitespace) - first + 1);
+    return text.substr(first, text.find_last_not_of(ascii_whitespace) - first + 1);
 }
 
 bool Converter::is_utf8(string_view text) {

@@ -16,6 +16,9 @@ namespace protocol {
 // first entry.
 class NodeList {
 public:
+    // What it is called in what is thrown and logged.
+    static constexpr auto kind = "node list";
+
     struct Entry {
         std::string endpoint;
         storage::Identifier node_id;

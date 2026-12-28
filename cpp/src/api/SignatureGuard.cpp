@@ -19,6 +19,7 @@
 #include "logger/Logger.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
+#include "types/SharedSettings.hpp"
 #include "web/ConnectionInfo.hpp"
 
 using api::SignatureGuard;
@@ -41,6 +42,7 @@ using std::string;
 using std::to_string;
 using storage::Identifier;
 using types::Check;
+using types::provisional_trust_attempts_setting;
 using web::ConnectionInfo;
 
 namespace {
@@ -77,7 +79,7 @@ SignatureGuard::SignatureGuard(MessageVerifier verifier, MessageSigner signer,
     , m_signer(std::move(signer))
     , m_provisional_trust_attempts(
           Check::at_least(provisional_trust_attempts, min_provisional_trust_attempts,
-                          "identity.provisional_trust_attempts"))
+                          provisional_trust_attempts_setting))
     , m_tracked_signers(Check::positive(tracked_signers, "The signers a SignatureGuard tracks")) {}
 
 SignatureGuard::Handler SignatureGuard::in_front_of(Handler handler) {

@@ -21,6 +21,7 @@
 #include "ConnectionInfo.hpp"
 #include "bundle/PartPath.hpp"
 #include "http/HeaderNames.hpp"
+#include "http/HeaderValues.hpp"
 #include "http/Headers.hpp"
 #include "http/Methods.hpp"
 #include "http/Problem.hpp"
@@ -40,6 +41,7 @@
 #include "types/Converter.hpp"
 
 using bundle::PartPath;
+using http::close_option;
 using http::connection_header;
 using http::content_length_header;
 using http::head_method;
@@ -170,8 +172,8 @@ optional<Received> read_request(MeteredReader& reader, const Server::Limits& lim
 // its handler had the connection closed.
 bool closes(const Received& received, const Response& response, const ConnectionInfo& connection) {
     return received.refusal.has_value() || connection.is_closing()
-           || received.request.headers().has_option(connection_header, "close")
-           || response.headers().has_option(connection_header, "close")
+           || received.request.headers().has_option(connection_header, close_option)
+           || response.headers().has_option(connection_header, close_option)
            || "HTTP/1.0" == received.request.version();
 }
 
@@ -192,7 +194,7 @@ void make_ready(Response& response, ReadBody& read_body, const Received& receive
     }
 
     if (closing) {
-        headers.set(connection_header, "close");
+        headers.set(connection_header, close_option);
     }
 
     if (response.code().is_bodiless()) {
@@ -242,11 +244,11 @@ Address wake_address(const ISocket::Ptr& listener) {
     auto bound = listener->local_address();
 
     if ("0.0.0.0" == bound.host()) {
-        return {"127.0.0.1", bound.port()};
+        return {Address::ipv4_loopback, bound.port()};
     }
 
-    if ("::" == bound.host()) {
-        return {"::1", bound.port()};
+    if (Address::every_address == bound.host()) {
+        return {Address::ipv6_loopback, bound.port()};
     }
 
     return bound;

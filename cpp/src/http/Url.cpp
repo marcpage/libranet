@@ -270,16 +270,15 @@ optional<uint16_t> Url::effective_port() const {
         return explicit_port;
     }
 
-    constexpr uint16_t http_port = 80;
     constexpr uint16_t https_port = 443;
     constexpr uint16_t ftp_port = 21;
     const string lower_scheme = types::Converter::lower_case(m_scheme);
 
-    if ("http" == lower_scheme || "ws" == lower_scheme) {
+    if (http_scheme == lower_scheme || "ws" == lower_scheme) {
         return http_port;
     }
 
-    if ("https" == lower_scheme || "wss" == lower_scheme) {
+    if (https_scheme == lower_scheme || "wss" == lower_scheme) {
         return https_port;
     }
 

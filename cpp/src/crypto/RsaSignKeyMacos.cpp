@@ -87,7 +87,7 @@ string RsaSignKeyMacos::private_pem() const {
 }
 
 string RsaSignKeyMacos::id() const {
-    return "rsa-pss-sha256";
+    return string(rsa_id);
 }
 
 bool RsaSignKeyMacos::has_private_key() const noexcept {

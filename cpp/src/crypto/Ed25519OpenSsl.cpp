@@ -100,11 +100,11 @@ ISignKey::Ptr Ed25519OpenSsl::create() {
 ISignKey::Ptr Ed25519OpenSsl::from_pem(string_view pem) {
     auto [label, der_bytes] = Pem::unwrap(pem);
 
-    if ("PRIVATE KEY" == label) {
+    if (Pem::private_key_label == label) {
         return make_unique<Ed25519OpenSsl>(OpenSslDer::read_private_key(der_bytes), true);
     }
 
-    if ("PUBLIC KEY" == label) {
+    if (Pem::public_key_label == label) {
         return make_unique<Ed25519OpenSsl>(OpenSslDer::read_public_key(der_bytes), false);
     }
 
@@ -166,7 +166,7 @@ bool Ed25519OpenSsl::verify(string_view data, const Data& signature) const {
 }
 
 string Ed25519OpenSsl::public_pem() const {
-    return Pem::wrap("PUBLIC KEY", OpenSslDer::write(m_key.get(), i2d_PUBKEY));
+    return Pem::wrap(Pem::public_key_label, OpenSslDer::write(m_key.get(), i2d_PUBKEY));
 }
 
 string Ed25519OpenSsl::private_pem() const {
@@ -176,11 +176,11 @@ string Ed25519OpenSsl::private_pem() const {
 
     // A key with no older form of its own, as Ed25519 has none, is written
     // in PKCS #8.
-    return Pem::wrap("PRIVATE KEY", OpenSslDer::write(m_key.get(), i2d_PrivateKey));
+    return Pem::wrap(Pem::private_key_label, OpenSslDer::write(m_key.get(), i2d_PrivateKey));
 }
 
 string Ed25519OpenSsl::id() const {
-    return "ed25519-key";
+    return string(ed25519_id);
 }
 
 bool Ed25519OpenSsl::has_private_key() const noexcept {

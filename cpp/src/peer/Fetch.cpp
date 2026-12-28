@@ -27,6 +27,7 @@
 #include "storage/Received.hpp"
 #include "types/Check.hpp"
 #include "types/Converter.hpp"
+#include "types/SharedSettings.hpp"
 
 using http::Headers;
 using http::Response;
@@ -58,6 +59,9 @@ using storage::Received;
 using storage::store_received;
 using types::Check;
 using types::Converter;
+using types::failed_hold_setting;
+using types::retry_after_setting;
+using types::search_passes_setting;
 
 namespace {
 
@@ -95,18 +99,19 @@ private:
 
 // settings, once checked, as the Python node checks them.
 Fetch::Settings checked(const Fetch::Settings& settings) {
-    (void)Check::at_least(settings.passes, size_t{2}, "peers.search_passes");
+    (void)Check::at_least(settings.passes, size_t{2}, search_passes_setting);
     (void)Check::at_least(settings.retry_after_ms, Milliseconds::zero(),
-                          "network.retry_after_seconds");
+                          retry_after_setting);
 
     // In floating point, so that many passes cannot overflow it.
     const auto passes_after_first = static_cast<double>(settings.passes - 1);
     const auto longest_search_ms = settings.retry_after_ms * passes_after_first;
 
     if (settings.failed_search_hold_ms <= longest_search_ms) {
-        throw invalid_argument("peers.failed_search_hold_seconds is not longer than a search may "
-                               "last: peers.search_passes less one, times "
-                               "network.retry_after_seconds");
+        throw invalid_argument(string(failed_hold_setting)
+                               + " is not longer than a search may last: "
+                               + search_passes_setting + " less one, times "
+                               + retry_after_setting);
     }
 
     return settings;

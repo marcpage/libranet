@@ -33,6 +33,7 @@
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
+#include "types/SharedSettings.hpp"
 
 using db::Database;
 using eviction::Evictor;
@@ -69,6 +70,8 @@ using storage::DataStored;
 using storage::HashPrefix;
 using storage::Identifier;
 using types::Check;
+using types::derive_interval_setting;
+using types::max_candidates_setting;
 
 // The thread takes these events, which others post from other files, so
 // nothing here would make their messages' virtual to_string(), which
@@ -284,8 +287,8 @@ Recorder::Recorder(const path& database_path, Identifier own_id, vector<string> 
     : m_own_id(std::move(own_id))
     , m_own_endpoints(checked_endpoints(m_own_id, std::move(own_endpoints)))
     , m_derive_interval_ms(Check::positive(settings.derive_interval_ms,
-                                           "stats.derive_interval_seconds"))
-    , m_max_candidates(Check::positive(settings.max_candidates, "storage.max_candidates"))
+                                           derive_interval_setting))
+    , m_max_candidates(Check::positive(settings.max_candidates, max_candidates_setting))
     , m_clock(clock)
     , m_database(database_path, schema())
     , m_addresses(m_database, settings.limits, clock)

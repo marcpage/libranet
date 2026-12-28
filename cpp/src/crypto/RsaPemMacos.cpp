@@ -26,6 +26,7 @@
 
 using crypto::CFBytes;
 using crypto::CFObject;
+using crypto::Pem;
 using crypto::RsaDer;
 using std::array;
 using std::byte;
@@ -40,8 +41,9 @@ using std::vector;
 namespace {
 
 pair<bool, bool> validate_and_classify_pem_label(string_view label) {
-    const bool is_private = ("PRIVATE KEY" == label || "RSA PRIVATE KEY" == label);
-    const bool is_public = ("PUBLIC KEY" == label || "RSA PUBLIC KEY" == label);
+    const bool is_private = (Pem::private_key_label == label
+                             || Pem::rsa_private_key_label == label);
+    const bool is_public = (Pem::public_key_label == label || Pem::rsa_public_key_label == label);
 
     if (!is_private && !is_public) {
         throw invalid_argument("Unsupported or unrecognized PEM label: "
@@ -55,11 +57,11 @@ pair<bool, bool> validate_and_classify_pem_label(string_view label) {
 // "RSA PRIVATE KEY" name, so it is first taken out of the forms that
 // "PUBLIC KEY" and "PRIVATE KEY" name.
 vector<byte> pkcs1_from(string_view label, const vector<byte>& der_bytes) {
-    if ("PUBLIC KEY" == label) {
+    if (Pem::public_key_label == label) {
         return RsaDer::pkcs1_from_spki(der_bytes);
     }
 
-    if ("PRIVATE KEY" == label) {
+    if (Pem::private_key_label == label) {
         return RsaDer::pkcs1_from_pkcs8(der_bytes);
     }
 
@@ -142,7 +144,7 @@ string RsaPemMacos::public_pem(SecKeyRef public_key) {
     }
 
     // Apple gives an RSA key in PKCS #1, which "PUBLIC KEY" does not name.
-    return Pem::wrap("PUBLIC KEY", RsaDer::spki_from_pkcs1(CFBytes::bytes_in(data)));
+    return Pem::wrap(Pem::public_key_label, RsaDer::spki_from_pkcs1(CFBytes::bytes_in(data)));
 }
 
 string RsaPemMacos::private_pem(SecKeyRef private_key) {
@@ -160,7 +162,7 @@ string RsaPemMacos::private_pem(SecKeyRef private_key) {
     }
 
     // Apple gives an RSA key in PKCS #1, which "PRIVATE KEY" does not name.
-    return Pem::wrap("PRIVATE KEY", RsaDer::pkcs8_from_pkcs1(CFBytes::bytes_in(data)));
+    return Pem::wrap(Pem::private_key_label, RsaDer::pkcs8_from_pkcs1(CFBytes::bytes_in(data)));
 }
 
 RsaPemMacos::KeyPair RsaPemMacos::from_pem(string_view pem) {

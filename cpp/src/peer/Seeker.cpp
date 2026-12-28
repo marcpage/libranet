@@ -18,6 +18,7 @@
 #include "storage/DataNotFound.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
+#include "types/SharedSettings.hpp"
 
 using msg::IMessage;
 using msg::Timer;
@@ -34,6 +35,7 @@ using std::scoped_lock;
 using storage::DataNotFound;
 using storage::Identifier;
 using types::Check;
+using types::search_workers_setting;
 
 // The thread takes these events, which api::DataHandler, api::SearchHandler,
 // and msg::Timer post from other files, so nothing here would make their
@@ -54,7 +56,7 @@ Seeker::Seeker(Fetch& fetch, Peers peers, const Settings& settings,
                const ClockFunction& clock)
     : m_fetch(&fetch)
     , m_peers(Check::present(std::move(peers), "A seeker's peers"))
-    , m_workers(Check::positive(settings.workers, "peers.search_workers"))
+    , m_workers(Check::positive(settings.workers, search_workers_setting))
     , m_clock(clock)
     , m_search(settings.search, clock)
     , m_channel({DataNotFound::name, SearchRequested::name, pass_due},

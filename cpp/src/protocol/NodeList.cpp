@@ -48,15 +48,13 @@ using Entries = NodeList::Entries;
 // reached at (HttpApi §10).
 constexpr string_view localhost = "localhost";
 
-// What Body calls one.
-constexpr string_view body_kind = "node list";
-
 // Whether url names only a scheme, http or https, a host, and a port if any
 // (HttpApi §10.6). Url gives a URL with no path the path "/".
 bool is_bare_endpoint(const Url& url) {
     const auto scheme = Converter::lower_case(url.scheme());
 
-    return ("http" == scheme || "https" == scheme) && HostName::is_host(url.host())
+    return (Url::http_scheme == scheme || Url::https_scheme == scheme)
+           && HostName::is_host(url.host())
            && url.username().empty() && url.password().empty() && "/" == url.path()
            && url.query().empty() && url.fragment().empty();
 }
@@ -244,7 +242,7 @@ string json_of(const Entries& entries, size_t count) {
 namespace protocol {
 
 NodeList NodeList::from_body(string_view body, size_t decompressed_limit) {
-    return from_json(Body::read(body, decompressed_limit, body_kind));
+    return from_json(Body::read(body, decompressed_limit, kind));
 }
 
 NodeList::NodeList(const Identifier& own_id,
@@ -331,7 +329,7 @@ string NodeList::to_string() const {
 }
 
 Body NodeList::body(size_t limit) const {
-    return Body::write(body_kind, m_entries.size(), [this](size_t count) {
+    return Body::write(kind, m_entries.size(), [this](size_t count) {
         return json_of(m_entries, count);
     }, limit);
 }

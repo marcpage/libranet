@@ -26,6 +26,7 @@
 #include "storage/Received.hpp"
 #include "types/Check.hpp"
 #include "types/Converter.hpp"
+#include "types/SharedSettings.hpp"
 #include "web/ConnectionInfo.hpp"
 #include "web/Refusals.hpp"
 
@@ -57,6 +58,8 @@ using storage::Received;
 using storage::store_received;
 using types::Check;
 using types::Converter;
+using types::max_object_bytes_setting;
+using types::retry_after_setting;
 using web::ConnectionInfo;
 using web::Refusals;
 using namespace std::string_view_literals;
@@ -221,9 +224,9 @@ DataHandler::DataHandler(IDataSource::Ptr store, size_t content_bytes, Milliseco
     : m_store(std::move(store))
     , m_content_bytes(content_bytes)
     , m_retry_after_ms(Check::at_least(retry_after_ms, Milliseconds::zero(),
-                                       "network.retry_after_seconds"))
+                                       retry_after_setting))
     , m_is_held_off(std::move(is_held_off))
-    , m_body_bytes(Check::within(body_bytes, size_t{1}, max_body_bytes, "storage.max_object_bytes"))
+    , m_body_bytes(Check::within(body_bytes, size_t{1}, max_body_bytes, max_object_bytes_setting))
     , m_read_into(std::move(read_into)) {}
 
 void DataHandler::operator()(const Request& request, Response& response,

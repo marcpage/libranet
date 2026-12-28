@@ -20,6 +20,7 @@
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
 #include "types/Converter.hpp"
+#include "types/SharedSettings.hpp"
 
 using bundle::Bundle;
 using bundle::Layers;
@@ -47,6 +48,8 @@ using storage::IDataSource;
 using storage::Identifier;
 using types::Check;
 using types::Converter;
+using types::max_bundle_bytes_setting;
+using types::max_cached_bundles_setting;
 
 namespace {
 
@@ -211,8 +214,8 @@ const Identifier& Reader::identifier_of(const Name& name) {
 Reader::Reader(IDataSource::Ptr store, Limits limits)
     : m_store(Check::present(std::move(store), "A bundle reader's store"))
     , m_limits(limits) {
-    (void)Check::positive(m_limits.bundle_bytes, "storage.max_decompressed_bundle_bytes");
-    (void)Check::positive(m_limits.cached_bundles, "storage.max_cached_bundles");
+    (void)Check::positive(m_limits.bundle_bytes, max_bundle_bytes_setting);
+    (void)Check::positive(m_limits.cached_bundles, max_cached_bundles_setting);
 }
 
 Reader::Result Reader::read(const Name& name, const optional<Credentials>& credentials) {

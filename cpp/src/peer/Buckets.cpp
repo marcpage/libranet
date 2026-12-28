@@ -12,6 +12,7 @@
 
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
+#include "types/SharedSettings.hpp"
 
 using peer::Buckets;
 using std::invalid_argument;
@@ -25,7 +26,11 @@ using std::to_string;
 using std::uint64_t;
 using std::vector;
 using storage::Identifier;
+using types::bucket_prefix_bits_setting;
 using types::Check;
+using types::min_neighborhood_setting;
+using types::min_outgoing_setting;
+using types::neighborhood_prefix_bits_setting;
 
 namespace {
 
@@ -38,21 +43,21 @@ size_t bucket_count(size_t bits) {
 // a node cannot spread its server nodes by, as the Python node refuses them.
 Buckets::ExpectedSizes checked(const Buckets::ExpectedSizes& sizes) {
     (void)Check::within(sizes.primary_prefix_bits, size_t{1},
-                        Buckets::ExpectedSizes::max_prefix_bits, "peers.bucket_prefix_bits");
+                        Buckets::ExpectedSizes::max_prefix_bits, bucket_prefix_bits_setting);
     (void)Check::within(sizes.secondary_prefix_bits, size_t{1},
-                        Buckets::ExpectedSizes::max_prefix_bits, "peers.neighborhood_prefix_bits");
+                        Buckets::ExpectedSizes::max_prefix_bits, neighborhood_prefix_bits_setting);
 
     const auto primary_buckets = bucket_count(sizes.primary_prefix_bits);
 
     if (sizes.min_primary_connections < 1 || sizes.min_primary_connections > primary_buckets) {
-        throw invalid_argument("peers.min_outgoing_connections is not 1 to the buckets "
-                               "peers.bucket_prefix_bits tells apart: "
+        throw invalid_argument(string(min_outgoing_setting) + " is not 1 to the buckets "
+                               + bucket_prefix_bits_setting + " tells apart: "
                                + to_string(sizes.min_primary_connections));
     }
 
     if (sizes.min_secondary_connections > bucket_count(sizes.secondary_prefix_bits)) {
-        throw invalid_argument("peers.min_neighborhood_connections is more than the buckets "
-                               "peers.neighborhood_prefix_bits tells apart: "
+        throw invalid_argument(string(min_neighborhood_setting) + " is more than the buckets "
+                               + neighborhood_prefix_bits_setting + " tells apart: "
                                + to_string(sizes.min_secondary_connections));
     }
 

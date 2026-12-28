@@ -20,7 +20,7 @@ struct Body {
     using JsonOfFirst = std::function<std::string(std::size_t count)>;
 
     // As it is sent, compressed or not.
-    static constexpr std::size_t max_size = 1 * types::Megabyte;
+    static constexpr std::size_t max_size = types::max_block_size;
 
     std::string text;
     // As one zlib stream. A search's answer then says so with

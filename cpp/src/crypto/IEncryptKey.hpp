@@ -14,6 +14,14 @@ public:
     using Ptr = std::unique_ptr<IEncryptKey>;
     using Data = std::vector<std::byte>;
     using InitializationVector = std::vector<std::byte>;
+
+    // AES's block size, which is also an initialization vector's, and its key
+    // sizes, in bytes.
+    static constexpr std::size_t aes_block_size = 16;
+    static constexpr std::size_t aes_128_key_size = 16;
+    static constexpr std::size_t aes_192_key_size = 24;
+    static constexpr std::size_t aes_256_key_size = 32;
+
     enum class AesMode : std::uint8_t {
         Cbc,
         Ctr,

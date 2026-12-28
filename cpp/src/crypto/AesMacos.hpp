@@ -2,7 +2,6 @@
 
 #if __APPLE__
 
-#include <cstddef>
 #include <string>
 #include <string_view>
 
@@ -29,11 +28,6 @@ public:
     AesMacos& operator=(const AesMacos&) = delete;
 
 private:
-    // AES's key sizes, in bytes.
-    static constexpr std::size_t aes_128_key_bytes = 16;
-    static constexpr std::size_t aes_192_key_bytes = 24;
-    static constexpr std::size_t aes_256_key_bytes = 32;
-
     Data m_key;
     AesMode m_mode;
     AesPadding m_padding;

@@ -14,6 +14,7 @@
 #include "protocol/NodeList.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
+#include "types/SharedSettings.hpp"
 
 using db::Database;
 using db::Statement;
@@ -30,6 +31,8 @@ using std::uint8_t;
 using std::vector;
 using storage::Identifier;
 using types::Check;
+using types::max_address_failures_setting;
+using types::max_node_failures_setting;
 
 namespace {
 
@@ -203,8 +206,8 @@ NodeAddresses::NodeAddresses(Database& database, Limits limits, ClockFunction cl
     : m_database(&database)
     , m_limits(limits)
     , m_clock(Check::present(std::move(clock), "The clock of NodeAddresses")) {
-    (void)Check::positive(m_limits.max_address_failures, "stats.max_address_failures");
-    (void)Check::positive(m_limits.max_node_failures, "stats.max_node_failures");
+    (void)Check::positive(m_limits.max_address_failures, max_address_failures_setting);
+    (void)Check::positive(m_limits.max_node_failures, max_node_failures_setting);
 }
 
 void NodeAddresses::record_learned(const NodeList& list, Source source) {

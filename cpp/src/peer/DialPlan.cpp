@@ -14,6 +14,7 @@
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
 #include "types/ExpiringMap.hpp"
+#include "types/SharedSettings.hpp"
 
 using peer::Buckets;
 using peer::DialPlan;
@@ -28,6 +29,8 @@ using std::vector;
 using storage::Identifier;
 using types::Check;
 using types::ExpiringMap;
+using types::retry_delay_setting;
+using types::turned_away_rest_setting;
 
 namespace {
 
@@ -43,8 +46,8 @@ using Place = function<optional<size_t>(const Identifier&)>;
 // rests, once checked. Throws invalid_argument, naming the setting, for a
 // rest that is not more than zero, as the Python node refuses one.
 DialPlan::Rests checked(const DialPlan::Rests& rests) {
-    (void)Check::positive(rests.retry_delay_ms, "peers.retry_delay_seconds");
-    (void)Check::positive(rests.turned_away_rest_ms, "peers.turned_away_rest_seconds");
+    (void)Check::positive(rests.retry_delay_ms, retry_delay_setting);
+    (void)Check::positive(rests.turned_away_rest_ms, turned_away_rest_setting);
     return rests;
 }
 

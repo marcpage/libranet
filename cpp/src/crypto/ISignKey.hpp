@@ -13,6 +13,10 @@ public:
     using Ptr = std::unique_ptr<ISignKey>;
     using Data = std::vector<std::byte>;
 
+    // What id() gives for each kind of key.
+    static constexpr std::string_view ed25519_id = "ed25519-key";
+    static constexpr std::string_view rsa_id = "rsa-pss-sha256";
+
     [[nodiscard]] static Ptr Ed25519();
     [[nodiscard]] static Ptr from_pem(std::string_view pem);
 

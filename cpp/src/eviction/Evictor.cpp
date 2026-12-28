@@ -21,6 +21,7 @@
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
 #include "types/Constants.hpp"
+#include "types/SharedSettings.hpp"
 
 using eviction::Evictor;
 using msg::Channel;
@@ -44,8 +45,11 @@ using storage::DataDeleted;
 using storage::DataStored;
 using storage::IDataSource;
 using storage::Identifier;
+using types::candidates_timeout_setting;
 using types::Check;
+using types::max_hand_offs_setting;
 using types::Megabyte;
+using types::stored_grace_setting;
 
 // The thread takes these events, which others post from other files, so
 // nothing here would make their messages' virtual to_string(), which
@@ -74,10 +78,10 @@ Peers checked_peers(Peers peers) {
 // settings, once each is known to be one it can use. Throws
 // invalid_argument, naming the setting, when one is not.
 Settings checked_settings(const Settings& settings) {
-    (void)Check::positive(settings.max_hand_offs, "storage.max_hand_offs");
+    (void)Check::positive(settings.max_hand_offs, max_hand_offs_setting);
     (void)Check::at_least(settings.stored_grace_ms, Milliseconds::zero(),
-                          "storage.stored_grace_seconds");
-    (void)Check::positive(settings.candidates_timeout_ms, "storage.candidates_timeout_seconds");
+                          stored_grace_setting);
+    (void)Check::positive(settings.candidates_timeout_ms, candidates_timeout_setting);
     return settings;
 }
 

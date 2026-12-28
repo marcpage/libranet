@@ -9,6 +9,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Constants.hpp"
+#include "types/SharedSettings.hpp"
 #include "web/ConnectionInfo.hpp"
 #include "web/Server.hpp"
 
@@ -23,9 +24,9 @@ public:
     using Handler = web::Server::RequestHandler;
 
     // As sent (HttpApi §7.1).
-    static constexpr std::size_t max_body_bytes = 1 * types::Megabyte;
+    static constexpr std::size_t max_body_bytes = types::max_block_size;
     // As the Python node's is.
-    static constexpr Milliseconds default_retry_after_ms = std::chrono::seconds(5);
+    static constexpr Milliseconds default_retry_after_ms = types::default_retry_after_ms;
 
     // With no is_held_off, no search is held off. Retry-After carries whole
     // seconds, so a client is told retry_after_ms rounded up to the second.

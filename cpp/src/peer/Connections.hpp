@@ -30,6 +30,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Constants.hpp"
+#include "types/SharedSettings.hpp"
 
 namespace peer {
 
@@ -94,7 +95,7 @@ public:
     };
 
     // How often it looks for closed connections, and nodes whose rest is over.
-    static constexpr Milliseconds default_check_interval_ms{1'000};
+    static constexpr Milliseconds default_check_interval_ms = types::default_check_interval_ms;
 
     struct Settings {
         Buckets::ExpectedSizes sizes;

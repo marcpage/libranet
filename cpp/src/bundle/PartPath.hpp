@@ -16,6 +16,10 @@ class PartPath {
 public:
     using Data = std::vector<std::byte>;
 
+    // What comes before an IV named after a cipher (BundleSpecification §6.1,
+    // §7.1).
+    static constexpr std::string_view vector_prefix = "-IV:";
+
     // Throws std::invalid_argument, saying why, for text that is not one, as
     // a part named without a key is not.
     [[nodiscard]] static PartPath parse(std::string_view text);

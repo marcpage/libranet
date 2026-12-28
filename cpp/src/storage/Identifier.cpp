@@ -31,6 +31,7 @@ using storage::Identifier;
 using types::bits_per_hex_digit;
 using types::Converter;
 using types::hex_digits_either_case;
+using types::hex_digits_per_byte;
 using types::Json;
 
 namespace {
@@ -44,8 +45,7 @@ bool is_hash_of(const Identifier& identifier, const Identifier::Data& data) {
 // How many hex digits a SHA-256 hash has: two for each byte of its digest.
 // Found when first asked, so that a hasher is made only once.
 size_t sha256_digits() {
-    constexpr size_t digits_per_byte = 2;
-    static const size_t digits = IHasher::Sha256()->digest_size() * digits_per_byte;
+    static const size_t digits = IHasher::Sha256()->digest_size() * hex_digits_per_byte;
 
     return digits;
 }

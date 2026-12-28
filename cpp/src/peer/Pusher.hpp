@@ -9,6 +9,7 @@
 #include "msg/AsyncChannel.hpp"
 #include "storage/DataStored.hpp"
 #include "storage/IDataSource.hpp"
+#include "types/SharedSettings.hpp"
 
 namespace peer {
 
@@ -25,7 +26,7 @@ public:
     using Stored = std::vector<storage::DataStored>;
 
     // As the Python node's peers.pipeline_depth.
-    static constexpr std::size_t default_run_length = 8;
+    static constexpr std::size_t default_run_length = types::default_pipeline_depth;
 
     // run_length is peers.pipeline_depth. Throws std::invalid_argument for no
     // store, peers with no function, or a run length of zero.

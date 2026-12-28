@@ -12,6 +12,7 @@
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
+#include "types/SharedSettings.hpp"
 
 using db::Database;
 using db::Statement;
@@ -23,6 +24,7 @@ using std::vector;
 using storage::HashPrefix;
 using storage::Identifier;
 using types::Check;
+using types::seek_entry_ttl_setting;
 
 namespace {
 
@@ -102,7 +104,7 @@ namespace stats {
 
 Sought::Sought(Database& database, Milliseconds entry_ttl_ms, ClockFunction clock)
     : m_database(&database)
-    , m_entry_ttl_ms(Check::positive(entry_ttl_ms, "stats.seek_entry_ttl_seconds"))
+    , m_entry_ttl_ms(Check::positive(entry_ttl_ms, seek_entry_ttl_setting))
     , m_clock(Check::present(std::move(clock), "The clock of Sought")) {}
 
 bool Sought::seek(const Identifier& identifier) {

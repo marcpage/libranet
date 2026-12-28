@@ -11,6 +11,7 @@
 #include "bundle/SignedBundle.hpp"
 #include "http/ApiPaths.hpp"
 #include "http/HeaderNames.hpp"
+#include "http/HeaderValues.hpp"
 #include "http/MediaTypes.hpp"
 #include "http/Methods.hpp"
 #include "http/Problem.hpp"
@@ -26,12 +27,14 @@
 #include "types/Check.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
+#include "types/SharedSettings.hpp"
 #include "web/ConnectionInfo.hpp"
 #include "web/Refusals.hpp"
 
 using api::SignedHandler;
 using bundle::SignedBundle;
 using http::cache_control_header;
+using http::cached_for_good;
 using http::get_method;
 using http::json_content_type;
 using http::Problem;
@@ -55,6 +58,7 @@ using storage::Identifier;
 using types::Check;
 using types::Converter;
 using types::Json;
+using types::retry_after_setting;
 using web::ConnectionInfo;
 using web::Refusals;
 
@@ -65,9 +69,6 @@ using Status = ResponseCode::Status;
 
 // The methods /data/signed/{algorithm}/{hash} takes, as Allow names them.
 constexpr initializer_list<string_view> allowed_methods{get_method};
-
-// What an identifier names never changes (HttpApi §20).
-constexpr string_view cached_for_good = "public, max-age=31536000, immutable";
 
 // The "{algorithm}/{hash}" request names, not yet checked, when its path is
 // /data/signed/{algorithm}/{hash}, neither part empty; nothing otherwise.
@@ -184,7 +185,7 @@ SignedHandler::SignedHandler(IDataSource::Ptr store, size_t content_bytes,
     : m_store(Check::present(std::move(store), "A SignedHandler's store"))
     , m_content_bytes(content_bytes)
     , m_retry_after_ms(Check::at_least(retry_after_ms, Milliseconds::zero(),
-                                       "network.retry_after_seconds")) {}
+                                       retry_after_setting)) {}
 
 void SignedHandler::operator()(const Request& request, Response& response,
                                const ConnectionInfo& connection) const {

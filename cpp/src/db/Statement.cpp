@@ -16,6 +16,7 @@
 #include <sqlite3.h>
 
 #include "Database.hpp"
+#include "types/Constants.hpp"
 
 using db::SqliteError;
 using std::bad_alloc;
@@ -39,6 +40,7 @@ using std::string_view;
 using std::to_string;
 using std::chrono::duration_cast;
 using std::chrono::milliseconds;
+using types::ascii_whitespace;
 
 namespace {
 
@@ -79,7 +81,6 @@ void validate(bool condition, string_view message = "", sqlite3* connection = nu
 // CodeQL reads the code without building it, and may take a declaration
 // that starts with a type of SQLite's for a variable.
 auto* prepare(sqlite3& connection, string_view sql) {
-    constexpr string_view whitespace = " \t\n\v\f\r";
     const auto length = static_cast<int>(min(sql.size(), most_sql));
     // SQLite refuses SQL at no address, where empty text may be.
     const auto* text = sql.empty() ? "" : sql.data();
@@ -93,7 +94,7 @@ auto* prepare(sqlite3& connection, string_view sql) {
     // SQLite reads the first statement, and says where it ends with tail.
     const auto first_length = static_cast<size_t>(distance(text, tail));
 
-    if (string_view::npos != sql.find_first_not_of(whitespace, first_length)) {
+    if (string_view::npos != sql.find_first_not_of(ascii_whitespace, first_length)) {
         (void)sqlite3_finalize(statement);
         throw invalid_argument("Only one statement can be prepared at a time: "
                                + string(sql));

@@ -18,6 +18,7 @@
 #include "msg/Timer.hpp"
 #include "stats/Recorder.hpp"
 #include "storage/Identifier.hpp"
+#include "types/SharedSettings.hpp"
 
 namespace peer {
 
@@ -35,7 +36,7 @@ public:
         // As the Python node's peers.search_workers is.
         static constexpr std::size_t default_workers = 8;
         // How often it looks for a pass that has come due.
-        static constexpr Milliseconds default_check_interval_ms{1'000};
+        static constexpr Milliseconds default_check_interval_ms = types::default_check_interval_ms;
 
         // The most fetches under way at once.
         std::size_t workers = default_workers;

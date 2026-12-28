@@ -25,18 +25,13 @@ namespace {
 
 using AesMode = IEncryptKey::AesMode;
 
-// AES's key sizes, in bytes.
-constexpr size_t aes_128_key_size = 16;
-constexpr size_t aes_192_key_size = 24;
-constexpr size_t aes_256_key_size = 32;
-
 const EVP_CIPHER* cipher_of(size_t key_size, AesMode mode) {
     const auto cbc = AesMode::Cbc == mode;
 
     switch (key_size) {
-        case aes_128_key_size: return cbc ? EVP_aes_128_cbc() : EVP_aes_128_ctr();
-        case aes_192_key_size: return cbc ? EVP_aes_192_cbc() : EVP_aes_192_ctr();
-        case aes_256_key_size: return cbc ? EVP_aes_256_cbc() : EVP_aes_256_ctr();
+        case IEncryptKey::aes_128_key_size: return cbc ? EVP_aes_128_cbc() : EVP_aes_128_ctr();
+        case IEncryptKey::aes_192_key_size: return cbc ? EVP_aes_192_cbc() : EVP_aes_192_ctr();
+        case IEncryptKey::aes_256_key_size: return cbc ? EVP_aes_256_cbc() : EVP_aes_256_ctr();
         default: throw invalid_argument("Invalid AES key size. Must be 128, 192, or 256 bits");
     }
 }
