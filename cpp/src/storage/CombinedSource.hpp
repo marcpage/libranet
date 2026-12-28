@@ -14,14 +14,14 @@ namespace storage {
 
 // Reads from every source, writes to the first added, and removes from all, so
 // that what is removed is not still found in another.
-class Manager : public IDataSource {
+class CombinedSource : public IDataSource {
 public:
-    using Ptr = std::shared_ptr<Manager>;
+    using Ptr = std::shared_ptr<CombinedSource>;
     [[nodiscard]] static Ptr create();
 
     void add(std::filesystem::path directory);
     void add(IDataSource::Ptr source);
-    void scan(const std::filesystem::path& directory);
+    void add_subdirectories(const std::filesystem::path& directory);
 
     [[nodiscard]] bool has(const Identifier& identifier) const override;
     [[nodiscard]] std::optional<Data> get(const Identifier& identifier) const override;
@@ -31,13 +31,13 @@ public:
     // Each identifier once, though more than one source holds it.
     [[nodiscard]] Identifiers starting_with(const HashPrefix& prefix) const override;
 
-    Manager() = default;
-    ~Manager() override = default;
+    CombinedSource() = default;
+    ~CombinedSource() override = default;
 
-    Manager(const Manager&) = delete;
-    Manager& operator=(const Manager&) = delete;
-    Manager(Manager&&) = delete;
-    Manager& operator=(Manager&&) = delete;
+    CombinedSource(const CombinedSource&) = delete;
+    CombinedSource& operator=(const CombinedSource&) = delete;
+    CombinedSource(CombinedSource&&) = delete;
+    CombinedSource& operator=(CombinedSource&&) = delete;
 
 private:
     std::vector<IDataSource::Ptr> m_sources;

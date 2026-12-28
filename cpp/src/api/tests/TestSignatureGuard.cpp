@@ -151,10 +151,10 @@ protected:
     // The guard of this test's node, checking with the keys its store holds.
     [[nodiscard]] unique_ptr<SignatureGuard>
     new_guard(size_t attempts = SignatureGuard::default_provisional_trust_attempts,
-              size_t tracked_signers = SignatureGuard::default_tracked_signers) const {
+              size_t max_tracked_signers = SignatureGuard::default_max_tracked_signers) const {
         return make_unique<SignatureGuard>(
             MessageVerifier(make_shared<KnownKeys>(m_store), MessageVerifier::Window{}),
-            MessageSigner(m_identity), attempts, tracked_signers);
+            MessageSigner(m_identity), attempts, max_tracked_signers);
     }
 
     // A handler that answers 200 with served, counting the requests it

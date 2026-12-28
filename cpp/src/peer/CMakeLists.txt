@@ -34,6 +34,7 @@ target_link_libraries(libranet_peer PUBLIC
 if(BUILD_TESTING)
     add_executable(peer_tests
         tests/TestAnsweredList.cpp
+        tests/TestBatches.cpp
         tests/TestBuckets.cpp
         tests/TestConnections.cpp
         tests/TestDataPath.cpp
@@ -47,7 +48,6 @@ if(BUILD_TESTING)
         tests/TestPeerSearch.cpp
         tests/TestPeerSession.cpp
         tests/TestPusher.cpp
-        tests/TestRuns.cpp
         tests/TestSeekFulfiller.cpp
         tests/TestSeeker.cpp
     )

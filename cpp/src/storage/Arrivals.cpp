@@ -23,7 +23,7 @@ template class msg::Message<DataStored>;
 namespace storage {
 
 Arrivals::Arrivals()
-    : m_channel(DataStored::name, [this](const IMessage::Ptr& message) { _take(message); }) {}
+    : m_channel(DataStored::name, [this](const IMessage::Ptr& message) { _handle(message); }) {}
 
 Arrivals::~Arrivals() {
     stop();
@@ -88,7 +88,7 @@ void Arrivals::_forget(Awaited::const_iterator awaited) {
 }
 
 // Wakes each request waiting for what was stored.
-void Arrivals::_take(const IMessage::Ptr& message) {
+void Arrivals::_handle(const IMessage::Ptr& message) {
     const auto* const stored = value_of<DataStored>(message);
 
     if (nullptr == stored) {

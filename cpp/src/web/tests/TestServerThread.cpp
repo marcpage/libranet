@@ -86,7 +86,7 @@ TEST(ServerThreadTest, ServesOnceStarted) {
     ServerThread server("test server", any_port());
 
     server.register_handler("/hello", answer_hello);
-    server.set_on_every_answer("X-Test", "Kept");
+    server.set_header_on_every_answer("X-Test", "Kept");
     server.start();
 
     EXPECT_EQ(answer_to(server.local_address(),
@@ -98,7 +98,7 @@ TEST(ServerThreadTest, ServesOnceStarted) {
 TEST(ServerThreadTest, HoldsTheServerToItsLimits) {
     Server::Limits limits;
 
-    limits.connections = 0;
+    limits.max_connections = 0;
 
     EXPECT_THROW(const ServerThread refused("test server", any_port(), limits),
                  invalid_argument);

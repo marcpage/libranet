@@ -69,7 +69,7 @@ NodeHandler::NodeHandler(const Identifier& own_id, const Address& main_address,
 
 void NodeHandler::operator()(const Request& request, Response& response,
                              const ConnectionInfo& /*connection*/) const {
-    if (!Problem::admits(path, request, get_method, response)) {
+    if (!Problem::accept_or_answer(path, request, get_method, response)) {
         return;
     }
 

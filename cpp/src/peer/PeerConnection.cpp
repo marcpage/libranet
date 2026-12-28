@@ -35,7 +35,7 @@
 #include "types/Check.hpp"
 #include "types/SharedSettings.hpp"
 
-using http::close_option;
+using http::connection_close_option;
 using http::connection_header;
 using http::content_length_header;
 using http::head_method;
@@ -139,7 +139,7 @@ string framed(Request request, const Address& address) {
         headers.set(content_length_header, to_string(request.body().size()));
     }
 
-    if (!headers.writes_whole()) {
+    if (!headers.is_safe_to_write()) {
         throw invalid_argument("A header of the request is not a line of its own");
     }
 
@@ -246,7 +246,7 @@ PeerConnection::~PeerConnection() {
 }
 
 future<Response> PeerConnection::send(Request request) {
-    auto asked = request.request_line();
+    auto request_line = request.request_line();
     auto text = framed(std::move(request), m_address);
     promise<Response> answer;
     auto answered = answer.get_future();
@@ -259,15 +259,15 @@ future<Response> PeerConnection::send(Request request) {
         }
 
         // The node has the request timeout from now to make progress.
-        if (m_waiting.empty()) {
+        if (m_pending_requests.empty()) {
             m_last_progress = Clock::now();
         }
 
-        m_waiting.push_back({std::move(asked), std::move(answer)});
-        m_unsent.push_back(std::move(text));
+        m_pending_requests.push_back({std::move(request_line), std::move(answer)});
+        m_unsent_requests.push_back(std::move(text));
     }
 
-    m_sending.notify_one();
+    m_send_ready.notify_one();
     return answered;
 }
 
@@ -288,7 +288,7 @@ bool PeerConnection::was_turned_away() const {
 }
 
 void PeerConnection::close() {
-    const scoped_lock joining(m_joining);
+    const scoped_lock joining(m_join_mutex);
 
     _close_for(make_exception_ptr(
         Closed("The connection to " + m_address.to_string() + " was closed")));
@@ -310,7 +310,7 @@ void PeerConnection::_send_all() {
     try {
         while (const auto text = _next_to_send()) {
             m_socket->send_all(*text);
-            _progressed();
+            _note_progress();
         }
     } catch (const exception& error) {
         lDebug << "Could not send to" << m_address.to_string() + ":" << error.what();
@@ -323,17 +323,17 @@ void PeerConnection::_send_all() {
 optional<string> PeerConnection::_next_to_send() {
     unique_lock<mutex> lock(m_mutex);
 
-    m_sending.wait(lock, [this] {
-        return m_closed || !m_unsent.empty();
+    m_send_ready.wait(lock, [this] {
+        return m_closed || !m_unsent_requests.empty();
     });
 
     if (m_closed) {
         return nullopt;
     }
 
-    auto text = std::move(m_unsent.front());
+    auto text = std::move(m_unsent_requests.front());
 
-    m_unsent.pop_front();
+    m_unsent_requests.pop_front();
     return text;
 }
 
@@ -347,7 +347,7 @@ void PeerConnection::_read_all() {
         // One reader for the connection, whose buffer keeps what was sent
         // after one answer, as the next, for the next read.
         MeteredReader reader(make_unique<BufferedReader>(std::move(receiver)),
-                             m_limits.answer.head_bytes);
+                             m_limits.answer.max_head_bytes);
 
         while (_read_answer(reader)) {
         }
@@ -359,7 +359,7 @@ void PeerConnection::_read_all() {
     }
 
     end_connection(*m_socket);
-    _fail_waiting();
+    _fail_pending();
 }
 
 // Reads the next answer, and gives it to the oldest request waiting.
@@ -373,10 +373,10 @@ bool PeerConnection::_read_answer(MeteredReader& reader) {
         return false;
     }
 
-    auto waiting = _take_oldest();
-    const auto closing = answer->headers().has_option(connection_header, close_option);
+    auto waiting = _take_oldest_pending();
+    const auto closing = answer->headers().has_option(connection_header, connection_close_option);
 
-    lInfo << m_address.to_string() << "answered" << waiting.asked + ":"
+    lInfo << m_address.to_string() << "answered" << waiting.request_line + ":"
           << to_string(answer->status_code()) + "," << answer->body().size() << "bytes";
 
     // Closed before the answer is given, so that its request sees it so.
@@ -402,7 +402,7 @@ optional<size_t> PeerConnection::_receive(byte* data, size_t size) {
         try {
             const auto read = socket.read_some(data, size);
 
-            _progressed();
+            _note_progress();
             return read;
         } catch (const system_error& error) {
             if (!is_timeout(error)) {
@@ -419,7 +419,7 @@ optional<size_t> PeerConnection::_receive(byte* data, size_t size) {
 PeerConnection::Milliseconds PeerConnection::_time_left() const {
     const scoped_lock lock(m_mutex);
 
-    if (m_waiting.empty()) {
+    if (m_pending_requests.empty()) {
         return m_limits.request_timeout_ms;
     }
 
@@ -436,7 +436,7 @@ PeerConnection::Milliseconds PeerConnection::_time_left() const {
 }
 
 // Notes that the node took a request, or sent something.
-void PeerConnection::_progressed() {
+void PeerConnection::_note_progress() {
     const scoped_lock lock(m_mutex);
 
     m_last_progress = Clock::now();
@@ -444,16 +444,16 @@ void PeerConnection::_progressed() {
 
 // The oldest request waiting. Throws invalid_argument where none waits, for
 // an answer nothing asked for.
-PeerConnection::Waiting PeerConnection::_take_oldest() {
+PeerConnection::PendingRequest PeerConnection::_take_oldest_pending() {
     const scoped_lock lock(m_mutex);
 
-    if (m_waiting.empty()) {
+    if (m_pending_requests.empty()) {
         throw invalid_argument(m_address.to_string() + " sent an answer nothing asked for");
     }
 
-    auto oldest = std::move(m_waiting.front());
+    auto oldest = std::move(m_pending_requests.front());
 
-    m_waiting.pop_front();
+    m_pending_requests.pop_front();
     return oldest;
 }
 
@@ -474,21 +474,21 @@ void PeerConnection::_close_for(const exception_ptr& failure, bool turned_away) 
         m_failure = failure;
     }
 
-    m_sending.notify_all();
+    m_send_ready.notify_all();
 }
 
 // Fails every request still waiting, once the reader has stopped, logging
 // each: the oldest with what closed the connection, and the others with
 // Closed, saying so.
-void PeerConnection::_fail_waiting() {
-    deque<Waiting> waiting;
+void PeerConnection::_fail_pending() {
+    deque<PendingRequest> waiting;
     exception_ptr failure;
 
     {
         const scoped_lock lock(m_mutex);
 
-        waiting.swap(m_waiting);
-        m_unsent.clear();
+        waiting.swap(m_pending_requests);
+        m_unsent_requests.clear();
         failure = m_failure;
     }
 
@@ -501,7 +501,7 @@ void PeerConnection::_fail_waiting() {
         "The connection to " + m_address.to_string() + " closed before the answer came: " + why;
 
     for (const auto& request : waiting) {
-        lInfo << m_address.to_string() << "did not answer" << request.asked + ":" << why;
+        lInfo << m_address.to_string() << "did not answer" << request.request_line + ":" << why;
     }
 
     waiting.front().answer.set_exception(failure);

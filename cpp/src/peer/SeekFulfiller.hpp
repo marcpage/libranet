@@ -48,7 +48,7 @@ public:
         // it is answered.
         std::size_t pipeline_depth = default_pipeline_depth;
         // The most a list sent compressed may decompress to.
-        std::size_t list_bytes = types::max_decompressed_list_size;
+        std::size_t max_decompressed_list_bytes = types::max_decompressed_list_size;
     };
 
     // Throws std::invalid_argument for a setting it cannot use, no store, or
@@ -70,7 +70,7 @@ public:
     [[nodiscard]] std::size_t refresh(const Sessions& sessions);
 
     [[nodiscard]] std::size_t pipeline_depth() const noexcept;
-    [[nodiscard]] std::size_t list_bytes() const noexcept;
+    [[nodiscard]] std::size_t max_decompressed_list_bytes() const noexcept;
 
     ~SeekFulfiller() = default;
 
@@ -95,21 +95,21 @@ private:
     ClockFunction m_clock;
     // Mistaken: cppcheck loses the constructors in files `using` the class.
     // cppcheck-suppress uninitMemberVarNoCtor
-    storage::SearchAnswers m_found;
+    storage::SearchAnswers m_held_matches;
     std::mutex m_mutex;
     std::map<std::string, Served> m_served; // By node id; guarded by m_mutex
 
-    [[nodiscard]] Sessions _due(const Sessions& sessions);
-    void _let_go(const ByNode& open, Clock::time_point now);
+    [[nodiscard]] Sessions _take_due(const Sessions& sessions);
+    void _forget_closed(const ByNode& open, Clock::time_point now);
     [[nodiscard]] bool _refresh(PeerSession& session);
     void _fulfill(PeerSession& session, const protocol::SeekList& seek);
     void _push(PeerSession& session, const std::vector<storage::Identifier>& sought);
-    void _push_run(PeerSession& session, const std::vector<storage::Identifier>& run);
-    void _name(PeerSession& session, const std::vector<storage::HashPrefix>& searches);
-    [[nodiscard]] std::set<std::string> _pushed(const std::string& node_id);
+    void _push_batch(PeerSession& session, const std::vector<storage::Identifier>& batch);
+    void _post_matches(PeerSession& session, const std::vector<storage::HashPrefix>& searches);
+    [[nodiscard]] std::set<std::string> _pushed_to(const std::string& node_id);
     void _note_pushed(const std::string& node_id,
                       const std::vector<storage::Identifier>& identifiers);
-    [[nodiscard]] Matches _unnamed(const std::string& node_id, const Matches& matches);
+    [[nodiscard]] Matches _claim_unnamed(const std::string& node_id, const Matches& matches);
 };
 
 } // namespace peer

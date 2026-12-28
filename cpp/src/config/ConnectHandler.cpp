@@ -137,7 +137,7 @@ ConnectHandler::ConnectHandler(DialOutcomes& outcomes)
 
 void ConnectHandler::operator()(const Request& request, Response& response,
                                 const ConnectionInfo& connection) const {
-    if (!Problem::admits(path, request, post_method, response)) {
+    if (!Problem::accept_or_answer(path, request, post_method, response)) {
         return;
     }
 

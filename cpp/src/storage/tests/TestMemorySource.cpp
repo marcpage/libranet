@@ -2,9 +2,9 @@
 #include <memory>
 #include <optional>
 
+#include "storage/CombinedSource.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
-#include "storage/Manager.hpp"
 #include "storage/MemorySource.hpp"
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
@@ -14,9 +14,9 @@ using fixtures::hello_hash;
 using fixtures::ScratchDirectory;
 using std::make_shared;
 using std::nullopt;
+using storage::CombinedSource;
 using storage::HashPrefix;
 using storage::Identifier;
-using storage::Manager;
 using storage::MemorySource;
 using types::Converter;
 
@@ -96,17 +96,17 @@ TEST(MemorySourceTest, StartingWithMatchesTheWholePrefix) {
 // is put to.
 TEST(MemorySourceTest, ManagerReadsItAfterItsDirectory) {
     const ScratchDirectory directory;
-    const auto manager = Manager::create();
+    const auto combined = CombinedSource::create();
     const auto source = make_shared<MemorySource>();
     const Identifier shipped("sha256", hello_hash);
     const Identifier stored("sha256", empty_hash);
 
     source->put(shipped, Converter::bytes_of(hello));
-    manager->add(directory.path());
-    manager->add(source);
-    manager->put(stored, Converter::bytes_of("abc"));
+    combined->add(directory.path());
+    combined->add(source);
+    combined->put(stored, Converter::bytes_of("abc"));
 
     EXPECT_FALSE(source->has(stored));
-    EXPECT_EQ(manager->get(shipped), Converter::bytes_of(hello));
-    EXPECT_EQ(manager->starting_with(HashPrefix::parse("2cf")).size(), 1U);
+    EXPECT_EQ(combined->get(shipped), Converter::bytes_of(hello));
+    EXPECT_EQ(combined->starting_with(HashPrefix::parse("2cf")).size(), 1U);
 }

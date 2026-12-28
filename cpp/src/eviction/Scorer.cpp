@@ -60,10 +60,10 @@ Scorer::Scorer(const Identifier& node_id, Clock::time_point now, const Extremes&
     , m_now(now)
     , m_extremes(extremes) {}
 
-double Scorer::of(const Identifier& identifier,
-                  size_t size,
-                  int64_t requests,
-                  optional<Clock::time_point> last_used) const {
+double Scorer::score(const Identifier& identifier,
+                     size_t size,
+                     int64_t requests,
+                     optional<Clock::time_point> last_used) const {
     const auto rarely_asked_for = 1.0
                                   - share(static_cast<double>(requests),
                                           static_cast<double>(m_extremes.most_requests));

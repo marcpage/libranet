@@ -40,17 +40,17 @@ public:
         static constexpr Milliseconds default_retry_after_ms = types::default_retry_after_ms;
         static constexpr std::size_t default_read_ahead_parts = 8;
         // So that a node set to ask again at once does not ask without rest.
-        static constexpr Milliseconds shortest_retry_ms{250};
+        static constexpr Milliseconds min_retry_ms{250};
 
         // How long read_some() waits for each part the store lacks.
         Milliseconds part_wait_ms = default_part_wait_ms;
         // How long after a part is asked for it is asked for again. One under
-        // shortest_retry_ms is taken as that.
+        // min_retry_ms is taken as that.
         Milliseconds retry_after_ms = default_retry_after_ms;
         // How many parts after the one being read are asked for with it.
         std::size_t read_ahead_parts = default_read_ahead_parts;
         // Once decompressed.
-        std::size_t part_bytes = types::max_decompressed_content_size;
+        std::size_t max_part_bytes = types::max_decompressed_content_size;
     };
 
     // Reads the whole file, unless given a span. arrivals must outlive this.
@@ -68,7 +68,7 @@ public:
     // Whether the first part is here by deadline, or there is none to wait
     // for, so that a request can be refused before any of its answer is sent.
     // Throws what read_some() throws, but for a part that did not come.
-    [[nodiscard]] bool begin(Clock::time_point deadline);
+    [[nodiscard]] bool await_first_part(Clock::time_point deadline);
 
     // Throws std::runtime_error for a part that does not come in time, or that
     // does not match its address or its size, and for a whole file that does
@@ -94,13 +94,13 @@ private:
     storage::Arrivals* m_arrivals;
     Settings m_settings;
 
-    std::size_t m_next = 0;      // The next piece to read
-    std::size_t m_requested = 0; // How many pieces were posted as requested
+    std::size_t m_next_piece = 0;       // The next piece to read
+    std::size_t m_requested_pieces = 0; // How many pieces were posted as requested
     // When each part lacked may be asked for again, by its identifier.
-    std::map<std::string, Clock::time_point> m_ask_again;
+    std::map<std::string, Clock::time_point> m_ask_again_at;
 
-    Data m_part;                // What is read of the piece before m_next
-    std::size_t m_position = 0; // The next of its bytes to read out
+    Data m_part;                     // What is read of the piece before m_next_piece
+    std::size_t m_part_position = 0; // The next of its bytes to read out
 
     // cppcheck-suppress uninitMemberVarPrivate
     bool m_is_whole;
@@ -110,11 +110,11 @@ private:
 
     void _add_pieces(const Bundle::File& file);
     void _add_pieces(const Bundle::File& file, const Bundle::Sizes& sizes, const Span& span);
-    [[nodiscard]] bool _next_part(Clock::time_point deadline);
+    [[nodiscard]] bool _load_next_part(Clock::time_point deadline);
     [[nodiscard]] std::optional<Data> _fetch(const storage::Identifier& identifier,
                                              Clock::time_point deadline);
-    void _ask_ahead();
-    [[nodiscard]] Clock::time_point _ask(const storage::Identifier& identifier);
+    void _request_ahead();
+    [[nodiscard]] Clock::time_point _request_part(const storage::Identifier& identifier);
     void _check_file(const Data& part);
 };
 

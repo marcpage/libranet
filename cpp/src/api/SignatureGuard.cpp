@@ -74,13 +74,14 @@ void refuse(const string& reason, Response& response, ConnectionInfo& connection
 namespace api {
 
 SignatureGuard::SignatureGuard(MessageVerifier verifier, MessageSigner signer,
-                               size_t provisional_trust_attempts, size_t tracked_signers)
+                               size_t provisional_trust_attempts, size_t max_tracked_signers)
     : m_verifier(std::move(verifier))
     , m_signer(std::move(signer))
-    , m_provisional_trust_attempts(
-          Check::at_least(provisional_trust_attempts, min_provisional_trust_attempts,
-                          provisional_trust_attempts_setting))
-    , m_tracked_signers(Check::positive(tracked_signers, "The signers a SignatureGuard tracks")) {}
+    , m_provisional_trust_attempts(Check::at_least(provisional_trust_attempts,
+                                                   min_provisional_trust_attempts,
+                                                   provisional_trust_attempts_setting))
+    , m_max_tracked_signers(
+          Check::positive(max_tracked_signers, "The signers a SignatureGuard tracks")) {}
 
 SignatureGuard::Handler SignatureGuard::in_front_of(Handler handler) {
     return [this, handler = std::move(handler)](const Request& request, Response& response,
@@ -92,7 +93,7 @@ SignatureGuard::Handler SignatureGuard::in_front_of(Handler handler) {
 // Has handler answer request, if it is admitted, and signs the answer.
 void SignatureGuard::_serve(const Handler& handler, const Request& request, Response& response,
                             ConnectionInfo& connection) {
-    if (_admits(request, response, connection)) {
+    if (_verify_or_answer(request, response, connection)) {
         handler(request, response, connection);
     }
 
@@ -102,8 +103,8 @@ void SignatureGuard::_serve(const Handler& handler, const Request& request, Resp
 // Whether request is to be served; when not, it has been answered.
 // A signer whose key verified it is carried by the connection from now on,
 // and its earlier requests, sent before its key was held, are forgotten.
-bool SignatureGuard::_admits(const Request& request, Response& response,
-                             ConnectionInfo& connection) {
+bool SignatureGuard::_verify_or_answer(const Request& request, Response& response,
+                                       ConnectionInfo& connection) {
     optional<MessageVerifier::Signer> signer;
 
     try {
@@ -157,7 +158,7 @@ size_t SignatureGuard::_attempt(const Identifier& node_id) {
     const auto attempts = ++found->second->second;
 
     // The signer just counted is the last of at least one kept.
-    while (m_attempts.size() > m_tracked_signers) {
+    while (m_attempts.size() > m_max_tracked_signers) {
         m_signers.erase(m_attempts.front().first);
         m_attempts.pop_front();
     }

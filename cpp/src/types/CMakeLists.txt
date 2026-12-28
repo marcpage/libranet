@@ -12,7 +12,7 @@ if(BUILD_TESTING)
         tests/TestBlockingQueue.cpp
         tests/TestCheck.cpp
         tests/TestConverter.cpp
-        tests/TestExpiringMap.cpp
+        tests/TestExpiringSet.cpp
         tests/TestInteger.cpp
         tests/TestJson.cpp
     )

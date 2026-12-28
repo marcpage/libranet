@@ -33,23 +33,23 @@ public:
     // Four times the 32 connections a Python node keeps to its peers; longer
     // than a peer waits between reads of the seek list (30 seconds); as many
     // bytes as the Python node takes in a line; and the largest block, 1 MiB.
-    static constexpr std::size_t default_connections = 128;
-    static constexpr std::chrono::milliseconds default_idle_ms{std::chrono::seconds(60)};
-    static constexpr std::size_t default_head_bytes = http::Headers::default_head_bytes;
-    static constexpr std::size_t default_body_bytes = http::Headers::default_body_bytes;
+    static constexpr std::size_t default_max_connections = 128;
+    static constexpr std::chrono::milliseconds default_idle_timeout_ms{std::chrono::seconds(60)};
+    static constexpr std::size_t default_max_head_bytes = http::Headers::default_max_head_bytes;
+    static constexpr std::size_t default_max_body_bytes = http::Headers::default_max_body_bytes;
     // For start().
     static constexpr int default_backlog = 128;
 
     struct Limits {
         // At least one. Those beyond it wait until one closes.
-        std::size_t connections{default_connections};
+        std::size_t max_connections{default_max_connections};
         // Without sending or taking a byte; zero for no limit.
-        std::chrono::milliseconds idle_ms{default_idle_ms};
+        std::chrono::milliseconds idle_timeout_ms{default_idle_timeout_ms};
         // A request's line and headers, line ends included: beyond it, 414 or
         // 431.
-        std::size_t head_bytes{default_head_bytes};
+        std::size_t max_head_bytes{default_max_head_bytes};
         // A larger body is answered 413, and not read.
-        std::size_t body_bytes{default_body_bytes};
+        std::size_t max_body_bytes{default_max_body_bytes};
     };
 
     explicit Server(net::Address address);
@@ -61,7 +61,7 @@ public:
     void register_handler(std::string_view path, RequestHandler handler);
     // Before start(). Every answer carries the header, in place of any its
     // handler gave, the server's own among them.
-    void set_on_every_answer(std::string name, std::string value);
+    void set_header_on_every_answer(std::string name, std::string value);
     [[nodiscard]] net::Address local_address() const;
     // Serves until stop(), then ends every connection and waits for its
     // threads; at once if stop() was called before.
@@ -92,12 +92,13 @@ private:
     bool m_listening{false};           // Guarded by m_mutex
     std::list<Client> m_connections;   // Guarded by m_mutex
     std::unordered_map<std::string, RequestHandler> m_handlers;
-    std::vector<std::pair<std::string, std::string>> m_every_answer; // Header names and values
+    std::vector<std::pair<std::string, std::string>>
+        m_every_answer_headers; // Header names and values
 
     [[nodiscard]] bool _listen(int backlog);
     [[nodiscard]] bool _wait_for_room();
     void _serve(net::ISocket::Ptr client);
-    void _converse(Client& client);
+    void _answer_requests(Client& client);
     void _end_all();
 };
 

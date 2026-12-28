@@ -35,14 +35,14 @@ TEST(DerReaderTest, ReadsElementsInTurn) {
     const auto integer = DerReader::read(der, offset, der.size(), DerReader::integer_tag);
 
     EXPECT_EQ(integer.begin, 0U);
-    EXPECT_EQ(integer.start, 2U);
+    EXPECT_EQ(integer.contents_start, 2U);
     EXPECT_EQ(integer.end, 3U);
     EXPECT_EQ(offset, 3U);
 
     const auto octets = DerReader::read(der, offset, der.size(), DerReader::octet_string_tag);
 
     EXPECT_EQ(octets.begin, 3U);
-    EXPECT_EQ(octets.start, 5U);
+    EXPECT_EQ(octets.contents_start, 5U);
     EXPECT_EQ(octets.end, 8U);
     EXPECT_EQ(offset, der.size());
 }
@@ -70,7 +70,7 @@ TEST(DerReaderTest, ReadsLengthsInTheirShortestForm) {
         size_t offset = 0;
         const auto element = DerReader::read(der, offset, der.size(), DerReader::sequence_tag);
 
-        EXPECT_EQ(element.end - element.start, length.size) << length.header;
+        EXPECT_EQ(element.end - element.contents_start, length.size) << length.header;
         EXPECT_EQ(element.end, der.size()) << length.header;
         EXPECT_EQ(offset, der.size()) << length.header;
     }

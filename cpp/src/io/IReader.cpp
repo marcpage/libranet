@@ -16,7 +16,7 @@ using std::ptrdiff_t;
 using std::size_t;
 using std::string;
 using std::vector;
-using types::piece_size;
+using types::read_chunk_size;
 
 namespace io {
 
@@ -43,7 +43,7 @@ vector<byte> IReader::read_exact(size_t size) {
     vector<byte> piece;
 
     while (result.size() < size) {
-        piece.resize(min(piece_size, size - result.size()));
+        piece.resize(min(read_chunk_size, size - result.size()));
 
         const auto read = read_some(piece.data(), piece.size());
 

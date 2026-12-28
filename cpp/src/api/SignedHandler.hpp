@@ -17,10 +17,10 @@ class SignedHandler {
 public:
     using Milliseconds = std::chrono::milliseconds;
 
-    // Content may decompress to content_bytes, and a client answered 503 is
+    // Content may decompress to max_decompressed_content_bytes, and a client answered 503 is
     // told to ask again after retry_after_ms, rounded up to the second. Throws
     // std::invalid_argument for no store, or a negative retry_after_ms.
-    SignedHandler(storage::IDataSource::Ptr store, std::size_t content_bytes,
+    SignedHandler(storage::IDataSource::Ptr store, std::size_t max_decompressed_content_bytes,
                   Milliseconds retry_after_ms);
 
     // Throws what the store throws, and std::bad_alloc if zlib runs out of
@@ -39,7 +39,7 @@ private:
     storage::IDataSource::Ptr m_store;
     // Mistaken: cppcheck loses the constructor in files `using` the class.
     // cppcheck-suppress uninitMemberVarNoCtor
-    std::size_t m_content_bytes;
+    std::size_t m_max_decompressed_content_bytes;
     Milliseconds m_retry_after_ms;
 };
 

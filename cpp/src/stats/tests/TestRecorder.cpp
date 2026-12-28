@@ -371,8 +371,8 @@ TEST_F(RecorderTest, PostsTheListsAsItStarts) {
     EXPECT_EQ(entries_of(nodes.nodes), vector<Named>{named(own_endpoint, '0')});
     EXPECT_TRUE(nodes.added.entries().empty());
     EXPECT_TRUE(candidates.candidates.empty());
-    EXPECT_TRUE(seek.seek.data().empty());
-    EXPECT_TRUE(seek.seek.search().empty());
+    EXPECT_TRUE(seek.seek_list.data().empty());
+    EXPECT_TRUE(seek.seek_list.search().empty());
 }
 
 TEST_F(StartedRecorderTest, ListsThatHaveNotChangedAreNotPostedAgain) {
@@ -563,8 +563,8 @@ TEST_F(StartedRecorderTest, ContentNotFoundIsSoughtAtOnce) {
 
     const auto seek = next_seek();
 
-    EXPECT_EQ(texts_of(seek.seek.data()), Texts{content('a').to_string()});
-    EXPECT_TRUE(seek.seek.search().empty());
+    EXPECT_EQ(texts_of(seek.seek_list.data()), Texts{content('a').to_string()});
+    EXPECT_TRUE(seek.seek_list.search().empty());
 }
 
 TEST_F(StartedRecorderTest, ASearchIsSoughtAtOnce) {
@@ -572,8 +572,8 @@ TEST_F(StartedRecorderTest, ASearchIsSoughtAtOnce) {
 
     const auto seek = next_seek();
 
-    EXPECT_TRUE(seek.seek.data().empty());
-    EXPECT_EQ(texts_of(seek.seek.search()), Texts{"0123"});
+    EXPECT_TRUE(seek.seek_list.data().empty());
+    EXPECT_EQ(texts_of(seek.seek_list.search()), Texts{"0123"});
 }
 
 TEST_F(StartedRecorderTest, WhatIsSoughtAgainIsNotPostedAgain) {
@@ -601,7 +601,7 @@ TEST_F(StartedRecorderTest, ContentStoredIsNoLongerSought) {
 
     const auto seek = next_seek();
 
-    EXPECT_EQ(texts_of(seek.seek.data()), Texts{content('b').to_string()});
+    EXPECT_EQ(texts_of(seek.seek_list.data()), Texts{content('b').to_string()});
 }
 
 TEST_F(StartedRecorderTest, ContentStoredThatWasNotSoughtChangesNothing) {
@@ -619,8 +619,8 @@ TEST_F(StartedRecorderTest, AnEntryIsNoLongerSoughtOnceItsTtlHasPassed) {
 
     const auto seek = next_seek();
 
-    EXPECT_TRUE(seek.seek.data().empty());
-    EXPECT_TRUE(seek.seek.search().empty());
+    EXPECT_TRUE(seek.seek_list.data().empty());
+    EXPECT_TRUE(seek.seek_list.search().empty());
 }
 
 TEST_F(StartedRecorderTest, WhatIsSoughtIsRememberedAfterARestart) {
@@ -630,7 +630,7 @@ TEST_F(StartedRecorderTest, WhatIsSoughtIsRememberedAfterARestart) {
 
     const auto seek = next_seek();
 
-    EXPECT_EQ(texts_of(seek.seek.data()), Texts{content('a').to_string()});
+    EXPECT_EQ(texts_of(seek.seek_list.data()), Texts{content('a').to_string()});
 }
 
 TEST(RecorderSettingsTest, WhatItCannotUseIsRefused) {

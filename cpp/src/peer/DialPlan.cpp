@@ -13,7 +13,7 @@
 #include "Buckets.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
-#include "types/ExpiringMap.hpp"
+#include "types/ExpiringSet.hpp"
 #include "types/SharedSettings.hpp"
 
 using peer::Buckets;
@@ -28,7 +28,7 @@ using std::transform;
 using std::vector;
 using storage::Identifier;
 using types::Check;
-using types::ExpiringMap;
+using types::ExpiringSet;
 using types::retry_delay_setting;
 using types::turned_away_rest_setting;
 
@@ -38,7 +38,7 @@ using Candidate = DialPlan::Candidate;
 using Clock = DialPlan::Clock;
 using Milliseconds = DialPlan::Milliseconds;
 // The nodes resting, by node id.
-using Resting = ExpiringMap<string>;
+using Resting = ExpiringSet<string>;
 // The bucket of one set a node falls in, or none for a node with no place in
 // it.
 using Place = function<optional<size_t>(const Identifier&)>;

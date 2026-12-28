@@ -24,15 +24,15 @@ public:
         bool operator()(std::string_view left, std::string_view right) const noexcept;
     };
 
-    static constexpr std::size_t default_head_bytes = 64 * types::Kilobyte;
-    static constexpr std::size_t default_body_bytes = types::max_block_size;
+    static constexpr std::size_t default_max_head_bytes = 64 * types::Kilobyte;
+    static constexpr std::size_t default_max_body_bytes = types::max_block_size;
 
     // Of the message the headers are in.
     struct Limits {
         // Line ends included.
-        std::size_t head_bytes{default_head_bytes};
+        std::size_t max_head_bytes{default_max_head_bytes};
         // A larger body is not read.
-        std::size_t body_bytes{default_body_bytes};
+        std::size_t max_body_bytes{default_max_body_bytes};
     };
 
     // The body is sent with a Transfer-Encoding, as in chunks.
@@ -73,7 +73,7 @@ public:
     [[nodiscard]] bool has_option(std::string_view key, std::string_view option) const;
     // Whether the header key is value, whatever its case and the whitespace
     // around it.
-    [[nodiscard]] bool says(std::string_view key, std::string_view value) const;
+    [[nodiscard]] bool has_value(std::string_view key, std::string_view value) const;
     void remove(std::string_view key);
     void clear() noexcept;
 
@@ -82,11 +82,11 @@ public:
 
     // The length of the message's body: none without a Content-Length. Throws
     // std::invalid_argument for one that is not a length, TransferEncoded, and
-    // io::LimitExceeded for more than most_bytes.
-    [[nodiscard]] std::size_t body_length(std::size_t most_bytes) const;
+    // io::LimitExceeded for more than max_bytes.
+    [[nodiscard]] std::size_t body_length(std::size_t max_bytes) const;
     // Whether each header writes as a line of its own: a name that is a token,
     // a colon, and a value with no line break in it.
-    [[nodiscard]] bool writes_whole() const;
+    [[nodiscard]] bool is_safe_to_write() const;
     [[nodiscard]] std::string to_string() const;
 
     friend bool operator==(const Headers& left, const Headers& right) noexcept;

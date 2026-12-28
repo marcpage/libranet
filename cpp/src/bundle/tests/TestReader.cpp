@@ -420,8 +420,8 @@ TEST(ReaderTest, EncryptedBundleOverTheLimitIsRefused) {
     Reader::Limits exact;
     Reader::Limits short_by_one;
 
-    exact.bundle_bytes = text.size();
-    short_by_one.bundle_bytes = text.size() - 1;
+    exact.max_bundle_bytes = text.size();
+    short_by_one.max_bundle_bytes = text.size() - 1;
 
     Reader roomy(store, exact);
     Reader cramped(store, short_by_one);
@@ -523,8 +523,8 @@ TEST(ReaderTest, BundleOverTheLimitIsRefused) {
     Reader::Limits exact;
     Reader::Limits short_by_one;
 
-    exact.bundle_bytes = text.size();
-    short_by_one.bundle_bytes = text.size() - 1;
+    exact.max_bundle_bytes = text.size();
+    short_by_one.max_bundle_bytes = text.size() - 1;
 
     Reader roomy(store, exact);
     Reader cramped(store, short_by_one);
@@ -561,7 +561,7 @@ TEST(ReaderTest, BundleReadIsKept) {
 TEST(ReaderTest, BundleReadLongestAgoIsLetGo) {
     const auto store = make_shared<MemorySource>();
     Reader::Limits limits;
-    limits.cached_bundles = 2;
+    limits.max_cached_bundles = 2;
     Reader reader(store, limits);
     const auto first = put(*store, directory_json("first", {}));
     const auto second = put(*store, directory_json("second", {}));
@@ -586,8 +586,8 @@ TEST(ReaderTest, NeedsAStoreAndRoom) {
     Reader::Limits no_bytes;
     Reader::Limits no_bundles;
 
-    no_bytes.bundle_bytes = 0;
-    no_bundles.cached_bundles = 0;
+    no_bytes.max_bundle_bytes = 0;
+    no_bundles.max_cached_bundles = 0;
 
     EXPECT_THROW(Reader(nullptr, {}), invalid_argument);
     EXPECT_THROW(Reader(store, no_bytes), invalid_argument);
@@ -601,7 +601,7 @@ TEST(ReaderTest, ThreadsReadAtOnce) {
     constexpr size_t read_count = 100;
     const auto store = make_shared<MemorySource>();
     Reader::Limits limits;
-    limits.cached_bundles = 1;
+    limits.max_cached_bundles = 1;
     Reader reader(store, limits);
     const auto first = put(*store, directory_json("first", {}));
     const auto second = put(*store, directory_json("second", {}));

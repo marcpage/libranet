@@ -20,7 +20,7 @@ public:
 
     // These are Server's, the first two for before start().
     void register_handler(std::string_view path, Server::RequestHandler handler);
-    void set_on_every_answer(std::string name, std::string value);
+    void set_header_on_every_answer(std::string name, std::string value);
     [[nodiscard]] net::Address local_address() const;
 
     // Once. Should the server stop before stop() is called, why is logged.

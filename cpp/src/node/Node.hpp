@@ -21,7 +21,7 @@
 #include "peer/Pusher.hpp"
 #include "peer/Seeker.hpp"
 #include "stats/Recorder.hpp"
-#include "storage/Manager.hpp"
+#include "storage/CombinedSource.hpp"
 
 namespace node {
 
@@ -71,12 +71,12 @@ private:
     app::Shipped m_shipped;
     // What the data directory holds: all that eviction counts, or may let go
     // of.
-    storage::Manager::Ptr m_kept;
+    storage::CombinedSource::Ptr m_data_store;
 
     // What the parts share. The fetch asks the connections for the peers,
     // though they are made after it, as only the seeker, made after them and
     // gone before them, uses it.
-    storage::Manager::Ptr m_store; // m_kept, then what the node ships
+    storage::CombinedSource::Ptr m_store; // m_data_store, then what the node ships
     identity::NodeIdentity m_identity;
     peer::Fetch m_fetch;
     app::Registry m_registry;

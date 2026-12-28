@@ -23,16 +23,16 @@ public:
     // seek is nothing when the node sent no seek list that could be read.
     struct Contact {
         PeerSession session;
-        protocol::SeekList seek;
+        protocol::SeekList seek_list;
     };
 
     // identity must outlive it. A peer's key that is not held is put in store,
     // which must be the one verifier reads keys from. Content a peer sends is
-    // kept only if it decompresses to no more than content_bytes. Throws
+    // kept only if it decompresses to no more than max_decompressed_content_bytes. Throws
     // std::invalid_argument for no store or no fulfiller.
     FirstContact(const identity::NodeIdentity& identity, storage::IDataSource::Ptr store,
                  identity::MessageVerifier verifier, std::shared_ptr<SeekFulfiller> fulfiller,
-                 std::size_t content_bytes = types::max_decompressed_content_size);
+                 std::size_t max_decompressed_content_bytes = types::max_decompressed_content_size);
 
     // With whichever node proves its identity over connection. Throws
     // PeerSession::Unauthenticated when none does; what
@@ -40,7 +40,7 @@ public:
     // std::invalid_argument for no connection.
     [[nodiscard]] Contact make(std::unique_ptr<PeerConnection> connection,
                                const protocol::NodeList& own_list,
-                               const protocol::SeekList& own_seek) const;
+                               const protocol::SeekList& own_seek_list) const;
 
 private:
     const identity::NodeIdentity* m_identity = nullptr;
@@ -48,7 +48,7 @@ private:
     identity::MessageSigner m_signer;
     identity::MessageVerifier m_verifier;
     std::shared_ptr<SeekFulfiller> m_fulfiller;
-    std::size_t m_content_bytes = 0;
+    std::size_t m_max_decompressed_content_bytes = 0;
 };
 
 } // namespace peer

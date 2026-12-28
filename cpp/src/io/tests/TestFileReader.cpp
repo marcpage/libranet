@@ -36,7 +36,7 @@ using std::filesystem::remove_all;
 using std::filesystem::temp_directory_path;
 using testing::UnitTest;
 using types::Converter;
-using types::piece_size;
+using types::read_chunk_size;
 
 namespace {
 
@@ -114,7 +114,7 @@ TEST(FileReaderTest, ReadAllReadsAFileOfManyPieces) {
     const ScratchDirectory directory;
     const auto path = directory.path() / "file";
 
-    for (const auto size : {piece_size, (2 * piece_size) + 3}) {
+    for (const auto size : {read_chunk_size, (2 * read_chunk_size) + 3}) {
         const string text(size, '$');
 
         write_file(path, text);

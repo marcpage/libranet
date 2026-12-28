@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-#include "types/ExpiringMap.hpp"
+#include "types/ExpiringSet.hpp"
 
 using std::string;
 using std::vector;
@@ -11,11 +11,11 @@ using namespace std::chrono_literals;
 
 namespace {
 
-using ExpiringMap = types::ExpiringMap<string>;
+using ExpiringSet = types::ExpiringSet<string>;
 using Keys = vector<string>;
 
 // When each test starts.
-constexpr ExpiringMap::Clock::time_point start{1h};
+constexpr ExpiringSet::Clock::time_point start{1h};
 
 // How long a key is held, and half as long.
 constexpr auto hold_time = 10s;
@@ -23,8 +23,8 @@ constexpr auto half_hold_time = 5s;
 
 } // namespace
 
-TEST(ExpiringMapTest, AKeyIsHeldUntilItsTime) {
-    ExpiringMap keys;
+TEST(ExpiringSetTest, AKeyIsHeldUntilItsTime) {
+    ExpiringSet keys;
 
     keys.hold("a", start, hold_time);
 
@@ -33,16 +33,16 @@ TEST(ExpiringMapTest, AKeyIsHeldUntilItsTime) {
     EXPECT_FALSE(keys.is_held("a", start + hold_time));
 }
 
-TEST(ExpiringMapTest, AKeyNeverHeldIsNotHeld) {
-    ExpiringMap keys;
+TEST(ExpiringSetTest, AKeyNeverHeldIsNotHeld) {
+    ExpiringSet keys;
 
     keys.hold("a", start, hold_time);
 
     EXPECT_FALSE(keys.is_held("b", start));
 }
 
-TEST(ExpiringMapTest, HoldingAKeyAgainHoldsItLonger) {
-    ExpiringMap keys;
+TEST(ExpiringSetTest, HoldingAKeyAgainHoldsItLonger) {
+    ExpiringSet keys;
 
     keys.hold("a", start, hold_time);
     keys.hold("a", start + half_hold_time, hold_time);
@@ -51,8 +51,8 @@ TEST(ExpiringMapTest, HoldingAKeyAgainHoldsItLonger) {
     EXPECT_FALSE(keys.is_held("a", start + half_hold_time + hold_time));
 }
 
-TEST(ExpiringMapTest, HoldingAKeyAgainDoesNotShortenItsHold) {
-    ExpiringMap keys;
+TEST(ExpiringSetTest, HoldingAKeyAgainDoesNotShortenItsHold) {
+    ExpiringSet keys;
 
     keys.hold("a", start, hold_time);
     keys.hold("a", start + 1s, 2s);
@@ -61,8 +61,8 @@ TEST(ExpiringMapTest, HoldingAKeyAgainDoesNotShortenItsHold) {
     EXPECT_FALSE(keys.is_held("a", start + hold_time));
 }
 
-TEST(ExpiringMapTest, HeldGivesOnlyTheKeysHeldNow) {
-    ExpiringMap keys;
+TEST(ExpiringSetTest, HeldGivesOnlyTheKeysHeldNow) {
+    ExpiringSet keys;
 
     keys.hold("c", start, hold_time);
     keys.hold("b", start, half_hold_time);
@@ -74,8 +74,8 @@ TEST(ExpiringMapTest, HeldGivesOnlyTheKeysHeldNow) {
 }
 
 // Asked of a time it was held at, a key is held unless it was dropped.
-TEST(ExpiringMapTest, HoldingAnotherKeyDropsThoseWhoseTimeIsPast) {
-    ExpiringMap keys;
+TEST(ExpiringSetTest, HoldingAnotherKeyDropsThoseWhoseTimeIsPast) {
+    ExpiringSet keys;
 
     keys.hold("a", start, half_hold_time);
     keys.hold("b", start, hold_time);

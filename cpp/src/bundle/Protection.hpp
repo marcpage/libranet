@@ -43,10 +43,10 @@ private:
     // Mistaken: cppcheck loses the constructors in files `using` the class.
     // cppcheck-suppress uninitMemberVarNoCtor
     Derivation m_derivation;
-    Data m_vector;
+    Data m_initialization_vector;
     Data m_ciphertext;
 
-    Protection(Derivation derivation, Data vector, Data ciphertext);
+    Protection(Derivation derivation, Data initialization_vector, Data ciphertext);
 };
 
 } // namespace bundle

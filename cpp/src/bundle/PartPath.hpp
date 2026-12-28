@@ -18,7 +18,7 @@ public:
 
     // What comes before an IV named after a cipher (BundleSpecification §6.1,
     // §7.1).
-    static constexpr std::string_view vector_prefix = "-IV:";
+    static constexpr std::string_view initialization_vector_prefix = "-IV:";
 
     // Throws std::invalid_argument, saying why, for text that is not one, as
     // a part named without a key is not.
@@ -44,10 +44,10 @@ public:
 
 private:
     storage::Identifier m_identifier;
-    Data m_vector;
+    Data m_initialization_vector;
     Data m_key;
 
-    PartPath(storage::Identifier identifier, Data vector, Data key);
+    PartPath(storage::Identifier identifier, Data initialization_vector, Data key);
 };
 
 } // namespace bundle

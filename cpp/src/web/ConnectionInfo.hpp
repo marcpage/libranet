@@ -31,8 +31,8 @@ public:
     [[nodiscard]] bool has_local_client() const;
 
     // The one being answered included.
-    [[nodiscard]] std::size_t requests() const noexcept;
-    void add_a_request() noexcept;
+    [[nodiscard]] std::size_t request_count() const noexcept;
+    void count_request() noexcept;
 
     // Once verified (HttpApi §11), and nothing before.
     [[nodiscard]] const std::optional<storage::Identifier>& node() const noexcept;
@@ -59,7 +59,7 @@ private:
     net::Address m_remote_address;
     net::Address m_local_address;
     // cppcheck-suppress-end uninitMemberVarPrivate
-    std::size_t m_requests = 0;
+    std::size_t m_request_count = 0;
     std::optional<storage::Identifier> m_node;
     bool m_closing = false;
     std::optional<Body> m_body; // Of the answer being made

@@ -67,7 +67,7 @@ optional<Request> Request::read(MeteredReader& reader, const Limits& limits) {
     // Why the request is refused if what is read next is past its limit.
     auto past_limit = Refused::Reason::LineTooLong;
 
-    reader.reset(limits.head_bytes);
+    reader.reset(limits.max_head_bytes);
 
     try {
         if (!read_request_line(request, reader)) {
@@ -83,7 +83,8 @@ optional<Request> Request::read(MeteredReader& reader, const Limits& limits) {
 
         request.m_headers = std::move(*headers);
         past_limit = Refused::Reason::BodyTooLarge;
-        auto body = Headers::read_body(reader, request.m_headers.body_length(limits.body_bytes));
+        auto body =
+            Headers::read_body(reader, request.m_headers.body_length(limits.max_body_bytes));
 
         if (!body) {
             return nullopt;

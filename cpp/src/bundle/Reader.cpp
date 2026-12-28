@@ -59,8 +59,8 @@ using Data = IDataSource::Data;
 // What a bundle read by name, with credentials, is cached as, so that one a
 // key or a password opened is found only with it. The password is hashed, so
 // that none is kept.
-string label_of(const Reader::Name& name, const optional<Credentials>& credentials) {
-    auto label = visit([](const auto& named) { return named.to_string(); }, name);
+string cache_key_of(const Reader::Name& name, const optional<Credentials>& credentials) {
+    auto cache_key = visit([](const auto& named) { return named.to_string(); }, name);
 
     if (credentials) {
         const auto hasher = IHasher::Sha256();
@@ -69,10 +69,10 @@ string label_of(const Reader::Name& name, const optional<Credentials>& credentia
         hasher->update(to_string(credentials->username.size()) + ":");
         hasher->update(credentials->username);
         hasher->update(credentials->password);
-        label += " " + hasher->hex_digest();
+        cache_key += " " + hasher->hex_digest();
     }
 
-    return label;
+    return cache_key;
 }
 
 // What store holds that name names, decrypted if it is encrypted, or none when
@@ -214,33 +214,33 @@ const Identifier& Reader::identifier_of(const Name& name) {
 Reader::Reader(IDataSource::Ptr store, Limits limits)
     : m_store(Check::present(std::move(store), "A bundle reader's store"))
     , m_limits(limits) {
-    (void)Check::positive(m_limits.bundle_bytes, max_bundle_bytes_setting);
-    (void)Check::positive(m_limits.cached_bundles, max_cached_bundles_setting);
+    (void)Check::positive(m_limits.max_bundle_bytes, max_bundle_bytes_setting);
+    (void)Check::positive(m_limits.max_cached_bundles, max_cached_bundles_setting);
 }
 
 Reader::Result Reader::read(const Name& name, const optional<Credentials>& credentials) {
-    const auto label = label_of(name, credentials);
-    auto cached = _find_cached(label);
+    const auto cache_key = cache_key_of(name, credentials);
+    auto cached = _find_cached(cache_key);
 
     if (cached) {
         return cached;
     }
 
     // Read without the lock held, so that a slow read does not hold up others.
-    auto result = read_bundle(*m_store, name, credentials, m_limits.bundle_bytes);
+    auto result = read_bundle(*m_store, name, credentials, m_limits.max_bundle_bytes);
 
     if (const auto* contents = get_if<ContentsPtr>(&result)) {
-        _cache(label, *contents);
+        _cache(cache_key, *contents);
     }
 
     return result;
 }
 
-Reader::ContentsPtr Reader::_find_cached(const string& label) {
+Reader::ContentsPtr Reader::_find_cached(const string& cache_key) {
     const scoped_lock lock(m_mutex);
     const auto found =
         find_if(m_cached.begin(), m_cached.end(),
-                [&label](const auto& cached) { return cached.label == label; });
+                [&cache_key](const auto& cached) { return cached.cache_key == cache_key; });
 
     if (found == m_cached.end()) {
         return nullptr;
@@ -250,14 +250,14 @@ Reader::ContentsPtr Reader::_find_cached(const string& label) {
     return found->contents;
 }
 
-void Reader::_cache(const string& label, ContentsPtr contents) {
+void Reader::_cache(const string& cache_key, ContentsPtr contents) {
     const scoped_lock lock(m_mutex);
 
     // Another thread may have read it at the same time.
-    m_cached.remove_if([&label](const auto& cached) { return cached.label == label; });
-    m_cached.push_front({label, std::move(contents)});
+    m_cached.remove_if([&cache_key](const auto& cached) { return cached.cache_key == cache_key; });
+    m_cached.push_front({cache_key, std::move(contents)});
 
-    if (m_cached.size() > m_limits.cached_bundles) {
+    if (m_cached.size() > m_limits.max_cached_bundles) {
         m_cached.pop_back();
     }
 }

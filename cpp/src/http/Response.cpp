@@ -35,7 +35,7 @@ size_t body_length(const Response& response, const Response::Limits& limits) {
         return 0;
     }
 
-    return response.headers().body_length(limits.body_bytes);
+    return response.headers().body_length(limits.max_body_bytes);
 }
 
 } // namespace
@@ -45,7 +45,7 @@ namespace http {
 optional<Response> Response::read(MeteredReader& reader, const Limits& limits) {
     Response response;
 
-    reader.reset(limits.head_bytes);
+    reader.reset(limits.max_head_bytes);
 
     const auto status_line = Headers::read_line(reader);
 

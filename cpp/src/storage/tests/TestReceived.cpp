@@ -110,7 +110,7 @@ TEST(ReceivedTest, WhatIsNotTheContentIsNeitherStoredNorPosted) {
     Channel stored(DataStored::name);
 
     EXPECT_EQ(store_received(store, hello(), Converter::bytes_of("world"), enough, node()),
-              Received::NotContent);
+              Received::WrongContent);
     EXPECT_FALSE(store.has(hello()));
     EXPECT_TRUE(posted_to(stored).empty());
 }
@@ -122,7 +122,7 @@ TEST(ReceivedTest, WhatIsNotTheContentIsSaidToBeSoThoughTheContentIsHeld) {
     store.put(hello(), Converter::bytes_of("hello"));
 
     EXPECT_EQ(store_received(store, hello(), Converter::bytes_of("world"), enough, node()),
-              Received::NotContent);
+              Received::WrongContent);
 }
 
 TEST(ReceivedTest, ContentDecompressingPastTheLimitIsNotStored) {
@@ -131,6 +131,6 @@ TEST(ReceivedTest, ContentDecompressingPastTheLimitIsNotStored) {
     const auto body = Zlib::compress(content, Zlib::max_level);
 
     EXPECT_EQ(store_received(store, hello(), body, content.size() - 1, node()),
-              Received::NotContent);
+              Received::WrongContent);
     EXPECT_FALSE(store.has(hello()));
 }

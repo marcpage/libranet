@@ -192,23 +192,23 @@ void answer_get(const IDataSource& store, const IsHeldOff& is_held_off,
 }
 
 // Stores the body as it came, once it is checked to be no larger than
-// body_bytes and to be the content, and tells the node's other parts where
+// max_body_bytes and to be the content, and tells the node's other parts where
 // it came from; or says why not.
-void answer_put(const IDataSource& store, size_t content_bytes, size_t body_bytes,
-                const Identifier& identifier, const Request& request, Response& response,
-                const ConnectionInfo& connection) {
-    if (request.body().size() > body_bytes) {
-        answer_too_large(request.body().size(), body_bytes, response);
+void answer_put(const IDataSource& store, size_t max_decompressed_content_bytes,
+                size_t max_body_bytes, const Identifier& identifier, const Request& request,
+                Response& response, const ConnectionInfo& connection) {
+    if (request.body().size() > max_body_bytes) {
+        answer_too_large(request.body().size(), max_body_bytes, response);
         return;
     }
 
     const auto body = Converter::bytes_of(request.body());
 
     const auto received =
-        store_received(store, identifier, body, content_bytes, connection.node());
+        store_received(store, identifier, body, max_decompressed_content_bytes, connection.node());
 
-    if (Received::NotContent == received) {
-        answer_not_content(identifier, content_bytes, response);
+    if (Received::WrongContent == received) {
+        answer_not_content(identifier, max_decompressed_content_bytes, response);
         return;
     }
 
@@ -219,14 +219,15 @@ void answer_put(const IDataSource& store, size_t content_bytes, size_t body_byte
 
 namespace api {
 
-DataHandler::DataHandler(IDataSource::Ptr store, size_t content_bytes, Milliseconds retry_after_ms,
-                         IsHeldOff is_held_off, size_t body_bytes, Handler read_into)
+DataHandler::DataHandler(IDataSource::Ptr store, size_t max_decompressed_content_bytes,
+                         Milliseconds retry_after_ms, IsHeldOff is_held_off, size_t max_body_bytes,
+                         Handler read_into)
     : m_store(std::move(store))
-    , m_content_bytes(content_bytes)
-    , m_retry_after_ms(Check::at_least(retry_after_ms, Milliseconds::zero(),
-                                       retry_after_setting))
+    , m_max_decompressed_content_bytes(max_decompressed_content_bytes)
+    , m_retry_after_ms(Check::at_least(retry_after_ms, Milliseconds::zero(), retry_after_setting))
     , m_is_held_off(std::move(is_held_off))
-    , m_body_bytes(Check::within(body_bytes, size_t{1}, max_body_bytes, max_object_bytes_setting))
+    , m_max_body_bytes(Check::within(max_body_bytes, size_t{1}, protocol_max_body_bytes,
+                                     max_object_bytes_setting))
     , m_read_into(std::move(read_into)) {}
 
 void DataHandler::operator()(const Request& request, Response& response,
@@ -259,8 +260,8 @@ void DataHandler::operator()(const Request& request, Response& response,
     if (get_method == method) {
         answer_get(*m_store, m_is_held_off, m_retry_after_ms, *identifier, response);
     } else {
-        answer_put(*m_store, m_content_bytes, m_body_bytes, *identifier, request, response,
-                   connection);
+        answer_put(*m_store, m_max_decompressed_content_bytes, m_max_body_bytes, *identifier,
+                   request, response, connection);
     }
 }
 

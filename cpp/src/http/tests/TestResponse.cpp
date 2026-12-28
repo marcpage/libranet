@@ -308,9 +308,9 @@ TEST(ResponseTest, ReadOfABodilessStatusIgnoresItsLength) {
 }
 
 TEST(ResponseTest, ReadOfABodyLongerThanOnePiece) {
-    constexpr size_t body_bytes = 100'000;
-    const string body(body_bytes, 'x');
-    auto reader = connection_of("HTTP/1.1 200 OK\r\nContent-Length: " + to_string(body_bytes)
+    constexpr size_t max_body_bytes = 100'000;
+    const string body(max_body_bytes, 'x');
+    auto reader = connection_of("HTTP/1.1 200 OK\r\nContent-Length: " + to_string(max_body_bytes)
                                 + "\r\n\r\n" + body);
 
     const auto response = Response::read(reader, Response::Limits{});
@@ -322,11 +322,11 @@ TEST(ResponseTest, ReadOfABodyLongerThanOnePiece) {
 // A length far past what arrives leaves nothing read, without first taking
 // that much memory.
 TEST(ResponseTest, ReadOfALengthFarPastTheBodyIsNothing) {
-    constexpr size_t body_bytes = 99'999'999'999;
+    constexpr size_t max_body_bytes = 99'999'999'999;
     auto reader = connection_of("HTTP/1.1 200 OK\r\nContent-Length: 99999999999\r\n\r\npartial");
 
     EXPECT_FALSE(
-        Response::read(reader, Response::Limits{Response::Limits{}.head_bytes, body_bytes})
+        Response::read(reader, Response::Limits{Response::Limits{}.max_head_bytes, max_body_bytes})
             .has_value());
 }
 
@@ -413,16 +413,16 @@ TEST(ResponseTest, ReadOfAHeadLongerThanTheLimitThrows) {
 
 // A body larger than the limit is turned down before any of it is read.
 TEST(ResponseTest, ReadOfABodyLargerThanTheLimitThrowsBeforeReadingIt) {
-    constexpr size_t body_bytes = 6;
+    constexpr size_t max_body_bytes = 6;
     const string head = "HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n";
     auto fits = connection_of(head + "hello!");
     auto too_large = connection_of(head + "hello!");
 
-    const auto response = Response::read(fits, Response::Limits{head.size(), body_bytes});
+    const auto response = Response::read(fits, Response::Limits{head.size(), max_body_bytes});
 
     ASSERT_TRUE(response.has_value());
     EXPECT_EQ(response->body(), "hello!");
-    EXPECT_THROW((void)Response::read(too_large, Response::Limits{head.size(), body_bytes - 1}),
+    EXPECT_THROW((void)Response::read(too_large, Response::Limits{head.size(), max_body_bytes - 1}),
                  LimitExceeded);
     EXPECT_EQ(too_large.bytes_read(), head.size());
 }

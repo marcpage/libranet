@@ -202,11 +202,11 @@ TEST(ProblemTest, AdmitsOnlyThePathAndItsOneMethod) {
     Response elsewhere;
     Response with_put;
 
-    EXPECT_TRUE(Problem::admits("/data/client", get, get_method, admitted));
+    EXPECT_TRUE(Problem::accept_or_answer("/data/client", get, get_method, admitted));
     EXPECT_EQ(admitted.to_string(), Response().to_string());
-    EXPECT_FALSE(Problem::admits("/data", get, get_method, elsewhere));
+    EXPECT_FALSE(Problem::accept_or_answer("/data", get, get_method, elsewhere));
     EXPECT_EQ(elsewhere.status_code(), 404);
-    EXPECT_FALSE(Problem::admits("/data/client", get, put_method, with_put));
+    EXPECT_FALSE(Problem::accept_or_answer("/data/client", get, put_method, with_put));
     EXPECT_EQ(with_put.status_code(), 405);
     EXPECT_EQ(with_put.headers().get("Allow"), "PUT");
 }

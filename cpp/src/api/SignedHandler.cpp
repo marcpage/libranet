@@ -34,8 +34,8 @@
 using api::SignedHandler;
 using bundle::SignedBundle;
 using http::cache_control_header;
-using http::cached_for_good;
 using http::get_method;
+using http::immutable_cache_control;
 using http::json_content_type;
 using http::Problem;
 using http::Request;
@@ -170,7 +170,7 @@ void answer_checked(const SignedBundle& bundle, const IDataSource& store,
         });
 
         response.answer(Status::Ok, json_content_type, answer.to_string());
-        response.headers().set(cache_control_header, cached_for_good);
+        response.headers().set(cache_control_header, immutable_cache_control);
     } catch (const SignedBundle::Unverified& error) {
         refuse(identifier, Problem::Type::InvalidBundleSignature, error.what(), response);
     }
@@ -180,10 +180,10 @@ void answer_checked(const SignedBundle& bundle, const IDataSource& store,
 
 namespace api {
 
-SignedHandler::SignedHandler(IDataSource::Ptr store, size_t content_bytes,
+SignedHandler::SignedHandler(IDataSource::Ptr store, size_t max_decompressed_content_bytes,
                              Milliseconds retry_after_ms)
     : m_store(Check::present(std::move(store), "A SignedHandler's store"))
-    , m_content_bytes(content_bytes)
+    , m_max_decompressed_content_bytes(max_decompressed_content_bytes)
     , m_retry_after_ms(Check::at_least(retry_after_ms, Milliseconds::zero(),
                                        retry_after_setting)) {}
 
@@ -216,7 +216,8 @@ void SignedHandler::operator()(const Request& request, Response& response,
         return;
     }
 
-    const auto bundle = bundle_or_refusal(*body, *identifier, m_content_bytes, response);
+    const auto bundle =
+        bundle_or_refusal(*body, *identifier, m_max_decompressed_content_bytes, response);
 
     if (bundle) {
         answer_checked(*bundle, *m_store, *identifier, m_retry_after_ms, response);

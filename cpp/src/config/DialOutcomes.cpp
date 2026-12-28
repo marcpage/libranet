@@ -64,7 +64,7 @@ namespace config {
 
 DialOutcomes::DialOutcomes(const PeerConnection::Limits& limits, Milliseconds report_time_ms)
     : m_wait_time_ms(limits.connect_timeout_ms + (2 * limits.request_timeout_ms) + report_time_ms)
-    , m_channel(AddressDialed::name, [this](const IMessage::Ptr& message) { _take(message); }) {}
+    , m_channel(AddressDialed::name, [this](const IMessage::Ptr& message) { _handle(message); }) {}
 
 DialOutcomes::~DialOutcomes() {
     stop();
@@ -143,7 +143,7 @@ void DialOutcomes::_forget(const string& dial_id) {
 }
 
 // Hands what came of a dial to the request waiting on it, if one still is.
-void DialOutcomes::_take(const IMessage::Ptr& message) {
+void DialOutcomes::_handle(const IMessage::Ptr& message) {
     const auto* const dialed = value_of<AddressDialed>(message);
 
     if (nullptr == dialed) {

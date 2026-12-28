@@ -160,7 +160,7 @@ string answer_of(const MessageSigner& signer, Status status) {
 // It keeps each request it is sent.
 class StandInNode {
 public:
-    StandInNode(const MessageSigner& signer, Status status, vector<size_t> runs = {},
+    StandInNode(const MessageSigner& signer, Status status, vector<size_t> batches = {},
                 Answering answering = nullptr);
     ~StandInNode();
 
@@ -192,10 +192,10 @@ private:
 };
 
 StandInNode::StandInNode(const MessageSigner& signer, Status status,
-                         vector<size_t> runs, Answering answering)
+                         vector<size_t> batches, Answering answering)
     : m_listener(ISocket::bind(Address("127.0.0.1", 0)))
     , m_answer(answer_of(signer, status))
-    , m_runs(std::move(runs))
+    , m_runs(std::move(batches))
     , m_answering(std::move(answering)) {
     m_listener->listen(1);
     m_thread = thread([this] { _answer_all(); });
@@ -226,12 +226,12 @@ bool StandInNode::is_asked(size_t count) const {
 void StandInNode::_answer_all() {
     try {
         const auto connection = m_listener->accept();
-        size_t run = 0;
+        size_t batch = 0;
 
         connection->set_receive_timeout(patience);
 
-        while (_answer_run(*connection, run < m_runs.size() ? m_runs.at(run) : 1)) {
-            ++run;
+        while (_answer_run(*connection, batch < m_runs.size() ? m_runs.at(batch) : 1)) {
+            ++batch;
         }
         // The node pushing may end the connection while answers are on their
         // way, as a session does once one fails its check.
@@ -342,8 +342,8 @@ protected:
 
     // A pusher to the peers connected gives, of what store() holds.
     [[nodiscard]] Pusher pusher_to(Connected& connected,
-                                   size_t run_length = Pusher::default_run_length) const {
-        return {m_store, connected.peers(), run_length};
+                                   size_t batch_size = Pusher::default_batch_size) const {
+        return {m_store, connected.peers(), batch_size};
     }
 
     // New content, now held, whose hash shares more leading bits with
@@ -440,11 +440,11 @@ private:
     }
 };
 
-// Whether making a pusher of store, peers, and run_length is refused.
+// Whether making a pusher of store, peers, and batch_size is refused.
 bool refused(const IDataSource::Ptr& store, const Pusher::Peers& peers,
-             size_t run_length) {
+             size_t batch_size) {
     try {
-        const Pusher pusher(store, peers, run_length);
+        const Pusher pusher(store, peers, batch_size);
     } catch (const invalid_argument&) {
         return true;
     }
@@ -522,11 +522,11 @@ TEST_F(PusherTest, ContentBoundForOnePeerGoesInOneRun) {
 }
 
 TEST_F(PusherTest, ContentBeyondARunGoesInTheNext) {
-    constexpr size_t run_length = 2;
-    const StandInNode first_node(MessageSigner(first()), Status::Created, {run_length});
+    constexpr size_t batch_size = 2;
+    const StandInNode first_node(MessageSigner(first()), Status::Created, {batch_size});
     Connected connected({session_with(first_node, first())});
     const auto contents = contents_for(first(), 3);
-    const auto pusher = pusher_to(connected, run_length);
+    const auto pusher = pusher_to(connected, batch_size);
 
     EXPECT_EQ(pusher.push({stored(contents.at(0)), stored(contents.at(1)), stored(contents.at(2))}),
               3U);
@@ -678,8 +678,8 @@ TEST_F(PusherTest, MissingPartsAreRefused) {
     const auto store = make_shared<MemorySource>();
     Connected connected;
 
-    EXPECT_TRUE(refused(nullptr, connected.peers(), Pusher::default_run_length));
-    EXPECT_TRUE(refused(store, nullptr, Pusher::default_run_length));
+    EXPECT_TRUE(refused(nullptr, connected.peers(), Pusher::default_batch_size));
+    EXPECT_TRUE(refused(store, nullptr, Pusher::default_batch_size));
     EXPECT_TRUE(refused(store, connected.peers(), 0));
     EXPECT_FALSE(refused(store, connected.peers(), 1));
 }

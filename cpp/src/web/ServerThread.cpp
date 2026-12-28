@@ -45,8 +45,8 @@ void ServerThread::register_handler(string_view path, Server::RequestHandler han
     m_server.register_handler(path, std::move(handler));
 }
 
-void ServerThread::set_on_every_answer(string name, string value) {
-    m_server.set_on_every_answer(std::move(name), std::move(value));
+void ServerThread::set_header_on_every_answer(string name, string value) {
+    m_server.set_header_on_every_answer(std::move(name), std::move(value));
 }
 
 Address ServerThread::local_address() const {

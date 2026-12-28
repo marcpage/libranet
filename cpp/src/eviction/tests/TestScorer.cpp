@@ -103,7 +103,7 @@ double score_of(size_t size,
                 int64_t requests,
                 optional<Clock::time_point> last_used,
                 size_t bits) {
-    return scoring().of(sharing(bits), size, requests, last_used);
+    return scoring().score(sharing(bits), size, requests, last_used);
 }
 
 } // namespace
@@ -165,7 +165,7 @@ TEST(ScorerTest, AnExtremeOfZeroLeavesItsFactorAtOne) {
     // bit.
     const Scorer scoring(node_id(), now, Scorer::Extremes{});
 
-    EXPECT_NEAR(scoring.of(sharing(0), 1, 0, now), 1.0, tolerance);
+    EXPECT_NEAR(scoring.score(sharing(0), 1, 0, now), 1.0, tolerance);
 }
 
 TEST(ScorerTest, WhenLastUsedIsUnknownItCountsAsUnusedLongest) {

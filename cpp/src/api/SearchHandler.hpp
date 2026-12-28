@@ -15,8 +15,9 @@ namespace api {
 class SearchHandler {
 public:
     // Throws std::invalid_argument for no answers.
-    explicit SearchHandler(std::shared_ptr<storage::SearchAnswers> answers,
-                           std::size_t decompressed_bytes = types::max_decompressed_list_size);
+    explicit SearchHandler(
+        std::shared_ptr<storage::SearchAnswers> answers,
+        std::size_t max_decompressed_list_bytes = types::max_decompressed_list_size);
 
     // Throws what the store throws, and std::bad_alloc if zlib runs out of
     // memory.
@@ -32,7 +33,7 @@ public:
 
 private:
     std::shared_ptr<storage::SearchAnswers> m_answers;
-    std::size_t m_decompressed_bytes;
+    std::size_t m_max_decompressed_list_bytes;
 };
 
 } // namespace api

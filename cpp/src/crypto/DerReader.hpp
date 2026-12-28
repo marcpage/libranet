@@ -11,10 +11,10 @@ public:
     using Data = std::vector<std::byte>;
 
     // Where an element is in the bytes it was read from: from its tag, at
-    // begin, to end, with its contents from start.
+    // begin, to end, with its contents from contents_start.
     struct Element {
         std::size_t begin;
-        std::size_t start;
+        std::size_t contents_start;
         std::size_t end;
     };
 

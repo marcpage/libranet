@@ -316,7 +316,7 @@ void answer_with_local_address(
 // A handler that answers with how many requests the connection has carried.
 void answer_with_requests(const Request& /*request*/, Response& response,
                           ConnectionInfo& connection) { // cppcheck-suppress constParameterCallback
-    response.set_body(to_string(connection.requests()));
+    response.set_body(to_string(connection.request_count()));
 }
 
 // A handler that has the connection carry node_id's signature, as one
@@ -485,7 +485,7 @@ TEST_F(ServerTest, LocalAddressHasThePortBound) {
 TEST_F(ServerTest, LimitsAllowingNoConnectionAreRefused) {
     Server::Limits limits;
 
-    limits.connections = 0;
+    limits.max_connections = 0;
 
     EXPECT_THROW(const Server refused(Address("127.0.0.1", 0), limits), invalid_argument);
 }
@@ -679,10 +679,10 @@ TEST_F(ServerTest, HeadIsAnsweredWithTheLengthAlone) {
 // A body read as it is sent is sent whole, and no more of it than its length,
 // and the connection stays open for the next request.
 TEST_F(ServerTest, BodyReadAsItIsSentIsSentToItsLength) {
-    constexpr size_t body_bytes = 200'000; // More than a piece
-    const string body(body_bytes, 'x');
+    constexpr size_t max_body_bytes = 200'000; // More than a piece
+    const string body(max_body_bytes, 'x');
 
-    server().register_handler("/file", answer_reading(body + "more", body_bytes));
+    server().register_handler("/file", answer_reading(body + "more", max_body_bytes));
     server().register_handler("/none", answer_reading("more", 0));
     server().register_handler("/hello", answer_with("Hello"));
     start();
@@ -698,9 +698,10 @@ TEST_F(ServerTest, BodyReadAsItIsSentIsSentToItsLength) {
 // A HEAD is answered with the length of a body read as it is sent, which is
 // not read.
 TEST_F(ServerTest, HeadOfABodyReadAsItIsSentIsAnsweredWithTheLengthAlone) {
-    constexpr size_t body_bytes = 5;
+    constexpr size_t max_body_bytes = 5;
 
-    server().register_handler("/file", answer_reading("", body_bytes, ChunkReader::AtEnd::Throws));
+    server().register_handler("/file",
+                              answer_reading("", max_body_bytes, ChunkReader::AtEnd::Throws));
     server().register_handler("/hello", answer_with("Hello"));
     start();
 
@@ -716,16 +717,16 @@ TEST_F(ServerTest, HeadOfABodyReadAsItIsSentIsAnsweredWithTheLengthAlone) {
 // answer that has none, or whose handler then throws, sends none of it, nor
 // does the next answer on the connection.
 TEST_F(ServerTest, BodyReadAsItIsSentIsNotKeptForTheNextAnswer) {
-    constexpr size_t body_bytes = 5;
+    constexpr size_t max_body_bytes = 5;
 
     server().register_handler("/empty", [](const Request& /*request*/, Response& response,
                                            ConnectionInfo& connection) {
-        connection.send_body(make_unique<ChunkReader>("abcde"), body_bytes);
+        connection.send_body(make_unique<ChunkReader>("abcde"), max_body_bytes);
         response.set_status_code(ResponseCode::Status::NoContent);
     });
     server().register_handler("/data", [](const Request& request, Response& response,
                                           ConnectionInfo& connection) {
-        connection.send_body(make_unique<ChunkReader>("abcde"), body_bytes);
+        connection.send_body(make_unique<ChunkReader>("abcde"), max_body_bytes);
         throw_invalid_identifier(request, response, connection);
     });
     server().register_handler("/hello", answer_with("Hello"));
@@ -745,11 +746,11 @@ TEST_F(ServerTest, BodyReadAsItIsSentIsNotKeptForTheNextAnswer) {
 // A reader that ends or throws before the length it was to give ends the
 // answer short, closing the connection, and the server goes on.
 TEST_F(ServerTest, BodyWhoseReaderFailsClosesTheConnection) {
-    constexpr size_t body_bytes = 5;
+    constexpr size_t max_body_bytes = 5;
 
-    server().register_handler("/ends", answer_reading("abc", body_bytes));
+    server().register_handler("/ends", answer_reading("abc", max_body_bytes));
     server().register_handler("/throws",
-                              answer_reading("abc", body_bytes, ChunkReader::AtEnd::Throws));
+                              answer_reading("abc", max_body_bytes, ChunkReader::AtEnd::Throws));
     server().register_handler("/hello", answer_with("Hello"));
     start();
 
@@ -809,10 +810,10 @@ TEST_F(ServerTest, ContentLengthOutOfRangeIsPayloadTooLarge) {
 
 // A body is taken up to the limit, and one past it is refused unread.
 TEST_F(ServerTest, BodyPastTheLimitIsPayloadTooLarge) {
-    constexpr size_t most_bytes = 4;
+    constexpr size_t max_bytes = 4;
     Server::Limits limits;
 
-    limits.body_bytes = most_bytes;
+    limits.max_body_bytes = max_bytes;
     limit(limits);
     server().register_handler("/echo", [](const Request& request, Response& response,
                                           ConnectionInfo& /*connection*/) {
@@ -838,24 +839,24 @@ TEST_F(ServerTest, ChunkedBodyIsNotImplemented) {
 // The request line must fit in the limit on a request's line and headers.
 // The server reads only as far as the limit, which is all that is sent.
 TEST_F(ServerTest, RequestLinePastTheLimitIsUriTooLong) {
-    constexpr size_t head_bytes = 32;
+    constexpr size_t max_head_bytes = 32;
     Server::Limits limits;
 
-    limits.head_bytes = head_bytes;
+    limits.max_head_bytes = max_head_bytes;
     limit(limits);
     start();
 
-    EXPECT_EQ(ask_until_closed(address(), "GET /" + string(head_bytes - 5, 'a')),
+    EXPECT_EQ(ask_until_closed(address(), "GET /" + string(max_head_bytes - 5, 'a')),
               refusal("414 URI Too Long", "", uri_too_long));
 }
 
 // A request's line and headers are taken up to the limit, the blank line
 // that ends them included, and refused past it.
 TEST_F(ServerTest, HeadersPastTheLimitAreTooLarge) {
-    constexpr size_t head_bytes = 32;
+    constexpr size_t max_head_bytes = 32;
     Server::Limits limits;
 
-    limits.head_bytes = head_bytes;
+    limits.max_head_bytes = max_head_bytes;
     limit(limits);
     server().register_handler("/hello", answer_with("Hello"));
     start();
@@ -875,7 +876,7 @@ TEST_F(ServerTest, IdleConnectionIsClosed) {
     constexpr auto idle = seconds(1);
     Server::Limits limits;
 
-    limits.idle_ms = idle;
+    limits.idle_timeout_ms = idle;
     limit(limits);
     server().register_handler("/hello", answer_with("Hello"));
     start();
@@ -907,7 +908,7 @@ TEST_F(ServerTest, ConnectionsPastTheLimitWaitForOneToClose) {
     constexpr auto waiting = milliseconds(200);
     Server::Limits limits;
 
-    limits.connections = 1;
+    limits.max_connections = 1;
     limit(limits);
     server().register_handler("/hello", answer_with("Hello"));
     start();
@@ -1034,7 +1035,7 @@ TEST_F(ServerTest, EveryAnswerCarriesTheHeaderSetOnIt) {
         response.set_body("Hello");
     });
     server().register_handler("/data", throw_invalid_identifier);
-    server().set_on_every_answer("X-Every", "the server's");
+    server().set_header_on_every_answer("X-Every", "the server's");
     start();
 
     const vector<string> answers{

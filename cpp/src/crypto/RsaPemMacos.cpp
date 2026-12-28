@@ -97,7 +97,7 @@ CFObject<SecKeyRef> create_sec_key_from_data(CFDataRef data, bool is_private) {
 
     CFObject<CFErrorRef> error;
     CFObject<SecKeyRef> created_key(SecKeyCreateWithData(data,
-                                                         attributes, error.put()),
+                                                         attributes, error.reset_for_output()),
                                     CFObject<SecKeyRef>::Policy::TakeOwnership);
 
     if (!created_key) {
@@ -136,8 +136,9 @@ string RsaPemMacos::public_pem(SecKeyRef public_key) {
     }
 
     CFObject<CFErrorRef> error;
-    const CFObject<CFDataRef> data(SecKeyCopyExternalRepresentation(public_key, error.put()),
-                                   CFObject<CFDataRef>::Policy::TakeOwnership);
+    const CFObject<CFDataRef> data(
+        SecKeyCopyExternalRepresentation(public_key, error.reset_for_output()),
+        CFObject<CFDataRef>::Policy::TakeOwnership);
 
     if (!data) {
         throw runtime_error("Failed to copy external representation of public key");
@@ -153,8 +154,9 @@ string RsaPemMacos::private_pem(SecKeyRef private_key) {
     }
 
     CFObject<CFErrorRef> error;
-    const CFObject<CFDataRef> data(SecKeyCopyExternalRepresentation(private_key, error.put()),
-                                   CFObject<CFDataRef>::Policy::TakeOwnership);
+    const CFObject<CFDataRef> data(
+        SecKeyCopyExternalRepresentation(private_key, error.reset_for_output()),
+        CFObject<CFDataRef>::Policy::TakeOwnership);
 
     if (!data) {
         throw runtime_error(

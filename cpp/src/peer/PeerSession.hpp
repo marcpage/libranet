@@ -64,11 +64,12 @@ public:
     // prefix first. Those that match alike are in the order of their node ids,
     // as in the Python node, so that the same nodes always rank alike.
     [[nodiscard]] static std::vector<std::shared_ptr<PeerSession>>
-    ranked(std::vector<std::shared_ptr<PeerSession>> sessions, const storage::HashPrefix& prefix);
+    open_by_best_match(std::vector<std::shared_ptr<PeerSession>> sessions,
+                       const storage::HashPrefix& prefix);
     // By identifier's hash. Throws std::invalid_argument when it has none.
     [[nodiscard]] static std::vector<std::shared_ptr<PeerSession>>
-    ranked(std::vector<std::shared_ptr<PeerSession>> sessions,
-           const storage::Identifier& identifier);
+    open_by_best_match(std::vector<std::shared_ptr<PeerSession>> sessions,
+                       const storage::Identifier& identifier);
 
     // Fails every request still waiting.
     void close();

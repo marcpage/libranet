@@ -14,12 +14,12 @@ namespace peer {
 class AnsweredList {
 public:
     // The List answer, from sender, holds, decompressed to no more than
-    // list_bytes; or nothing when it is not 200 OK, or holds none that can be
+    // max_decompressed_list_bytes; or nothing when it is not 200 OK, or holds none that can be
     // read, having logged why, calling the list kind.
     template<typename List>
     [[nodiscard]] static std::optional<List> read(const http::Response& answer,
-                                                  std::size_t list_bytes, std::string_view kind,
-                                                  std::string_view sender);
+                                                  std::size_t max_decompressed_list_bytes,
+                                                  std::string_view kind, std::string_view sender);
 
     AnsweredList() = delete;
     ~AnsweredList() = delete;
@@ -36,14 +36,15 @@ private:
 };
 
 template<typename List>
-std::optional<List> AnsweredList::read(const http::Response& answer, std::size_t list_bytes,
+std::optional<List> AnsweredList::read(const http::Response& answer,
+                                       std::size_t max_decompressed_list_bytes,
                                        std::string_view kind, std::string_view sender) {
     if (!_is_sent(answer, kind, sender)) {
         return std::nullopt;
     }
 
     try {
-        return List::from_body(answer.body(), list_bytes);
+        return List::from_body(answer.body(), max_decompressed_list_bytes);
     } catch (const std::invalid_argument& error) {
         _ignore(error, kind, sender);
         return std::nullopt;

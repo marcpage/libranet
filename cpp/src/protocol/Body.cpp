@@ -27,7 +27,7 @@ namespace {
 
 // As the reference node does (HttpApi §6.1). A list may be compressed many
 // times to find how much fits, and is hardly smaller at a slower level.
-constexpr int compression_level = Zlib::balance_level;
+constexpr int compression_level = Zlib::balanced_level;
 
 // How many times to estimate where the limit falls before halving the range
 // instead, which takes no more than one attempt for each bit of its width.

@@ -201,8 +201,8 @@ vector<Scored> ranked(const vector<Held>& held, const Identifier& own_id, Clock:
 
     transform(others.begin(), others.end(), back_inserter(scored), [&scoring](const Held& object) {
         const auto& uses = object.uses;
-        const auto score = scoring.of(object.identifier, uses.size.value_or(0), uses.requests,
-                                      uses.last_used());
+        const auto score = scoring.score(object.identifier, uses.size.value_or(0), uses.requests,
+                                         uses.last_used());
 
         return Scored{score, object};
     });
@@ -278,8 +278,8 @@ Recorder::SearchRequested::operator string() const {
 }
 
 Recorder::SeekUpdated::operator string() const {
-    return to_string(seek.data().size()) + " identifiers, " + to_string(seek.search().size())
-           + " prefixes";
+    return to_string(seek_list.data().size()) + " identifiers, "
+           + to_string(seek_list.search().size()) + " prefixes";
 }
 
 Recorder::Recorder(const path& database_path, Identifier own_id, vector<string> own_endpoints,
@@ -326,15 +326,15 @@ void Recorder::_handle(const IMessage::Ptr& message) {
     } else if (const auto* const requested = value_of<DataRequested>(message)) {
         m_content_uses.record_requested(requested->identifier);
     } else if (const auto* const lacked = value_of<DataNotFound>(message)) {
-        if (m_sought.seek(lacked->identifier)) {
+        if (m_sought.record_sought(lacked->identifier)) {
             _post_seek_list();
         }
     } else if (const auto* const search = value_of<SearchRequested>(message)) {
-        if (m_sought.seek(search->prefix)) {
+        if (m_sought.record_sought(search->prefix)) {
             _post_seek_list();
         }
     } else if (const auto* const stored = value_of<DataStored>(message)) {
-        if (m_sought.found(stored->identifier)) {
+        if (m_sought.record_found(stored->identifier)) {
             _post_seek_list();
         }
 

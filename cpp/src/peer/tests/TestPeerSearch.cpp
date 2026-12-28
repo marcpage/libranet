@@ -667,13 +667,13 @@ TEST_F(PeerSearchTest, PostsOnlyAnswersNamingSomething) {
 // An answer sent compressed is read only if it decompresses to no more
 // than the search takes.
 TEST_F(PeerSearchTest, LeavesOutAnAnswerTooLargeOnceDecompressed) {
-    constexpr size_t list_bytes = 16;
+    constexpr size_t max_decompressed_list_bytes = 16;
     const auto& finder = add_peer(finding_compressed({identifier_of('a')}));
     const auto sessions = sessions_with({&finder});
     auto settings = two_passes();
     PeerSearch roomy(settings, clock());
 
-    settings.list_bytes = list_bytes;
+    settings.max_decompressed_list_bytes = max_decompressed_list_bytes;
 
     PeerSearch cramped(settings, clock());
 

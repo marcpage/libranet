@@ -20,7 +20,7 @@ public:
     static constexpr std::string_view realm = "Libranet /config";
 
     // The reference node's Content-Security-Policy (HttpApi §2.3.3).
-    static constexpr std::string_view policy =
+    static constexpr std::string_view content_security_policy =
         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' "
         "'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 

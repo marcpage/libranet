@@ -49,13 +49,14 @@ AesOpenSsl::~AesOpenSsl() {
 }
 
 IEncryptKey::Data AesOpenSsl::encrypt(string_view plaintext,
-                                      const InitializationVector& vector) const {
-    return _process(true, OpenSslBytes::of(plaintext), plaintext.size(), vector);
+                                      const InitializationVector& initialization_vector) const {
+    return _process(true, OpenSslBytes::of(plaintext), plaintext.size(), initialization_vector);
 }
 
 string AesOpenSsl::decrypt(const Data& ciphertext,
-                           const InitializationVector& vector) const {
-    const auto plaintext = _process(false, OpenSslBytes::of(ciphertext), ciphertext.size(), vector);
+                           const InitializationVector& initialization_vector) const {
+    const auto plaintext =
+        _process(false, OpenSslBytes::of(ciphertext), ciphertext.size(), initialization_vector);
     string text(plaintext.size(), '\0');
 
     for (size_t index = 0; index < plaintext.size(); ++index) {
@@ -67,8 +68,8 @@ string AesOpenSsl::decrypt(const Data& ciphertext,
 
 IEncryptKey::Data AesOpenSsl::_process(bool encrypting, const unsigned char* input,
                                        size_t size,
-                                       const InitializationVector& vector) const {
-    if (!vector.empty() && vector.size() != aes_block_size) {
+                                       const InitializationVector& initialization_vector) const {
+    if (!initialization_vector.empty() && initialization_vector.size() != aes_block_size) {
         throw invalid_argument("An AES initialization vector must be 16 bytes");
     }
 
@@ -80,9 +81,10 @@ IEncryptKey::Data AesOpenSsl::_process(bool encrypting, const unsigned char* inp
     const Context context(EVP_CIPHER_CTX_new());
 
     if (!context
-        || EVP_CipherInit_ex2(context.get(), m_cipher, OpenSslBytes::of(m_key),
-                              OpenSslBytes::of(vector.empty() ? zeros : vector),
-                              encrypting ? 1 : 0, nullptr)
+        || EVP_CipherInit_ex2(
+               context.get(), m_cipher, OpenSslBytes::of(m_key),
+               OpenSslBytes::of(initialization_vector.empty() ? zeros : initialization_vector),
+               encrypting ? 1 : 0, nullptr)
                != 1
         || EVP_CIPHER_CTX_set_padding(context.get(), AesPadding::Pkcs7 == m_padding ? 1 : 0)
                != 1) {

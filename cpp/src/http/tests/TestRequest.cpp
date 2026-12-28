@@ -220,10 +220,10 @@ TEST(RequestTest, ReadTakesOneRequestAtATime) {
 }
 
 TEST(RequestTest, ReadOfABodyLongerThanOnePiece) {
-    constexpr size_t body_bytes = 100'000;
-    const string body(body_bytes, 'x');
+    constexpr size_t max_body_bytes = 100'000;
+    const string body(max_body_bytes, 'x');
     auto reader = connection_of("POST /upload HTTP/1.1\r\nContent-Length: "
-                                + to_string(body_bytes) + "\r\n\r\n" + body);
+                                + to_string(max_body_bytes) + "\r\n\r\n" + body);
 
     const auto request = Request::read(reader, Request::Limits{});
 
@@ -234,11 +234,12 @@ TEST(RequestTest, ReadOfABodyLongerThanOnePiece) {
 // A length far past what arrives leaves nothing read, without first taking
 // that much memory.
 TEST(RequestTest, ReadOfALengthFarPastTheBodyIsNothing) {
-    constexpr size_t body_bytes = 99'999'999'999;
+    constexpr size_t max_body_bytes = 99'999'999'999;
     auto reader = connection_of("POST / HTTP/1.1\r\nContent-Length: 99999999999\r\n\r\npartial");
 
-    EXPECT_FALSE(Request::read(reader, Request::Limits{Request::Limits{}.head_bytes, body_bytes})
-                     .has_value());
+    EXPECT_FALSE(
+        Request::read(reader, Request::Limits{Request::Limits{}.max_head_bytes, max_body_bytes})
+            .has_value());
 }
 
 // A connection that ends before the request is all sent leaves nothing read.
@@ -337,11 +338,11 @@ TEST(RequestTest, ReadOfABodyLargerThanTheLimitIsRefused) {
     const string head = "PUT /x HTTP/1.1\r\nContent-Length: ";
 
     EXPECT_FALSE(
-        refusal_of(head + "5\r\n\r\nhello", {Request::Limits{}.head_bytes, 5}).has_value());
+        refusal_of(head + "5\r\n\r\nhello", {Request::Limits{}.max_head_bytes, 5}).has_value());
 
     for (const auto* const length : {"6", "99999999999999999999999"}) {
         const auto refused = refusal_of(head + length + "\r\n\r\nhello!",
-                                        {Request::Limits{}.head_bytes, 5});
+                                        {Request::Limits{}.max_head_bytes, 5});
 
         ASSERT_TRUE(refused.has_value()) << length;
         EXPECT_EQ(refused->reason(), Reason::BodyTooLarge) << length;

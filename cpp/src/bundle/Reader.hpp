@@ -37,11 +37,11 @@ public:
 
     struct Limits {
         // As the Python node's is.
-        static constexpr std::size_t default_cached_bundles = 8;
+        static constexpr std::size_t default_max_cached_bundles = 8;
 
         // Of the bundle, and of each extension, once decompressed.
-        std::size_t bundle_bytes = types::max_decompressed_content_size;
-        std::size_t cached_bundles = default_cached_bundles;
+        std::size_t max_bundle_bytes = types::max_decompressed_content_size;
+        std::size_t max_cached_bundles = default_max_cached_bundles;
     };
 
     // Of what is stored, which for a bundle stored encrypted is its
@@ -70,7 +70,7 @@ public:
 
 private:
     struct Cached {
-        std::string label; // What it was read by
+        std::string cache_key; // What it was read by
         ContentsPtr contents;
     };
 
@@ -80,8 +80,8 @@ private:
     std::list<Cached> m_cached; // The last read first; guarded by m_mutex
 
     // Null when it is not cached.
-    [[nodiscard]] ContentsPtr _find_cached(const std::string& label);
-    void _cache(const std::string& label, ContentsPtr contents);
+    [[nodiscard]] ContentsPtr _find_cached(const std::string& cache_key);
+    void _cache(const std::string& cache_key, ContentsPtr contents);
 };
 
 } // namespace bundle

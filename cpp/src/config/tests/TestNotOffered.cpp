@@ -179,9 +179,9 @@ TEST(NotOfferedTest, HasEachFeatureThePageUsesThatALaterPhaseBrings) {
 }
 
 TEST(NotOfferedTest, FeatureHasThePathsBeneathOnlyWhereItSays) {
-    EXPECT_TRUE(metadata.has("/config/api/metadata"));
-    EXPECT_FALSE(metadata.has("/config/api/metadata/x"));
-    EXPECT_TRUE(backups.has("/config/api/backups"));
-    EXPECT_TRUE(backups.has("/config/api/backups/x"));
-    EXPECT_FALSE(backups.has("/config/api/backupsx"));
+    EXPECT_TRUE(metadata.covers("/config/api/metadata"));
+    EXPECT_FALSE(metadata.covers("/config/api/metadata/x"));
+    EXPECT_TRUE(backups.covers("/config/api/backups"));
+    EXPECT_TRUE(backups.covers("/config/api/backups/x"));
+    EXPECT_FALSE(backups.covers("/config/api/backupsx"));
 }

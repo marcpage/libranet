@@ -23,11 +23,11 @@ public:
 
 
     // hosts are shell-style patterns (network.config_hosts), matched whatever
-    // their case, an IPv6 address without brackets. served names what is
-    // checked in a refusal, as "/config". Throws std::invalid_argument for a
-    // host holding a NUL, and std::system_error if this machine's name cannot
-    // be read.
-    SiteChecks(std::vector<std::string> hosts, std::string served);
+    // their case, an IPv6 address without brackets. resource_name
+    // names what is checked in a refusal, as "/config". Throws
+    // std::invalid_argument for a host holding a NUL, and std::system_error if
+    // this machine's name cannot be read.
+    SiteChecks(std::vector<std::string> hosts, std::string resource_name);
 
     // host_refusal(), or else page_refusal().
     [[nodiscard]] std::optional<Refusal> refusal(const http::Request& request,
@@ -40,12 +40,12 @@ public:
     [[nodiscard]] std::optional<Refusal> page_refusal(const http::Request& request) const;
     // Whether the host authority names is one of hosts, or this machine's
     // own name, whatever its port.
-    [[nodiscard]] bool serves_as(std::string_view authority) const;
+    [[nodiscard]] bool is_served_host(std::string_view authority) const;
 
 private:
     std::vector<std::string> m_hosts; // In lower case
     std::string m_machine_name;       // In lower case
-    std::string m_served;
+    std::string m_resource_name;
 };
 
 } // namespace web

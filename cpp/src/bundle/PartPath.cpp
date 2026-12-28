@@ -37,7 +37,7 @@ using Segments = array<string_view, segment_count>;
 // The one cipher read, and what comes before an IV named after it
 // (BundleSpecification §7.1).
 constexpr string_view cipher_name = "AES256-CBC";
-constexpr auto vector_prefix = PartPath::vector_prefix;
+constexpr auto initialization_vector_prefix = PartPath::initialization_vector_prefix;
 constexpr auto vector_size = IEncryptKey::aes_block_size;
 constexpr auto key_size = IEncryptKey::aes_256_key_size;
 
@@ -54,7 +54,7 @@ struct KeyPlace {
 // Where the key is that follows a cipher's name, which ends at name_end in
 // text, in lower case, and any IV after it.
 KeyPlace key_place(const string& text, size_t name_end) {
-    const auto prefix = Converter::lower_case(vector_prefix);
+    const auto prefix = Converter::lower_case(initialization_vector_prefix);
     const auto names_vector = 0 == text.compare(name_end, prefix.size(), prefix);
     const auto cipher_end = names_vector ? text.find(separator, name_end) : name_end;
 
@@ -89,7 +89,7 @@ Segments split(string_view text) {
 // The IV a path's cipher names, or all zeros when it names none. Throws
 // invalid_argument for any other cipher. The cipher is not shown, since a
 // path with its segments out of order has its key there.
-Data vector_of(string_view cipher) {
+Data initialization_vector_of(string_view cipher) {
     const auto name = cipher.substr(0, cipher_name.size());
     const auto rest = cipher.substr(name.size());
 
@@ -97,12 +97,13 @@ Data vector_of(string_view cipher) {
         return Data(vector_size);
     }
 
-    if (cipher_name != name || rest.substr(0, vector_prefix.size()) != vector_prefix) {
+    if (cipher_name != name
+        || rest.substr(0, initialization_vector_prefix.size()) != initialization_vector_prefix) {
         throw invalid_argument("An encrypted part's cipher must be AES256-CBC, "
                                "or AES256-CBC-IV: and an IV");
     }
 
-    return Converter::bytes_of_hex(rest.substr(vector_prefix.size()), vector_size,
+    return Converter::bytes_of_hex(rest.substr(initialization_vector_prefix.size()), vector_size,
                                    "An encrypted part's IV");
 }
 
@@ -118,14 +119,14 @@ PartPath PartPath::parse(string_view text) {
     // Each on its own, so that they are checked in the order they come in,
     // which arguments are not.
     auto identifier = Identifier(algorithm_name, hash_hex);
-    auto vector = vector_of(cipher);
+    auto initialization_vector = initialization_vector_of(cipher);
     auto key_bytes = Converter::bytes_of_hex(key, key_size, "An encrypted part's key");
 
-    return PartPath(std::move(identifier), std::move(vector), std::move(key_bytes));
+    return PartPath(std::move(identifier), std::move(initialization_vector), std::move(key_bytes));
 }
 
 bool PartPath::is_cipher(string_view segment) {
-    return segment.substr(0, segment.find(vector_prefix)) == cipher_name;
+    return segment.substr(0, segment.find(initialization_vector_prefix)) == cipher_name;
 }
 
 const Identifier& PartPath::identifier() const noexcept {
@@ -135,8 +136,8 @@ const Identifier& PartPath::identifier() const noexcept {
 string PartPath::to_string() const {
     auto cipher = string(cipher_name);
 
-    if (Data(vector_size) != m_vector) {
-        cipher += string(vector_prefix) + Converter::hex_of(m_vector);
+    if (Data(vector_size) != m_initialization_vector) {
+        cipher += string(initialization_vector_prefix) + Converter::hex_of(m_initialization_vector);
     }
 
     return m_identifier.to_string() + separator + cipher + separator + Converter::hex_of(m_key);
@@ -148,7 +149,7 @@ PartPath::Data PartPath::open(const Data& ciphertext, size_t limit) const {
     Data decrypted;
 
     try {
-        decrypted = Converter::bytes_of(key->decrypt(ciphertext, m_vector));
+        decrypted = Converter::bytes_of(key->decrypt(ciphertext, m_initialization_vector));
     } catch (const runtime_error&) {
         // Not whole blocks, or not padded once decrypted, as under another
         // key.
@@ -195,7 +196,9 @@ string PartPath::without_keys(string_view text) {
     return shown;
 }
 
-PartPath::PartPath(Identifier identifier, Data vector, Data key)
-    : m_identifier(std::move(identifier)), m_vector(std::move(vector)), m_key(std::move(key)) {}
+PartPath::PartPath(Identifier identifier, Data initialization_vector, Data key)
+    : m_identifier(std::move(identifier))
+    , m_initialization_vector(std::move(initialization_vector))
+    , m_key(std::move(key)) {}
 
 } // namespace bundle

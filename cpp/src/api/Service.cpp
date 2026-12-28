@@ -124,8 +124,8 @@ shared_ptr<SearchAnswers> answers_of(const IDataSource::Ptr& store,
 Reader::Limits bundle_limits_of(const Service::Settings& settings) {
     Reader::Limits limits;
 
-    limits.bundle_bytes = settings.content_bytes;
-    limits.cached_bundles = settings.cached_bundles;
+    limits.max_bundle_bytes = settings.max_decompressed_content_bytes;
+    limits.max_cached_bundles = settings.max_cached_bundles;
     return limits;
 }
 
@@ -136,7 +136,7 @@ FileReader::Settings parts_of(const Service::Settings& settings) {
     parts.part_wait_ms = settings.app_wait_ms;
     parts.retry_after_ms = settings.retry_after_ms;
     parts.read_ahead_parts = settings.read_ahead_parts;
-    parts.part_bytes = settings.content_bytes;
+    parts.max_part_bytes = settings.max_decompressed_content_bytes;
     return parts;
 }
 
@@ -144,10 +144,10 @@ FileReader::Settings parts_of(const Service::Settings& settings) {
 Server::Limits limits_of(const Service::Settings& settings) {
     Server::Limits limits;
 
-    limits.connections = settings.connections;
-    limits.idle_ms = settings.idle_ms;
-    limits.head_bytes = settings.head_bytes;
-    limits.body_bytes = settings.object_bytes;
+    limits.max_connections = settings.max_connections;
+    limits.idle_timeout_ms = settings.idle_timeout_ms;
+    limits.max_head_bytes = settings.max_head_bytes;
+    limits.max_body_bytes = settings.max_object_bytes;
     return limits;
 }
 
@@ -211,7 +211,7 @@ void keep(NodesHandler& nodes_handler, SeekHandler& seek_handler, SearchAnswers&
     if (const auto* const nodes = value_of<NodesUpdated>(message)) {
         nodes_handler.set_list(nodes->nodes);
     } else if (const auto* const seek = value_of<SeekUpdated>(message)) {
-        seek_handler.set_list(seek->seek);
+        seek_handler.set_list(seek->seek_list);
     } else if (const auto* const answered = value_of<SearchAnswered>(message)) {
         answers.add(answered->prefix, answered->results);
     } else {
@@ -229,29 +229,29 @@ Service::Service(const NodeIdentity& identity, const Registry& registry,
     : m_application_handler(registry, store, m_arrivals, bundle_limits_of(settings),
                             parts_of(settings))
     , m_bundle_read_handler(store, m_arrivals, bundle_limits_of(settings), parts_of(settings))
-    , m_data_handler(store, settings.content_bytes, settings.retry_after_ms,
-                     std::move(settings.is_held_off), settings.object_bytes,
+    , m_data_handler(store, settings.max_decompressed_content_bytes, settings.retry_after_ms,
+                     std::move(settings.is_held_off), settings.max_object_bytes,
                      [this](const Request& request, Response& response,
                             ConnectionInfo& connection) {
                          m_bundle_read_handler(request, response, connection);
                      })
-    , m_seek_handler(settings.list_bytes, settings.served_list_bytes)
+    , m_seek_handler(settings.max_decompressed_list_bytes, settings.max_served_list_bytes)
     , m_answers(answers_of(store, settings))
-    , m_search_handler(m_answers, settings.list_bytes)
-    , m_signed_handler(store, settings.content_bytes, settings.retry_after_ms)
+    , m_search_handler(m_answers, settings.max_decompressed_list_bytes)
+    , m_signed_handler(store, settings.max_decompressed_content_bytes, settings.retry_after_ms)
     , m_applications_handler(registry)
     , m_client_handler(OwnPages(registry))
-    , m_application_store(data_dir, settings.application_store_bytes)
+    , m_application_store(data_dir, settings.max_application_store_bytes)
     , m_store_handler(m_application_store, OwnPages(registry), std::move(settings.hosts))
     , m_guard(MessageVerifier(make_shared<KnownKeys>(store), settings.window),
               MessageSigner(identity), settings.provisional_trust_attempts,
-              settings.tracked_signers)
+              settings.max_tracked_signers)
     , m_signer(identity)
     , m_server("web server", address, limits_of(settings))
     , m_local_address(m_server.local_address())
     , m_own_endpoints(endpoints_at(m_local_address))
-    , m_nodes_handler(identity.id(), m_own_endpoints, settings.list_bytes,
-                      settings.served_list_bytes)
+    , m_nodes_handler(identity.id(), m_own_endpoints, settings.max_decompressed_list_bytes,
+                      settings.max_served_list_bytes)
     , m_lists(vector<string>{NodesUpdated::name, SeekUpdated::name, SearchAnswered::name},
               [this](const IMessage::Ptr& message) {
                   keep(m_nodes_handler, m_seek_handler, *m_answers, message);

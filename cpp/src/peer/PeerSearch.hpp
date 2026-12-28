@@ -14,7 +14,7 @@
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Constants.hpp"
-#include "types/ExpiringMap.hpp"
+#include "types/ExpiringSet.hpp"
 #include "types/SharedSettings.hpp"
 
 namespace peer {
@@ -48,7 +48,7 @@ public:
         // How long after a search ends another for its prefix starts none.
         Milliseconds hold_ms = default_hold_ms;
         // The most an answer sent compressed may decompress to.
-        std::size_t list_bytes = types::max_decompressed_list_size;
+        std::size_t max_decompressed_list_bytes = types::max_decompressed_list_size;
     };
 
     // Throws std::invalid_argument for a setting the Python node refuses, or
@@ -90,11 +90,11 @@ private:
     Settings m_settings;
     ClockFunction m_clock;
     std::mutex m_mutex;
-    std::map<std::string, Search> m_searches; // By prefix; guarded by m_mutex
-    types::ExpiringMap<std::string> m_held;   // By prefix; guarded by m_mutex
+    std::map<std::string, Search> m_searches;   // By prefix; guarded by m_mutex
+    types::ExpiringSet<std::string> m_held_off; // By prefix; guarded by m_mutex
 
     [[nodiscard]] std::optional<Pass> _take_due();
-    void _made(const Pass& pass);
+    void _finish_pass(const Pass& pass);
     [[nodiscard]] std::optional<Clock::time_point> _next_due();
 };
 

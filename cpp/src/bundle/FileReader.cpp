@@ -65,7 +65,7 @@ FileReader::Settings usable(FileReader::Settings settings) {
                           app_wait_setting);
     (void)Check::at_least(settings.retry_after_ms, FileReader::Milliseconds::zero(),
                           retry_after_setting);
-    settings.retry_after_ms = max(settings.retry_after_ms, FileReader::Settings::shortest_retry_ms);
+    settings.retry_after_ms = max(settings.retry_after_ms, FileReader::Settings::min_retry_ms);
     return settings;
 }
 
@@ -166,10 +166,10 @@ optional<uint64_t> FileReader::size() const noexcept {
     return m_size;
 }
 
-bool FileReader::begin(Clock::time_point deadline) {
-    const auto has_begun = m_next > 0;
+bool FileReader::await_first_part(Clock::time_point deadline) {
+    const auto has_begun = m_next_piece > 0;
 
-    return has_begun || m_pieces.empty() || _next_part(deadline);
+    return has_begun || m_pieces.empty() || _load_next_part(deadline);
 }
 
 optional<size_t> FileReader::read_some(byte* data, size_t size) {
@@ -177,21 +177,21 @@ optional<size_t> FileReader::read_some(byte* data, size_t size) {
         return size_t{0};
     }
 
-    while (m_position >= m_part.size()) {
-        if (m_next >= m_pieces.size()) {
+    while (m_part_position >= m_part.size()) {
+        if (m_next_piece >= m_pieces.size()) {
             return nullopt;
         }
 
-        if (!_next_part(Clock::now() + m_settings.part_wait_ms)) {
+        if (!_load_next_part(Clock::now() + m_settings.part_wait_ms)) {
             throw runtime_error("A part did not come in time: "
-                                + m_pieces.at(m_next).identifier.to_string());
+                                + m_pieces.at(m_next_piece).identifier.to_string());
         }
     }
 
-    const auto count = min(size, m_part.size() - m_position);
+    const auto count = min(size, m_part.size() - m_part_position);
 
-    copy_n(next(m_part.begin(), static_cast<ptrdiff_t>(m_position)), count, data);
-    m_position += count;
+    copy_n(next(m_part.begin(), static_cast<ptrdiff_t>(m_part_position)), count, data);
+    m_part_position += count;
     return count;
 }
 
@@ -236,8 +236,8 @@ void FileReader::_add_pieces(const Bundle::File& file, const Bundle::Sizes& size
 // Whether the next part came by deadline, and is now the one read out. Throws
 // runtime_error when it, or the file it ends, is not what it must be. It is
 // then still the next, so that a reader that failed never seems to end.
-bool FileReader::_next_part(Clock::time_point deadline) {
-    const auto& piece = m_pieces.at(m_next);
+bool FileReader::_load_next_part(Clock::time_point deadline) {
+    const auto& piece = m_pieces.at(m_next_piece);
     const auto body = _fetch(piece.identifier, deadline);
 
     if (!body) {
@@ -247,7 +247,7 @@ bool FileReader::_next_part(Clock::time_point deadline) {
     Data part;
 
     try {
-        part = content_of(piece.identifier, piece.encrypted, *body, m_settings.part_bytes);
+        part = content_of(piece.identifier, piece.encrypted, *body, m_settings.max_part_bytes);
 
         if (piece.size && part.size() != *piece.size) {
             throw invalid_argument("A part is " + to_string(part.size())
@@ -266,8 +266,8 @@ bool FileReader::_next_part(Clock::time_point deadline) {
 
     part.resize(static_cast<size_t>(held.stop));
     m_part = std::move(part);
-    m_position = static_cast<size_t>(held.start);
-    ++m_next;
+    m_part_position = static_cast<size_t>(held.start);
+    ++m_next_piece;
     return true;
 }
 
@@ -276,7 +276,7 @@ bool FileReader::_next_part(Clock::time_point deadline) {
 optional<FileReader::Data> FileReader::_fetch(const Identifier& identifier,
                                               Clock::time_point deadline) {
     while (true) {
-        _ask_ahead();
+        _request_ahead();
 
         auto body = m_store->get(identifier);
 
@@ -284,7 +284,7 @@ optional<FileReader::Data> FileReader::_fetch(const Identifier& identifier,
             return body;
         }
 
-        const auto until = min(deadline, _ask(identifier));
+        const auto until = min(deadline, _request_part(identifier));
         const auto arrived = m_arrivals->await(identifier, until, [this, &identifier, &body] {
             body = m_store->get(identifier);
             return body.has_value();
@@ -306,29 +306,29 @@ optional<FileReader::Data> FileReader::_fetch(const Identifier& identifier,
 // Asks for each part the store lacks of the next piece's and those read ahead,
 // and posts each as requested the first time it is one of them, held or not,
 // so that none of a file being read is let go of.
-void FileReader::_ask_ahead() {
-    const auto after_next = m_pieces.size() - m_next - 1;
-    const auto stop = m_next + 1 + min(m_settings.read_ahead_parts, after_next);
+void FileReader::_request_ahead() {
+    const auto after_next = m_pieces.size() - m_next_piece - 1;
+    const auto stop = m_next_piece + 1 + min(m_settings.read_ahead_parts, after_next);
 
-    for (auto index = m_next; index < stop; ++index) {
+    for (auto index = m_next_piece; index < stop; ++index) {
         const auto& identifier = m_pieces.at(index).identifier;
 
-        if (index >= m_requested) {
+        if (index >= m_requested_pieces) {
             Channel::post(DataRequested{identifier});
-            m_requested = index + 1;
+            m_requested_pieces = index + 1;
         }
 
         if (!m_store->has(identifier)) {
-            (void)_ask(identifier);
+            (void)_request_part(identifier);
         }
     }
 }
 
 // Has the node look for what identifier names, unless it was asked to too
 // lately to be asked again. When it may be asked again comes back.
-FileReader::Clock::time_point FileReader::_ask(const Identifier& identifier) {
+FileReader::Clock::time_point FileReader::_request_part(const Identifier& identifier) {
     const auto now = Clock::now();
-    auto& ask_again = m_ask_again.try_emplace(identifier.to_string(), now).first->second;
+    auto& ask_again = m_ask_again_at.try_emplace(identifier.to_string(), now).first->second;
 
     if (now >= ask_again) {
         ask_again = now + m_settings.retry_after_ms;
@@ -343,7 +343,7 @@ FileReader::Clock::time_point FileReader::_ask(const Identifier& identifier) {
 // match its hash, having taken in nothing, so that a part read again after it
 // failed fails again.
 void FileReader::_check_file(const Data& part) {
-    const auto is_last = m_next + 1 >= m_pieces.size();
+    const auto is_last = m_next_piece + 1 >= m_pieces.size();
     const auto total = m_bytes_checked + part.size();
 
     if (m_size && (total > *m_size || (is_last && total < *m_size))) {

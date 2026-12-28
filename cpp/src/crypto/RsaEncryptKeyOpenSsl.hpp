@@ -18,9 +18,10 @@ public:
     RsaEncryptKeyOpenSsl(OpenSslKey key, bool has_private);
 
     [[nodiscard]] Data encrypt(std::string_view plaintext,
-                               const InitializationVector& vector) const override;
-    [[nodiscard]] std::string decrypt(const Data& ciphertext,
-                                      const InitializationVector& vector) const override;
+                               const InitializationVector& initialization_vector) const override;
+    [[nodiscard]] std::string
+    decrypt(const Data& ciphertext,
+            const InitializationVector& initialization_vector) const override;
 
     ~RsaEncryptKeyOpenSsl() override = default;
     RsaEncryptKeyOpenSsl(RsaEncryptKeyOpenSsl&&) noexcept = default;

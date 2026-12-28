@@ -49,7 +49,7 @@ ISignKey::Data RsaSignKeyMacos::sign(string_view data) const {
     CFObject<CFErrorRef> error;
     const CFObject<CFDataRef> signature_data(
         SecKeyCreateSignature(m_private_key, kSecKeyAlgorithmRSASignatureMessagePSSSHA256,
-                              input_data, error.put()),
+                              input_data, error.reset_for_output()),
         CFObject<CFDataRef>::Policy::TakeOwnership);
 
     if (!signature_data) {
@@ -74,7 +74,7 @@ bool RsaSignKeyMacos::verify(string_view data, const Data& signature) const {
     CFObject<CFErrorRef> error;
 
     return SecKeyVerifySignature(m_public_key, kSecKeyAlgorithmRSASignatureMessagePSSSHA256,
-                                 input_data, signature_data, error.put())
+                                 input_data, signature_data, error.reset_for_output())
            != 0U;
 }
 

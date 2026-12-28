@@ -81,7 +81,7 @@ size_t HashPrefix::matching_bits(const HashPrefix& other) const {
     return bits_shared(m_hex, other.m_hex);
 }
 
-bool HashPrefix::prefers(const Identifier& left, const Identifier& right) const {
+bool HashPrefix::is_better_match(const Identifier& left, const Identifier& right) const {
     const auto left_bits = matching_bits(left);
     const auto right_bits = matching_bits(right);
 
@@ -92,7 +92,7 @@ bool HashPrefix::prefers(const Identifier& left, const Identifier& right) const 
     return left < right;
 }
 
-vector<HashPrefix> HashPrefix::covering(size_t shared_bits) const {
+vector<HashPrefix> HashPrefix::prefixes_covering(size_t shared_bits) const {
     const auto digits = shared_bits / bits_per_hex_digit;
     vector<HashPrefix> prefixes;
 

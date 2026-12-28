@@ -184,8 +184,9 @@ bool PeerSession::was_turned_away() const {
     return m_connection->was_turned_away();
 }
 
-vector<shared_ptr<PeerSession>> PeerSession::ranked(vector<shared_ptr<PeerSession>> sessions,
-                                                    const HashPrefix& prefix) {
+vector<shared_ptr<PeerSession>>
+PeerSession::open_by_best_match(vector<shared_ptr<PeerSession>> sessions,
+                                const HashPrefix& prefix) {
     const auto is_closed = [](const shared_ptr<PeerSession>& session) {
         return !session || !session->is_open();
     };
@@ -206,9 +207,10 @@ vector<shared_ptr<PeerSession>> PeerSession::ranked(vector<shared_ptr<PeerSessio
     return sessions;
 }
 
-vector<shared_ptr<PeerSession>> PeerSession::ranked(vector<shared_ptr<PeerSession>> sessions,
-                                                    const Identifier& identifier) {
-    return ranked(std::move(sessions), HashPrefix::parse(identifier.hash()));
+vector<shared_ptr<PeerSession>>
+PeerSession::open_by_best_match(vector<shared_ptr<PeerSession>> sessions,
+                                const Identifier& identifier) {
+    return open_by_best_match(std::move(sessions), HashPrefix::parse(identifier.hash()));
 }
 
 void PeerSession::close() {

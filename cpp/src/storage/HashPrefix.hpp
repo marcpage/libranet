@@ -25,11 +25,11 @@ public:
     [[nodiscard]] std::size_t matching_bits(const HashPrefix& other) const;
     // Whether left matches this better than right does: it shares more leading
     // bits with it, or as many and comes first in order of algorithm and hash.
-    [[nodiscard]] bool prefers(const Identifier& left, const Identifier& right) const;
+    [[nodiscard]] bool is_better_match(const Identifier& left, const Identifier& right) const;
     // The prefixes that each hash sharing its leading bits with this, as many
     // as shared_bits, begins with one of: as many of its digits as those bits
     // fill, or, when they fill none, each digit that shares them.
-    [[nodiscard]] std::vector<HashPrefix> covering(std::size_t shared_bits) const;
+    [[nodiscard]] std::vector<HashPrefix> prefixes_covering(std::size_t shared_bits) const;
     [[nodiscard]] const std::string& to_string() const noexcept;
 
     // By digits, so that a prefix is not equal to a longer one it begins.

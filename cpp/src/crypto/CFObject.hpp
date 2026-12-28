@@ -25,7 +25,7 @@ public:
     CFObject& operator=(CFObject&& other) noexcept;
 
     [[nodiscard]] CFType get() const noexcept;
-    [[nodiscard]] CFType* put() noexcept;
+    [[nodiscard]] CFType* reset_for_output() noexcept;
     [[nodiscard]] CFType release() noexcept;
     void reset(CFType new_object, Policy policy) noexcept;
 
@@ -93,7 +93,7 @@ inline CFType CFObject<CFType>::get() const noexcept {
 }
 
 template<typename CFType>
-inline CFType* CFObject<CFType>::put() noexcept {
+inline CFType* CFObject<CFType>::reset_for_output() noexcept {
     reset(nullptr, Policy::TakeOwnership); // Clean up any existing resource first
     return &m_object;
 }

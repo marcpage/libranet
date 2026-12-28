@@ -77,7 +77,7 @@ size_t unpadded_size(const Data& decrypted, size_t size) {
 }
 
 size_t process_cbc(const Data& key, AesPadding padding, CCOperation operation, string_view input,
-                   const InitializationVector& vector, Data& output) {
+                   const InitializationVector& initialization_vector, Data& output) {
     // CommonCrypto removes padding without checking it, so it decrypts with
     // none, and the padding is checked and removed here.
     const bool padded = AesPadding::Pkcs7 == padding;
@@ -87,7 +87,7 @@ size_t process_cbc(const Data& key, AesPadding padding, CCOperation operation, s
     const CCCryptorStatus status = CCCrypt(
         operation, kCCAlgorithmAES, options,
         key.data(), key.size(),
-        vector.empty() ? nullptr : vector.data(),
+        initialization_vector.empty() ? nullptr : initialization_vector.data(),
         input.data(), input.size(),
         output.data(), output.size(), &data_moved);
 
@@ -174,11 +174,12 @@ size_t process_ctr_part(const Data& key, CCOperation operation, string_view inpu
 // the low 64 bits would wrap around, the rest is processed again from the
 // counter that carries. No message is long enough to wrap them twice.
 size_t process_ctr(const Data& key, CCOperation operation, string_view input,
-                   const InitializationVector& vector, Data& output) {
+                   const InitializationVector& initialization_vector, Data& output) {
     constexpr size_t block_size = kCCBlockSizeAES128;
     // An empty initialization vector is all zeros, as CommonCrypto takes a
     // null one.
-    InitializationVector counter = vector.empty() ? InitializationVector(block_size) : vector;
+    InitializationVector counter =
+        initialization_vector.empty() ? InitializationVector(block_size) : initialization_vector;
 
     if (counter.size() != block_size) {
         throw invalid_argument("An AES initialization vector must be 16 bytes");
@@ -218,28 +219,29 @@ AesMacos::AesMacos(Data key, AesMode mode, AesPadding padding)
 }
 
 IEncryptKey::Data AesMacos::encrypt(string_view plaintext,
-                                    const InitializationVector& vector) const {
-    return _process(kCCEncrypt, plaintext, vector);
+                                    const InitializationVector& initialization_vector) const {
+    return _process(kCCEncrypt, plaintext, initialization_vector);
 }
 
 string AesMacos::decrypt(const Data& ciphertext,
-                         const InitializationVector& vector) const {
+                         const InitializationVector& initialization_vector) const {
     const auto input = Converter::text_of(ciphertext);
 
-    return Converter::text_of(_process(kCCDecrypt, input, vector));
+    return Converter::text_of(_process(kCCDecrypt, input, initialization_vector));
 }
 
 IEncryptKey::Data AesMacos::_process(CCOperation operation, string_view input,
-                                     const InitializationVector& vector) const {
+                                     const InitializationVector& initialization_vector) const {
     if (m_mode != AesMode::Cbc && m_mode != AesMode::Ctr) {
         throw runtime_error("Only Cbc and Ctr supported");
     }
 
     const size_t buffer_size = input.size() + kCCBlockSizeAES128;
     Data output(buffer_size);
-    const auto data_moved = AesMode::Cbc == m_mode
-                                ? process_cbc(m_key, m_padding, operation, input, vector, output)
-                                : process_ctr(m_key, operation, input, vector, output);
+    const auto data_moved =
+        AesMode::Cbc == m_mode
+            ? process_cbc(m_key, m_padding, operation, input, initialization_vector, output)
+            : process_ctr(m_key, operation, input, initialization_vector, output);
 
     output.resize(data_moved);
     return output;

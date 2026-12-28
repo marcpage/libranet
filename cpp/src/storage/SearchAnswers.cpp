@@ -34,15 +34,15 @@ namespace {
 
 // The fewest leading bits a match for prefix shares with it: min_bits, or
 // all of a shorter prefix (HttpApi §6).
-size_t least_bits(const HashPrefix& prefix, size_t min_bits) {
+size_t min_matching_bits(const HashPrefix& prefix, size_t min_bits) {
     return min(min_bits, prefix.bits());
 }
 
-// Whether an answer that last changed at changed is still kept at now.
-bool is_fresh(SearchAnswers::Clock::time_point changed,
+// Whether an answer that last changed at changed_at is still kept at now.
+bool is_fresh(SearchAnswers::Clock::time_point changed_at,
               SearchAnswers::Clock::time_point now,
               SearchAnswers::Milliseconds ttl_ms) {
-    return now - changed < ttl_ms;
+    return now - changed_at < ttl_ms;
 }
 
 // identifiers, the best match for prefix first, each once, and no more of
@@ -51,7 +51,7 @@ vector<Identifier> ranked(const HashPrefix& prefix,
                           vector<Identifier> identifiers) {
     sort(identifiers.begin(), identifiers.end(),
          [&prefix](const auto& left, const auto& right) {
-        return prefix.prefers(left, right);
+        return prefix.is_better_match(left, right);
     });
     identifiers.erase(unique(identifiers.begin(), identifiers.end()), identifiers.end());
 
@@ -62,13 +62,13 @@ vector<Identifier> ranked(const HashPrefix& prefix,
     return identifiers;
 }
 
-// identifiers, less those that share fewer than least leading bits with
-// prefix.
+// identifiers, less those that share fewer than min_bits_shared leading
+// bits with prefix.
 vector<Identifier> matching(const HashPrefix& prefix,
                             vector<Identifier> identifiers,
-                            size_t least) {
-    const auto too_few_bits = [&prefix, least](const Identifier& identifier) {
-        return prefix.matching_bits(identifier) < least;
+                            size_t min_bits_shared) {
+    const auto too_few_bits = [&prefix, min_bits_shared](const Identifier& identifier) {
+        return prefix.matching_bits(identifier) < min_bits_shared;
     };
 
     identifiers.erase(remove_if(identifiers.begin(), identifiers.end(), too_few_bits),
@@ -76,56 +76,58 @@ vector<Identifier> matching(const HashPrefix& prefix,
     return identifiers;
 }
 
-// What the node holds, as held lists it, that shares least leading bits
-// with prefix.
-vector<Identifier> held_matching(const SearchAnswers::Held& held,
-                                 const HashPrefix& prefix,
-                                 size_t least) {
+// What the node holds, as find_held lists it, that shares min_bits_shared
+// leading bits with prefix.
+vector<Identifier> find_held_matching(const SearchAnswers::FindHeld& find_held,
+                                      const HashPrefix& prefix,
+                                      size_t min_bits_shared) {
     vector<Identifier> found;
 
-    for (const auto& scanned_prefix : prefix.covering(least)) {
-        auto listed = held(scanned_prefix);
+    for (const auto& scanned_prefix : prefix.prefixes_covering(min_bits_shared)) {
+        auto listed = find_held(scanned_prefix);
 
         found.insert(found.end(), make_move_iterator(listed.begin()),
                      make_move_iterator(listed.end()));
     }
 
-    return matching(prefix, std::move(found), least);
+    return matching(prefix, std::move(found), min_bits_shared);
 }
 
 } // namespace
 
 namespace storage {
 
-SearchAnswers::SearchAnswers(Held held, size_t min_bits, Milliseconds ttl_ms, ClockFunction clock)
-    : m_held(Check::present(std::move(held), "The search of what the node holds"))
+SearchAnswers::SearchAnswers(FindHeld find_held, size_t min_bits, Milliseconds ttl_ms,
+                             ClockFunction clock)
+    : m_find_held(Check::present(std::move(find_held), "The search of what the node holds"))
     , m_min_bits(min_bits)
     , m_ttl_ms(Check::positive(ttl_ms, search_cache_ttl_setting))
     , m_clock(Check::present(std::move(clock), "The clock of SearchAnswers")) {}
 
 vector<Identifier> SearchAnswers::answer(const HashPrefix& prefix) {
-    auto kept = _kept(prefix);
+    auto kept = _find_kept(prefix);
 
     if (kept) {
         return std::move(*kept);
     }
 
-    return _merge(prefix, held_matching(m_held, prefix, least_bits(prefix, m_min_bits)));
+    return _merge(prefix,
+                  find_held_matching(m_find_held, prefix, min_matching_bits(prefix, m_min_bits)));
 }
 
 void SearchAnswers::add(const HashPrefix& prefix, const vector<Identifier>& named) {
     // Made first, when none is kept.
     (void)answer(prefix);
-    (void)_merge(prefix, matching(prefix, named, least_bits(prefix, m_min_bits)));
+    (void)_merge(prefix, matching(prefix, named, min_matching_bits(prefix, m_min_bits)));
 }
 
 // The answer kept for prefix, if it is still fresh.
-optional<vector<Identifier>> SearchAnswers::_kept(const HashPrefix& prefix) {
+optional<vector<Identifier>> SearchAnswers::_find_kept(const HashPrefix& prefix) {
     const auto now = m_clock();
     const scoped_lock lock(m_mutex);
     const auto kept = m_answers.find(prefix.to_string());
 
-    if (kept == m_answers.end() || !is_fresh(kept->second.changed, now, m_ttl_ms)) {
+    if (kept == m_answers.end() || !is_fresh(kept->second.changed_at, now, m_ttl_ms)) {
         return nullopt;
     }
 
@@ -144,7 +146,8 @@ vector<Identifier> SearchAnswers::_merge(const HashPrefix& prefix,
 
     const auto& key = prefix.to_string();
     const auto kept = m_answers.find(key);
-    const bool is_kept = kept != m_answers.end() && is_fresh(kept->second.changed, now, m_ttl_ms);
+    const bool is_kept =
+        kept != m_answers.end() && is_fresh(kept->second.changed_at, now, m_ttl_ms);
 
     if (is_kept) {
         found.insert(found.end(), kept->second.identifiers.begin(),
@@ -166,19 +169,19 @@ vector<Identifier> SearchAnswers::_merge(const HashPrefix& prefix,
 // none is held more than twice as long as it is kept. The caller holds
 // m_mutex.
 void SearchAnswers::_sweep(Clock::time_point now) {
-    if (now - m_swept < m_ttl_ms) {
+    if (now - m_last_sweep < m_ttl_ms) {
         return;
     }
 
     for (auto kept = m_answers.begin(); kept != m_answers.end();) {
-        if (is_fresh(kept->second.changed, now, m_ttl_ms)) {
+        if (is_fresh(kept->second.changed_at, now, m_ttl_ms)) {
             ++kept;
         } else {
             kept = m_answers.erase(kept);
         }
     }
 
-    m_swept = now;
+    m_last_sweep = now;
 }
 
 } // namespace storage

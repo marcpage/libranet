@@ -107,15 +107,15 @@ Sought::Sought(Database& database, Milliseconds entry_ttl_ms, ClockFunction cloc
     , m_entry_ttl_ms(Check::positive(entry_ttl_ms, seek_entry_ttl_setting))
     , m_clock(Check::present(std::move(clock), "The clock of Sought")) {}
 
-bool Sought::seek(const Identifier& identifier) {
+bool Sought::record_sought(const Identifier& identifier) {
     return seek_entry(*m_database, data_kind, identifier.to_string(), m_clock(), m_entry_ttl_ms);
 }
 
-bool Sought::seek(const HashPrefix& prefix) {
+bool Sought::record_sought(const HashPrefix& prefix) {
     return seek_entry(*m_database, search_kind, prefix.to_string(), m_clock(), m_entry_ttl_ms);
 }
 
-bool Sought::found(const Identifier& identifier) {
+bool Sought::record_found(const Identifier& identifier) {
     const auto value = identifier.to_string();
     const auto was_listed = listed(*m_database, data_kind, value,
                                    cutoff_of(m_clock(), m_entry_ttl_ms));

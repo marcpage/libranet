@@ -14,7 +14,7 @@ public:
 
     // 0 stores without compressing, 1 is fastest, and 9 makes the smallest.
     static constexpr int min_level = 0;
-    static constexpr int balance_level = 6;
+    static constexpr int balanced_level = 6;
     static constexpr int max_level = 9;
 
     // Throws std::invalid_argument for a level outside min_level to max_level.

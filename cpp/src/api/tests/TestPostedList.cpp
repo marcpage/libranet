@@ -45,17 +45,17 @@ constexpr Address::Port local_port = 8'080;
 constexpr string_view seek_list_text = R"({"data":[],"search":["2cf2"]})";
 
 // The List that body, posted, holds, decompressed to no more than
-// list_bytes, with what it is answered in response.
+// max_decompressed_list_bytes, with what it is answered in response.
 template<typename List>
 optional<List> posted(string body, Response& response,
-                      size_t list_bytes = max_decompressed_list_size) {
+                      size_t max_decompressed_list_bytes = max_decompressed_list_size) {
     const ConnectionInfo connection(Address(remote_host, remote_port),
                                     Address(local_host, local_port));
     Request request;
 
     request.set_method("POST");
     request.set_body(std::move(body));
-    return PostedList::read<List>(request, response, connection, list_bytes);
+    return PostedList::read<List>(request, response, connection, max_decompressed_list_bytes);
 }
 
 // What the problem a response describes says as its member.

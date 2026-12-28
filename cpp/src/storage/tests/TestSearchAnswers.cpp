@@ -73,7 +73,7 @@ public:
     explicit Store(vector<Identifier> held = {});
 
     void put(Identifier identifier);
-    [[nodiscard]] SearchAnswers::Held lister();
+    [[nodiscard]] SearchAnswers::FindHeld lister();
     [[nodiscard]] const vector<string>& asked() const noexcept;
 
 private:
@@ -90,7 +90,7 @@ void Store::put(Identifier identifier) {
     m_held.push_back(std::move(identifier));
 }
 
-SearchAnswers::Held Store::lister() {
+SearchAnswers::FindHeld Store::lister() {
     return [this](const HashPrefix& prefix) { return _begins_with(prefix); };
 }
 
@@ -133,7 +133,7 @@ SearchAnswers answers_of(Store& store, const StoppedClock& clock, size_t bits = 
 }
 
 // Whether SearchAnswers refuses held, ttl, and clock as invalid.
-bool refused(const SearchAnswers::Held& held, SearchAnswers::Milliseconds keep_for,
+bool refused(const SearchAnswers::FindHeld& held, SearchAnswers::Milliseconds keep_for,
              const SearchAnswers::ClockFunction& clock) {
     try {
         (void)SearchAnswers(held, min_bits, keep_for, clock);
@@ -388,10 +388,10 @@ TEST(SearchAnswersTest, SearchesFromManyThreads) {
 }
 
 TEST(SearchAnswersTest, MissingFunctionsOrNoTtlAreRefused) {
-    const SearchAnswers::Held held = [](const HashPrefix&) { return vector<Identifier>(); };
+    const SearchAnswers::FindHeld held = [](const HashPrefix&) { return vector<Identifier>(); };
     const SearchAnswers::ClockFunction clock = SearchAnswers::Clock::now;
 
-    EXPECT_TRUE(refused(SearchAnswers::Held(), ttl, clock));
+    EXPECT_TRUE(refused(SearchAnswers::FindHeld(), ttl, clock));
     EXPECT_TRUE(refused(held, ttl, SearchAnswers::ClockFunction()));
     EXPECT_TRUE(refused(held, 0ms, clock));
     EXPECT_TRUE(refused(held, -1ms, clock));

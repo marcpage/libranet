@@ -57,7 +57,7 @@ ApplicationsHandler::ApplicationsHandler(const Registry& registry)
 
 void ApplicationsHandler::operator()(const Request& request, Response& response,
                                      const ConnectionInfo& connection) const {
-    if (!Problem::admits(applications_path, request, get_method, response)) {
+    if (!Problem::accept_or_answer(applications_path, request, get_method, response)) {
         return;
     }
 
