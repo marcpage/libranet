@@ -86,9 +86,9 @@ public:
     // outlive this. Applications' stores are kept in data_dir. Throws
     // std::invalid_argument for a setting it cannot use, and
     // std::system_error when it cannot listen at address.
-    Service(const net::Address& address, const storage::IDataSource::Ptr& store,
-            const identity::NodeIdentity& identity, const app::Registry& registry,
-            const std::filesystem::path& data_dir, Settings settings);
+    Service(const identity::NodeIdentity& identity, const app::Registry& registry,
+            const storage::IDataSource::Ptr& store, const std::filesystem::path& data_dir,
+            const net::Address& address, Settings settings);
     // Ends every connection, and waits for its threads.
     ~Service();
 

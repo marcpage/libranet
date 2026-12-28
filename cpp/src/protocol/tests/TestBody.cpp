@@ -134,16 +134,16 @@ vector<string> logged_writing(const vector<string>& words, size_t limit) {
 // MARK: Reading
 
 TEST(BodyTest, ReadsJson) {
-    EXPECT_EQ(Body::read(R"( {"a": [1]} )", enough, kind).dump(), R"({"a":[1]})");
+    EXPECT_EQ(Body::read(R"( {"a": [1]} )", enough, kind).to_string(), R"({"a":[1]})");
 }
 
 // JSON as it is was not decompressed, so the limit is not for it.
 TEST(BodyTest, ReadsJsonLongerThanTheLimit) {
-    EXPECT_EQ(Body::read("[1,2,3]", 1, kind).dump(), "[1,2,3]");
+    EXPECT_EQ(Body::read("[1,2,3]", 1, kind).to_string(), "[1,2,3]");
 }
 
 TEST(BodyTest, ReadsCompressedJson) {
-    EXPECT_EQ(Body::read(compressed("[1,2]"), enough, kind).dump(), "[1,2]");
+    EXPECT_EQ(Body::read(compressed("[1,2]"), enough, kind).to_string(), "[1,2]");
 }
 
 TEST(BodyTest, CompressedPastTheLimitIsRefused) {
@@ -201,7 +201,7 @@ TEST(BodyTest, AsManyAsFitAreWritten) {
     EXPECT_LT(body.text.size(), limit);
     EXPECT_LT(kept, words.size());
     EXPECT_FALSE(fits(words, kept + 1, limit));
-    EXPECT_EQ(Body::read(body.text, enough, kind).dump(), json_of(words, kept));
+    EXPECT_EQ(Body::read(body.text, enough, kind).to_string(), json_of(words, kept));
 }
 
 // Entries that differ in size make a poor guess of where the limit falls,

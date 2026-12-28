@@ -94,7 +94,7 @@ using Milliseconds = Connections::Milliseconds;
 // The address endpoint names. Throws invalid_argument for one that is not
 // an http URL naming a host, as the node dials only http (HttpApi §3.1).
 Address address_of(const string& endpoint) {
-    const auto url = Url::parse(endpoint);
+    const auto url = Url::try_parse(endpoint);
     const auto port = url ? url->effective_port() : nullopt;
 
     if (!url || !port || "http" != Converter::lower_case(url->scheme()) || url->host().empty()) {

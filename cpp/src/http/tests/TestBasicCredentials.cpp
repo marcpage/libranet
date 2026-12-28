@@ -29,7 +29,7 @@ string basic(string_view user_pass) {
 // The username and password, joined by a ':', that text gives, if it gives
 // any.
 optional<string> user_pass_of(string_view text) {
-    const auto credentials = BasicCredentials::parse(text);
+    const auto credentials = BasicCredentials::try_parse(text);
 
     if (!credentials) {
         return nullopt;
@@ -38,9 +38,9 @@ optional<string> user_pass_of(string_view text) {
     return credentials->user_pass();
 }
 
-// Whether BasicCredentials::parse() gives no credentials for text.
+// Whether BasicCredentials::try_parse() gives no credentials for text.
 bool refused(string_view text) {
-    return !BasicCredentials::parse(text).has_value();
+    return !BasicCredentials::try_parse(text).has_value();
 }
 
 // Whether BasicCredentials turns down user_pass as invalid.
@@ -61,7 +61,7 @@ bool refused_to_make(string_view user_pass) {
 // NOLINTBEGIN(bugprone-unchecked-optional-access)
 
 TEST(BasicCredentialsTest, ReadsRfc7617Example) {
-    const auto credentials = BasicCredentials::parse(aladdin);
+    const auto credentials = BasicCredentials::try_parse(aladdin);
 
     ASSERT_TRUE(credentials.has_value());
     EXPECT_EQ(credentials->username(), "Aladdin");
@@ -71,7 +71,7 @@ TEST(BasicCredentialsTest, ReadsRfc7617Example) {
 
 // RFC 7617 §2.1's example, of test's password, "123£".
 TEST(BasicCredentialsTest, ReadsUtf8) {
-    const auto credentials = BasicCredentials::parse("Basic dGVzdDoxMjPCow==");
+    const auto credentials = BasicCredentials::try_parse("Basic dGVzdDoxMjPCow==");
 
     ASSERT_TRUE(credentials.has_value());
     EXPECT_EQ(credentials->username(), "test");

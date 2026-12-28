@@ -87,11 +87,11 @@ public:
     [[nodiscard]] const Json& at(const std::string& key) const;
     Json& at(const std::string& key);
 
-    [[nodiscard]] std::string dump(int indent = -1) const;
-    // As dump(), with each character beyond ASCII, and DEL, as a \u escape,
-    // as Python's json.dumps writes it. Throws std::domain_error for a string
-    // that is not UTF-8, which has no characters to escape.
-    [[nodiscard]] std::string dump_ascii(int indent = -1) const;
+    [[nodiscard]] std::string to_string(int indent = -1) const;
+    // As to_string(), with each character beyond ASCII, and DEL, as a \u
+    // escape, as Python's json.dumps writes it. Throws std::domain_error for a
+    // string that is not UTF-8, which has no characters to escape.
+    [[nodiscard]] std::string to_ascii_string(int indent = -1) const;
 
     Json& operator[](std::size_t index);
     const Json& operator[](std::size_t index) const;

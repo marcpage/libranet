@@ -61,36 +61,36 @@ TEST(ResponseTest, ParseStatusLine) {
     Response response;
 
     // Valid status line with reason phrase
-    const bool success = response.parse_status_line("HTTP/1.1 200 OK\r\n");
+    const bool success = response.try_parse_status_line("HTTP/1.1 200 OK\r\n");
     EXPECT_TRUE(success);
     EXPECT_EQ(response.version(), "HTTP/1.1");
     EXPECT_EQ(response.status_code(), 200);
     EXPECT_EQ(response.reason_phrase(), "OK");
 
     // Valid status line without reason phrase
-    const bool success_no_reason = response.parse_status_line("HTTP/1.1 500");
+    const bool success_no_reason = response.try_parse_status_line("HTTP/1.1 500");
     EXPECT_TRUE(success_no_reason);
     EXPECT_EQ(response.version(), "HTTP/1.1");
     EXPECT_EQ(response.status_code(), 500);
     EXPECT_TRUE(response.reason_phrase().empty());
 
     // Valid status line with extra spacing
-    const bool success_spaced = response.parse_status_line("   HTTP/1.1   403   Forbidden   ");
+    const bool success_spaced = response.try_parse_status_line("   HTTP/1.1   403   Forbidden   ");
     EXPECT_TRUE(success_spaced);
     EXPECT_EQ(response.version(), "HTTP/1.1");
     EXPECT_EQ(response.status_code(), 403);
     EXPECT_EQ(response.reason_phrase(), "Forbidden");
 
     // Malformed: non-numeric status code
-    EXPECT_FALSE(response.parse_status_line("HTTP/1.1 ABC OK"));
-    EXPECT_FALSE(response.parse_status_line("HTTP/1.1 200abc OK"));
-    EXPECT_FALSE(response.parse_status_line("HTTP/1.1 +200 OK"));
+    EXPECT_FALSE(response.try_parse_status_line("HTTP/1.1 ABC OK"));
+    EXPECT_FALSE(response.try_parse_status_line("HTTP/1.1 200abc OK"));
+    EXPECT_FALSE(response.try_parse_status_line("HTTP/1.1 +200 OK"));
 
     // Malformed: missing status code
-    EXPECT_FALSE(response.parse_status_line("HTTP/1.1"));
+    EXPECT_FALSE(response.try_parse_status_line("HTTP/1.1"));
 
     // Malformed: empty line
-    EXPECT_FALSE(response.parse_status_line(""));
+    EXPECT_FALSE(response.try_parse_status_line(""));
 }
 
 TEST(ResponseTest, Serialization) {
@@ -117,7 +117,7 @@ TEST(ResponseTest, Serialization) {
 TEST(ResponseTest, SerializationWithoutAReasonPhrase) {
     Response response;
 
-    ASSERT_TRUE(response.parse_status_line("HTTP/1.1 299"));
+    ASSERT_TRUE(response.try_parse_status_line("HTTP/1.1 299"));
     EXPECT_EQ(response.to_string(), "HTTP/1.1 299\r\n\r\n");
 }
 
@@ -159,9 +159,9 @@ TEST(ResponseTest, AnswerReplacesAnEarlierOneButKeepsOtherHeaders) {
 TEST(ResponseTest, StatusCodeOutOfRangeIsRefused) {
     Response response;
 
-    EXPECT_FALSE(response.parse_status_line("HTTP/1.1 99999999999999999999 OK"));
+    EXPECT_FALSE(response.try_parse_status_line("HTTP/1.1 99999999999999999999 OK"));
     // 65736 is 200 in its low 16 bits.
-    EXPECT_FALSE(response.parse_status_line("HTTP/1.1 65736 OK"));
+    EXPECT_FALSE(response.try_parse_status_line("HTTP/1.1 65736 OK"));
 }
 
 // The tests read optionals after ASSERT_TRUE(x.has_value()), which this

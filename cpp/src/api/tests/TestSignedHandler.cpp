@@ -158,7 +158,7 @@ bool is_refused(const Response& response, string_view type) {
 TEST_F(SignedHandlerTest, SignedContentThatChecksIsServed) {
     hold_the_key();
 
-    const auto identifier = put(bundle().dump());
+    const auto identifier = put(bundle().to_string());
     const auto response = check(identifier);
 
     EXPECT_EQ(response.status_code(), 200);
@@ -176,13 +176,13 @@ TEST_F(SignedHandlerTest, SignedContentThatChecksIsServed) {
 TEST_F(SignedHandlerTest, DropIsReadUpToItsLastNullByte) {
     hold_the_key();
 
-    EXPECT_TRUE(is_served(check(put(bundle().dump() + "\0nonce"s))));
-    EXPECT_TRUE(is_served(check(put(bundle().dump() + "\0"s))));
-    EXPECT_TRUE(is_refused(check(put(bundle().dump() + "\0more\0nonce"s)), unusable_bundle));
+    EXPECT_TRUE(is_served(check(put(bundle().to_string() + "\0nonce"s))));
+    EXPECT_TRUE(is_served(check(put(bundle().to_string() + "\0"s))));
+    EXPECT_TRUE(is_refused(check(put(bundle().to_string() + "\0more\0nonce"s)), unusable_bundle));
 }
 
 TEST_F(SignedHandlerTest, DropStoredCompressedIsRead) {
-    const auto drop = Converter::bytes_of(bundle().dump() + "\0nonce"s);
+    const auto drop = Converter::bytes_of(bundle().to_string() + "\0nonce"s);
     const auto identifier = Identifier::of(drop);
 
     hold_the_key();
@@ -208,7 +208,7 @@ TEST_F(SignedHandlerTest, ContentNotHeldIsAskedFor) {
 }
 
 TEST_F(SignedHandlerTest, SignersKeyNotHeldIsAskedFor) {
-    const auto identifier = put(bundle().dump());
+    const auto identifier = put(bundle().to_string());
     Channel not_found(DataNotFound::name);
 
     const auto response = check(identifier);
@@ -237,13 +237,13 @@ TEST_F(SignedHandlerTest, WhatIsStoredMustBeTheContentNamed) {
     const auto identifier = Identifier::of(Converter::bytes_of("other"));
 
     hold_the_key();
-    store()->put(identifier, Converter::bytes_of(bundle().dump()));
+    store()->put(identifier, Converter::bytes_of(bundle().to_string()));
 
     EXPECT_TRUE(is_refused(check(identifier), unusable_bundle));
 }
 
 TEST_F(SignedHandlerTest, ContentDecompressesToNoMoreThanTheLimit) {
-    const auto content = Converter::bytes_of(bundle().dump());
+    const auto content = Converter::bytes_of(bundle().to_string());
     const auto identifier = Identifier::of(content);
     const auto uri = "/data/signed/" + identifier.to_string();
     const SignedHandler roomy(store(), content.size(), retry_after);
@@ -266,9 +266,9 @@ TEST_F(SignedHandlerTest, WhatDoesNotCheckIsRefused) {
     unsigned_bundle["signature"] = "";
     signed_by_no_key["signer"] = put("not a key").to_string();
 
-    EXPECT_TRUE(is_refused(check(put(changed.dump())), invalid_signature));
-    EXPECT_TRUE(is_refused(check(put(unsigned_bundle.dump())), invalid_signature));
-    EXPECT_TRUE(is_refused(check(put(signed_by_no_key.dump())), invalid_signature));
+    EXPECT_TRUE(is_refused(check(put(changed.to_string())), invalid_signature));
+    EXPECT_TRUE(is_refused(check(put(unsigned_bundle.to_string())), invalid_signature));
+    EXPECT_TRUE(is_refused(check(put(signed_by_no_key.to_string())), invalid_signature));
 }
 
 // So that what pages check is counted as wanted, as what they read is.
@@ -278,7 +278,7 @@ TEST_F(SignedHandlerTest, EachCheckIsPostedAsRequested) {
 
     hold_the_key();
 
-    const auto held = put(bundle().dump());
+    const auto held = put(bundle().to_string());
 
     for (const auto& identifier : {missing, held}) {
         (void)check(identifier);

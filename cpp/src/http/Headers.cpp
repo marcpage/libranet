@@ -119,7 +119,7 @@ bool Headers::is_continuation_line(string_view line) noexcept {
 }
 
 optional<pair<string, string>>
-Headers::parse_header_line(string_view line) {
+Headers::try_parse_header_line(string_view line) {
     const auto colon_position = line.find(':');
 
     if (string_view::npos == colon_position) {
@@ -167,7 +167,7 @@ string Headers::add_header_line(
         return last_key;
     }
 
-    auto header = parse_header_line(line);
+    auto header = try_parse_header_line(line);
 
     if (!header.has_value()) {
         throw invalid_argument("Missing colon in header line: " + string(line));

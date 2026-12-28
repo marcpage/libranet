@@ -1,4 +1,4 @@
-// libFuzzer calls this with inputs it makes up. BasicCredentials::parse()
+// libFuzzer calls this with inputs it makes up. BasicCredentials::try_parse()
 // turns down a field it cannot read with an empty optional; anything else it
 // does with an input, such as crash, hang, or throw, is a fault. The input is
 // read as a field, and as the credentials a field encodes, so that the
@@ -31,14 +31,14 @@ namespace {
 // The username and password, joined by a ':', that field gives, if it gives
 // any, once they are known to be written as a field read back the same.
 optional<string> read_back(const string& field) {
-    const auto read = BasicCredentials::parse(field);
+    const auto read = BasicCredentials::try_parse(field);
 
     if (!read) {
         return nullopt;
     }
 
     const auto text = read->to_string();
-    const auto reread = BasicCredentials::parse(text);
+    const auto reread = BasicCredentials::try_parse(text);
 
     if (!reread || reread->username() != read->username()
         || reread->password() != read->password() || reread->to_string() != text) {

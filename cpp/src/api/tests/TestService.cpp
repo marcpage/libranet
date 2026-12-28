@@ -261,8 +261,8 @@ protected:
         Logger::remove_all_outputs();
         Logger::add_output(make_unique<LockedOutput>(m_kept));
         m_store->put(hello_id(), Converter::bytes_of(hello));
-        m_service = make_unique<Service>(loopback(), m_store, m_identity, registry(),
-                                         m_directory.path(), Settings{});
+        m_service = make_unique<Service>(m_identity, registry(), m_store,
+                                         m_directory.path(), loopback(), Settings{});
     }
 
     void TearDown() override {
@@ -474,7 +474,7 @@ TEST_F(ServiceTest, KeepsApplicationsValuesAsItsSettingsSay) {
     settings.application_store_bytes = small.size();
     settings.hosts = {"*.example"};
 
-    const Service service(loopback(), store, identity, registry(), directory.path(), settings);
+    const Service service(identity, registry(), store, directory.path(), loopback(), settings);
     const auto& service_address = service.local_address();
 
     EXPECT_TRUE(has_status(answer_to(service_address, store_put("node.example", "1")),
@@ -517,7 +517,7 @@ TEST_F(ServiceTest, TellsClientsToRetryAfterItsSetting) {
 
     settings.retry_after_ms = retry_after;
 
-    const Service looking(loopback(), store, identity, registry(), directory.path(), settings);
+    const Service looking(identity, registry(), store, directory.path(), loopback(), settings);
 
     for (const auto* const path : {"/data/", "/data/signed/"}) {
         const auto answer =
@@ -539,7 +539,7 @@ TEST_F(ServiceTest, RefusesBodiesLargerThanItsSetting) {
 
     settings.object_bytes = string_view(hello).size() - 1;
 
-    const Service cramped(loopback(), store, identity, registry(), directory.path(), settings);
+    const Service cramped(identity, registry(), store, directory.path(), loopback(), settings);
     const auto refused = answer_to(cramped.local_address(), hello_put);
 
     EXPECT_TRUE(has_status(refused, "413 Payload Too Large")) << refused;
@@ -557,7 +557,7 @@ TEST_F(ServiceTest, AnswersNotFoundWhileTheSearchIsHeldOff) {
         return identifier == unheld_id();
     };
 
-    const Service held_off(loopback(), store, identity, registry(), directory.path(), settings);
+    const Service held_off(identity, registry(), store, directory.path(), loopback(), settings);
     const auto answer = answer_to(held_off.local_address(),
                                   get("/data/" + unheld_id().to_string()));
 
@@ -791,7 +791,7 @@ TEST_F(ServiceTest, ServesApplicationsAtTheirPaths) {
         {"/", put_file(*store, "index.html", "the root")},
         {"movie", put_file(*store, "index.html", "the movies")},
     });
-    const Service service(loopback(), store, identity, applications, directory.path(),
+    const Service service(identity, applications, store, directory.path(), loopback(),
                           Settings{});
     const auto& service_address = service.local_address();
     const auto root = answer_to(service_address, get("/"));
@@ -829,7 +829,7 @@ TEST_F(ServiceTest, ServesNoApplicationBeneathAReservedName) {
          }) {
         const auto file = Url::decode(path, Url::EncodeContext::UriComponent);
         const Registry applications({{"/", put_file(*store, file, "the root's")}});
-        const Service service(loopback(), store, identity, applications, directory.path(),
+        const Service service(identity, applications, store, directory.path(), loopback(),
                               Settings{});
         const auto answer = answer_to(service.local_address(), get("/" + string(path)));
 
@@ -857,7 +857,7 @@ TEST_F(ServiceTest, ReadsBundlesAsItsSettingsSay) {
     settings.app_wait_ms = Service::Milliseconds::zero();
     settings.read_ahead_parts = 1;
 
-    const Service service(loopback(), store, identity, applications, directory.path(), settings);
+    const Service service(identity, applications, store, directory.path(), loopback(), settings);
 
     for (const auto& target :
          {string("/movie/"), "/data/" + bundle.to_string() + "/index.html"}) {
@@ -879,7 +879,7 @@ TEST_F(ServiceTest, RefusesToKeepNoBundlesInMemory) {
 
     settings.cached_bundles = 0;
 
-    EXPECT_THROW(const Service refused(loopback(), store, identity, registry(), directory.path(),
+    EXPECT_THROW(const Service refused(identity, registry(), store, directory.path(), loopback(),
                                        settings),
                  invalid_argument);
 }
@@ -892,7 +892,7 @@ TEST_F(ServiceTest, RefusesASearchCacheTtlOfZero) {
 
     settings.search_cache_ttl_ms = Service::Milliseconds::zero();
 
-    EXPECT_THROW(const Service refused(loopback(), store, identity, registry(), directory.path(),
+    EXPECT_THROW(const Service refused(identity, registry(), store, directory.path(), loopback(),
                                        settings),
                  invalid_argument);
 }
@@ -905,7 +905,7 @@ TEST_F(ServiceTest, RefusesTooFewProvisionalTrustAttempts) {
 
     settings.provisional_trust_attempts = 1;
 
-    EXPECT_THROW(const Service refused(loopback(), store, identity, registry(), directory.path(),
+    EXPECT_THROW(const Service refused(identity, registry(), store, directory.path(), loopback(),
                                        settings),
                  invalid_argument);
 }
@@ -919,7 +919,7 @@ TEST_F(ServiceTest, RefusesAnAddressInUse) {
 
     (void)connect_when_listening(address());
 
-    EXPECT_THROW(const Service second(address(), store, identity, registry(), directory.path(),
+    EXPECT_THROW(const Service second(identity, registry(), store, directory.path(), address(),
                                       Settings{}),
                  system_error);
 }

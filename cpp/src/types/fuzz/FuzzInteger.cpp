@@ -27,13 +27,13 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     Integer value;
 
     try {
-        value = Integer(input);
+        value = Integer::parse(input);
     } catch (const invalid_argument&) {
         return 0;
     }
 
     const string text = value.to_string();
-    const Integer reread(text);
+    const auto reread = Integer::parse(text);
 
     if (reread != value || reread.to_string() != text) {
         cerr << "Integer did not read back what it wrote: " << text << '\n';

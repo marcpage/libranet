@@ -57,7 +57,7 @@ constexpr string_view body_kind = "node list";
 // of the characters RFC 3986 §2.3 leaves unreserved.
 bool is_host(string_view host) {
     if (host.find(':') != string_view::npos) {
-        return IpAddress::parse(host).has_value();
+        return IpAddress::try_parse(host).has_value();
     }
 
     return !host.empty() && all_of(host.begin(), host.end(), [](char character) {
@@ -82,7 +82,7 @@ bool is_bare_endpoint(const Url& url) {
 // writes it back, which also refuses a path of "/" and an IPv6 address not in
 // brackets.
 optional<Url> endpoint_url(string_view endpoint) {
-    auto url = Url::parse(endpoint);
+    auto url = Url::try_parse(endpoint);
 
     if (!url || !is_bare_endpoint(*url)) {
         return nullopt;
@@ -106,7 +106,7 @@ bool names_sender(string_view host, const optional<IpAddress>& source) {
         return true;
     }
 
-    const auto address = IpAddress::parse(host);
+    const auto address = IpAddress::try_parse(host);
 
     if (!address || !address->is_loopback()) {
         return false;
@@ -194,13 +194,13 @@ void read_entry(NodeList& list, const string& endpoint, const Json& node_id,
     const auto& text = node_id.string();
     const auto algorithm = Identifier::algorithm_in(text);
 
-    // Counted here, as from_text() would warn of it on its own.
+    // Counted here, as try_parse() would warn of it on its own.
     if (algorithm && !Identifier::is_supported(*algorithm)) {
         left_out.add_unknown_algorithm(*algorithm);
         return;
     }
 
-    auto identifier = Identifier::from_text(text);
+    auto identifier = Identifier::try_parse(text);
 
     if (!identifier) {
         left_out.add_unusable(endpoint, "its node id is not an algorithm and a hash");
@@ -246,9 +246,9 @@ string json_of(const Entries& entries, size_t count) {
             text += ',';
         }
 
-        text += Json(entry.endpoint).dump();
+        text += Json(entry.endpoint).to_string();
         text += ':';
-        text += Json(entry.node_id.to_string()).dump();
+        text += Json(entry.node_id.to_string()).to_string();
     }
 
     return text + "}}";
@@ -316,7 +316,7 @@ NodeList NodeList::without(const NodeList& other) const {
 }
 
 NodeList NodeList::resolved(string_view source_address) const {
-    const auto source = IpAddress::parse(source_address);
+    const auto source = IpAddress::try_parse(source_address);
     NodeList list;
     size_t left_out = 0;
 

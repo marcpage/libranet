@@ -76,7 +76,7 @@ Url host_url_of(string_view authority, string_view address) {
         authority = authority.substr(0, port_start + 1);
     }
 
-    const auto url = Url::parse(authority);
+    const auto url = Url::try_parse(authority);
 
     if (!url && !authority.empty()) {
         throw not_a_host(address);
@@ -96,7 +96,7 @@ bool is_host_name(string_view host) {
 
 // Whether host, as Url reads it, out of its brackets, is an IPv6 address.
 bool is_ipv6(string_view host) {
-    return host.find(':') != string_view::npos && IpAddress::parse(host).has_value();
+    return host.find(':') != string_view::npos && IpAddress::try_parse(host).has_value();
 }
 
 // host, as Url reads it from an address, as it is dialed: in lower case.
@@ -205,7 +205,7 @@ const string& DialRequest::endpoint() const noexcept {
 }
 
 string DialRequest::to_string() const {
-    return Json(Json::Object{{string(address_key), m_endpoint}}).dump();
+    return Json(Json::Object{{string(address_key), m_endpoint}}).to_string();
 }
 
 } // namespace protocol

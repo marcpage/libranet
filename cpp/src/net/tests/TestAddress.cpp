@@ -161,7 +161,7 @@ TEST(AddressTest, ResolveGivesTheNumericAddressFirst) {
 // Each is an address alone, without the interface an IPv6 one is scoped to.
 TEST(AddressTest, LocalAddressesAreNumericWithoutAScope) {
     for (const auto& address : Address::local_addresses()) {
-        EXPECT_TRUE(IpAddress::parse(address)) << address;
+        EXPECT_TRUE(IpAddress::try_parse(address)) << address;
     }
 }
 

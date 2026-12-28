@@ -11,6 +11,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -32,6 +33,7 @@ using std::ostringstream;
 using std::reverse;
 using std::size_t;
 using std::string;
+using std::string_view;
 using std::transform;
 using std::uint64_t;
 using std::vector;
@@ -319,6 +321,47 @@ vector<Word> to_twos_complement(const vector<Word>& magnitude, bool negative,
 
 namespace types {
 
+Integer Integer::parse(string_view text) {
+    if (text.empty()) {
+        throw invalid_argument("Integer: empty string");
+    }
+
+    Integer value;
+
+    value.m_negative = '-' == text.at(0);
+
+    const size_t numeric_start = value.m_negative || '+' == text.at(0) ? 1 : 0;
+
+    if (numeric_start == text.size()) {
+        throw invalid_argument("Integer: no digits");
+    }
+
+    for (auto position = numeric_start; position < text.size(); ++position) {
+        const auto digit = text.at(position);
+
+        if (0 == isdigit(static_cast<unsigned char>(digit))) {
+            throw invalid_argument("Integer: invalid character");
+        }
+
+        auto carry = static_cast<Word>(digit - '0');
+
+        for (Word& word : value.m_magnitude) {
+            const DoubleWord scaled =
+                (static_cast<DoubleWord>(word) * decimal_base) + carry;
+
+            word = static_cast<Word>(scaled);
+            carry = static_cast<Word>(scaled >> word_bits);
+        }
+
+        if (carry != 0U) {
+            value.m_magnitude.push_back(carry);
+        }
+    }
+
+    value._normalize();
+    return value;
+}
+
 Integer::Integer(int64_t value) {
     if (0 == value) {
         return;
@@ -350,44 +393,6 @@ Integer::Integer(int64_t value) {
             } else {
                 break;
             }
-        }
-    }
-
-    _normalize();
-}
-
-Integer::Integer(const string& text) {
-    if (text.empty()) {
-        throw invalid_argument("Integer: empty string");
-    }
-
-    m_negative = '-' == text.at(0);
-
-    const size_t numeric_start = m_negative || '+' == text.at(0) ? 1 : 0;
-
-    if (numeric_start == text.size()) {
-        throw invalid_argument("Integer: no digits");
-    }
-
-    for (auto position = numeric_start; position < text.size(); ++position) {
-        const auto digit = text.at(position);
-
-        if (0 == isdigit(static_cast<unsigned char>(digit))) {
-            throw invalid_argument("Integer: invalid character");
-        }
-
-        auto carry = static_cast<Word>(digit - '0');
-
-        for (Word& word : m_magnitude) {
-            const DoubleWord scaled =
-                (static_cast<DoubleWord>(word) * decimal_base) + carry;
-
-            word = static_cast<Word>(scaled);
-            carry = static_cast<Word>(scaled >> word_bits);
-        }
-
-        if (carry != 0U) {
-            m_magnitude.push_back(carry);
         }
     }
 
@@ -868,7 +873,7 @@ istream& operator>>(istream& in_stream, Integer& value) {
 
     if (in_stream) {
         try {
-            value = Integer(text);
+            value = Integer::parse(text);
         } catch (const domain_error&) {
             in_stream.setstate(ios_base::failbit);
         } catch (const invalid_argument&) {
@@ -890,7 +895,7 @@ void Integer::_normalize() {
 }
 
 Integer operator""_i(const char* text, size_t /*unused*/) {
-    return Integer(text);
+    return Integer::parse(text);
 }
 
 } // namespace types

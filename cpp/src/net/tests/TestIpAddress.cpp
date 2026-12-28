@@ -12,21 +12,21 @@ namespace {
 
 // The address text names, written back; empty when it names none.
 string reread(string_view text) {
-    const auto address = IpAddress::parse(text);
+    const auto address = IpAddress::try_parse(text);
 
     return address ? address->to_string() : "";
 }
 
 // The address text names, as a URL's host; empty when it names none.
 string url_host(string_view text) {
-    const auto address = IpAddress::parse(text);
+    const auto address = IpAddress::try_parse(text);
 
     return address ? address->url_host() : "";
 }
 
 // Whether text names a loopback address.
 bool is_loopback(string_view text) {
-    const auto address = IpAddress::parse(text);
+    const auto address = IpAddress::try_parse(text);
 
     return address && address->is_loopback();
 }
@@ -34,8 +34,8 @@ bool is_loopback(string_view text) {
 // Whether left and right name addresses that are equal; false when either
 // names none.
 bool equal(string_view left, string_view right) {
-    const auto left_address = IpAddress::parse(left);
-    const auto right_address = IpAddress::parse(right);
+    const auto left_address = IpAddress::try_parse(left);
+    const auto right_address = IpAddress::try_parse(right);
 
     return left_address && right_address && *left_address == *right_address;
 }
@@ -43,8 +43,8 @@ bool equal(string_view left, string_view right) {
 // Whether left and right name addresses that are not equal; false when either
 // names none.
 bool not_equal(string_view left, string_view right) {
-    const auto left_address = IpAddress::parse(left);
-    const auto right_address = IpAddress::parse(right);
+    const auto left_address = IpAddress::try_parse(left);
+    const auto right_address = IpAddress::try_parse(right);
 
     return left_address && right_address && *left_address != *right_address;
 }

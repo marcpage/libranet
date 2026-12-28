@@ -76,7 +76,7 @@ public:
     void set_version(std::string new_version);
     void set_body(std::string new_body);
 
-    bool parse_request_line(std::string_view line);
+    bool try_parse_request_line(std::string_view line);
     [[nodiscard]] std::string to_string() const;
 
     Request() = default;

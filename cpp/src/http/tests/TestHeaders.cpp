@@ -212,12 +212,12 @@ TEST(HeadersTest, HelperUtilities) {
     EXPECT_FALSE(Headers::is_continuation_line("Normal-Header: value"));
 
     // Parse single header line
-    const auto header = Headers::parse_header_line("Content-Type:   text/html ");
+    const auto header = Headers::try_parse_header_line("Content-Type:   text/html ");
     ASSERT_TRUE(header.has_value());
     EXPECT_EQ(header->first, "Content-Type");
     EXPECT_EQ(header->second, "text/html");
 
-    EXPECT_FALSE(Headers::parse_header_line("InvalidLine").has_value());
+    EXPECT_FALSE(Headers::try_parse_header_line("InvalidLine").has_value());
 }
 
 TEST(HeadersTest, ContinuationAddsNoSpaces) {

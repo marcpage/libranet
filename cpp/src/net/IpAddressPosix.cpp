@@ -49,7 +49,7 @@ string text_of(int family, const uint8_t* bytes) {
 
 namespace net {
 
-optional<IpAddress> IpAddress::parse(string_view text) {
+optional<IpAddress> IpAddress::try_parse(string_view text) {
     // inet_pton() reads text up to a NUL, which would let what follows one
     // through unread. Apple's also reads an IPv6 zone after a '%', as in
     // fe80::1%eth0, and leaves it out, where glibc's refuses it; an address

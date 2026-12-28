@@ -1,7 +1,7 @@
-// libFuzzer calls this with inputs it makes up. IpAddress::parse() turns down
-// text that names no IP address with an empty optional; anything else it does
-// with an input, such as crash, hang, or throw, is a fault. What it reads, it
-// must write as text it reads back as the same address.
+// libFuzzer calls this with inputs it makes up. IpAddress::try_parse() turns
+// down text that names no IP address with an empty optional; anything else it
+// does with an input, such as crash, hang, or throw, is a fault. What it
+// reads, it must write as text it reads back as the same address.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -23,14 +23,14 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     string input(size, '\0');
     copy_n(data, size, input.begin());
 
-    const auto address = IpAddress::parse(input);
+    const auto address = IpAddress::try_parse(input);
 
     if (!address) {
         return 0;
     }
 
     const auto text = address->to_string();
-    const auto reread = IpAddress::parse(text);
+    const auto reread = IpAddress::try_parse(text);
 
     if (!reread || reread->to_string() != text || reread->url_host() != address->url_host()
         || reread->is_loopback() != address->is_loopback()) {

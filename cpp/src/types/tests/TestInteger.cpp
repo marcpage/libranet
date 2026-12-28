@@ -61,15 +61,15 @@ TEST(IntegerTest, ConstructorsAndExceptions) {
     EXPECT_EQ(negative.sign(), -1);
 
     // String parsing & normalization
-    const Integer padded("+000123");
+    const auto padded = Integer::parse("+000123");
     EXPECT_EQ(padded.to_string(), "123");
 
-    const Integer negative_zero("-0");
+    const auto negative_zero = Integer::parse("-0");
     EXPECT_TRUE(negative_zero.is_zero()); // Zero should never be negative
 
     // Invalid string exceptions
-    EXPECT_THROW((void)Integer(""), invalid_argument);
-    EXPECT_THROW((void)Integer("123a45"), invalid_argument);
+    EXPECT_THROW((void)Integer::parse(""), invalid_argument);
+    EXPECT_THROW((void)Integer::parse("123a45"), invalid_argument);
 }
 
 TEST(IntegerTest, UnaryAndIncrement) {
@@ -196,8 +196,8 @@ TEST(IntegerTest, BitwiseNegativeOperands) {
     };
 
     for (const auto& test_case : cases) {
-        const Integer left(test_case.left);
-        const Integer right(test_case.right);
+        const auto left = Integer::parse(test_case.left);
+        const auto right = Integer::parse(test_case.right);
 
         EXPECT_EQ(bitwise_results(left, right), test_case.expected) << test_case.left;
         EXPECT_EQ(bitwise_results(right, left), test_case.expected) << test_case.left;
@@ -248,12 +248,12 @@ TEST(IntegerTest, LargeScaleStress) {
 // zero, as C++'s own integers do.
 
 TEST(IntegerTest, SignsOnlyAreRefused) {
-    EXPECT_THROW((void)Integer("-"), invalid_argument);
-    EXPECT_THROW((void)Integer("+"), invalid_argument);
+    EXPECT_THROW((void)Integer::parse("-"), invalid_argument);
+    EXPECT_THROW((void)Integer::parse("+"), invalid_argument);
 }
 
 TEST(IntegerTest, AddingAcrossAWord) {
-    const Integer word_max("18446744073709551615");
+    const auto word_max = Integer::parse("18446744073709551615");
 
     EXPECT_EQ((word_max + Integer(1)).to_string(), "18446744073709551616");
     EXPECT_EQ((word_max + Integer(1) - Integer(1)), word_max);
@@ -303,13 +303,13 @@ TEST(IntegerTest, DividingBySomethingLarger) {
 
 // Each pair divides across more than one word.
 TEST(IntegerTest, DividingLargeNumbers) {
-    const Integer two_words("55340232221128654853");
-    const Integer two_words_divisor("36893488147419103239");
-    const Integer all_ones("340282366920938463463374607431768211455");
-    const Integer just_over_a_word("18446744073709551617");
-    const Integer word_max("18446744073709551615");
-    const Integer large("10000000000000000000000000000000000000000");
-    const Integer large_divisor("100000000000000000003");
+    const auto two_words = Integer::parse("55340232221128654853");
+    const auto two_words_divisor = Integer::parse("36893488147419103239");
+    const auto all_ones = Integer::parse("340282366920938463463374607431768211455");
+    const auto just_over_a_word = Integer::parse("18446744073709551617");
+    const auto word_max = Integer::parse("18446744073709551615");
+    const auto large = Integer::parse("10000000000000000000000000000000000000000");
+    const auto large_divisor = Integer::parse("100000000000000000003");
 
     EXPECT_EQ((two_words / two_words_divisor).to_string(), "1");
     EXPECT_EQ((two_words % two_words_divisor).to_string(), "18446744073709551614");
@@ -324,15 +324,16 @@ TEST(IntegerTest, DividingLargeNumbers) {
 // The first guess at this quotient, from the top words alone, is too large,
 // and long division takes it down.
 TEST(IntegerTest, DividingCorrectsAGuessTooLarge) {
-    const Integer dividend("2669368218809897665185599758185480353793330886545799213353");
-    const Integer divisor("263044675155055653665554299596658041639");
+    const auto dividend =
+        Integer::parse("2669368218809897665185599758185480353793330886545799213353");
+    const auto divisor = Integer::parse("263044675155055653665554299596658041639");
 
     EXPECT_EQ((dividend / divisor).to_string(), "10147965235321331945");
     EXPECT_EQ((dividend % divisor).to_string(), "207887199098221082465069622361048355498");
 }
 
 TEST(IntegerTest, ComparingAcrossWords) {
-    const Integer two_words("18446744073709551616");
+    const auto two_words = Integer::parse("18446744073709551616");
 
     EXPECT_LT(Integer(1), two_words);
     EXPECT_GT(two_words, Integer(1));
@@ -349,7 +350,7 @@ TEST(IntegerTest, ShiftsWithinWords) {
     EXPECT_EQ((large >> few).to_string(), "147573952589676412928");
     EXPECT_EQ((large >> word).to_string(), "64");
     EXPECT_EQ((large >> past_the_end).to_string(), "0");
-    EXPECT_EQ((Integer("9223372036854775808") << 1).to_string(), "18446744073709551616");
+    EXPECT_EQ((Integer::parse("9223372036854775808") << 1).to_string(), "18446744073709551616");
     EXPECT_EQ(large << 0, large);
     EXPECT_EQ(large >> 0, large);
     EXPECT_EQ(Integer() << few, Integer());
@@ -367,7 +368,7 @@ TEST(IntegerTest, BitwiseOfNegatives) {
 }
 
 TEST(IntegerTest, AddingAShorterNumber) {
-    const Integer two_words("18446744073709551616");
+    const auto two_words = Integer::parse("18446744073709551616");
 
     EXPECT_EQ((two_words + Integer(1)).to_string(), "18446744073709551617");
     EXPECT_EQ((Integer(1) + two_words).to_string(), "18446744073709551617");
@@ -376,7 +377,7 @@ TEST(IntegerTest, AddingAShorterNumber) {
 // &, |, and ^ of two positive numbers, one a word longer than the other.
 TEST(IntegerTest, BitwiseOfDifferentLengths) {
     constexpr auto short_number = 3;
-    const Integer long_number("18446744073709551617");
+    const auto long_number = Integer::parse("18446744073709551617");
 
     EXPECT_EQ(bitwise_results(long_number, Integer(short_number)),
               "1 18446744073709551619 18446744073709551618");

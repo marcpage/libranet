@@ -112,7 +112,7 @@ optional<Span> span_of(string_view range, uint64_t file_size) {
 
 namespace http {
 
-optional<ByteRange> ByteRange::parse(string_view text, uint64_t file_size) {
+optional<ByteRange> ByteRange::try_parse(string_view text, uint64_t file_size) {
     const auto equals = text.find('=');
 
     if (string_view::npos == equals) {

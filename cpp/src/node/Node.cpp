@@ -574,7 +574,7 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
     , m_identity(m_data_dir / key_file_name, *m_store)
     , m_fetch(m_store, sessions_of(m_connections), m_settings.fetch)
     , m_registry(m_shipped.bundles())
-    , m_service(m_listen_address, m_store, m_identity, m_registry, m_data_dir,
+    , m_service(m_identity, m_registry, m_store, m_data_dir, m_listen_address,
                 looking_with(m_settings.service, m_fetch))
     , m_connections(m_identity, m_service.own_endpoints(), m_store,
                     MessageVerifier(make_shared<KnownKeys>(m_store), m_settings.service.window),

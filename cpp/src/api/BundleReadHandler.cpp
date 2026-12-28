@@ -293,7 +293,7 @@ void answer_listing(const Entries& entries, const string& directory, Response& r
     Json::Object body;
 
     body["entries"] = std::move(listed);
-    response.answer(Status::Ok, json_content_type, Json(std::move(body)).dump());
+    response.answer(Status::Ok, json_content_type, Json(std::move(body)).to_string());
 }
 
 // What request asks for, or none when it names nothing there can be, or may

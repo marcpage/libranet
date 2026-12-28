@@ -23,8 +23,8 @@ public:
     // The range a Range field's value asks for, or none when the field is to
     // be ignored: it names another unit or more than one range, or cannot be
     // read.
-    [[nodiscard]] static std::optional<ByteRange> parse(std::string_view text,
-                                                        std::uint64_t file_size);
+    [[nodiscard]] static std::optional<ByteRange> try_parse(std::string_view text,
+                                                            std::uint64_t file_size);
 
     // Throws std::invalid_argument for a span that is not within the file.
     ByteRange(Span span, std::uint64_t file_size);

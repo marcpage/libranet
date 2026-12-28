@@ -53,7 +53,7 @@ optional<Response> Response::read(MeteredReader& reader, const Limits& limits) {
         return nullopt;
     }
 
-    if (!response.parse_status_line(*status_line)) {
+    if (!response.try_parse_status_line(*status_line)) {
         throw invalid_argument("Not an HTTP status line: " + *status_line);
     }
 
@@ -130,7 +130,7 @@ void Response::answer(ResponseCode::Status new_status_code, string_view content_
     set_body(std::move(new_body));
 }
 
-bool Response::parse_status_line(string_view line) {
+bool Response::try_parse_status_line(string_view line) {
     line = Headers::trim_trailing_cr(line);
 
     if (!line.empty() && '\n' == line.back()) {

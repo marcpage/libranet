@@ -57,7 +57,7 @@ void ClientHandler::operator()(const Request& request, Response& response,
     }
 
     response.answer(Status::Ok, json_content_type,
-                    Json(Json::Object{{"local", connection.has_local_client()}}).dump());
+                    Json(Json::Object{{"local", connection.has_local_client()}}).to_string());
 }
 
 } // namespace api

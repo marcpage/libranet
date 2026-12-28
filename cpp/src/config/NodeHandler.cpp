@@ -56,7 +56,7 @@ string description_of(const Identifier& own_id, const Address& main_address,
                     {"listen_port", Json(int{main_address.port()})},
                     {"advertised_endpoint", Json(advertised(own_endpoints))},
                 })
-        .dump();
+        .to_string();
 }
 
 } // namespace
