@@ -71,10 +71,10 @@ private:
     PeerSearch m_search;
 
     std::mutex m_mutex;
-    std::deque<storage::Identifier> m_waiting_to_fetch; // Guarded by m_mutex: to fetch
-    std::size_t m_active_fetches = 0;                   // Guarded: fetches under way
-    std::optional<Clock::time_point> m_next_pass_due;   // Guarded: the next pass, if any
-    bool m_making_passes = false;                       // Guarded: passes are being made
+    std::deque<storage::Identifier> m_waiting_to_fetch; // Guarded by m_mutex
+    std::size_t m_active_fetches = 0;                   // Guarded by m_mutex
+    std::optional<Clock::time_point> m_next_pass_due;   // Guarded by m_mutex
+    bool m_making_passes = false;                       // Guarded by m_mutex
     bool m_pass_again = false;                          // Guarded: a search began meanwhile
     bool m_stopping = false;                            // Guarded by m_mutex
     msg::Jobs m_jobs;                                   // Fetches and passes

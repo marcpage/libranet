@@ -53,7 +53,6 @@ public:
     [[nodiscard]] types::Json to_json() const;
     void answer(Response& response) const;
 
-    // With 404, for a path no resource is at.
     static void answer_not_found(Response& response);
     // With 405, naming in Allow the methods the path does take (HttpApi
     // §4, RFC 9110 §15.5.6).

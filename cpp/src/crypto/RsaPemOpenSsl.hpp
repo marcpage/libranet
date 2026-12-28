@@ -14,7 +14,6 @@ namespace crypto {
 // writes, and read in those or in PKCS #1.
 class RsaPemOpenSsl {
 public:
-    // A key read from a PEM, and whether it holds the private key.
     struct KeyPair {
         OpenSslKey key;
         bool has_private = false;

@@ -94,7 +94,7 @@ inline CFType CFObject<CFType>::get() const noexcept {
 
 template<typename CFType>
 inline CFType* CFObject<CFType>::reset_for_output() noexcept {
-    reset(nullptr, Policy::TakeOwnership); // Clean up any existing resource first
+    reset(nullptr, Policy::TakeOwnership);
     return &m_object;
 }
 

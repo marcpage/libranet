@@ -11,14 +11,12 @@
 
 namespace net {
 
-// Frees what getaddrinfo() returned.
 struct AddrInfoDeleter {
     void operator()(addrinfo* value) const noexcept;
 };
 
 using AddrInfoPtr = std::unique_ptr<addrinfo, AddrInfoDeleter>;
 
-// Frees what getifaddrs() returned.
 struct IfAddrsDeleter {
     void operator()(ifaddrs* value) const noexcept;
 };

@@ -22,7 +22,6 @@ public:
     void log(std::string_view line) override;
 
 private:
-    // Closes the stream, unless it is to be left open.
     class Closer {
     public:
         explicit Closer(Closing closing) noexcept;

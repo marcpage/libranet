@@ -22,9 +22,9 @@ public:
 
     // NOLINTBEGIN(*-non-private-member-variables-in-classes)
     struct Uses {
-        std::optional<std::size_t> size;                 // As stored; none unless held
-        std::optional<Clock::time_point> last_stored;    // None until stored
-        std::optional<Clock::time_point> last_requested; // None until asked for
+        std::optional<std::size_t> size; // As stored; none unless held
+        std::optional<Clock::time_point> last_stored;
+        std::optional<Clock::time_point> last_requested;
         std::int64_t requests = 0;
 
         // When it was last asked for or stored, whichever was later.

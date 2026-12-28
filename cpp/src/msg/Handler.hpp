@@ -29,7 +29,6 @@ public:
     [[nodiscard]] static Handler of(std::string name, Function<Type> function);
 
     [[nodiscard]] const std::string& name() const noexcept;
-    // The type of message it takes, as typeid() gives it.
     [[nodiscard]] std::type_index type() const noexcept;
 
     // For a message of type() alone.

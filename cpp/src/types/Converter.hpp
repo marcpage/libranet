@@ -40,9 +40,7 @@ public:
     // What the four hex digits at cursor in text spell. Moves cursor past
     // them, or throws std::invalid_argument if there are not four.
     [[nodiscard]] static std::uint32_t next_hex4(std::string_view text, std::size_t& cursor);
-    // text without the whitespace around it.
     [[nodiscard]] static std::string_view trimmed(std::string_view text);
-    // Whether text is in UTF-8 (RFC 3629).
     [[nodiscard]] static bool is_utf8(std::string_view text);
     // Throws std::invalid_argument for a surrogate, or past U+10FFFF.
     [[nodiscard]] static std::string utf8_of(std::uint32_t code_point);

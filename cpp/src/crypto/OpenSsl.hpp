@@ -32,18 +32,15 @@ public:
     OpenSslBytes& operator=(OpenSslBytes&&) = delete;
 };
 
-// Frees an OpenSSL object with the function OpenSSL gives for its type.
 template<typename Type, void (*free_object)(Type*)>
 class OpenSslFree {
 public:
     void operator()(Type* object) const noexcept;
 };
 
-// An OpenSSL object, freed when it goes out of scope.
 template<typename Type, void (*free_object)(Type*)>
 using OpenSslObject = std::unique_ptr<Type, OpenSslFree<Type, free_object>>;
 
-// An OpenSSL key, freed when it goes out of scope.
 using OpenSslKey = OpenSslObject<EVP_PKEY, EVP_PKEY_free>;
 
 // Keys and other OpenSSL objects in DER, the binary form that PEM wraps. A

@@ -16,10 +16,9 @@ public:
     // NOLINTBEGIN(*-non-private-member-variables-in-classes)
     struct Feature {
         std::string_view path;
-        std::string_view name;         // As the detail names it: "backups"
-        bool includes_beneath = false; // Whether each path beneath path is it too
+        std::string_view name; // As the detail names it: "backups"
+        bool includes_beneath = false;
 
-        // Whether requested is a path of this feature's.
         [[nodiscard]] bool covers(std::string_view requested) const;
     };
     // NOLINTEND(*-non-private-member-variables-in-classes)

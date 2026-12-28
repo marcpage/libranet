@@ -34,7 +34,6 @@ public:
     // Lets each request waiting go, and waits for each to leave.
     ~DialOutcomes();
 
-    // How long a request waits for what came of its dial.
     [[nodiscard]] Milliseconds wait_time_ms() const noexcept;
 
     // What came of the dial ask asks for: nothing when nothing came in time,

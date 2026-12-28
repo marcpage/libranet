@@ -70,7 +70,7 @@ public:
 
 private:
     struct Cached {
-        std::string cache_key; // What it was read by
+        std::string cache_key;
         ContentsPtr contents;
     };
 
@@ -79,7 +79,6 @@ private:
     std::mutex m_mutex;
     std::list<Cached> m_cached; // The last read first; guarded by m_mutex
 
-    // Null when it is not cached.
     [[nodiscard]] ContentsPtr _find_cached(const std::string& cache_key);
     void _cache(const std::string& cache_key, ContentsPtr contents);
 };

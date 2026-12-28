@@ -14,7 +14,6 @@ public:
     // is empty, ".", or "..", as one that starts or ends with "/" has, or
     // with a NUL.
     [[nodiscard]] static EntryPath parse(std::string_view text);
-    // Nothing for text that parse() refuses.
     [[nodiscard]] static std::optional<EntryPath> try_parse(std::string_view text);
 
     [[nodiscard]] const std::string& to_string() const noexcept;
