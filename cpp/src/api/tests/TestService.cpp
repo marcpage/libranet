@@ -910,6 +910,19 @@ TEST_F(ServiceTest, RefusesTooFewProvisionalTrustAttempts) {
                  invalid_argument);
 }
 
+TEST_F(ServiceTest, RefusesToTrackNoSigners) {
+    const ScratchDirectory directory;
+    const auto store = make_shared<MemorySource>();
+    const NodeIdentity identity(directory.path() / "node-key.pem", *store);
+    Settings settings;
+
+    settings.tracked_signers = 0;
+
+    EXPECT_THROW(const Service refused(identity, registry(), store, directory.path(), loopback(),
+                                       settings),
+                 invalid_argument);
+}
+
 // Another service cannot listen where one listens. Linux lets two sockets
 // bind one port, as SO_REUSEADDR asks, until one listens.
 TEST_F(ServiceTest, RefusesAnAddressInUse) {

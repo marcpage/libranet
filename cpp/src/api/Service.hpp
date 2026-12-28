@@ -33,6 +33,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/SearchAnswers.hpp"
 #include "types/Constants.hpp"
+#include "web/Server.hpp"
 #include "web/ServerThread.hpp"
 
 namespace api {
@@ -60,6 +61,8 @@ public:
         identity::MessageVerifier::Window window;
         std::size_t provisional_trust_attempts =
             SignatureGuard::default_provisional_trust_attempts;
+        // identity.max_tracked_signers
+        std::size_t tracked_signers = SignatureGuard::default_tracked_signers;
         // The most a list sent compressed may decompress to.
         std::size_t list_bytes = types::max_decompressed_list_size;
         // The most content sent compressed may decompress to.
@@ -80,6 +83,14 @@ public:
         // Those a page may change its application's store at, besides this
         // machine's name and the address reached (network.config_hosts).
         std::vector<std::string> hosts;
+        // network.max_incoming_connections
+        std::size_t connections = web::Server::default_connections;
+        // network.idle_timeout_seconds
+        Milliseconds idle_ms = web::Server::default_idle_ms;
+        // network.max_header_bytes
+        std::size_t head_bytes = web::Server::default_head_bytes;
+        // network.listen_backlog
+        int backlog = web::Server::default_backlog;
     };
 
     // identity and registry, whose applications are served from store, must

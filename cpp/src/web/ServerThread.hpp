@@ -24,7 +24,7 @@ public:
     [[nodiscard]] net::Address local_address() const;
 
     // Once. Should the server stop before stop() is called, why is logged.
-    void start();
+    void start(int backlog = Server::default_backlog);
     // Ends every connection, and waits for the threads, so no handler may
     // call it. Ends the program if it cannot.
     void stop();

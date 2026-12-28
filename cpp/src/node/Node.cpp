@@ -106,6 +106,7 @@ constexpr auto seek_refresh_setting = "peers.seek_refresh_seconds";
 constexpr auto search_passes_setting = "peers.search_passes";
 constexpr auto failed_hold_setting = "peers.failed_search_hold_seconds";
 constexpr auto broadcast_hold_setting = "peers.broadcast_hold_seconds";
+constexpr auto check_interval_setting = "peers.check_interval_seconds";
 
 // The settings logged whether the file gives them or not.
 constexpr array always_logged{
@@ -143,10 +144,10 @@ constexpr size_t most_prefix_bits = Buckets::ExpectedSizes::max_prefix_bits;
 constexpr size_t least_list_bytes = 64;
 constexpr size_t most_list_bytes = Body::max_size;
 
-// How long a peer's connection may be idle before the web server, the
-// Python node's, or this node's, closes it: a node's seek list must be read
-// more often than that, to keep it open.
-constexpr Milliseconds idle_timeout_ms = Server::default_idle_ms;
+// How long a peer's web server, the Python node's, or this node's unless its
+// settings say otherwise, lets a connection be idle before it closes it: a
+// node's seek list must be read more often than that, to keep it open.
+constexpr Milliseconds peer_idle_timeout_ms = Server::default_idle_ms;
 
 // Throws invalid_argument, naming setting, unless there are buckets enough
 // for connections, as prefix_bits has.
@@ -337,6 +338,8 @@ Service::Settings service_settings(SettingsReader& settings) {
     service.provisional_trust_attempts =
         settings.whole("identity.provisional_trust_attempts", service.provisional_trust_attempts,
                        2);
+    service.tracked_signers =
+        settings.whole("identity.max_tracked_signers", service.tracked_signers, 1);
     service.list_bytes =
         settings.whole("storage.max_decompressed_list_bytes", service.list_bytes, 1);
     // The Python node's limit on a bundle once decompressed: this node holds
@@ -359,6 +362,11 @@ Service::Settings service_settings(SettingsReader& settings) {
         settings.whole("storage.max_application_store_bytes", service.application_store_bytes, 1);
     // A page changes its application's store as /config is served.
     service.hosts = config_hosts(settings);
+    service.connections =
+        settings.whole("network.max_incoming_connections", service.connections, 1);
+    service.idle_ms = settings.seconds("network.idle_timeout_seconds", service.idle_ms);
+    service.head_bytes = settings.whole("network.max_header_bytes", service.head_bytes, 1);
+    service.backlog = settings.whole("network.listen_backlog", service.backlog, 1);
     return service;
 }
 
@@ -390,6 +398,7 @@ Seeker::Settings seeker_settings(SettingsReader& settings, const Service::Settin
     search.hold_ms = settings.seconds(broadcast_hold_setting, search.hold_ms);
     search.list_bytes = service.list_bytes;
     seeker.workers = settings.whole("peers.search_workers", seeker.workers, 1);
+    seeker.check_interval_ms = settings.seconds(check_interval_setting, seeker.check_interval_ms);
     check_outlasts_searches(broadcast_hold_setting, search.hold_ms, search.passes,
                             search.pass_interval_ms);
     return seeker;
@@ -424,10 +433,10 @@ SeekFulfiller::Settings fulfiller_settings(SettingsReader& settings,
     fulfiller.pipeline_depth = settings.whole("peers.pipeline_depth", fulfiller.pipeline_depth, 1);
     fulfiller.list_bytes = service.list_bytes;
 
-    if (fulfiller.refresh_ms >= idle_timeout_ms) {
+    if (fulfiller.refresh_ms >= peer_idle_timeout_ms) {
         throw invalid_argument(string(seek_refresh_setting) + ": must be less than the "
                                + to_string(duration_cast<seconds>(
-                                               idle_timeout_ms)
+                                               peer_idle_timeout_ms)
                                                .count())
                                + " seconds a connection may be idle");
     }
@@ -454,6 +463,8 @@ Connections::Settings connections_settings(SettingsReader& settings,
     connections.rests.turned_away_rest_ms =
         settings.seconds("peers.turned_away_rest_seconds", connections.rests.turned_away_rest_ms);
     connections.seeds = SeedReader::read(settings, seeds);
+    connections.check_interval_ms =
+        settings.seconds(check_interval_setting, connections.check_interval_ms);
     connections.fulfiller = fulfiller_settings(settings, service);
     return connections;
 }
