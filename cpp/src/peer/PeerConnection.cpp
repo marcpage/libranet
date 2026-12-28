@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "http/HeaderNames.hpp"
+#include "http/HeaderValues.hpp"
 #include "http/Headers.hpp"
 #include "http/Methods.hpp"
 #include "http/Request.hpp"
@@ -32,7 +33,9 @@
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
 #include "types/Check.hpp"
+#include "types/SharedSettings.hpp"
 
+using http::close_option;
 using http::connection_header;
 using http::content_length_header;
 using http::head_method;
@@ -79,6 +82,8 @@ using std::thread;
 using std::to_string;
 using std::unique_lock;
 using types::Check;
+using types::connect_timeout_setting;
+using types::request_timeout_setting;
 
 namespace {
 
@@ -87,8 +92,8 @@ using Status = ResponseCode::Status;
 // limits, once checked. Throws invalid_argument, naming the setting, for a
 // timeout that is not positive, as the Python node refuses one.
 PeerConnection::Limits checked(const PeerConnection::Limits& limits) {
-    (void)Check::positive(limits.connect_timeout_ms, "peers.connect_timeout_seconds");
-    (void)Check::positive(limits.request_timeout_ms, "peers.request_timeout_seconds");
+    (void)Check::positive(limits.connect_timeout_ms, connect_timeout_setting);
+    (void)Check::positive(limits.request_timeout_ms, request_timeout_setting);
     return limits;
 }
 
@@ -369,7 +374,7 @@ bool PeerConnection::_read_answer(MeteredReader& reader) {
     }
 
     auto waiting = _take_oldest();
-    const auto closing = answer->headers().has_option(connection_header, "close");
+    const auto closing = answer->headers().has_option(connection_header, close_option);
 
     lInfo << m_address.to_string() << "answered" << waiting.asked + ":"
           << to_string(answer->status_code()) + "," << answer->body().size() << "bytes";

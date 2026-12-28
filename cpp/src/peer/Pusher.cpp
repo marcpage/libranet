@@ -23,6 +23,7 @@
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
 #include "types/Converter.hpp"
+#include "types/SharedSettings.hpp"
 
 using http::Request;
 using http::Response;
@@ -47,6 +48,7 @@ using storage::IDataSource;
 using storage::Identifier;
 using types::Check;
 using types::Converter;
+using types::pipeline_depth_setting;
 
 // The thread takes data.stored, which others post from other files, so
 // nothing here would make its message's virtual to_string(), which
@@ -216,7 +218,7 @@ namespace peer {
 Pusher::Pusher(IDataSource::Ptr store, Peers peers, size_t run_length)
     : m_store(Check::present(std::move(store), "A pusher's store"))
     , m_peers(Check::present(std::move(peers), "A pusher's peers"))
-    , m_run_length(Check::positive(run_length, "peers.pipeline_depth"))
+    , m_run_length(Check::positive(run_length, pipeline_depth_setting))
     , m_channel(DataStored::name,
                 [this](const IMessage::Ptr& message) {
                     push_waiting(*this, m_channel, m_run_length, message);

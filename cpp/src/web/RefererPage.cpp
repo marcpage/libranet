@@ -37,7 +37,7 @@ optional<Url> page_named_by(string_view referer) {
 
     const auto scheme = Converter::lower_case(page->scheme());
 
-    if ("http" != scheme && "https" != scheme) {
+    if (Url::http_scheme != scheme && Url::https_scheme != scheme) {
         return nullopt;
     }
 

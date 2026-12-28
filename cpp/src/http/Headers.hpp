@@ -25,7 +25,7 @@ public:
     };
 
     static constexpr std::size_t default_head_bytes = 64 * types::Kilobyte;
-    static constexpr std::size_t default_body_bytes = 1 * types::Megabyte;
+    static constexpr std::size_t default_body_bytes = types::max_block_size;
 
     // Of the message the headers are in.
     struct Limits {

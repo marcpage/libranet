@@ -18,6 +18,7 @@
 #include "types/Check.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
+#include "types/SharedSettings.hpp"
 
 using bundle::Builder;
 using bundle::Bundle;
@@ -39,6 +40,7 @@ using storage::Zlib;
 using types::Check;
 using types::Converter;
 using types::Json;
+using types::max_object_bytes_setting;
 
 namespace {
 
@@ -137,7 +139,7 @@ namespace bundle {
 
 Builder::Builder(IDataSource::Ptr store, size_t max_object_bytes)
     : m_store(Check::present(std::move(store), "A bundle builder's store"))
-    , m_max_object_bytes(Check::positive(max_object_bytes, "storage.max_object_bytes")) {}
+    , m_max_object_bytes(Check::positive(max_object_bytes, max_object_bytes_setting)) {}
 
 void Builder::add(const string& path, const Data& content) {
     const auto reason = reason_to_skip(path);

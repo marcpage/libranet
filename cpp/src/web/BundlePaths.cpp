@@ -36,6 +36,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
+#include "types/SharedSettings.hpp"
 
 using bundle::Bundle;
 using bundle::EntryPath;
@@ -81,7 +82,9 @@ using storage::DataNotFound;
 using storage::DataRequested;
 using storage::IDataSource;
 using storage::Identifier;
+using types::app_wait_setting;
 using types::Check;
+using types::retry_after_setting;
 using web::BundlePaths;
 using web::ConnectionInfo;
 
@@ -93,17 +96,13 @@ using Unusable = BundlePaths::Unusable;
 
 constexpr char separator = '/';
 
-// So that a node set to ask again at once does not ask without rest, as
-// FileReader holds itself to.
-constexpr FileReader::Milliseconds shortest_retry_ms(250);
-
 // parts, asking again no sooner than it may. Throws invalid_argument for a
 // negative time.
 FileReader::Settings checked(FileReader::Settings parts) {
     (void)Check::at_least(parts.part_wait_ms, FileReader::Milliseconds::zero(),
-                          "network.app_wait_seconds");
+                          app_wait_setting);
     (void)Check::at_least(parts.retry_after_ms, FileReader::Milliseconds::zero(),
-                          "network.retry_after_seconds");
+                          retry_after_setting);
     return parts;
 }
 
@@ -341,7 +340,8 @@ optional<ByteRange> range_of(const Bundle::File& file, const optional<string>& e
 bool await_all(const IDataSource& store, Arrivals& arrivals,
                FileReader::Milliseconds retry_after_ms, const Reader::Missing& missing,
                BundlePaths::Clock::time_point deadline) {
-    const auto ask_again = BundlePaths::Clock::now() + max(retry_after_ms, shortest_retry_ms);
+    const auto ask_again = BundlePaths::Clock::now()
+                           + max(retry_after_ms, FileReader::Settings::shortest_retry_ms);
     const auto until = min(deadline, ask_again);
 
     for (const auto& identifier : missing) {

@@ -15,6 +15,9 @@ namespace protocol {
 // and hash prefixes, as "search".
 class SeekList {
 public:
+    // What it is called in what is thrown and logged.
+    static constexpr auto kind = "seek list";
+
     // JSON, or zlib-compressed JSON of no more than decompressed_limit bytes.
     // An entry that is not valid is left out. Throws std::invalid_argument for
     // a body that is neither, or not a seek list.

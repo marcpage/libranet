@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 
 namespace types {
@@ -17,7 +18,23 @@ constexpr std::string_view decimal_digits = "0123456789";
 constexpr std::string_view hex_digits = "0123456789abcdef";
 constexpr std::string_view hex_digits_either_case = "0123456789abcdefABCDEF";
 constexpr std::size_t bits_per_hex_digit = 4;
+constexpr std::size_t hex_digits_per_byte = bits_per_byte / bits_per_hex_digit;
 constexpr auto hex_digit_mask = 0x0FU;
+
+constexpr std::string_view ascii_whitespace = " \t\n\v\f\r";
+
+// The surrogates UTF-16 takes, which are no characters: high ones, then low
+// ones, up to surrogates_end, which is not one (RFC 3629 §3).
+constexpr std::uint32_t high_surrogate_first = 0xD800;
+constexpr std::uint32_t low_surrogate_first = 0xDC00;
+constexpr std::uint32_t surrogates_end = 0xE000;
+
+// The largest block, as it is sent, and so the largest list (HttpApi §7.1,
+// §10.6, §10.7.1).
+constexpr std::size_t max_block_size = 1 * Megabyte;
+
+// As the Python node allows: far more than the PEM of any key it takes.
+constexpr std::size_t max_public_key_size = 64 * Kilobyte;
 
 // Safeguards, as the protocol sets no limit (HttpApi §21): a list as large as
 // the Python node's storage.max_decompressed_list_bytes allows, and content as

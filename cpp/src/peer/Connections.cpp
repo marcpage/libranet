@@ -97,7 +97,8 @@ Address address_of(const string& endpoint) {
     const auto url = Url::try_parse(endpoint);
     const auto port = url ? url->effective_port() : nullopt;
 
-    if (!url || !port || "http" != Converter::lower_case(url->scheme()) || url->host().empty()) {
+    if (!url || !port || Url::http_scheme != Converter::lower_case(url->scheme())
+        || url->host().empty()) {
         throw invalid_argument(endpoint + " is not an http endpoint");
     }
 

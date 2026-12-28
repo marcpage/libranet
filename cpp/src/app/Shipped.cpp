@@ -5,12 +5,14 @@
 #include <optional>
 #include <string>
 
+#include "OwnPages.hpp"
 #include "bundle/Builder.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/MemorySource.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
+using app::OwnPages;
 using bundle::Builder;
 using std::make_shared;
 using std::map;
@@ -36,7 +38,7 @@ optional<string> name_of(const string& folder) {
     }
 
     // Reserved for the Chaos endpoint, whose page this is (HttpApi §13.6).
-    if ("chaos" == folder) {
+    if (OwnPages::chaos_name == folder) {
         return nullopt;
     }
 

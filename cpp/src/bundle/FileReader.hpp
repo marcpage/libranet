@@ -16,6 +16,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Constants.hpp"
+#include "types/SharedSettings.hpp"
 
 namespace bundle {
 
@@ -36,13 +37,15 @@ public:
     struct Settings {
         // As the Python node's are.
         static constexpr Milliseconds default_part_wait_ms{10'000};
-        static constexpr Milliseconds default_retry_after_ms{5'000};
+        static constexpr Milliseconds default_retry_after_ms = types::default_retry_after_ms;
         static constexpr std::size_t default_read_ahead_parts = 8;
+        // So that a node set to ask again at once does not ask without rest.
+        static constexpr Milliseconds shortest_retry_ms{250};
 
         // How long read_some() waits for each part the store lacks.
         Milliseconds part_wait_ms = default_part_wait_ms;
         // How long after a part is asked for it is asked for again. One under
-        // 250 ms is taken as 250 ms.
+        // shortest_retry_ms is taken as that.
         Milliseconds retry_after_ms = default_retry_after_ms;
         // How many parts after the one being read are asked for with it.
         std::size_t read_ahead_parts = default_read_ahead_parts;

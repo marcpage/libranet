@@ -13,6 +13,11 @@ namespace storage {
 
 class Identifier {
 public:
+    // HttpApi §5.4 refuses any other. The algorithm names a directory in a
+    // store, so a name not on this list, such as "..", must never reach a
+    // path.
+    static constexpr std::string_view sha256 = "sha256";
+
     using Data = std::vector<std::byte>;
 
     // The identifier text names, as "{algorithm}/{hash}" and nothing more.
@@ -58,11 +63,6 @@ public:
     Identifier() = default;
 
 private:
-    // HttpApi §5.4 refuses any other. The algorithm names a directory in a
-    // store, so a name not on this list, such as "..", must never reach a
-    // path.
-    static constexpr std::string_view sha256 = "sha256";
-
     std::string m_algorithm;
     std::string m_hash;
 };

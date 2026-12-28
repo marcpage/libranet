@@ -14,6 +14,9 @@ namespace protocol {
 // A search's answer (HttpApi §6.1, §10.7.2), best match first.
 class SearchResults {
 public:
+    // What it is called in what is thrown and logged.
+    static constexpr auto kind = "search answer";
+
     using Identifiers = std::vector<storage::Identifier>;
 
     // JSON, or zlib-compressed JSON of no more than decompressed_limit bytes.

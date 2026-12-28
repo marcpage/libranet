@@ -22,6 +22,7 @@
 #include "http/StructuredField.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
+#include "types/SharedSettings.hpp"
 
 using http::content_digest_header;
 using http::Headers;
@@ -48,6 +49,8 @@ using std::chrono::time_point;
 using std::chrono::time_point_cast;
 using storage::Identifier;
 using types::Check;
+using types::signature_clock_skew_setting;
+using types::signature_max_age_setting;
 
 namespace {
 
@@ -321,9 +324,9 @@ MessageVerifier::MessageVerifier(shared_ptr<KnownKeys> keys, Window window,
     : m_keys(Check::present(std::move(keys), "A MessageVerifier's keys"))
     , m_window(window)
     , m_clock(Check::present(std::move(clock), "A MessageVerifier's clock")) {
-    (void)Check::positive(m_window.max_age_ms, "identity.signature_max_age_seconds");
+    (void)Check::positive(m_window.max_age_ms, signature_max_age_setting);
     (void)Check::at_least(m_window.clock_skew_ms, Milliseconds::zero(),
-                          "identity.signature_clock_skew_seconds");
+                          signature_clock_skew_setting);
 }
 
 optional<MessageVerifier::Signer> MessageVerifier::verify(const Request& request) const {

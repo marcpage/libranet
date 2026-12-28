@@ -11,6 +11,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
+#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
 using crypto::Ed25519OpenSsl;
@@ -26,6 +27,7 @@ using storage::IDataSource;
 using storage::Identifier;
 using types::Check;
 using types::Converter;
+using types::max_public_key_size;
 
 namespace {
 
@@ -36,7 +38,7 @@ using Keys = map<string, Key>;
 // itself, or what it decompresses to. Throws std::invalid_argument when it is
 // neither.
 IDataSource::Data content_of(const Identifier& node_id, const IDataSource::Data& body) {
-    auto content = node_id.content_of(body, KnownKeys::max_key_size);
+    auto content = node_id.content_of(body, max_public_key_size);
 
     if (!content) {
         throw invalid_argument("What is held as the key of " + node_id.to_string()

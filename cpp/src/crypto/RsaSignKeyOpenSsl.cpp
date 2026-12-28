@@ -110,7 +110,7 @@ string RsaSignKeyOpenSsl::private_pem() const {
 }
 
 string RsaSignKeyOpenSsl::id() const {
-    return "rsa-pss-sha256";
+    return string(rsa_id);
 }
 
 bool RsaSignKeyOpenSsl::has_private_key() const noexcept {

@@ -42,10 +42,6 @@ using types::Kilobyte;
 
 namespace {
 
-// What ISignKey::id() gives for an Ed25519 key, the only kind a node's key
-// may be (HttpApi §11.2).
-constexpr string_view ed25519_id = "ed25519-key";
-
 // A node's key is 119 bytes as PEM, so a file of more than this holds none,
 // and is not read into memory.
 constexpr uintmax_t most_key_file_size = 64 * Kilobyte;
@@ -96,7 +92,8 @@ ISignKey::Ptr key_from(string_view pem, const path& key_file) {
                                + error.what());
     }
 
-    if (ed25519_id != key->id() || !key->has_private_key()) {
+    // The only kind a node's key may be (HttpApi §11.2).
+    if (ISignKey::ed25519_id != key->id() || !key->has_private_key()) {
         throw invalid_argument("The node's key file holds no Ed25519 private key: "
                                + key_file.string());
     }

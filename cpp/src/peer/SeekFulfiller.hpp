@@ -19,6 +19,7 @@
 #include "storage/Identifier.hpp"
 #include "storage/SearchAnswers.hpp"
 #include "types/Constants.hpp"
+#include "types/SharedSettings.hpp"
 
 namespace peer {
 
@@ -37,7 +38,7 @@ public:
     struct Settings {
         // As the Python node's are.
         static constexpr Milliseconds default_refresh_ms{30'000};
-        static constexpr std::size_t default_pipeline_depth = 8;
+        static constexpr std::size_t default_pipeline_depth = types::default_pipeline_depth;
 
         Milliseconds refresh_ms = default_refresh_ms;
         // The fewest leading bits what is named shares with a prefix that has

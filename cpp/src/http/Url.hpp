@@ -15,6 +15,12 @@ namespace http {
 
 class Url {
 public:
+    // The schemes of a web address, in lower case, and http's port when an
+    // address names none.
+    static constexpr std::string_view http_scheme = "http";
+    static constexpr std::string_view https_scheme = "https";
+    static constexpr std::uint16_t http_port = 80;
+
     enum class EncodeContext : std::uint8_t {
         UriComponent, // RFC 3986: unreserved chars, spaces -> %20
         FormUrl,      // Query/Form: unreserved chars, spaces -> +

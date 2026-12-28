@@ -11,6 +11,7 @@
 #include "HashPrefix.hpp"
 #include "Identifier.hpp"
 #include "types/Check.hpp"
+#include "types/SharedSettings.hpp"
 
 using std::equal;
 using std::make_move_iterator;
@@ -27,6 +28,7 @@ using storage::HashPrefix;
 using storage::Identifier;
 using storage::SearchAnswers;
 using types::Check;
+using types::search_cache_ttl_setting;
 
 namespace {
 
@@ -98,7 +100,7 @@ namespace storage {
 SearchAnswers::SearchAnswers(Held held, size_t min_bits, Milliseconds ttl_ms, ClockFunction clock)
     : m_held(Check::present(std::move(held), "The search of what the node holds"))
     , m_min_bits(min_bits)
-    , m_ttl_ms(Check::positive(ttl_ms, "storage.search_cache_ttl_seconds"))
+    , m_ttl_ms(Check::positive(ttl_ms, search_cache_ttl_setting))
     , m_clock(Check::present(std::move(clock), "The clock of SearchAnswers")) {}
 
 vector<Identifier> SearchAnswers::answer(const HashPrefix& prefix) {

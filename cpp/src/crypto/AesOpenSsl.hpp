@@ -34,9 +34,6 @@ public:
 private:
     using Context = OpenSslObject<EVP_CIPHER_CTX, EVP_CIPHER_CTX_free>;
 
-    // AES's block size, which is also an initialization vector's, in bytes.
-    static constexpr std::size_t aes_block_size = 16;
-
     Data m_key;
     AesPadding m_padding;
     const EVP_CIPHER* m_cipher;

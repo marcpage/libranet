@@ -19,6 +19,7 @@
 #include "bundle/Reader.hpp"
 #include "http/ApiPaths.hpp"
 #include "http/HeaderNames.hpp"
+#include "http/HeaderValues.hpp"
 #include "http/MediaTypes.hpp"
 #include "http/Methods.hpp"
 #include "http/Problem.hpp"
@@ -41,6 +42,7 @@ using bundle::Layers;
 using bundle::PartPath;
 using bundle::Reader;
 using http::cache_control_header;
+using http::cached_for_good;
 using http::content_security_policy_header;
 using http::data_path_prefix;
 using http::get_method;
@@ -415,7 +417,7 @@ void BundleReadHandler::operator()(const Request& request, Response& response,
 
     // What an id names never changes (HttpApi §20).
     if (!response.code().is_error()) {
-        headers.set(cache_control_header, "public, max-age=31536000, immutable");
+        headers.set(cache_control_header, cached_for_good);
     }
 }
 

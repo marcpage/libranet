@@ -39,18 +39,15 @@ using storage::IDataSource;
 using storage::Identifier;
 using types::Converter;
 using types::Json;
-using types::Kilobyte;
+using types::max_public_key_size;
 
 namespace {
 
 // The one algorithm contents are hashed with (BundleSpecification §5).
-constexpr string_view hash_algorithm = "sha256";
+constexpr auto hash_algorithm = Identifier::sha256;
 
 // A person's key has at least this many bits (HttpApi §11.3).
 constexpr int min_rsa_bits = 2'048;
-
-// 64 KiB, as for a node's key: far more than either kind's PEM.
-constexpr size_t max_key_size = 64 * Kilobyte;
 
 // MARK: Fields
 
@@ -93,7 +90,7 @@ vector<byte> signature_of(const Json& object) {
 void check_public_key(string_view pem) {
     const auto [label, der] = Pem::unwrap(pem);
 
-    if (label != "PUBLIC KEY") {
+    if (label != Pem::public_key_label) {
         throw invalid_argument("Not a public key, but a PEM labeled " + label);
     }
 
@@ -121,7 +118,7 @@ ISignKey::Ptr key_of(string_view pem) {
 // The key signer names, read from body as the store holds it. Throws
 // Unverified for a body that is not one.
 ISignKey::Ptr signer_key(const Identifier& signer, const IDataSource::Data& body) {
-    const auto content = signer.content_of(body, max_key_size);
+    const auto content = signer.content_of(body, max_public_key_size);
 
     if (!content) {
         throw SignedBundle::Unverified("What is held as the signer's key does not hash to "

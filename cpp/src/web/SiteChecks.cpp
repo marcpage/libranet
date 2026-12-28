@@ -22,6 +22,7 @@
 #include "http/Url.hpp"
 #include "net/IpAddress.hpp"
 #include "types/Converter.hpp"
+#include "types/SharedSettings.hpp"
 
 using http::Headers;
 using http::host_header;
@@ -41,6 +42,7 @@ using std::string;
 using std::string_view;
 using std::system_error;
 using std::vector;
+using types::config_hosts_setting;
 using types::Converter;
 using web::ConnectionInfo;
 using web::SiteChecks;
@@ -194,7 +196,8 @@ optional<SiteChecks::Refusal> SiteChecks::host_refusal(const Request& request,
 
     auto reason = m_served + " is not served as " + quoted(*host)
                   + ", which the Host header names (it is served as the address it is reached "
-                    "at, this machine's own name, and as network.config_hosts lists).";
+                    "at, this machine's own name, and as "
+                  + config_hosts_setting + " lists).";
 
     return Refusal{host_header, std::move(reason)};
 }

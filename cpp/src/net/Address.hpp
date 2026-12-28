@@ -12,6 +12,11 @@ class Address {
 public:
     using Port = std::uint16_t;
 
+    // This machine's own, and every address it has, IPv6 and IPv4.
+    static constexpr auto ipv4_loopback = "127.0.0.1";
+    static constexpr auto ipv6_loopback = "::1";
+    static constexpr auto every_address = "::";
+
     [[nodiscard]] static Address parse(std::string_view endpoint);
 
     Address(std::string_view host, Port port);

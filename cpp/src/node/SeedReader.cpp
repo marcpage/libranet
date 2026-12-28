@@ -43,7 +43,7 @@ constexpr auto seed_file_setting = "peers.seed_file";
 void check_endpoint(const string& endpoint, const string& source) {
     const auto url = Url::try_parse(endpoint);
 
-    if (!url || !url->effective_port() || "http" != Converter::lower_case(url->scheme())
+    if (!url || !url->effective_port() || Url::http_scheme != Converter::lower_case(url->scheme())
         || url->host().empty()) {
         throw invalid_argument(source + ": '" + endpoint + "' is not an http endpoint");
     }

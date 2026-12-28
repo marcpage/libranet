@@ -41,6 +41,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Manager.hpp"
+#include "types/SharedSettings.hpp"
 #include "web/Server.hpp"
 
 using api::DataHandler;
@@ -84,6 +85,38 @@ using std::filesystem::path;
 using storage::IDataSource;
 using storage::Identifier;
 using storage::Manager;
+using types::app_wait_setting;
+using types::broadcast_hold_setting;
+using types::bucket_prefix_bits_setting;
+using types::candidates_timeout_setting;
+using types::config_hosts_setting;
+using types::connect_timeout_setting;
+using types::derive_interval_setting;
+using types::failed_hold_setting;
+using types::max_address_failures_setting;
+using types::max_bundle_bytes_setting;
+using types::max_cached_bundles_setting;
+using types::max_candidates_setting;
+using types::max_hand_offs_setting;
+using types::max_node_failures_setting;
+using types::max_object_bytes_setting;
+using types::min_neighborhood_setting;
+using types::min_outgoing_setting;
+using types::neighborhood_prefix_bits_setting;
+using types::pipeline_depth_setting;
+using types::provisional_trust_attempts_setting;
+using types::request_timeout_setting;
+using types::retry_after_setting;
+using types::retry_delay_setting;
+using types::search_cache_ttl_setting;
+using types::search_passes_setting;
+using types::search_workers_setting;
+using types::seek_entry_ttl_setting;
+using types::seek_refresh_setting;
+using types::signature_clock_skew_setting;
+using types::signature_max_age_setting;
+using types::stored_grace_setting;
+using types::turned_away_rest_setting;
 using web::Server;
 
 namespace {
@@ -91,21 +124,13 @@ namespace {
 using Milliseconds = milliseconds;
 using Zero = SettingsReader::Zero;
 
-// The settings named more than once, as the Python node names them. Each other
-// is named where it is read.
+// The settings named more than once, but only here, as the Python node names
+// them.
 constexpr auto data_dir_setting = "storage.data_dir";
 constexpr auto listen_address_setting = "network.listen_address";
 constexpr auto listen_port_setting = "network.listen_port";
 constexpr auto config_port_setting = "network.config_port";
-constexpr auto config_hosts_setting = "network.config_hosts";
 constexpr auto log_level_setting = "logging.level";
-constexpr auto retry_after_setting = "network.retry_after_seconds";
-constexpr auto min_outgoing_setting = "peers.min_outgoing_connections";
-constexpr auto min_neighborhood_setting = "peers.min_neighborhood_connections";
-constexpr auto seek_refresh_setting = "peers.seek_refresh_seconds";
-constexpr auto search_passes_setting = "peers.search_passes";
-constexpr auto failed_hold_setting = "peers.failed_search_hold_seconds";
-constexpr auto broadcast_hold_setting = "peers.broadcast_hold_seconds";
 constexpr auto check_interval_setting = "peers.check_interval_seconds";
 
 // The settings logged whether the file gives them or not.
@@ -118,14 +143,14 @@ constexpr array always_logged{
 
 // The Python node's defaults: every address, IPv6 and IPv4; port 8080; and
 // lines at INFO and more severe.
-constexpr auto default_listen_address = "::";
+constexpr auto default_listen_address = Address::every_address;
 constexpr Address::Port default_listen_port = 8080;
 constexpr auto default_log_level = "INFO";
 
 // The hosts /config is served as when the settings name none, as the Python
 // node's: those a browser on this machine reaches it by. It is served as the
 // name this machine gives itself too, whatever they name (web::SiteChecks).
-constexpr array default_config_hosts{"localhost", "127.0.0.1", "::1"};
+constexpr array default_config_hosts{"localhost", Address::ipv4_loopback, Address::ipv6_loopback};
 
 // The files in the data directory that hold the node's key, and what the
 // recorder remembers.
@@ -319,8 +344,8 @@ Milliseconds retry_after(SettingsReader& settings, Milliseconds fallback_ms) {
 MessageVerifier::Window window_settings(SettingsReader& settings) {
     MessageVerifier::Window window;
 
-    window.max_age_ms = settings.seconds("identity.signature_max_age_seconds", window.max_age_ms);
-    window.clock_skew_ms = settings.seconds("identity.signature_clock_skew_seconds",
+    window.max_age_ms = settings.seconds(signature_max_age_setting, window.max_age_ms);
+    window.clock_skew_ms = settings.seconds(signature_clock_skew_setting,
                                             window.clock_skew_ms, Zero::Allowed);
     return window;
 }
@@ -333,10 +358,10 @@ Service::Settings service_settings(SettingsReader& settings) {
     service.search_min_bits =
         settings.whole("storage.search_min_bits", service.search_min_bits, 0, most_search_bits);
     service.search_cache_ttl_ms =
-        settings.seconds("storage.search_cache_ttl_seconds", service.search_cache_ttl_ms);
+        settings.seconds(search_cache_ttl_setting, service.search_cache_ttl_ms);
     service.window = window_settings(settings);
     service.provisional_trust_attempts =
-        settings.whole("identity.provisional_trust_attempts", service.provisional_trust_attempts,
+        settings.whole(provisional_trust_attempts_setting, service.provisional_trust_attempts,
                        2);
     service.tracked_signers =
         settings.whole("identity.max_tracked_signers", service.tracked_signers, 1);
@@ -345,15 +370,15 @@ Service::Settings service_settings(SettingsReader& settings) {
     // The Python node's limit on a bundle once decompressed: this node holds
     // all the content it is sent to it.
     service.content_bytes =
-        settings.whole("storage.max_decompressed_bundle_bytes", service.content_bytes, 1);
+        settings.whole(max_bundle_bytes_setting, service.content_bytes, 1);
     service.app_wait_ms =
-        settings.seconds("network.app_wait_seconds", service.app_wait_ms, Zero::Allowed);
+        settings.seconds(app_wait_setting, service.app_wait_ms, Zero::Allowed);
     service.read_ahead_parts =
         settings.whole("network.read_ahead_parts", service.read_ahead_parts, 0);
     service.cached_bundles =
-        settings.whole("storage.max_cached_bundles", service.cached_bundles, 1);
+        settings.whole(max_cached_bundles_setting, service.cached_bundles, 1);
     service.object_bytes =
-        settings.whole("storage.max_object_bytes", service.object_bytes, 1,
+        settings.whole(max_object_bytes_setting, service.object_bytes, 1,
                        DataHandler::max_body_bytes);
     service.served_list_bytes =
         settings.whole("stats.max_list_bytes", service.served_list_bytes, least_list_bytes,
@@ -397,7 +422,7 @@ Seeker::Settings seeker_settings(SettingsReader& settings, const Service::Settin
     search.relays = settings.whole("peers.search_relays", search.relays, 0);
     search.hold_ms = settings.seconds(broadcast_hold_setting, search.hold_ms);
     search.list_bytes = service.list_bytes;
-    seeker.workers = settings.whole("peers.search_workers", seeker.workers, 1);
+    seeker.workers = settings.whole(search_workers_setting, seeker.workers, 1);
     seeker.check_interval_ms = settings.seconds(check_interval_setting, seeker.check_interval_ms);
     check_outlasts_searches(broadcast_hold_setting, search.hold_ms, search.passes,
                             search.pass_interval_ms);
@@ -411,11 +436,11 @@ Buckets::ExpectedSizes bucket_settings(SettingsReader& settings) {
     sizes.min_primary_connections =
         settings.whole(min_outgoing_setting, sizes.min_primary_connections, 1);
     sizes.primary_prefix_bits =
-        settings.whole("peers.bucket_prefix_bits", sizes.primary_prefix_bits, 1, most_prefix_bits);
+        settings.whole(bucket_prefix_bits_setting, sizes.primary_prefix_bits, 1, most_prefix_bits);
     sizes.min_secondary_connections =
         settings.whole(min_neighborhood_setting, sizes.min_secondary_connections, 0);
     sizes.secondary_prefix_bits =
-        settings.whole("peers.neighborhood_prefix_bits", sizes.secondary_prefix_bits, 1,
+        settings.whole(neighborhood_prefix_bits_setting, sizes.secondary_prefix_bits, 1,
                        most_prefix_bits);
     check_buckets(min_outgoing_setting, sizes.min_primary_connections, sizes.primary_prefix_bits);
     check_buckets(min_neighborhood_setting, sizes.min_secondary_connections,
@@ -430,7 +455,7 @@ SeekFulfiller::Settings fulfiller_settings(SettingsReader& settings,
 
     fulfiller.refresh_ms = settings.seconds(seek_refresh_setting, fulfiller.refresh_ms);
     fulfiller.search_min_bits = service.search_min_bits;
-    fulfiller.pipeline_depth = settings.whole("peers.pipeline_depth", fulfiller.pipeline_depth, 1);
+    fulfiller.pipeline_depth = settings.whole(pipeline_depth_setting, fulfiller.pipeline_depth, 1);
     fulfiller.list_bytes = service.list_bytes;
 
     if (fulfiller.refresh_ms >= peer_idle_timeout_ms) {
@@ -453,15 +478,15 @@ Connections::Settings connections_settings(SettingsReader& settings,
 
     connections.sizes = bucket_settings(settings);
     connections.limits.connect_timeout_ms =
-        settings.seconds("peers.connect_timeout_seconds", connections.limits.connect_timeout_ms);
+        settings.seconds(connect_timeout_setting, connections.limits.connect_timeout_ms);
     connections.limits.request_timeout_ms =
-        settings.seconds("peers.request_timeout_seconds", connections.limits.request_timeout_ms);
+        settings.seconds(request_timeout_setting, connections.limits.request_timeout_ms);
     connections.limits.answer.body_bytes = service.object_bytes;
     connections.content_bytes = service.content_bytes;
     connections.rests.retry_delay_ms =
-        settings.seconds("peers.retry_delay_seconds", connections.rests.retry_delay_ms);
+        settings.seconds(retry_delay_setting, connections.rests.retry_delay_ms);
     connections.rests.turned_away_rest_ms =
-        settings.seconds("peers.turned_away_rest_seconds", connections.rests.turned_away_rest_ms);
+        settings.seconds(turned_away_rest_setting, connections.rests.turned_away_rest_ms);
     connections.seeds = SeedReader::read(settings, seeds);
     connections.check_interval_ms =
         settings.seconds(check_interval_setting, connections.check_interval_ms);
@@ -474,11 +499,11 @@ Evictor::Settings evictor_settings(SettingsReader& settings) {
 
     evictor.max_storage_bytes = settings.whole_given("storage.max_storage_bytes", 0);
     evictor.min_free_bytes = settings.whole("storage.min_free_bytes", evictor.min_free_bytes, 0);
-    evictor.max_hand_offs = settings.whole("storage.max_hand_offs", evictor.max_hand_offs, 1);
+    evictor.max_hand_offs = settings.whole(max_hand_offs_setting, evictor.max_hand_offs, 1);
     evictor.stored_grace_ms =
-        settings.seconds("storage.stored_grace_seconds", evictor.stored_grace_ms, Zero::Allowed);
+        settings.seconds(stored_grace_setting, evictor.stored_grace_ms, Zero::Allowed);
     evictor.candidates_timeout_ms =
-        settings.seconds("storage.candidates_timeout_seconds", evictor.candidates_timeout_ms);
+        settings.seconds(candidates_timeout_setting, evictor.candidates_timeout_ms);
     return evictor;
 }
 
@@ -486,15 +511,15 @@ Recorder::Settings recorder_settings(SettingsReader& settings) {
     Recorder::Settings recorder;
 
     recorder.derive_interval_ms =
-        settings.seconds("stats.derive_interval_seconds", recorder.derive_interval_ms);
+        settings.seconds(derive_interval_setting, recorder.derive_interval_ms);
     recorder.seek_entry_ttl_ms =
-        settings.seconds("stats.seek_entry_ttl_seconds", recorder.seek_entry_ttl_ms);
+        settings.seconds(seek_entry_ttl_setting, recorder.seek_entry_ttl_ms);
     recorder.max_candidates =
-        settings.whole("storage.max_candidates", recorder.max_candidates, 1);
+        settings.whole(max_candidates_setting, recorder.max_candidates, 1);
     recorder.limits.max_address_failures =
-        settings.whole("stats.max_address_failures", recorder.limits.max_address_failures, 1);
+        settings.whole(max_address_failures_setting, recorder.limits.max_address_failures, 1);
     recorder.limits.max_node_failures =
-        settings.whole("stats.max_node_failures", recorder.limits.max_node_failures, 1);
+        settings.whole(max_node_failures_setting, recorder.limits.max_node_failures, 1);
     return recorder;
 }
 

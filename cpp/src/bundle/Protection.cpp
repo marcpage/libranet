@@ -10,6 +10,7 @@
 
 #include <openssl/crypto.h>
 
+#include "PartPath.hpp"
 #include "crypto/IEncryptKey.hpp"
 #include "crypto/IHasher.hpp"
 #include "crypto/IPasswordHasher.hpp"
@@ -18,6 +19,7 @@
 #include "types/Json.hpp"
 #include "unicode/Nfc.hpp"
 
+using bundle::PartPath;
 using bundle::Protection;
 using crypto::IEncryptKey;
 using crypto::IHasher;
@@ -51,11 +53,11 @@ constexpr char separator = '\0';
 constexpr string_view descriptor_prefix = "PW-";
 constexpr string_view sha256_scheme = "PW-SHA256-AES256-CBC";
 constexpr string_view argon2id_scheme = "PW-ARGON2ID-AES256-CBC";
-constexpr string_view vector_prefix = "-IV:";
+constexpr auto vector_prefix = PartPath::vector_prefix;
 
 // An AES block, and so an IV; and an AES-256 key.
-constexpr size_t block_size = 16;
-constexpr size_t key_size = 32;
+constexpr auto block_size = IEncryptKey::aes_block_size;
+constexpr auto key_size = IEncryptKey::aes_256_key_size;
 
 // Wipes a password, or a key, from memory as it goes out of scope.
 template<typename Bytes>

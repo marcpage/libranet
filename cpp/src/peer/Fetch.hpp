@@ -17,6 +17,7 @@
 #include "storage/Identifier.hpp"
 #include "types/Constants.hpp"
 #include "types/ExpiringMap.hpp"
+#include "types/SharedSettings.hpp"
 
 namespace peer {
 
@@ -42,9 +43,9 @@ public:
 
     struct Settings {
         // As the Python node's are.
-        static constexpr std::size_t default_passes = 3;
+        static constexpr std::size_t default_passes = types::default_search_passes;
         static constexpr Milliseconds default_failed_search_hold_ms = std::chrono::minutes(5);
-        static constexpr Milliseconds default_retry_after_ms = std::chrono::seconds(5);
+        static constexpr Milliseconds default_retry_after_ms = types::default_retry_after_ms;
 
         std::size_t passes = default_passes;
         Milliseconds failed_search_hold_ms = default_failed_search_hold_ms;

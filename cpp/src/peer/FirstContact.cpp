@@ -24,7 +24,6 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
-#include "identity/KnownKeys.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
 #include "identity/NodeIdentity.hpp"
@@ -40,6 +39,7 @@
 #include "storage/Identifier.hpp"
 #include "storage/Received.hpp"
 #include "types/Check.hpp"
+#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
 using http::get_method;
@@ -50,7 +50,6 @@ using http::Request;
 using http::Response;
 using http::ResponseCode;
 using http::seek_path;
-using identity::KnownKeys;
 using identity::MessageSigner;
 using identity::MessageVerifier;
 using identity::NodeIdentity;
@@ -87,6 +86,7 @@ using storage::Received;
 using storage::store_received;
 using types::Check;
 using types::Converter;
+using types::max_public_key_size;
 
 namespace {
 
@@ -103,7 +103,7 @@ string own_key(const NodeIdentity& identity, const IDataSource& store) {
     const auto& identifier = identity.id();
 
     if (const auto stored = store.get(identifier)) {
-        if (identifier.content_of(*stored, KnownKeys::max_key_size)) {
+        if (identifier.content_of(*stored, max_public_key_size)) {
             return Converter::text_of(*stored);
         }
     }
@@ -279,7 +279,7 @@ void hold_key(const IDataSource& store, const MessageSigner& signer,
     const auto key = Converter::bytes_of(answer.body());
 
     if (answer.code() != Status::Ok
-        || !node_id.content_of(key, KnownKeys::max_key_size)) {
+        || !node_id.content_of(key, max_public_key_size)) {
         throw unauthenticated(asked, address, "It did not send the key of " + node_id.to_string());
     }
 
@@ -360,7 +360,7 @@ FirstContact::Contact FirstContact::make(unique_ptr<PeerConnection> connection,
 
     const auto list_bytes = m_fulfiller->list_bytes();
 
-    if (const auto nodes = AnsweredList::read<NodeList>(answers.at(2), list_bytes, "node list",
+    if (const auto nodes = AnsweredList::read<NodeList>(answers.at(2), list_bytes, NodeList::kind,
                                                         session.description())) {
         auto received =
             received_from(*nodes, node_id, m_identity->id(), session.address().host());

@@ -9,6 +9,7 @@
 
 #include "Body.hpp"
 #include "http/HeaderNames.hpp"
+#include "http/HeaderValues.hpp"
 #include "http/MediaTypes.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
@@ -17,6 +18,7 @@
 #include "types/Json.hpp"
 
 using http::content_encoding_header;
+using http::deflate_encoding;
 using http::json_content_type;
 using http::Response;
 using http::ResponseCode;
@@ -33,8 +35,6 @@ namespace {
 
 using Identifiers = SearchResults::Identifiers;
 
-// What Body calls one.
-constexpr string_view body_kind = "search answer";
 constexpr string_view results_member = "results";
 
 // The answer naming the first count of the results, as compact JSON.
@@ -78,7 +78,7 @@ namespace protocol {
 
 SearchResults SearchResults::from_body(string_view body,
                                        size_t decompressed_limit) {
-    return SearchResults(identifiers_in(Body::read(body, decompressed_limit, body_kind)));
+    return SearchResults(identifiers_in(Body::read(body, decompressed_limit, kind)));
 }
 
 SearchResults::SearchResults(Identifiers results)
@@ -89,7 +89,7 @@ const SearchResults::Identifiers& SearchResults::results() const noexcept {
 }
 
 Body SearchResults::body() const {
-    return Body::write(body_kind, m_results.size(), [this](size_t count) {
+    return Body::write(kind, m_results.size(), [this](size_t count) {
         return json_text(m_results, count);
     });
 }
@@ -98,7 +98,7 @@ void SearchResults::answer(Response& response) const {
     auto written = body();
 
     if (written.compressed) {
-        response.headers().set(content_encoding_header, "deflate");
+        response.headers().set(content_encoding_header, deflate_encoding);
     }
 
     response.answer(ResponseCode::Status::Ok, json_content_type,

@@ -60,15 +60,16 @@ using types::bits_per_hex_digit;
 using types::Converter;
 using types::hex_digit_mask;
 using types::hex_digits;
+using types::high_surrogate_first;
 using types::Json;
+using types::low_surrogate_first;
+using types::surrogates_end;
 
 namespace {
 
 // A character beyond U+FFFF is escaped as two UTF-16 surrogates, a high
 // one and then a low one, each holding ten bits of what is past
 // surrogate_pair_base (RFC 8259, section 7).
-constexpr uint32_t high_surrogate_first = 0xD800;
-constexpr uint32_t low_surrogate_first = 0xDC00;
 constexpr uint32_t surrogate_pair_base = 0x10000;
 constexpr unsigned int surrogate_bits = 10;
 
@@ -488,11 +489,9 @@ std::string Parser::_parse_raw_string() {
 // The character a \u escape names: four hex digits, or, for one beyond
 // U+FFFF, the two escapes of a UTF-16 surrogate pair (RFC 8259, section 7).
 uint32_t Parser::_parse_code_point() {
-    constexpr uint32_t low_end = 0xE000;
-
     const uint32_t first = Converter::next_hex4(m_input, m_cursor);
 
-    if (first < high_surrogate_first || first >= low_end) {
+    if (first < high_surrogate_first || first >= surrogates_end) {
         return first;
     }
 
@@ -502,7 +501,7 @@ uint32_t Parser::_parse_code_point() {
 
     const uint32_t second = Converter::next_hex4(m_input, m_cursor);
 
-    if (second < low_surrogate_first || second >= low_end) {
+    if (second < low_surrogate_first || second >= surrogates_end) {
         throw invalid_argument("Json::parse: a \\u escape names half a surrogate pair");
     }
 

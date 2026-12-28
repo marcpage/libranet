@@ -22,6 +22,7 @@
 #include "storage/Identifier.hpp"
 #include "storage/SearchAnswered.hpp"
 #include "types/Check.hpp"
+#include "types/SharedSettings.hpp"
 
 using http::get_method;
 using http::Request;
@@ -45,7 +46,10 @@ using std::to_string;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::SearchAnswered;
+using types::broadcast_hold_setting;
 using types::Check;
+using types::retry_after_setting;
+using types::search_passes_setting;
 
 namespace {
 
@@ -59,10 +63,10 @@ constexpr size_t least_passes = 2;
 // settings, once checked. Throws invalid_argument, naming the setting, for
 // one the Python node refuses.
 PeerSearch::Settings checked(const PeerSearch::Settings& settings) {
-    (void)Check::at_least(settings.passes, least_passes, "peers.search_passes");
+    (void)Check::at_least(settings.passes, least_passes, search_passes_setting);
     (void)Check::at_least(settings.pass_interval_ms, Milliseconds::zero(),
-                          "network.retry_after_seconds");
-    (void)Check::positive(settings.hold_ms, "peers.broadcast_hold_seconds");
+                          retry_after_setting);
+    (void)Check::positive(settings.hold_ms, broadcast_hold_setting);
     return settings;
 }
 
@@ -98,7 +102,7 @@ void ask(PeerSession& session, const HashPrefix& prefix, size_t relays, size_t l
         return;
     }
 
-    const auto named = AnsweredList::read<SearchResults>(*answer, list_bytes, "search answer",
+    const auto named = AnsweredList::read<SearchResults>(*answer, list_bytes, SearchResults::kind,
                                                          session.description());
 
     if (!named || named->results().empty()) {

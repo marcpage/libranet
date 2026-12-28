@@ -15,6 +15,7 @@
 
 using crypto::OpenSslDer;
 using crypto::OpenSslKey;
+using crypto::Pem;
 using std::byte;
 using std::invalid_argument;
 using std::string;
@@ -24,7 +25,7 @@ using std::vector;
 namespace {
 
 bool is_private_label(string_view label) {
-    return "PRIVATE KEY" == label || "RSA PRIVATE KEY" == label;
+    return Pem::private_key_label == label || Pem::rsa_private_key_label == label;
 }
 
 OpenSslKey read_der(const vector<byte>& der, string_view label) {
@@ -32,11 +33,11 @@ OpenSslKey read_der(const vector<byte>& der, string_view label) {
         return OpenSslDer::read_private_key(der);
     }
 
-    if ("PUBLIC KEY" == label) {
+    if (Pem::public_key_label == label) {
         return OpenSslDer::read_public_key(der);
     }
 
-    if ("RSA PUBLIC KEY" == label) {
+    if (Pem::rsa_public_key_label == label) {
         return OpenSslDer::read_rsa_public_key(der);
     }
 
@@ -48,7 +49,7 @@ OpenSslKey read_der(const vector<byte>& der, string_view label) {
 namespace crypto {
 
 string RsaPemOpenSsl::public_pem(const EVP_PKEY* key) {
-    return Pem::wrap("PUBLIC KEY", OpenSslDer::write(key, i2d_PUBKEY));
+    return Pem::wrap(Pem::public_key_label, OpenSslDer::write(key, i2d_PUBKEY));
 }
 
 string RsaPemOpenSsl::private_pem(const EVP_PKEY* key) {
@@ -61,7 +62,8 @@ string RsaPemOpenSsl::private_pem(const EVP_PKEY* key) {
         throw OpenSslError("Failed to put an RSA private key in PKCS #8");
     }
 
-    return Pem::wrap("PRIVATE KEY", OpenSslDer::write(info.get(), i2d_PKCS8_PRIV_KEY_INFO));
+    return Pem::wrap(Pem::private_key_label,
+                     OpenSslDer::write(info.get(), i2d_PKCS8_PRIV_KEY_INFO));
 }
 
 RsaPemOpenSsl::KeyPair RsaPemOpenSsl::from_pem(string_view pem) {

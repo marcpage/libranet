@@ -21,6 +21,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
+#include "types/SharedSettings.hpp"
 
 using bundle::Bundle;
 using bundle::FileReader;
@@ -49,23 +50,22 @@ using storage::DataNotFound;
 using storage::DataRequested;
 using storage::IDataSource;
 using storage::Identifier;
+using types::app_wait_setting;
 using types::Check;
+using types::retry_after_setting;
 
 namespace {
 
 using Data = IDataSource::Data;
 
-// So that a node set to ask again at once does not ask without rest.
-constexpr FileReader::Milliseconds shortest_retry_ms(250);
-
 // settings, asking again no sooner than it may. Throws invalid_argument for a
 // negative time.
 FileReader::Settings usable(FileReader::Settings settings) {
     (void)Check::at_least(settings.part_wait_ms, FileReader::Milliseconds::zero(),
-                          "network.app_wait_seconds");
+                          app_wait_setting);
     (void)Check::at_least(settings.retry_after_ms, FileReader::Milliseconds::zero(),
-                          "network.retry_after_seconds");
-    settings.retry_after_ms = max(settings.retry_after_ms, shortest_retry_ms);
+                          retry_after_setting);
+    settings.retry_after_ms = max(settings.retry_after_ms, FileReader::Settings::shortest_retry_ms);
     return settings;
 }
 
@@ -103,9 +103,7 @@ void check_span(const Bundle::File& file, const FileReader::Span& span) {
 // What makes hashes under algorithm. Throws invalid_argument for one there is
 // no hasher for, rather than check a file with another's.
 IHasher::Ptr hasher_of(const string& algorithm) {
-    constexpr string_view sha256 = "sha256";
-
-    if (sha256 == algorithm) {
+    if (Identifier::sha256 == algorithm) {
         return IHasher::Sha256();
     }
 

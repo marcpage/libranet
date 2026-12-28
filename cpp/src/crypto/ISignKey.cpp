@@ -52,7 +52,7 @@ constexpr array<uint8_t, 3> ed25519{0x2B, 0x65, 0x70};
 // PKCS #8, after an INTEGER, the version. There is none in a PEM of another
 // label, or in DER of another shape.
 optional<DerReader::Element> algorithm(const Pem::Unwrapped& pem) {
-    if (pem.label != "PUBLIC KEY" && pem.label != "PRIVATE KEY") {
+    if (pem.label != Pem::public_key_label && pem.label != Pem::private_key_label) {
         return nullopt;
     }
 
@@ -64,7 +64,7 @@ optional<DerReader::Element> algorithm(const Pem::Unwrapped& pem) {
 
         offset = info.start;
 
-        if ("PRIVATE KEY" == pem.label) {
+        if (Pem::private_key_label == pem.label) {
             (void)DerReader::read(der, offset, info.end, DerReader::integer_tag);
         }
 
@@ -98,7 +98,7 @@ bool is_for(const Pem::Unwrapped& pem, const array<uint8_t, size>& expected) {
 // Whether the PEM holds an RSA key: in PKCS #1, labeled "RSA PRIVATE KEY" or
 // "RSA PUBLIC KEY", or in PKCS #8 or SubjectPublicKeyInfo, as rsaEncryption.
 bool is_rsa(const Pem::Unwrapped& pem) {
-    return "RSA PRIVATE KEY" == pem.label || "RSA PUBLIC KEY" == pem.label
+    return Pem::rsa_private_key_label == pem.label || Pem::rsa_public_key_label == pem.label
            || is_for(pem, RsaDer::rsa_encryption);
 }
 

@@ -37,13 +37,13 @@ using Segments = array<string_view, segment_count>;
 // The one cipher read, and what comes before an IV named after it
 // (BundleSpecification §7.1).
 constexpr string_view cipher_name = "AES256-CBC";
-constexpr string_view vector_prefix = "-IV:";
-constexpr size_t vector_size = 16;
-constexpr size_t key_size = 32;
+constexpr auto vector_prefix = PartPath::vector_prefix;
+constexpr auto vector_size = IEncryptKey::aes_block_size;
+constexpr auto key_size = IEncryptKey::aes_256_key_size;
 
 // What the key is the hash of the part with, whatever algorithm names the
 // ciphertext (BundleSpecification §7.2).
-constexpr string_view key_algorithm = "sha256";
+constexpr auto key_algorithm = Identifier::sha256;
 
 // Where a key is in text, from start up to stop: the same, when there is none.
 struct KeyPlace {

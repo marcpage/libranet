@@ -30,8 +30,6 @@ using types::Json;
 
 namespace {
 
-// What Body calls one.
-constexpr string_view body_kind = "seek list";
 constexpr string_view data_key = "data";
 constexpr string_view search_key = "search";
 
@@ -94,7 +92,7 @@ Json json_of(const vector<Identifier>& data, const vector<HashPrefix>& search, s
 namespace protocol {
 
 SeekList SeekList::from_body(string_view body, size_t decompressed_limit) {
-    const auto list = Body::read(body, decompressed_limit, body_kind);
+    const auto list = Body::read(body, decompressed_limit, kind);
 
     if (!list.is_object()) {
         throw invalid_argument("A seek list must be a JSON object");
@@ -123,7 +121,7 @@ const vector<HashPrefix>& SeekList::search() const noexcept {
 Body SeekList::body(size_t limit) const {
     const auto count_of_each = max(m_data.size(), m_search.size());
 
-    return Body::write(body_kind, count_of_each, [this](size_t count) {
+    return Body::write(kind, count_of_each, [this](size_t count) {
         return json_of(m_data, m_search, count).to_string();
     }, limit);
 }
