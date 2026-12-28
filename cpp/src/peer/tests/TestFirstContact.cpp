@@ -44,6 +44,7 @@
 #include "types/Converter.hpp"
 
 using fixtures::hello_hash;
+using fixtures::is_logged_by;
 using fixtures::MemorySource;
 using fixtures::parsed;
 using fixtures::read_request;
@@ -675,6 +676,27 @@ TEST_F(FirstContactTest, PeerTurningThisNodeAwayWhileFulfilledIsTold) {
     EXPECT_FALSE(contact.session.is_open());
     EXPECT_EQ(count(asked.begin(), asked.end(), "GET " + data_path(there)), 0);
     EXPECT_FALSE(store()->has(there));
+}
+
+TEST_F(FirstContactTest, PeerTurningThisNodeAwayWhileFulfilledIsLogged) {
+    hold_peer_key();
+
+    const Identifier hello("sha256", hello_hash);
+    const auto world = Identifier::of(Converter::bytes_of("world"));
+    auto answers = peer_answers();
+    auto closing = answer(Status::Created);
+
+    store()->put(hello, Converter::bytes_of(fixtures::hello));
+    store()->put(world, Converter::bytes_of("world"));
+    closing.headers().set("Connection", "close");
+    answers["GET /data/seek"] =
+        signed_by(peer_signer(), answer(Status::Ok, SeekList({hello, world}, {}).body().text));
+    answers["PUT " + data_path(hello)] = signed_by(peer_signer(), closing);
+
+    const StandInNode node(std::move(answers));
+
+    EXPECT_TRUE(is_logged_by([this, &node] { (void)contact_at(node.address()); },
+                             "was cut short:"));
 }
 
 // An answer the peer did not sign cannot turn this node away, as it does not

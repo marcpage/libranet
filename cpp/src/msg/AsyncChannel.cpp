@@ -28,7 +28,6 @@ using std::invalid_argument;
 using std::map;
 using std::pair;
 using std::string;
-using std::terminate;
 using std::thread;
 using std::transform;
 using std::type_index;
@@ -109,8 +108,8 @@ AsyncChannel::~AsyncChannel() {
     // the program, as thread's destructor would.
     try {
         stop();
-    } catch (const exception&) {
-        terminate();
+    } catch (const exception& error) {
+        lFatal << "Could not stop a channel's thread:" << error.what();
     }
 }
 

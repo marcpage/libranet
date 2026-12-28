@@ -37,6 +37,7 @@
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
+using fixtures::is_logged_by;
 using fixtures::MemorySource;
 using fixtures::read_request;
 using fixtures::ScratchDirectory;
@@ -532,6 +533,23 @@ TEST_F(FetchTest, RetryAfterIsDigitsAloneHoweverMany) {
     EXPECT_EQ(fetch.fetch(content_id()), Outcome::NotFound);
     EXPECT_EQ(first_peer.asked(), 1U);
     EXPECT_EQ(second_peer.asked(), 3U);
+}
+
+// A peer that gave none is no cause for a line.
+TEST_F(FetchTest, OnlyARetryAfterThatCannotBeReadIsLogged) {
+    const auto is_logged_for = [this](const string& retry_after) {
+        const StillClock clock;
+        const StandInNode peer(looking(MessageSigner(first()), retry_after));
+        Connected connected({session_with(peer, first())});
+        auto fetch = fetch_from(connected, quick(), clock.function());
+
+        return is_logged_by([&fetch] { (void)fetch.fetch(content_id()); },
+                            "Ignoring the Retry-After from " + first().id().to_string());
+    };
+
+    EXPECT_TRUE(is_logged_for("60s"));
+    EXPECT_FALSE(is_logged_for("0"));
+    EXPECT_FALSE(is_logged_for(""));
 }
 
 TEST_F(FetchTest, SearchThatFoundNothingIsHeldOff) {
