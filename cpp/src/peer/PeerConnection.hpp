@@ -73,7 +73,6 @@ public:
 private:
     using Clock = std::chrono::steady_clock;
 
-    // A request taken to send, and the promise of its answer.
     struct PendingRequest {
         std::string request_line; // Its method and target, as logged
         std::promise<http::Response> answer;

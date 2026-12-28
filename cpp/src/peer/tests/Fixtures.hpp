@@ -25,7 +25,6 @@
 // verifier of signatures.
 namespace fixtures {
 
-// The header that gives a body's length, as a line of a message's head.
 inline constexpr std::string_view length_line = "Content-Length: ";
 
 // The next request on socket, as sent: its line and headers, each ended
@@ -62,7 +61,6 @@ inline http::Request parsed(const std::string& text) {
     return message_of<http::Request>(text);
 }
 
-// The text of each of identifiers, in order.
 inline std::vector<std::string> texts_of(const std::vector<storage::Identifier>& identifiers) {
     std::vector<std::string> texts;
 
@@ -71,7 +69,6 @@ inline std::vector<std::string> texts_of(const std::vector<storage::Identifier>&
     return texts;
 }
 
-// A verifier of the keys store holds.
 inline identity::MessageVerifier verifier_of(const storage::IDataSource::Ptr& store) {
     return {std::make_shared<identity::KnownKeys>(store), {}};
 }

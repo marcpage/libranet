@@ -15,8 +15,7 @@ namespace api {
 // GET and POST of /data/seek (HttpApi §10.7). A POST is only logged, for now.
 class SeekHandler {
 public:
-    // max_decompressed_list_bytes is the most a list posted may decompress to, and the list
-    // served is sent in fewer than max_served_bytes.
+    // The list served is sent in fewer than max_served_bytes.
     explicit SeekHandler(
         std::size_t max_decompressed_list_bytes = types::max_decompressed_list_size,
         std::size_t max_served_bytes = protocol::Body::max_size);

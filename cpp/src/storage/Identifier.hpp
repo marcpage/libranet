@@ -24,7 +24,6 @@ public:
     // Throws std::invalid_argument, saying why, for text that is not one of a
     // supported algorithm, which is warned of as the constructor warns of it.
     [[nodiscard]] static Identifier parse(std::string_view text);
-    // Nothing for text that parse() refuses.
     [[nodiscard]] static std::optional<Identifier> try_parse(std::string_view text);
     [[nodiscard]] static Identifier of(const Data& data);
     // Nothing for a value that is not a string try_parse() reads.

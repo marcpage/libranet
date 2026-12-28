@@ -41,11 +41,10 @@ public:
     static constexpr std::string_view keyid_parameter = "keyid";
     static constexpr std::string_view expires_parameter = "expires";
 
-    // The base of a node's signature on a request (HttpApi §11). Throws
+    // The base of a node's signature (HttpApi §11). Each throws
     // std::invalid_argument as the constructor does.
     [[nodiscard]] static SignatureBase of(const http::Request& request,
                                           const Parameters& parameters);
-    // The base of a node's signature on an answer.
     [[nodiscard]] static SignatureBase of(const http::Response& response,
                                           const Parameters& parameters);
 

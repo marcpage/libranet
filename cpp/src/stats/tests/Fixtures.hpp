@@ -16,12 +16,10 @@ inline storage::Identifier node(char digit) {
     return {"sha256", std::string(storage::Identifier::longest_hash_digits(), digit)};
 }
 
-// This node's own id.
 inline storage::Identifier own_id() {
     return node('0');
 }
 
-// The text of each of entries, in order.
 template<typename Entry>
 std::vector<std::string> texts_of(const std::vector<Entry>& entries) {
     std::vector<std::string> texts;

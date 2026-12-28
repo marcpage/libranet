@@ -72,7 +72,7 @@ private:
     web::ServerThread m_server;
     // Mistaken: cppcheck loses the constructors in files `using` the class.
     // cppcheck-suppress uninitMemberVarNoCtor
-    net::Address m_local_address; // Where m_server listens
+    net::Address m_local_address;
 };
 
 } // namespace config

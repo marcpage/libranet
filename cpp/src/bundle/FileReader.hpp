@@ -94,8 +94,8 @@ private:
     storage::Arrivals* m_arrivals;
     Settings m_settings;
 
-    std::size_t m_next_piece = 0;       // The next piece to read
-    std::size_t m_requested_pieces = 0; // How many pieces were posted as requested
+    std::size_t m_next_piece = 0;
+    std::size_t m_requested_pieces = 0;
     // When each part lacked may be asked for again, by its identifier.
     std::map<std::string, Clock::time_point> m_ask_again_at;
 

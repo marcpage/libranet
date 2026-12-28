@@ -69,16 +69,16 @@ public:
         static constexpr auto name = "address.dialed";
 
         enum class Outcome : std::uint8_t {
-            Connected,        // A node proved its id there, and joined the peers
-            AlreadyConnected, // The node there was connected already
-            ThisNode,         // The endpoint is this node's own
-            Unreached,        // No node proved its id there
+            Connected, // A node proved its id there, and joined the peers
+            AlreadyConnected,
+            ThisNode,
+            Unreached, // No node proved its id there
         };
 
         std::string dial_id;
         Outcome outcome = Outcome::Unreached;
-        std::optional<storage::Identifier> node_id = std::nullopt; // The node reached, if any
-        std::string detail;                                        // Why no node was reached
+        std::optional<storage::Identifier> node_id = std::nullopt;
+        std::string detail; // Why no node was reached
 
         // As the Python node names it: connected, already_connected,
         // this_node, or unreached.
@@ -104,7 +104,6 @@ public:
         std::vector<Seed> seeds;
         Milliseconds check_interval_ms = default_check_interval_ms;
         SeekFulfiller::Settings fulfiller;
-        // The most content a peer sends compressed may decompress to.
         std::size_t max_decompressed_content_bytes = types::max_decompressed_content_size;
     };
 
@@ -156,7 +155,7 @@ private:
     std::map<std::string, storage::Identifier> m_dialing;     // Guarded: by node id
     std::set<std::string> m_seeds_dialing;                    // Guarded: by endpoint
     std::map<std::string, Clock::time_point> m_seeds_resting; // Guarded: until, by endpoint
-    bool m_refreshing_seek_lists = false;                     // Guarded: seek lists
+    bool m_refreshing_seek_lists = false;                     // Guarded by m_mutex
     bool m_stopping = false;                                  // Guarded by m_mutex
     msg::Jobs m_jobs;                                         // Dials, posts, reads
 

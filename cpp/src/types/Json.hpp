@@ -31,7 +31,6 @@ public:
 
     // Throws std::invalid_argument for input that is not JSON.
     [[nodiscard]] static Json parse(std::string_view input);
-    // As parse(), but nothing for input that is not JSON.
     [[nodiscard]] static std::optional<Json> try_parse(std::string_view input);
 
     Json() noexcept;

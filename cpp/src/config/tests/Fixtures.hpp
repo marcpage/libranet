@@ -10,7 +10,6 @@
 // of a dial.
 namespace fixtures {
 
-// A request of method for uri, with nothing else.
 inline http::Request request_of(std::string method, std::string uri) {
     http::Request request;
 

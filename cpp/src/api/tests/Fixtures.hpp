@@ -14,7 +14,6 @@
 // describe.
 namespace fixtures {
 
-// A request of method for uri, with body.
 inline http::Request request_of(std::string method, std::string uri, std::string body = "") {
     http::Request request;
 
@@ -35,7 +34,6 @@ inline web::ConnectionInfo unsigned_connection() {
     return {net::Address("192.0.2.1", remote_port), net::Address("198.51.100.1", local_port)};
 }
 
-// What handler answers request with, on connection.
 template<typename Handler>
 http::Response answer(const Handler& handler, const http::Request& request,
                       web::ConnectionInfo connection = unsigned_connection()) {
@@ -52,7 +50,6 @@ int status_of(const Handler& handler, const http::Request& request) {
     return answer(handler, request).status_code();
 }
 
-// The type of the problem a response describes.
 inline std::string problem_type(const http::Response& response) {
     return types::Json::parse(response.body()).at("type").string();
 }

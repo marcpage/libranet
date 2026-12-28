@@ -30,7 +30,6 @@ public:
         using std::runtime_error::runtime_error;
     };
 
-    // By key.
     using Values = types::Json::Object;
 
     // As If-Match lists them (RFC 9110 §13.1.1): the value held must have one

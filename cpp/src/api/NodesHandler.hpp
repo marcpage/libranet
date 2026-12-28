@@ -19,8 +19,7 @@ namespace api {
 // served names only the node's own endpoints.
 class NodesHandler {
 public:
-    // max_decompressed_list_bytes is the most a list posted may decompress to, and the list
-    // served is sent in fewer than max_served_bytes. Throws
+    // The list served is sent in fewer than max_served_bytes. Throws
     // std::invalid_argument for an own endpoint that is not one.
     NodesHandler(const storage::Identifier& own_id, const std::vector<std::string>& own_endpoints,
                  std::size_t max_decompressed_list_bytes = types::max_decompressed_list_size,

@@ -9,7 +9,6 @@
 
 namespace web {
 
-// A Server, and the thread it serves on.
 class ServerThread {
 public:
     // The log calls the server name, as in "The web server stopped". Throws

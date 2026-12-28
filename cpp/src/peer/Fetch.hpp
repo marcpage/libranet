@@ -52,7 +52,6 @@ public:
         // How long a peer that gave no Retry-After is left, and the longest a
         // pass waits to begin.
         Milliseconds retry_after_ms = default_retry_after_ms;
-        // Once decompressed.
         std::size_t max_decompressed_content_bytes = types::max_decompressed_content_size;
     };
 

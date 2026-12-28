@@ -92,8 +92,7 @@ private:
     bool m_listening{false};           // Guarded by m_mutex
     std::list<Client> m_connections;   // Guarded by m_mutex
     std::unordered_map<std::string, RequestHandler> m_handlers;
-    std::vector<std::pair<std::string, std::string>>
-        m_every_answer_headers; // Header names and values
+    std::vector<std::pair<std::string, std::string>> m_every_answer_headers;
 
     [[nodiscard]] bool _listen(int backlog);
     [[nodiscard]] bool _wait_for_room();

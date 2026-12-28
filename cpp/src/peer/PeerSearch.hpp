@@ -47,7 +47,6 @@ public:
         Milliseconds pass_interval_ms = default_pass_interval_ms;
         // How long after a search ends another for its prefix starts none.
         Milliseconds hold_ms = default_hold_ms;
-        // The most an answer sent compressed may decompress to.
         std::size_t max_decompressed_list_bytes = types::max_decompressed_list_size;
     };
 

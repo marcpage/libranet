@@ -26,7 +26,6 @@ public:
     [[nodiscard]] bool push(Type&& item, Milliseconds timeout_ms);
 
     Type pop();
-    // Nothing when no item comes within timeout.
     [[nodiscard]] std::optional<Type> pop(Milliseconds timeout_ms);
 
     [[nodiscard]] std::size_t size() const;

@@ -47,7 +47,6 @@ public:
 private:
     using MessageContext = OpenSslObject<EVP_MD_CTX, EVP_MD_CTX_free>;
 
-    // An Ed25519 signature's size, in bytes.
     static constexpr std::size_t signature_size = 64;
 
     Key m_key;

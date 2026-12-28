@@ -47,7 +47,6 @@ public:
         // How many requests are sent at once, each holding its content until
         // it is answered.
         std::size_t pipeline_depth = default_pipeline_depth;
-        // The most a list sent compressed may decompress to.
         std::size_t max_decompressed_list_bytes = types::max_decompressed_list_size;
     };
 

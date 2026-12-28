@@ -17,9 +17,9 @@ class SignedHandler {
 public:
     using Milliseconds = std::chrono::milliseconds;
 
-    // Content may decompress to max_decompressed_content_bytes, and a client answered 503 is
-    // told to ask again after retry_after_ms, rounded up to the second. Throws
-    // std::invalid_argument for no store, or a negative retry_after_ms.
+    // A client answered 503 is told to ask again after retry_after_ms, rounded
+    // up to the second. Throws std::invalid_argument for no store, or a
+    // negative retry_after_ms.
     SignedHandler(storage::IDataSource::Ptr store, std::size_t max_decompressed_content_bytes,
                   Milliseconds retry_after_ms);
 

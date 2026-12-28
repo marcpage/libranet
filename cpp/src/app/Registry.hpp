@@ -23,7 +23,6 @@ public:
     // By name, in lower case.
     using Applications = std::map<std::string, Application>;
 
-    // Where a path leads.
     struct Place {
         std::string name;
         Application application;

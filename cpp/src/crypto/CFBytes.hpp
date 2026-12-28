@@ -21,7 +21,6 @@ public:
     // cannot make it.
     [[nodiscard]] static CFObject<CFDataRef> of(const std::vector<std::byte>& bytes);
     [[nodiscard]] static CFObject<CFDataRef> of(std::string_view text);
-    // A copy of what data holds.
     [[nodiscard]] static std::vector<std::byte> bytes_in(CFDataRef data);
     [[nodiscard]] static std::string text_in(CFDataRef data);
 

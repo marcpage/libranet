@@ -18,7 +18,6 @@ public:
     ScratchDirectory();
     ~ScratchDirectory();
 
-    // Where the database is kept in this directory.
     [[nodiscard]] std::filesystem::path database() const;
 
     ScratchDirectory(const ScratchDirectory&) = delete;

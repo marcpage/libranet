@@ -11,7 +11,6 @@
 
 namespace crypto {
 
-// SHA-256, built on OpenSSL.
 class Sha256OpenSsl : public IHasher {
 public:
     Sha256OpenSsl();
@@ -34,7 +33,6 @@ public:
 private:
     using Context = OpenSslObject<EVP_MD_CTX, EVP_MD_CTX_free>;
 
-    // SHA-256's sizes, in bytes.
     static constexpr std::size_t sha256_digest_size = 32;
     static constexpr std::size_t sha256_block_size = 64;
 

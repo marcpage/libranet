@@ -63,9 +63,7 @@ public:
             SignatureGuard::default_provisional_trust_attempts;
         // identity.max_tracked_signers
         std::size_t max_tracked_signers = SignatureGuard::default_max_tracked_signers;
-        // The most a list sent compressed may decompress to.
         std::size_t max_decompressed_list_bytes = types::max_decompressed_list_size;
-        // The most content sent compressed may decompress to.
         std::size_t max_decompressed_content_bytes = types::max_decompressed_content_size;
         // storage.max_cached_bundles
         std::size_t max_cached_bundles = bundle::Reader::Limits::default_max_cached_bundles;
@@ -143,7 +141,7 @@ private:
     web::ServerThread m_server;
     // Mistaken: cppcheck loses the constructors in files `using` the class.
     // cppcheck-suppress uninitMemberVarNoCtor
-    net::Address m_local_address; // Where m_server listens
+    net::Address m_local_address;
     // Naming m_local_address's port, so made after it.
     std::vector<std::string> m_own_endpoints;
     NodesHandler m_nodes_handler;
