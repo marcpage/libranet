@@ -1,12 +1,16 @@
 #include <gtest/gtest.h>
+#include <functional>
 #include <string>
 #include <thread>
 
 #include "api/ServedBody.hpp"
+#include "http/Request.hpp"
 #include "http/Response.hpp"
 
 using api::ServedBody;
+using http::Request;
 using http::Response;
+using std::function;
 using std::string;
 using std::thread;
 
@@ -17,6 +21,17 @@ Response answer(const ServedBody& body) {
     Response response;
 
     body.answer(response);
+    return response;
+}
+
+// What body, served at /list, answers method at target with. take_posted is
+// called for what is posted.
+Response served(
+    const ServedBody& body, const string& method, const string& target,
+    const function<void()>& take_posted = [] { ADD_FAILURE() << "nothing was posted"; }) {
+    Response response;
+
+    body.serve("/list", Request::make(method, target), response, take_posted);
     return response;
 }
 
@@ -39,6 +54,31 @@ TEST(ServedBodyTest, TextSetReplacesTheOneBefore) {
 
     EXPECT_EQ(answer(body).body(), "[2]");
     EXPECT_EQ(answer(body).body(), "[2]");
+}
+
+TEST(ServedBodyTest, ServesAGetAtItsPathAlone) {
+    const ServedBody body("[1]");
+
+    EXPECT_EQ(served(body, "GET", "/list?a=b").body(), "[1]");
+    EXPECT_EQ(served(body, "GET", "/lists").status_code(), 404);
+}
+
+TEST(ServedBodyTest, HandsOverAPostAtItsPathAlone) {
+    const ServedBody body("[1]");
+    auto posts = 0;
+    const auto take_posted = [&posts] { ++posts; };
+
+    EXPECT_EQ(served(body, "POST", "/lists", take_posted).status_code(), 404);
+    EXPECT_EQ(posts, 0);
+    EXPECT_EQ(served(body, "POST", "/list", take_posted).body(), "");
+    EXPECT_EQ(posts, 1);
+}
+
+TEST(ServedBodyTest, RefusesAnotherMethod) {
+    const auto refused = served(ServedBody("[1]"), "PUT", "/list");
+
+    EXPECT_EQ(refused.status_code(), 405);
+    EXPECT_EQ(refused.headers().get("Allow"), "GET, POST");
 }
 
 // Text set while it is answered with is answered whole, or the one before it.

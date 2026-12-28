@@ -128,6 +128,16 @@ string_view Request::path() const {
     return uri().substr(0, m_uri.find('?'));
 }
 
+optional<string_view> Request::path_after(string_view prefix) const {
+    const auto whole = path();
+
+    if (whole.substr(0, prefix.size()) != prefix) {
+        return nullopt;
+    }
+
+    return whole.substr(prefix.size());
+}
+
 bool Request::is_at_or_beneath(string_view parent) const {
     return Url::is_at_or_beneath(Url::decode(path(), Url::EncodeContext::UriComponent), parent);
 }
@@ -189,20 +199,7 @@ void Request::set_body(string new_body) {
 }
 
 bool Request::try_parse_request_line(string_view line) {
-    line = Headers::trim_trailing_cr(line);
-
-    if (!line.empty() && '\n' == line.back()) {
-        line.remove_suffix(1);
-        line = Headers::trim_trailing_cr(line);
-    }
-
-    line = Headers::trim_whitespace(line);
-
-    if (line.empty()) {
-        return false;
-    }
-
-    const auto fields = Headers::split_spaces(line, 3);
+    const auto fields = Headers::split_spaces(Headers::trim_whitespace(line), 3);
 
     if (fields.size() != 3) {
         return false;

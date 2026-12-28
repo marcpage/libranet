@@ -118,6 +118,16 @@ TEST(RequestTest, PathLeavesOutTheQuery) {
     EXPECT_EQ(request.path(), "/config%2Fapi");
 }
 
+TEST(RequestTest, PathAfterIsWhatFollowsThePrefix) {
+    Request request;
+
+    request.set_uri("/data/seek/x?a=/data/");
+    EXPECT_EQ(request.path_after("/data/"), "seek/x");
+    EXPECT_EQ(request.path_after("/data/seek/x"), "");
+    EXPECT_EQ(request.path_after("/data/seek/xy"), nullopt);
+    EXPECT_EQ(request.path_after("data/"), nullopt);
+}
+
 TEST(RequestTest, ParseRequestLine) {
     Request request;
 

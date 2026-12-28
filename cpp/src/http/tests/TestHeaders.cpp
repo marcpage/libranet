@@ -197,11 +197,6 @@ TEST(HeadersTest, CarriageReturnWithinALineIsRefused) {
 }
 
 TEST(HeadersTest, HelperUtilities) {
-    // Trim trailing carriage return
-    EXPECT_EQ(Headers::trim_trailing_cr("hello\r"), "hello");
-    EXPECT_EQ(Headers::trim_trailing_cr("hello"), "hello");
-    EXPECT_EQ(Headers::trim_trailing_cr(""), "");
-
     // Trim whitespace
     EXPECT_EQ(Headers::trim_whitespace("   trimmed   "), "trimmed");
     EXPECT_EQ(Headers::trim_whitespace("\t\tval"), "val");

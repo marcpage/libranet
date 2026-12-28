@@ -27,6 +27,7 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
+#include "http/Url.hpp"
 #include "logger/Logger.hpp"
 #include "msg/Channel.hpp"
 #include "storage/Arrivals.hpp"
@@ -47,12 +48,14 @@ using http::content_range_header;
 using http::etag_header;
 using http::head_method;
 using http::if_range_header;
+using http::location_header;
 using http::MediaTypes;
 using http::Problem;
 using http::range_header;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
+using http::Url;
 using msg::Channel;
 using std::all_of;
 using std::get;
@@ -388,6 +391,14 @@ optional<BundlePaths::Place> BundlePaths::place_of(const Entries& entries, strin
     const auto* const file = file_at(entries, *reached);
 
     return Place{*std::move(reached), file};
+}
+
+void BundlePaths::answer_moved(const string& path, Response& response, string_view before) {
+    Url location;
+
+    location.set_path(path);
+    response.set_status_code(Status::Found);
+    response.headers().set(location_header, string(before) + location.to_string());
 }
 
 BundlePaths::BundlePaths(IDataSource::Ptr store, Arrivals& arrivals, Reader::Limits limits,

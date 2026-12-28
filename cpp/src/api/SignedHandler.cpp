@@ -27,6 +27,7 @@
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
+#include "web/Refusals.hpp"
 
 using api::SignedHandler;
 using bundle::SignedBundle;
@@ -55,6 +56,7 @@ using types::Check;
 using types::Converter;
 using types::Json;
 using web::ConnectionInfo;
+using web::Refusals;
 
 namespace {
 
@@ -70,17 +72,15 @@ constexpr string_view cached_for_good = "public, max-age=31536000, immutable";
 // The "{algorithm}/{hash}" request names, not yet checked, when its path is
 // /data/signed/{algorithm}/{hash}, neither part empty; nothing otherwise.
 optional<string_view> signed_path(const Request& request) {
-    const auto path = request.path();
+    const auto named = request.path_after(signed_path_prefix);
 
-    if (path.substr(0, signed_path_prefix.size()) != signed_path_prefix) {
+    if (!named) {
         return nullopt;
     }
+    const auto slash = named->find('/');
 
-    const auto named = path.substr(signed_path_prefix.size());
-    const auto slash = named.find('/');
-
-    if (0 == slash || string_view::npos == slash || named.size() - 1 == slash
-        || string_view::npos != named.find('/', slash + 1)) {
+    if (0 == slash || string_view::npos == slash || named->size() - 1 == slash
+        || string_view::npos != named->find('/', slash + 1)) {
         return nullopt;
     }
 
@@ -95,10 +95,9 @@ optional<Identifier> identifier_of(string_view text, const Request& request, Res
     try {
         return Identifier::parse(text);
     } catch (const invalid_argument& error) {
-        lDebug << "Refused" << request.method() << request.uri() << "from"
-               << connection.remote_address().to_string() + ":" << error.what();
-        Problem(Problem::Type::InvalidContentAddress, Status::BadRequest, error.what())
-            .answer(response);
+        Refusals::answer(
+            Problem(Problem::Type::InvalidContentAddress, Status::BadRequest, error.what()),
+            request, connection, response);
         return nullopt;
     }
 }

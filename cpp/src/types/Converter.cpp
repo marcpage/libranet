@@ -30,6 +30,8 @@ using std::uint64_t;
 
 namespace {
 
+constexpr size_t digits_per_byte = 2;
+
 // The bytes a character in UTF-8 may start with, first_low to first_high;
 // those its second byte may be, second_low to second_high; and how many
 // bytes it takes. The second bytes leave out a character written longer
@@ -161,8 +163,6 @@ string Converter::hex_of(const Converter::Bytes& bytes) {
 }
 
 Converter::Bytes Converter::bytes_of_hex(string_view hex_text) {
-    constexpr size_t digits_per_byte = 2;
-
     if (hex_text.size() % digits_per_byte != 0) {
         throw invalid_argument("Bytes in hex must have two digits each");
     }
@@ -176,6 +176,15 @@ Converter::Bytes Converter::bytes_of_hex(string_view hex_text) {
     }
 
     return bytes;
+}
+
+Converter::Bytes Converter::bytes_of_hex(string_view hex_text, size_t size, const string& what) {
+    if (hex_text.size() != size * digits_per_byte
+        || hex_text.find_first_not_of(hex_digits_either_case) != string_view::npos) {
+        throw invalid_argument(what + " must be " + to_string(size) + " bytes in hex");
+    }
+
+    return bytes_of_hex(hex_text);
 }
 
 uint64_t Converter::hex_digit_value(char hex_digit) {

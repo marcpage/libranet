@@ -1,19 +1,15 @@
 #include "NodesHandler.hpp"
 
 #include <cstddef>
-#include <initializer_list>
 #include <map>
 #include <optional>
 #include <set>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "PostedList.hpp"
 #include "http/ApiPaths.hpp"
-#include "http/Methods.hpp"
-#include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
@@ -25,10 +21,7 @@
 #include "web/ConnectionInfo.hpp"
 
 using api::PostedList;
-using http::get_method;
 using http::nodes_path;
-using http::post_method;
-using http::Problem;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
@@ -36,12 +29,10 @@ using msg::Channel;
 using protocol::NodeList;
 using stats::NodeAddresses;
 using stats::Recorder;
-using std::initializer_list;
 using std::map;
 using std::optional;
 using std::size_t;
 using std::string;
-using std::string_view;
 using std::vector;
 using storage::Identifier;
 using web::ConnectionInfo;
@@ -50,9 +41,6 @@ namespace {
 
 using Source = NodeAddresses::Source;
 using Status = ResponseCode::Status;
-
-// The methods /data/nodes takes, as Allow names them.
-constexpr initializer_list<string_view> allowed_methods{get_method, post_method};
 
 // How each of sender's own entries of received, the list sent once
 // resolved, was learned, by endpoint: advertised where sent names it there
@@ -110,20 +98,9 @@ void NodesHandler::set_list(const NodeList& new_list) {
 
 void NodesHandler::operator()(const Request& request, Response& response,
                               const ConnectionInfo& connection) const {
-    if (request.path() != nodes_path) {
-        Problem::answer_not_found(response);
-        return;
-    }
-
-    const auto method = request.method();
-
-    if (get_method == method) {
-        m_body.answer(response);
-    } else if (post_method == method) {
+    m_body.serve(nodes_path, request, response, [&] {
         answer_post(m_list_bytes, request, response, connection);
-    } else {
-        Problem::answer_method_not_allowed(request, allowed_methods, response);
-    }
+    });
 }
 
 } // namespace api

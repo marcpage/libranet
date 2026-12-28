@@ -1,22 +1,18 @@
 #include "DialRequest.hpp"
 
-#include <algorithm>
-#include <cctype>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 
+#include "HostName.hpp"
 #include "http/Url.hpp"
-#include "net/IpAddress.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 using http::Url;
-using net::IpAddress;
-using std::all_of;
+using protocol::HostName;
 using std::invalid_argument;
-using std::isalnum;
 using std::logic_error;
 using std::string;
 using std::string_view;
@@ -85,20 +81,6 @@ Url host_url_of(string_view authority, string_view address) {
     return url.value_or(Url());
 }
 
-// Whether host is a name or an IPv4 address, of the characters RFC 3986
-// §2.3 leaves unreserved, as a node list's endpoint names one.
-bool is_host_name(string_view host) {
-    return !host.empty() && all_of(host.begin(), host.end(), [](char character) {
-        return isalnum(static_cast<unsigned char>(character)) != 0
-               || Url::unreserved.find(character) != string_view::npos;
-    });
-}
-
-// Whether host, as Url reads it, out of its brackets, is an IPv6 address.
-bool is_ipv6(string_view host) {
-    return host.find(':') != string_view::npos && IpAddress::try_parse(host).has_value();
-}
-
 // host, as Url reads it from an address, as it is dialed: in lower case.
 // Throws invalid_argument, naming address, for a host that is not one.
 string host_of(string_view host, string_view address) {
@@ -108,7 +90,7 @@ string host_of(string_view host, string_view address) {
         throw invalid_argument("An address must name a host: " + string(address));
     }
 
-    if (!is_host_name(lower) && !is_ipv6(lower)) {
+    if (!HostName::is_host(lower)) {
         throw not_a_host(address);
     }
 

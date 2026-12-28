@@ -46,7 +46,6 @@ using http::data_path_prefix;
 using http::get_method;
 using http::head_method;
 using http::json_content_type;
-using http::location_header;
 using http::MediaTypes;
 using http::Problem;
 using http::Request;
@@ -118,27 +117,26 @@ size_t key_size(string_view text) {
 // What request names, when its path is /data/{algorithm}/{hash}/{path}, or
 // /data/{algorithm}/{hash}/{cipher}/{key}, whether or not a path follows it.
 optional<RequestPath> request_path(const Request& request) {
-    const auto path = request.path();
+    const auto rest = request.path_after(data_path_prefix);
 
-    if (path.substr(0, data_path_prefix.size()) != data_path_prefix) {
+    if (!rest) {
         return nullopt;
     }
 
-    const auto rest = path.substr(data_path_prefix.size());
-    const auto algorithm_end = rest.find(separator);
+    const auto algorithm_end = rest->find(separator);
 
     if (string_view::npos == algorithm_end) {
         return nullopt;
     }
 
-    const auto hash_end = rest.find(separator, algorithm_end + 1);
+    const auto hash_end = rest->find(separator, algorithm_end + 1);
 
     if (string_view::npos == hash_end) {
         return nullopt;
     }
 
-    const auto identifier = rest.substr(0, hash_end);
-    const auto after = rest.substr(hash_end + 1);
+    const auto identifier = rest->substr(0, hash_end);
+    const auto after = rest->substr(hash_end + 1);
     const auto key = after.substr(0, key_size(after));
 
     if (key.empty()) {
@@ -179,12 +177,9 @@ optional<string> entry_path(string_view text) {
         return path;
     }
 
-    try {
-        return EntryPath::parse(path).to_string();
-    } catch (const invalid_argument&) {
-        // Not a path an entry may have: none.
-        return nullopt;
-    }
+    const auto entry = EntryPath::try_parse(path);
+
+    return entry ? optional(entry->to_string()) : nullopt;
 }
 
 // The first of entries that may be beneath directory, the root being empty.
@@ -230,12 +225,8 @@ void answer_nothing_there(Response& response) {
 // since its cipher is read as written (HttpApi §12.1).
 void answer_moved(const Reader::Name& bundle, const string& path, Response& response) {
     const auto name = visit([](const auto& named) { return named.to_string(); }, bundle);
-    Url location;
 
-    location.set_path(path);
-    response.set_status_code(Status::Found);
-    response.headers().set(location_header, string(data_path_prefix) + name + separator
-                                                + location.to_string());
+    BundlePaths::answer_moved(path, response, string(data_path_prefix) + name + separator);
 }
 
 // How a listing describes entry, called name.

@@ -51,6 +51,12 @@ constexpr auto word_bits = Integer::word_bits;
 // would pay for a check on every word. In the tests, the Debug builds'
 // standard library checks and the sanitizers catch an index out of range.
 // NOLINTBEGIN(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
+void trim_zeros(vector<Word>& magnitude) noexcept {
+    while (!magnitude.empty() && 0 == magnitude.back()) {
+        magnitude.pop_back();
+    }
+}
+
 int compare_magnitudes(const vector<Word>& left, const vector<Word>& right) noexcept {
     if (left.size() != right.size()) {
         return left.size() < right.size() ? -1 : 1;
@@ -119,9 +125,7 @@ vector<Word> multiply_magnitudes(const vector<Word>& left, const vector<Word>& r
         result[left_index + right.size()] = static_cast<Word>(carry);
     }
 
-    while (!result.empty() && 0 == result.back()) {
-        result.pop_back();
-    }
+    trim_zeros(result);
 
     return result;
 }
@@ -181,21 +185,19 @@ void execute_long_division_loop(const vector<Word>& normalized_divisor, size_t d
 
         subtract_magnitudes(remainder, product);
 
-        while (!remainder.empty() && 0 == remainder.back()) {
-            remainder.pop_back();
-        }
+        trim_zeros(remainder);
 
         quotient[quotient_index] = static_cast<Word>(estimated_quotient);
     }
 }
 
-void shift_left_magnitude(vector<Word>& value, unsigned int shift) {
+void shift_left_magnitude(vector<Word>& value, size_t shift) {
     if (0 == shift || value.empty()) {
         return;
     }
 
-    const unsigned int word_shift = shift / word_bits;
-    const unsigned int bit_shift = shift % word_bits;
+    const auto word_shift = shift / word_bits;
+    const auto bit_shift = static_cast<unsigned int>(shift % word_bits);
 
     if (word_shift != 0U) {
         value.insert(value.begin(), word_shift, 0);
@@ -217,13 +219,13 @@ void shift_left_magnitude(vector<Word>& value, unsigned int shift) {
     }
 }
 
-void shift_right_magnitude(vector<Word>& value, unsigned int shift) {
+void shift_right_magnitude(vector<Word>& value, size_t shift) {
     if (0 == shift || value.empty()) {
         return;
     }
 
-    const unsigned int word_shift = shift / word_bits;
-    const unsigned int bit_shift = shift % word_bits;
+    const auto word_shift = shift / word_bits;
+    const auto bit_shift = static_cast<unsigned int>(shift % word_bits);
 
     if (word_shift != 0U) {
         if (word_shift >= value.size()) {
@@ -231,7 +233,10 @@ void shift_right_magnitude(vector<Word>& value, unsigned int shift) {
             return;
         }
 
-        value.erase(value.begin(), value.begin() + word_shift);
+        auto first_kept = value.begin();
+
+        advance(first_kept, word_shift);
+        value.erase(value.begin(), first_kept);
     }
 
     if (bit_shift != 0U) {
@@ -245,9 +250,7 @@ void shift_right_magnitude(vector<Word>& value, unsigned int shift) {
         }
     }
 
-    while (!value.empty() && 0 == value.back()) {
-        value.pop_back();
-    }
+    trim_zeros(value);
 }
 
 void divide_modulo_magnitudes(const vector<Word>& numerator, const vector<Word>& denominator,
@@ -280,13 +283,8 @@ void divide_modulo_magnitudes(const vector<Word>& numerator, const vector<Word>&
     // 3. Denormalize remainder and clean up trailing zeros
     shift_right_magnitude(remainder, shift);
 
-    while (!quotient.empty() && 0 == quotient.back()) {
-        quotient.pop_back();
-    }
-
-    while (!remainder.empty() && 0 == remainder.back()) {
-        remainder.pop_back();
-    }
+    trim_zeros(quotient);
+    trim_zeros(remainder);
 }
 // NOLINTEND(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
 
@@ -367,32 +365,19 @@ Integer::Integer(int64_t value) {
         return;
     }
 
-    if (value < 0) {
-        // Careful with LLONG_MIN
-        uint64_t unsigned_value = static_cast<uint64_t>(-(value + 1))
-                                  + 1;
-        m_negative = true;
+    m_negative = value < 0;
 
-        while (unsigned_value > 0) {
-            m_magnitude.push_back(static_cast<Word>(unsigned_value));
+    // Careful with LLONG_MIN
+    auto unsigned_value = m_negative ? static_cast<uint64_t>(-(value + 1)) + 1
+                                     : static_cast<uint64_t>(value);
 
-            if constexpr (word_bits < numeric_limits<decltype(unsigned_value)>::digits) {
-                unsigned_value >>= word_bits;
-            } else {
-                break;
-            }
-        }
-    } else {
-        auto unsigned_value = static_cast<uint64_t>(value);
+    while (unsigned_value > 0) {
+        m_magnitude.push_back(static_cast<Word>(unsigned_value));
 
-        while (unsigned_value > 0) {
-            m_magnitude.push_back(static_cast<Word>(unsigned_value));
-
-            if constexpr (word_bits < numeric_limits<decltype(unsigned_value)>::digits) {
-                unsigned_value >>= word_bits;
-            } else {
-                break;
-            }
+        if constexpr (word_bits < numeric_limits<decltype(unsigned_value)>::digits) {
+            unsigned_value >>= word_bits;
+        } else {
+            break;
         }
     }
 
@@ -537,14 +522,6 @@ Integer& Integer::operator*=(const Integer& right) {
 }
 
 Integer& Integer::operator/=(const Integer& right) {
-    if (right.is_zero()) {
-        throw domain_error("Integer: division by zero");
-    }
-
-    if (is_zero()) {
-        return *this;
-    }
-
     vector<Word> quotient;
     vector<Word> remainder;
 
@@ -556,14 +533,6 @@ Integer& Integer::operator/=(const Integer& right) {
 }
 
 Integer& Integer::operator%=(const Integer& right) {
-    if (right.is_zero()) {
-        throw domain_error("Integer: division by zero");
-    }
-
-    if (is_zero()) {
-        return *this;
-    }
-
     vector<Word> quotient;
     vector<Word> remainder;
 
@@ -590,73 +559,15 @@ Integer& Integer::operator^=(const Integer& right) {
 }
 
 Integer& Integer::operator<<=(size_t shift) {
-    if (is_zero() || 0 == shift) {
-        return *this;
-    }
-
-    const auto word_shift = shift / word_bits;
-    const auto bit_shift = static_cast<unsigned int>(shift % word_bits);
-
-    if (word_shift != 0U) {
-        m_magnitude.insert(m_magnitude.begin(), word_shift, 0);
-    }
-
-    if (bit_shift != 0U) {
-        Word carry = 0;
-
-        for (Word& word : m_magnitude) {
-            const auto next = word >> (word_bits - bit_shift);
-
-            word = (word << bit_shift) | carry;
-            carry = next;
-        }
-
-        if (carry != 0U) {
-            m_magnitude.push_back(carry);
-        }
-    }
-
-    _normalize();
+    shift_left_magnitude(m_magnitude, shift);
     return *this;
 }
 
-// Word arithmetic, unchecked as above.
-// NOLINTBEGIN(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
+// Note: this is left logical right shift of the magnitude.
+// A full arithmetic right shift for negative values is not implemented.
 Integer& Integer::operator>>=(size_t shift) {
-    if (is_zero() || 0 == shift) {
-        return *this;
-    }
-
-    const auto word_shift = shift / word_bits;
-    const auto bit_shift = static_cast<unsigned int>(shift % word_bits);
-
-    if (word_shift >= m_magnitude.size()) {
-        m_magnitude.clear();
-        m_negative = false;
-        return *this;
-    }
-
-    if (word_shift != 0U) {
-        auto first_kept = m_magnitude.begin();
-
-        advance(first_kept, word_shift);
-        m_magnitude.erase(m_magnitude.begin(), first_kept);
-    }
-
-    if (bit_shift != 0U) {
-        Word carry = 0;
-
-        for (auto word_index = m_magnitude.size(); word_index-- > 0;) {
-            const auto next = m_magnitude[word_index] << (word_bits - bit_shift);
-
-            m_magnitude[word_index] = (m_magnitude[word_index] >> bit_shift) | carry;
-            carry = next;
-        }
-    }
-
+    shift_right_magnitude(m_magnitude, shift);
     _normalize();
-    // Note: this is left logical right shift of the magnitude.
-    // A full arithmetic right shift for negative values is not implemented.
     return *this;
 }
 
@@ -715,78 +626,16 @@ Integer Integer::_twos_complement_bitwise(const Integer& left,
 }
 
 Integer operator&(const Integer& left, const Integer& right) {
-    if (left.m_negative || right.m_negative) {
-        return Integer::_twos_complement_bitwise(left, right, bit_and<>());
-    }
-
-    Integer result;
-
-    const auto word_count = min(left.m_magnitude.size(),
-                                right.m_magnitude.size());
-
-    result.m_magnitude.resize(word_count);
-
-    for (size_t word_index = 0; word_index < word_count; ++word_index) {
-        result.m_magnitude[word_index] = left.m_magnitude[word_index]
-                                         & right.m_magnitude[word_index];
-    }
-
-    result._normalize();
-    return result;
+    return Integer::_twos_complement_bitwise(left, right, bit_and<>());
 }
 
 Integer operator|(const Integer& left, const Integer& right) {
-    if (left.m_negative || right.m_negative) {
-        return Integer::_twos_complement_bitwise(left, right, bit_or<>());
-    }
-
-    Integer result;
-
-    const auto word_count = max(left.m_magnitude.size(),
-                                right.m_magnitude.size());
-
-    result.m_magnitude.resize(word_count, 0);
-
-    for (size_t word_index = 0; word_index < word_count; ++word_index) {
-        const auto left_value = word_index < left.m_magnitude.size()
-                                    ? left.m_magnitude[word_index]
-                                    : static_cast<Integer::Word>(0);
-        const auto right_value = word_index < right.m_magnitude.size()
-                                     ? right.m_magnitude[word_index]
-                                     : static_cast<Integer::Word>(0);
-
-        result.m_magnitude[word_index] = left_value | right_value;
-    }
-
-    result._normalize();
-    return result;
+    return Integer::_twos_complement_bitwise(left, right, bit_or<>());
 }
 
 Integer operator^(const Integer& left, const Integer& right) {
-    if (left.m_negative || right.m_negative) {
-        return Integer::_twos_complement_bitwise(left, right, bit_xor<>());
-    }
-
-    Integer result;
-    const auto word_count = max(left.m_magnitude.size(), right.m_magnitude.size());
-
-    result.m_magnitude.resize(word_count, 0);
-
-    for (size_t word_index = 0; word_index < word_count; ++word_index) {
-        const auto left_value = word_index < left.m_magnitude.size()
-                                    ? left.m_magnitude[word_index]
-                                    : static_cast<Integer::Word>(0);
-        const auto right_value = word_index < right.m_magnitude.size()
-                                     ? right.m_magnitude[word_index]
-                                     : static_cast<Integer::Word>(0);
-
-        result.m_magnitude[word_index] = left_value ^ right_value;
-    }
-
-    result._normalize();
-    return result;
+    return Integer::_twos_complement_bitwise(left, right, bit_xor<>());
 }
-// NOLINTEND(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
 
 Integer operator<<(Integer left, size_t shift) {
     left <<= shift;
@@ -856,9 +705,7 @@ ostream& operator<<(ostream& out_stream, const Integer& value) {
 
         digits.push_back(static_cast<char>('0' + remainder));
 
-        while (!remaining.empty() && 0 == remaining.back()) {
-            remaining.pop_back();
-        }
+        trim_zeros(remaining);
     }
 
     reverse(digits.begin(), digits.end());
@@ -885,9 +732,7 @@ istream& operator>>(istream& in_stream, Integer& value) {
 }
 
 void Integer::_normalize() {
-    while (!m_magnitude.empty() && 0 == m_magnitude.back()) {
-        m_magnitude.pop_back();
-    }
+    trim_zeros(m_magnitude);
 
     if (m_magnitude.empty()) {
         m_negative = false; // zero is never negative

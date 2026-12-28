@@ -22,6 +22,7 @@
 #include "logger/Logger.hpp"
 #include "web/ConnectionInfo.hpp"
 #include "web/RefererPage.hpp"
+#include "web/Refusals.hpp"
 #include "web/SiteChecks.hpp"
 
 using config::Credential;
@@ -58,6 +59,7 @@ using std::string_view;
 using std::vector;
 using web::ConnectionInfo;
 using web::RefererPage;
+using web::Refusals;
 using web::SiteChecks;
 
 namespace {
@@ -197,8 +199,7 @@ bool authenticates(const Credential& credential, const Request& request) {
 void serve(const Credential& credential, const SiteChecks& checks, const Handler& handler,
            const Request& request, Response& response, ConnectionInfo& connection) {
     if (!connection.has_local_client()) {
-        lDebug << "Refused" << request.method() << request.uri() << "from"
-               << connection.remote_address().to_string() + ":"
+        lDebug << "Refused" << Refusals::description_of(request, connection)
                << "not a client on this machine";
         refuse_elsewhere(response);
         return;

@@ -96,6 +96,11 @@ TEST(EntryPathTest, RefusalNamesThePath) {
     EXPECT_TRUE(refused("docs//index.html", ": docs//index.html"));
 }
 
+TEST(EntryPathTest, TryParseGivesNothingForWhatParseRefuses) {
+    EXPECT_EQ(EntryPath::try_parse("docs/a"), EntryPath::parse("docs/a"));
+    EXPECT_FALSE(EntryPath::try_parse("docs/../a").has_value());
+}
+
 TEST(EntryPathTest, ComparedByteForByte) {
     const auto path = EntryPath::parse("docs/a");
 

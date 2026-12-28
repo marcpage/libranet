@@ -2,6 +2,7 @@ add_library(libranet_web STATIC
     BundlePaths.cpp
     ConnectionInfo.cpp
     RefererPage.cpp
+    Refusals.cpp
     Server.cpp
     ServerThread.cpp
     SiteChecks.cpp
@@ -25,6 +26,7 @@ if(BUILD_TESTING)
         tests/TestBundlePaths.cpp
         tests/TestConnectionInfo.cpp
         tests/TestRefererPage.cpp
+        tests/TestRefusals.cpp
         tests/TestServer.cpp
         tests/TestServerThread.cpp
         tests/TestSiteChecks.cpp

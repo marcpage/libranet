@@ -12,8 +12,6 @@
 #include "Parallel.hpp"
 #include "PeerSession.hpp"
 #include "Runs.hpp"
-#include "http/MediaTypes.hpp"
-#include "http/Methods.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "logger/Logger.hpp"
@@ -26,8 +24,6 @@
 #include "types/Check.hpp"
 #include "types/Converter.hpp"
 
-using http::octet_stream_content_type;
-using http::put_method;
 using http::Request;
 using http::Response;
 using msg::Channel;
@@ -109,8 +105,7 @@ optional<Request> put_of(const IDataSource& store, const Identifier& identifier)
         return nullopt;
     }
 
-    return Request::make(put_method, DataPath::of(identifier), Converter::text_of(*body),
-                         octet_stream_content_type);
+    return DataPath::put(identifier, Converter::text_of(*body));
 }
 
 // Whether answer, from session's node, took identifier's content: 201

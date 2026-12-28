@@ -44,6 +44,12 @@ public:
     [[nodiscard]] static std::optional<Place> place_of(const bundle::Layers::Entries& entries,
                                                        std::string_view path);
 
+    // Answers 302, naming path, which is not percent-encoded, after before,
+    // which is written as it is. The answer does not say to keep it, as what a
+    // path leads to may change.
+    static void answer_moved(const std::string& path, http::Response& response,
+                             std::string_view before = "");
+
     // A request waits up to parts.part_wait_ms in all for what the store lacks
     // of the bundle, its extensions, and its file's first part, and a client
     // answered 503 is told to ask again after parts.retry_after_ms. arrivals

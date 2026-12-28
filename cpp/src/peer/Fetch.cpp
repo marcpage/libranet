@@ -20,8 +20,6 @@
 #include "PeerSession.hpp"
 #include "http/HeaderNames.hpp"
 #include "http/Headers.hpp"
-#include "http/Methods.hpp"
-#include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
 #include "logger/Logger.hpp"
@@ -31,9 +29,7 @@
 #include "types/Check.hpp"
 #include "types/Converter.hpp"
 
-using http::get_method;
 using http::Headers;
-using http::Request;
 using http::Response;
 using http::ResponseCode;
 using http::retry_after_header;
@@ -141,23 +137,6 @@ optional<Milliseconds> retry_after_of(const Response& answer) {
     return longest_retry_after_seconds;
 }
 
-// The answer of session's node to a request for identifier's content.
-// Nothing when it could not be asked: its connection closed or failed, or
-// its answer could not be read or shown to come from it, each of which ends
-// the session.
-optional<Response> answer_of(PeerSession& session, const Identifier& identifier) {
-    try {
-        auto answers = session.exchange({Request::make(get_method, DataPath::of(identifier))});
-
-        return std::move(answers.at(0));
-    } catch (const PeerSession::Ended& error) {
-        lDebug << "Could not ask" << session.address().to_string() << "for"
-               << identifier.to_string() + ":" << error.what();
-    }
-
-    return nullopt;
-}
-
 // Whether answer, from session's node, is identifier's content, as it is or
 // once decompressed to no more than limit bytes. When it is, store keeps it
 // as it came, and it is posted as stored from that node, unless store held
@@ -236,7 +215,7 @@ Session Search::next_peer(const vector<Session>& peers, Clock::time_point now) {
 }
 
 bool Search::ask(PeerSession& session) {
-    const auto answer = answer_of(session, m_identifier);
+    const auto answer = session.try_ask(DataPath::get(m_identifier));
 
     if (answer && kept(*m_store, m_identifier, session, *answer, m_settings.content_bytes)) {
         return true;

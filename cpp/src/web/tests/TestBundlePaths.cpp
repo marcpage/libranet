@@ -200,6 +200,18 @@ TEST_F(BundlePathsTest, PathThatLeadsNowhereHasNoPlace) {
 // Reading a std::optional from Channel::next(), which throws when it is empty.
 // NOLINTBEGIN(bugprone-unchecked-optional-access)
 
+TEST_F(BundlePathsTest, MovedNamesThePathPercentEncodedAfterWhatIsBeforeIt) {
+    Response moved;
+    Response moved_beneath;
+
+    BundlePaths::answer_moved("/a b/", moved);
+    BundlePaths::answer_moved("a b", moved_beneath, "/data/x:y/");
+
+    EXPECT_EQ(moved.status_code(), 302);
+    EXPECT_EQ(moved.headers().get("Location"), "/a%20b/");
+    EXPECT_EQ(moved_beneath.headers().get("Location"), "/data/x:y/a%20b");
+}
+
 TEST_F(BundlePathsTest, ContentsAreReadAndPostedAsRequested) {
     const auto bundle = put(R"({"contents": {"page.html": {"contents": []}}})");
     Channel requested(DataRequested::name);

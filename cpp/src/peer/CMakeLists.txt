@@ -1,6 +1,8 @@
 add_library(libranet_peer STATIC
+    AnsweredList.cpp
     Buckets.cpp
     Connections.cpp
+    DataPath.cpp
     DialPlan.cpp
     Fetch.cpp
     FirstContact.cpp
@@ -31,6 +33,7 @@ target_link_libraries(libranet_peer PUBLIC
 
 if(BUILD_TESTING)
     add_executable(peer_tests
+        tests/TestAnsweredList.cpp
         tests/TestBuckets.cpp
         tests/TestConnections.cpp
         tests/TestDataPath.cpp

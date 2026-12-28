@@ -9,6 +9,7 @@
 #include <string_view>
 #include <utility>
 
+#include "PostedList.hpp"
 #include "http/ApiPaths.hpp"
 #include "http/HeaderNames.hpp"
 #include "http/Methods.hpp"
@@ -16,7 +17,6 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
-#include "logger/Logger.hpp"
 #include "msg/Channel.hpp"
 #include "protocol/SearchResults.hpp"
 #include "stats/Recorder.hpp"
@@ -26,7 +26,9 @@
 #include "types/Check.hpp"
 #include "types/Converter.hpp"
 #include "web/ConnectionInfo.hpp"
+#include "web/Refusals.hpp"
 
+using api::PostedList;
 using http::get_method;
 using http::post_method;
 using http::Problem;
@@ -53,6 +55,7 @@ using storage::SearchAnswers;
 using types::Check;
 using types::Converter;
 using web::ConnectionInfo;
+using web::Refusals;
 
 namespace {
 
@@ -65,15 +68,13 @@ constexpr initializer_list<string_view> allowed_methods{get_method, post_method}
 // The prefix request names, not yet checked, when its path is
 // /data/search/{prefix}, the prefix not empty; nothing otherwise.
 optional<string_view> search_path(const Request& request) {
-    const auto path = request.path();
+    const auto prefix = request.path_after(search_path_prefix);
 
-    if (path.substr(0, search_path_prefix.size()) != search_path_prefix) {
+    if (!prefix) {
         return nullopt;
     }
 
-    const auto prefix = path.substr(search_path_prefix.size());
-
-    if (prefix.empty() || string_view::npos != prefix.find('/')) {
+    if (prefix->empty() || string_view::npos != prefix->find('/')) {
         return nullopt;
     }
 
@@ -87,10 +88,9 @@ optional<HashPrefix> prefix_of(string_view text, const Request& request, Respons
     try {
         return HashPrefix::parse(text);
     } catch (const invalid_argument& error) {
-        lDebug << "Refused" << request.method() << request.uri() << "from"
-               << connection.remote_address().to_string() + ":" << error.what();
-        Problem(Problem::Type::InvalidSearchPrefix, Status::BadRequest, error.what())
-            .answer(response);
+        Refusals::answer(
+            Problem(Problem::Type::InvalidSearchPrefix, Status::BadRequest, error.what()),
+            request, connection, response);
         return nullopt;
     }
 }
@@ -112,21 +112,6 @@ size_t relays_of(const Request& request) {
         return 0;
     } catch (const out_of_range&) {
         return numeric_limits<size_t>::max();
-    }
-}
-
-// What the body of request, on connection, names, read as a search's answer
-// that decompresses to no more than limit bytes, or nothing when it is none,
-// having answered 400 saying why (HttpApi §10.7.2).
-optional<SearchResults> named_in(const Request& request, size_t limit, Response& response,
-                                 const ConnectionInfo& connection) {
-    try {
-        return SearchResults::from_body(request.body(), limit);
-    } catch (const invalid_argument& error) {
-        lDebug << "Refused the search answer from"
-               << connection.remote_address().to_string() + ":" << error.what();
-        Problem(Problem::Type::InvalidList, Status::BadRequest, error.what()).answer(response);
-        return nullopt;
     }
 }
 
@@ -155,7 +140,8 @@ void answer_post(size_t decompressed_bytes, const HashPrefix& prefix, const Requ
         return;
     }
 
-    const auto named = named_in(request, decompressed_bytes, response, connection);
+    const auto named =
+        PostedList::read<SearchResults>(request, response, connection, decompressed_bytes);
 
     if (!named) {
         return;

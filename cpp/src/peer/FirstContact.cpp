@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "AnsweredList.hpp"
 #include "DataPath.hpp"
 #include "PeerConnection.hpp"
 #include "PeerSession.hpp"
@@ -44,9 +45,7 @@
 using http::get_method;
 using http::json_content_type;
 using http::nodes_path;
-using http::octet_stream_content_type;
 using http::post_method;
-using http::put_method;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
@@ -57,6 +56,7 @@ using identity::MessageVerifier;
 using identity::NodeIdentity;
 using msg::Channel;
 using net::Address;
+using peer::AnsweredList;
 using peer::DataPath;
 using peer::FirstContact;
 using peer::PeerConnection;
@@ -145,38 +145,6 @@ MessageVerifier::Signer signer_of(const Response& answer, string_view asked,
     return *signer;
 }
 
-// The body of answer, the list asked asks for, from address: nothing when
-// answer is not 200 OK, and so carries no list.
-optional<string_view> list_body(const Response& answer, string_view asked,
-                                const Address& address) {
-    if (answer.code() != Status::Ok) {
-        lDebug << address.to_string() << "sent no list for" << asked << "but answered"
-               << answer.status_code();
-        return nullopt;
-    }
-
-    return answer.body();
-}
-
-// The node list answer carries, from address, decompressed to no more than
-// list_bytes: nothing when it carries none that can be read.
-optional<NodeList> node_list_in(const Response& answer, const Address& address,
-                                size_t list_bytes) {
-    const string asked = string(get_method) + " " + string(nodes_path);
-    const auto body = list_body(answer, asked, address);
-
-    if (!body) {
-        return nullopt;
-    }
-
-    try {
-        return NodeList::from_body(*body, list_bytes);
-    } catch (const invalid_argument& error) {
-        lDebug << "Ignoring the node list from" << address.to_string() + ":" << error.what();
-        return nullopt;
-    }
-}
-
 // The endpoint of entry, from a list sent from source_address, resolved as
 // NodeList::resolved() resolves it: nothing when it names the sender's
 // machine and source_address is no IP address.
@@ -259,10 +227,7 @@ void ask_for(PeerSession& session, const vector<Identifier>& sought, const IData
     for (const auto& run : Runs::of(lacked, depth)) {
         vector<Request> gets;
 
-        transform(run.begin(), run.end(), back_inserter(gets),
-                  [](const Identifier& identifier) {
-            return Request::make(get_method, DataPath::of(identifier));
-        });
+        transform(run.begin(), run.end(), back_inserter(gets), &DataPath::get);
 
         const auto answers = session.exchange(std::move(gets));
 
@@ -307,7 +272,7 @@ void trade(PeerSession& session, const SeekList& seek, const SeekList& own_seek,
 void hold_key(const IDataSource& store, const MessageSigner& signer,
               const MessageVerifier& verifier, PeerConnection& connection,
               const Identifier& node_id) {
-    auto get = Request::make(get_method, DataPath::of(node_id));
+    auto get = DataPath::get(node_id);
     const auto asked = get.request_line();
     const auto& address = connection.address();
     const auto answer = answer_to(connection, signer, std::move(get));
@@ -351,8 +316,7 @@ void hold_key(const IDataSource& store, const MessageSigner& signer,
 Identifier identify(const NodeIdentity& identity, const IDataSource& store,
                     const MessageSigner& signer, const MessageVerifier& verifier,
                     PeerConnection& connection) {
-    auto put = Request::make(put_method, DataPath::of(identity.id()), own_key(identity, store),
-                             octet_stream_content_type);
+    auto put = DataPath::put(identity.id(), own_key(identity, store));
     const auto asked = put.request_line();
     const auto answer = answer_to(connection, signer, std::move(put));
     const auto answered_by = signer_of(answer, asked, connection.address(), verifier);
@@ -396,7 +360,8 @@ FirstContact::Contact FirstContact::make(unique_ptr<PeerConnection> connection,
 
     const auto list_bytes = m_fulfiller->list_bytes();
 
-    if (const auto nodes = node_list_in(answers.at(2), session.address(), list_bytes)) {
+    if (const auto nodes = AnsweredList::read<NodeList>(answers.at(2), list_bytes, "node list",
+                                                        session.description())) {
         auto received =
             received_from(*nodes, node_id, m_identity->id(), session.address().host());
 

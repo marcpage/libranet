@@ -51,6 +51,9 @@ public:
     [[nodiscard]] std::string_view uri() const noexcept;
     // What uri() names, without its query, as sent: not percent-decoded.
     [[nodiscard]] std::string_view path() const;
+    // What follows prefix in path(), or nothing when it does not start with
+    // it.
+    [[nodiscard]] std::optional<std::string_view> path_after(std::string_view prefix) const;
     // Whether path(), once percent-decoded, is parent, or beneath it, as
     // Url::is_at_or_beneath() tells.
     [[nodiscard]] bool is_at_or_beneath(std::string_view parent) const;

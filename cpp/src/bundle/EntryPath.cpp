@@ -1,11 +1,14 @@
 #include "EntryPath.hpp"
 
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 
 using std::invalid_argument;
+using std::nullopt;
+using std::optional;
 using std::string;
 using std::string_view;
 
@@ -53,6 +56,15 @@ namespace bundle {
 
 EntryPath EntryPath::parse(string_view text) {
     return EntryPath(string(text));
+}
+
+optional<EntryPath> EntryPath::try_parse(string_view text) {
+    try {
+        return parse(text);
+    } catch (const invalid_argument&) {
+        // Not a path an entry may have: nothing.
+        return nullopt;
+    }
 }
 
 const string& EntryPath::to_string() const noexcept {

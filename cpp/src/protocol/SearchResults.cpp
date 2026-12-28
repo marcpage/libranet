@@ -1,8 +1,6 @@
 #include "SearchResults.hpp"
 
-#include <algorithm>
 #include <cstddef>
-#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -22,15 +20,12 @@ using http::content_encoding_header;
 using http::json_content_type;
 using http::Response;
 using http::ResponseCode;
+using protocol::Body;
 using protocol::SearchResults;
-using std::back_inserter;
 using std::invalid_argument;
-using std::next;
-using std::ptrdiff_t;
 using std::size_t;
 using std::string;
 using std::string_view;
-using std::transform;
 using storage::Identifier;
 using types::Json;
 
@@ -44,16 +39,7 @@ constexpr string_view results_member = "results";
 
 // The answer naming the first count of the results, as compact JSON.
 string json_text(const Identifiers& results, size_t count) {
-    const auto end = next(results.begin(), static_cast<ptrdiff_t>(count));
-    Json::Array entries;
-    Json::Object members;
-
-    entries.reserve(count);
-    transform(results.begin(), end, back_inserter(entries), [](const auto& identifier) {
-        return Json(identifier.to_string());
-    });
-    members.emplace(results_member, std::move(entries));
-    return Json(std::move(members)).to_string();
+    return Json(Json::Object{{string(results_member), Body::texts_of(results, count)}}).to_string();
 }
 
 // The identifiers an answer names, in its order, less its entries that name

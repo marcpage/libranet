@@ -51,7 +51,6 @@ public:
     [[nodiscard]] static std::optional<std::string> read_body(io::MeteredReader& reader,
                                                               std::size_t length);
 
-    [[nodiscard]] static std::string_view trim_trailing_cr(std::string_view line) noexcept;
     [[nodiscard]] static std::string_view trim_whitespace(std::string_view text);
     [[nodiscard]] static bool is_continuation_line(std::string_view line) noexcept;
     // The name and value line gives, or nothing for a line with no colon.

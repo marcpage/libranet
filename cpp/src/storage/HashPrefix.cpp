@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <stdexcept>
 #include <string>
@@ -19,6 +20,7 @@ using std::mismatch;
 using std::size_t;
 using std::string;
 using std::string_view;
+using std::uint64_t;
 using std::vector;
 using types::bits_per_hex_digit;
 using types::Converter;
@@ -27,19 +29,14 @@ using types::hex_digits_either_case;
 
 namespace {
 
-constexpr unsigned int top_bit = 0x8U;
-
-// The value of a lower-case hex digit.
-unsigned int value_of(char digit) {
-    return static_cast<unsigned int>(hex_digits.find(digit));
-}
+constexpr uint64_t top_bit = 0x8U;
 
 // How many of a digit's four bits are clear, from the top, before the first
 // that is set.
-size_t leading_clear_bits(unsigned int digit) {
+size_t leading_clear_bits(uint64_t digit) {
     size_t clear_bits = 0;
 
-    for (unsigned int mask = top_bit;
+    for (uint64_t mask = top_bit;
          clear_bits < bits_per_hex_digit && 0U == (digit & mask); mask >>= 1U) {
         ++clear_bits;
     }
@@ -60,7 +57,8 @@ size_t bits_shared(string_view prefix, string_view hash) {
     }
 
     return shared_bits
-           + leading_clear_bits(value_of(*differing.first) ^ value_of(*differing.second));
+           + leading_clear_bits(Converter::hex_digit_value(*differing.first)
+                                ^ Converter::hex_digit_value(*differing.second));
 }
 
 } // namespace

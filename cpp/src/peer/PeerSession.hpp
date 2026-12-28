@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -46,6 +47,10 @@ public:
     // std::invalid_argument for a request that cannot be signed or sent, which
     // leaves the session open.
     [[nodiscard]] std::vector<http::Response> exchange(std::vector<http::Request> requests);
+
+    // The answer to request. Nothing once the session is over, as exchange()
+    // says, having logged why. Throws std::invalid_argument as it does.
+    [[nodiscard]] std::optional<http::Response> try_ask(http::Request request);
 
     [[nodiscard]] const storage::Identifier& node_id() const noexcept;
     [[nodiscard]] const net::Address& address() const noexcept;
