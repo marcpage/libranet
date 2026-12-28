@@ -140,10 +140,13 @@ FileReader::Settings parts_of(const Service::Settings& settings) {
     return parts;
 }
 
-// The limits of the web server, taking no body larger than settings says.
+// The limits of the web server, as settings says.
 Server::Limits limits_of(const Service::Settings& settings) {
     Server::Limits limits;
 
+    limits.connections = settings.connections;
+    limits.idle_ms = settings.idle_ms;
+    limits.head_bytes = settings.head_bytes;
     limits.body_bytes = settings.object_bytes;
     return limits;
 }
@@ -241,7 +244,8 @@ Service::Service(const NodeIdentity& identity, const Registry& registry,
     , m_application_store(data_dir, settings.application_store_bytes)
     , m_store_handler(m_application_store, OwnPages(registry), std::move(settings.hosts))
     , m_guard(MessageVerifier(make_shared<KnownKeys>(store), settings.window),
-              MessageSigner(identity), settings.provisional_trust_attempts)
+              MessageSigner(identity), settings.provisional_trust_attempts,
+              settings.tracked_signers)
     , m_signer(identity)
     , m_server("web server", address, limits_of(settings))
     , m_local_address(m_server.local_address())
@@ -308,7 +312,7 @@ Service::Service(const NodeIdentity& identity, const Registry& registry,
                             ConnectionInfo& connection) {
         m_application_handler(request, response, connection);
     });
-    m_server.start();
+    m_server.start(settings.backlog);
 }
 
 Service::~Service() {

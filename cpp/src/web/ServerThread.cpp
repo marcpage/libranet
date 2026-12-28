@@ -19,11 +19,11 @@ using web::Server;
 
 namespace {
 
-// Has server, which the log calls name, serve until it is stopped, logging
-// why when it stops before.
-void serve(Server& server, const string& name) {
+// Has server, which the log calls name, serve until it is stopped, with
+// backlog, logging why when it stops before.
+void serve(Server& server, const string& name, int backlog) {
     try {
-        server.start(Server::default_backlog);
+        server.start(backlog);
     } catch (const exception& error) {
         lErr << "The " + name + " stopped:" << error.what();
     }
@@ -53,9 +53,9 @@ Address ServerThread::local_address() const {
     return m_server.local_address();
 }
 
-void ServerThread::start() {
-    m_thread = thread([this] {
-        serve(m_server, m_name);
+void ServerThread::start(int backlog) {
+    m_thread = thread([this, backlog] {
+        serve(m_server, m_name, backlog);
     });
 }
 

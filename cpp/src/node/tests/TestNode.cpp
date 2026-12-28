@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -49,9 +50,13 @@ using node::Node;
 using node::SettingsFile;
 using std::any_of;
 using std::array;
+using std::async;
+using std::byte;
 using std::error_code;
+using std::future_status;
 using std::getenv;
 using std::invalid_argument;
+using std::launch;
 using std::make_shared;
 using std::make_unique;
 using std::map;
@@ -245,6 +250,11 @@ constexpr array unusable_settings{
     pair{"network.retry_after_seconds", "-1"},
     pair{"network.app_wait_seconds", "-1"},
     pair{"network.read_ahead_parts", "-1"},
+    pair{"network.max_incoming_connections", "0"},
+    pair{"network.idle_timeout_seconds", "0"},
+    pair{"network.max_header_bytes", "0"},
+    pair{"network.listen_backlog", "0"},
+    pair{"network.listen_backlog", "2147483648"},
     pair{"peers.min_outgoing_connections", "0"},
     pair{"peers.min_outgoing_connections", "17"},
     pair{"peers.bucket_prefix_bits", "17"},
@@ -260,6 +270,7 @@ constexpr array unusable_settings{
     pair{"peers.failed_search_hold_seconds", "10"},
     pair{"peers.broadcast_hold_seconds", "0.0001"},
     pair{"peers.search_workers", "0"},
+    pair{"peers.check_interval_seconds", "0"},
     pair{"peers.pipeline_depth", "0"},
     pair{"peers.seed_file", "''"},
     pair{"storage.min_free_bytes", "-1"},
@@ -277,6 +288,7 @@ constexpr array unusable_settings{
     pair{"storage.max_application_store_bytes", "0"},
     pair{"storage.max_cached_bundles", "0"},
     pair{"identity.provisional_trust_attempts", "1"},
+    pair{"identity.max_tracked_signers", "0"},
     pair{"identity.signature_max_age_seconds", "0"},
     pair{"identity.signature_clock_skew_seconds", "-1"},
     pair{"stats.derive_interval_seconds", "1e10"},
@@ -689,6 +701,58 @@ TEST_F(NodeTest, RefusesBodiesLargerThanItsSetting) {
 
     EXPECT_EQ(answer.rfind("HTTP/1.1 413 Payload Too Large\r\n", 0), 0U) << answer;
     EXPECT_TRUE(logged("storage.max_object_bytes = 4"));
+}
+
+// A request whose line and headers are longer than network.max_header_bytes is
+// refused.
+TEST_F(NodeTest, RefusesHeadersLargerThanItsSetting) {
+    auto values = loopback(data_dir());
+
+    values["network.max_header_bytes"] = "64";
+
+    const auto node = node_of(settings_of(values));
+    const auto answer = answer_to(node->local_address(), get_hello());
+
+    EXPECT_EQ(answer.rfind("HTTP/1.1 414 ", 0), 0U) << answer;
+}
+
+// A connection that sends nothing for network.idle_timeout_seconds is closed.
+TEST_F(NodeTest, ClosesIdleConnectionsAsItsSettingSays) {
+    constexpr auto most = seconds(30);
+    auto values = loopback(data_dir());
+
+    values["network.idle_timeout_seconds"] = "0.05";
+
+    const auto node = node_of(settings_of(values));
+    const auto connected = steady_clock::now();
+
+    (void)answer_to(node->local_address(), "GET /data/sha256/");
+
+    EXPECT_LT(steady_clock::now() - connected, most);
+}
+
+// One more connection than network.max_incoming_connections waits until
+// another closes.
+TEST_F(NodeTest, ServesAsManyConnectionsAtOnceAsItsSettingSays) {
+    constexpr auto unanswered = milliseconds(200);
+    auto values = loopback(data_dir());
+
+    values["network.max_incoming_connections"] = "1";
+
+    const auto node = node_of(settings_of(values));
+    auto first = connect_when_listening(node->local_address());
+    vector<byte> start_of_answer(1);
+
+    first->send_all("GET /data/nodes HTTP/1.1\r\n\r\n");
+    ASSERT_TRUE(first->receive(start_of_answer));
+
+    auto second = async(launch::async, [&node] {
+        return answer_to(node->local_address(), get("/data/nodes"));
+    });
+
+    EXPECT_EQ(second.wait_for(unanswered), future_status::timeout);
+    first.reset();
+    EXPECT_EQ(second.get().rfind("HTTP/1.1 200 OK\r\n", 0), 0U);
 }
 
 // Its node list is served in fewer bytes than stats.max_list_bytes, leaving
