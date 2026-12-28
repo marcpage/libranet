@@ -10,11 +10,11 @@
 #include <mutex>
 #include <optional>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "AnsweredList.hpp"
 #include "DataPath.hpp"
 #include "Parallel.hpp"
 #include "PeerSession.hpp"
@@ -39,14 +39,13 @@
 using http::content_encoding_header;
 using http::get_method;
 using http::json_content_type;
-using http::octet_stream_content_type;
 using http::post_method;
-using http::put_method;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
 using http::search_path_prefix;
 using http::seek_path;
+using peer::AnsweredList;
 using peer::DataPath;
 using peer::Parallel;
 using peer::PeerSession;
@@ -57,9 +56,7 @@ using protocol::SeekList;
 using std::back_inserter;
 using std::copy_if;
 using std::exception;
-using std::invalid_argument;
 using std::map;
-using std::nullopt;
 using std::optional;
 using std::scoped_lock;
 using std::set;
@@ -96,13 +93,6 @@ SearchAnswers::Held held_in(const IDataSource::Ptr& store) {
 // The request for a node's seek list.
 Request seek_get() {
     return Request::make(get_method, string(seek_path));
-}
-
-// The put of body, the content identifier names as it is stored (HttpApi
-// §7), which may be compressed.
-Request put_of(const Identifier& identifier, const IDataSource::Data& body) {
-    return Request::make(put_method, DataPath::of(identifier), Converter::text_of(body),
-                         octet_stream_content_type);
 }
 
 // The post naming identifiers, best match first, for the search entry
@@ -160,18 +150,8 @@ SeekFulfiller::SeekFulfiller(IDataSource::Ptr store, const Settings& settings, C
 
 optional<SeekList> SeekFulfiller::seek_list_in(const Response& answer,
                                                const PeerSession& session) const {
-    if (answer.code() != Status::Ok) {
-        lDebug << session.description() << "sent no seek list but answered"
-               << answer.status_code();
-        return nullopt;
-    }
-
-    try {
-        return SeekList::from_body(answer.body(), m_settings.list_bytes);
-    } catch (const invalid_argument& error) {
-        lDebug << "Ignoring the seek list from" << session.description() + ":" << error.what();
-        return nullopt;
-    }
+    return AnsweredList::read<SeekList>(answer, m_settings.list_bytes, "seek list",
+                                        session.description());
 }
 
 void SeekFulfiller::fulfill(PeerSession& session, const SeekList& seek) {
@@ -298,7 +278,7 @@ void SeekFulfiller::_push_run(PeerSession& session, const vector<Identifier>& ru
 
     for (const auto& identifier : run) {
         if (const auto body = m_store->get(identifier)) {
-            puts.push_back(put_of(identifier, *body));
+            puts.push_back(DataPath::put(identifier, Converter::text_of(*body)));
             sent.push_back(identifier);
         }
     }

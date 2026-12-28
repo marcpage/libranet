@@ -6,18 +6,15 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
-#include <vector>
 
+#include "AnsweredList.hpp"
 #include "PeerSession.hpp"
 #include "http/ApiPaths.hpp"
 #include "http/HeaderNames.hpp"
 #include "http/Methods.hpp"
 #include "http/Request.hpp"
-#include "http/Response.hpp"
-#include "http/ResponseCode.hpp"
 #include "logger/Logger.hpp"
 #include "msg/Channel.hpp"
 #include "protocol/SearchResults.hpp"
@@ -28,17 +25,15 @@
 
 using http::get_method;
 using http::Request;
-using http::Response;
-using http::ResponseCode;
 using http::search_path_prefix;
 using http::search_relays_header;
 using msg::Channel;
+using peer::AnsweredList;
 using peer::PeerSearch;
 using peer::PeerSession;
 using protocol::SearchResults;
 using std::back_inserter;
 using std::copy_if;
-using std::invalid_argument;
 using std::min;
 using std::nullopt;
 using std::optional;
@@ -47,7 +42,6 @@ using std::shared_ptr;
 using std::size_t;
 using std::string;
 using std::to_string;
-using std::vector;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::SearchAnswered;
@@ -95,56 +89,23 @@ Request search_request(const HashPrefix& prefix, size_t relays) {
     return request;
 }
 
-// What session's peer answered request with: nothing when it could not be
-// asked, or its answer could not be read or shown to be its own, which
-// leaves it out of this pass.
-optional<Response> answer_from(PeerSession& session, const Request& request) {
-    try {
-        auto answers = session.exchange({request});
-
-        return std::move(answers.at(0));
-    } catch (const PeerSession::Ended& error) {
-        lDebug << "Could not ask" << session.node_id().to_string() << "to search:" << error.what();
-    }
-
-    return nullopt;
-}
-
-// The identifiers answer names, best first: nothing for an answer that is
-// not 200 OK, or that is not a search's answer decompressing to no more than
-// list_bytes, from the peer node_id.
-optional<vector<Identifier>> results_in(const Response& answer, const Identifier& node_id,
-                                        size_t list_bytes) {
-    if (answer.code() != ResponseCode::Status::Ok) {
-        lDebug << node_id.to_string() << "answered a search with status" << answer.status_code();
-        return nullopt;
-    }
-
-    try {
-        return SearchResults::from_body(answer.body(), list_bytes).results();
-    } catch (const invalid_argument& error) {
-        lDebug << "Leaving out the answer of" << node_id.to_string()
-               << "to a search:" << error.what();
-        return nullopt;
-    }
-}
-
 // Asks session's peer for prefix, telling it it may pass the search on
 // relays times more, and posts what it answered, unless it named nothing.
 void ask(PeerSession& session, const HashPrefix& prefix, size_t relays, size_t list_bytes) {
-    const auto answer = answer_from(session, search_request(prefix, relays));
+    const auto answer = session.try_ask(search_request(prefix, relays));
 
     if (!answer) {
         return;
     }
 
-    auto results = results_in(*answer, session.node_id(), list_bytes);
+    const auto named = AnsweredList::read<SearchResults>(*answer, list_bytes, "search answer",
+                                                         session.description());
 
-    if (!results || results->empty()) {
+    if (!named || named->results().empty()) {
         return;
     }
 
-    Channel::post(SearchAnswered{prefix, session.node_id(), std::move(*results)});
+    Channel::post(SearchAnswered{prefix, session.node_id(), named->results()});
 }
 
 } // namespace

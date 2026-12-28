@@ -69,13 +69,7 @@ NodeHandler::NodeHandler(const Identifier& own_id, const Address& main_address,
 
 void NodeHandler::operator()(const Request& request, Response& response,
                              const ConnectionInfo& /*connection*/) const {
-    if (request.path() != path) {
-        Problem::answer_not_found(response);
-        return;
-    }
-
-    if (get_method != request.method()) {
-        Problem::answer_method_not_allowed(request, {get_method}, response);
+    if (!Problem::admits(path, request, get_method, response)) {
         return;
     }
 

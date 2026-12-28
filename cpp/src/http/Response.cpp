@@ -131,20 +131,7 @@ void Response::answer(ResponseCode::Status new_status_code, string_view content_
 }
 
 bool Response::try_parse_status_line(string_view line) {
-    line = Headers::trim_trailing_cr(line);
-
-    if (!line.empty() && '\n' == line.back()) {
-        line.remove_suffix(1);
-        line = Headers::trim_trailing_cr(line);
-    }
-
-    line = Headers::trim_whitespace(line);
-
-    if (line.empty()) {
-        return false;
-    }
-
-    const auto fields = Headers::split_spaces(line, 3);
+    const auto fields = Headers::split_spaces(Headers::trim_whitespace(line), 3);
 
     if (fields.size() < 2) {
         return false;

@@ -27,6 +27,9 @@ public:
     // Of two digits a byte, in either case. Throws std::invalid_argument for
     // any other text.
     [[nodiscard]] static Bytes bytes_of_hex(std::string_view hex_text);
+    // As above, of size bytes. What is thrown names them as what.
+    [[nodiscard]] static Bytes bytes_of_hex(std::string_view hex_text, std::size_t size,
+                                            const std::string& what);
     // In either case. Both throw std::invalid_argument for what is not hex.
     [[nodiscard]] static std::uint64_t hex_digit_value(char hex_digit);
     [[nodiscard]] static std::uint64_t parse_hex(std::string_view hex_text);

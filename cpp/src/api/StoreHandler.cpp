@@ -24,6 +24,7 @@
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
+#include "web/Refusals.hpp"
 #include "web/SiteChecks.hpp"
 
 using app::OwnPages;
@@ -53,6 +54,7 @@ using std::vector;
 using types::Converter;
 using types::Json;
 using web::ConnectionInfo;
+using web::Refusals;
 using web::SiteChecks;
 
 namespace {
@@ -84,16 +86,18 @@ optional<string> name_in(string_view segment) {
     return name;
 }
 
-// What path, /data/store/{application} or that and /{key}, names; or nothing
-// for any other. The Chaos page's name is reserved, so it has no store.
-optional<Target> target_of(string_view path) {
-    if (path.substr(0, store_path_prefix.size()) != store_path_prefix) {
+// What request names, when its path is /data/store/{application}, or that and
+// /{key}; or nothing for any other. The Chaos page's name is reserved, so it
+// has no store.
+optional<Target> target_of(const Request& request) {
+    const auto names = request.path_after(store_path_prefix);
+
+    if (!names) {
         return nullopt;
     }
 
-    const auto names = path.substr(store_path_prefix.size());
-    const auto slash = names.find('/');
-    const auto application = name_in(names.substr(0, slash));
+    const auto slash = names->find('/');
+    const auto application = name_in(names->substr(0, slash));
 
     if (!application || OwnPages::chaos_name == Converter::lower_case(*application)) {
         return nullopt;
@@ -103,26 +107,13 @@ optional<Target> target_of(string_view path) {
         return Target{*application, nullopt};
     }
 
-    const auto key = name_in(names.substr(slash + 1));
+    const auto key = name_in(names->substr(slash + 1));
 
     if (!key) {
         return nullopt;
     }
 
     return Target{*application, key};
-}
-
-// request, and who sent it on connection, as a refusal is logged.
-string description_of(const Request& request, const ConnectionInfo& connection) {
-    return string(request.method()) + " " + string(request.uri()) + " from "
-           + connection.remote_address().to_string() + ":";
-}
-
-// Answers request, on connection, with problem, which says why it is refused.
-void refuse(const Problem& problem, const Request& request, const ConnectionInfo& connection,
-            Response& response) {
-    lDebug << "Refused" << description_of(request, connection) << problem.detail();
-    problem.answer(response);
 }
 
 bool is_change(const Request& request) {
@@ -136,19 +127,19 @@ bool is_change(const Request& request) {
 optional<Problem> change_refusal(const SiteChecks& checks, const Request& request,
                                  const ConnectionInfo& connection) {
     if (!connection.has_local_client()) {
-        lDebug << "Refused" << description_of(request, connection)
+        lDebug << "Refused" << Refusals::description_of(request, connection)
                << "not a client on this machine";
         return Problem(Status::Forbidden,
                        string(changing) + " is served only to clients on this machine.");
     }
 
     if (const auto refused = checks.refusal(request, connection)) {
-        lWarn << "Refused" << description_of(request, connection) << refused->reason;
+        lWarn << "Refused" << Refusals::description_of(request, connection) << refused->reason;
         return Problem(Status::Forbidden, refused->reason);
     }
 
     if (!request.body().empty() && !request.carries_json()) {
-        lDebug << "Refused" << description_of(request, connection)
+        lDebug << "Refused" << Refusals::description_of(request, connection)
                << "its body is not said to be JSON";
         return Problem(Status::UnsupportedMediaType, "A request body's Content-Type must be "
                                                          + string(json_content_type) + ".");
@@ -169,7 +160,7 @@ optional<Problem> refusal(const SiteChecks& checks, const OwnPages& pages,
     }
 
     if (const auto refused = pages.application_refusal(request, application)) {
-        lWarn << "Refused" << description_of(request, connection) << *refused;
+        lWarn << "Refused" << Refusals::description_of(request, connection) << *refused;
         return Problem(Status::Forbidden, *refused);
     }
 
@@ -283,7 +274,7 @@ StoreHandler::StoreHandler(Store& store, OwnPages pages, vector<string> hosts)
 
 void StoreHandler::operator()(const Request& request, Response& response,
                               const ConnectionInfo& connection) const {
-    const auto target = target_of(request.path());
+    const auto target = target_of(request);
 
     if (!target) {
         Problem::answer_not_found(response);
@@ -299,17 +290,19 @@ void StoreHandler::operator()(const Request& request, Response& response,
     try {
         serve(*m_store, *target, request, response);
     } catch (const Store::Changed& error) {
-        refuse(Problem(Status::PreconditionFailed, error.what()), request, connection, response);
+        Refusals::answer(Problem(Status::PreconditionFailed, error.what()), request, connection,
+                         response);
     } catch (const Store::TooLarge& error) {
-        refuse(Problem(Problem::Type::ContentTooLarge, Status::PayloadTooLarge, error.what()),
-               request, connection, response);
+        Refusals::answer(
+            Problem(Problem::Type::ContentTooLarge, Status::PayloadTooLarge, error.what()),
+            request, connection, response);
     } catch (const invalid_argument& error) {
-        refuse(Problem(Problem::Type::InvalidRequest, Status::BadRequest, error.what()), request,
-               connection, response);
+        Refusals::answer(Problem(Problem::Type::InvalidRequest, Status::BadRequest, error.what()),
+                         request, connection, response);
     } catch (const runtime_error& error) {
         // Not said in the answer, as it names the file, and any client may
         // ask.
-        lErr << "Could not answer" << description_of(request, connection) << error.what();
+        lErr << "Could not answer" << Refusals::description_of(request, connection) << error.what();
         Problem(Status::InternalServerError, "This application's store cannot be used.")
             .answer(response);
     }

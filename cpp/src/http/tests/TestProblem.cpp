@@ -196,6 +196,21 @@ TEST(ProblemTest, MethodNotAllowedEscapesTheMethod) {
               R"(GE"T\ is not supported for this resource.)");
 }
 
+TEST(ProblemTest, AdmitsOnlyThePathAndItsOneMethod) {
+    const auto get = Request::make(get_method, "/data/client?a=b");
+    Response admitted;
+    Response elsewhere;
+    Response with_put;
+
+    EXPECT_TRUE(Problem::admits("/data/client", get, get_method, admitted));
+    EXPECT_EQ(admitted.to_string(), Response().to_string());
+    EXPECT_FALSE(Problem::admits("/data", get, get_method, elsewhere));
+    EXPECT_EQ(elsewhere.status_code(), 404);
+    EXPECT_FALSE(Problem::admits("/data/client", get, put_method, with_put));
+    EXPECT_EQ(with_put.status_code(), 405);
+    EXPECT_EQ(with_put.headers().get("Allow"), "PUT");
+}
+
 TEST(ProblemTest, UnavailableSaysWhenToAskAgainInWholeSeconds) {
     constexpr milliseconds retry_after(1'500);
     Response response;

@@ -10,7 +10,6 @@
 
 #include "crypto/IEncryptKey.hpp"
 #include "storage/Identifier.hpp"
-#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
 using bundle::PartPath;
@@ -25,7 +24,6 @@ using std::string;
 using std::string_view;
 using storage::Identifier;
 using types::Converter;
-using types::hex_digits_either_case;
 
 namespace {
 
@@ -88,19 +86,6 @@ Segments split(string_view text) {
     return segments;
 }
 
-// The size bytes hex spells, in either case. Throws invalid_argument, naming
-// them as what, for any other text.
-Data sized_bytes_of(string_view hex, size_t size, const string& what) {
-    constexpr size_t digits_per_byte = 2;
-
-    if (hex.size() != size * digits_per_byte
-        || hex.find_first_not_of(hex_digits_either_case) != string_view::npos) {
-        throw invalid_argument(what + " must be " + std::to_string(size) + " bytes in hex");
-    }
-
-    return Converter::bytes_of_hex(hex);
-}
-
 // The IV a path's cipher names, or all zeros when it names none. Throws
 // invalid_argument for any other cipher. The cipher is not shown, since a
 // path with its segments out of order has its key there.
@@ -117,7 +102,8 @@ Data vector_of(string_view cipher) {
                                "or AES256-CBC-IV: and an IV");
     }
 
-    return sized_bytes_of(rest.substr(vector_prefix.size()), vector_size, "An encrypted part's IV");
+    return Converter::bytes_of_hex(rest.substr(vector_prefix.size()), vector_size,
+                                   "An encrypted part's IV");
 }
 
 } // namespace
@@ -133,7 +119,7 @@ PartPath PartPath::parse(string_view text) {
     // which arguments are not.
     auto identifier = Identifier(algorithm_name, hash_hex);
     auto vector = vector_of(cipher);
-    auto key_bytes = sized_bytes_of(key, key_size, "An encrypted part's key");
+    auto key_bytes = Converter::bytes_of_hex(key, key_size, "An encrypted part's key");
 
     return PartPath(std::move(identifier), std::move(vector), std::move(key_bytes));
 }

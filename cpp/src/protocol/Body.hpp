@@ -1,9 +1,12 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <functional>
+#include <iterator>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "types/Constants.hpp"
 #include "types/Json.hpp"
@@ -36,6 +39,24 @@ struct Body {
     [[nodiscard]] static Body write(std::string_view kind, std::size_t count,
                                     const JsonOfFirst& json_of_first,
                                     std::size_t limit = max_size);
+
+    // The text of each of the first count of entries, or of all of them when
+    // there are fewer.
+    template<typename Entry>
+    [[nodiscard]] static types::Json::Array texts_of(const std::vector<Entry>& entries,
+                                                     std::size_t count);
 };
+
+template<typename Entry>
+types::Json::Array Body::texts_of(const std::vector<Entry>& entries, std::size_t count) {
+    const auto kept = std::min(count, entries.size());
+    types::Json::Array texts;
+
+    texts.reserve(kept);
+    std::transform(entries.begin(), std::next(entries.begin(), static_cast<std::ptrdiff_t>(kept)),
+                   std::back_inserter(texts),
+                   [](const Entry& entry) { return types::Json(entry.to_string()); });
+    return texts;
+}
 
 } // namespace protocol

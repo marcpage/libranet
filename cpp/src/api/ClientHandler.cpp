@@ -14,6 +14,7 @@
 #include "logger/Logger.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
+#include "web/Refusals.hpp"
 
 using app::OwnPages;
 using http::client_path;
@@ -25,6 +26,7 @@ using http::Response;
 using http::ResponseCode;
 using types::Json;
 using web::ConnectionInfo;
+using web::Refusals;
 
 namespace {
 
@@ -39,19 +41,12 @@ ClientHandler::ClientHandler(OwnPages pages)
 
 void ClientHandler::operator()(const Request& request, Response& response,
                                const ConnectionInfo& connection) const {
-    if (request.path() != client_path) {
-        Problem::answer_not_found(response);
-        return;
-    }
-
-    if (get_method != request.method()) {
-        Problem::answer_method_not_allowed(request, {get_method}, response);
+    if (!Problem::admits(client_path, request, get_method, response)) {
         return;
     }
 
     if (auto refusal = m_pages.refusal(request)) {
-        lWarn << "Refused" << request.method() << request.path() << "from"
-              << connection.remote_address().to_string() + ":" << *refusal;
+        lWarn << "Refused" << Refusals::description_of(request, connection) << *refusal;
         Problem(Status::Forbidden, std::move(*refusal)).answer(response);
         return;
     }

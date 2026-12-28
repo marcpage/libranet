@@ -147,6 +147,25 @@ TEST(ConverterTest, BytesOfHexRefusesWhatIsNot) {
     EXPECT_THROW((void)Converter::bytes_of_hex("0x"), invalid_argument);
 }
 
+TEST(ConverterTest, BytesOfHexOfASizeNamesWhatIsNot) {
+    const auto refusal = [](string_view hex) -> string {
+        try {
+            (void)Converter::bytes_of_hex(hex, 2, "A key");
+        } catch (const invalid_argument& error) {
+            return error.what();
+        }
+
+        return "";
+    };
+
+    EXPECT_EQ(Converter::bytes_of_hex("0Fa5", 2, "A key"),
+              (Converter::Bytes{byte{0x0F}, byte{0xA5}}));
+    EXPECT_EQ(refusal("0Fa5"), "");
+    EXPECT_EQ(refusal("0Fa"), "A key must be 2 bytes in hex");
+    EXPECT_EQ(refusal("0Fa5ff"), "A key must be 2 bytes in hex");
+    EXPECT_EQ(refusal("0Fag"), "A key must be 2 bytes in hex");
+}
+
 TEST(ConverterTest, Trimmed) {
     EXPECT_EQ(Converter::trimmed(" \t\n\v\f\rtext with spaces\r\f\v\n\t "), "text with spaces");
     EXPECT_EQ(Converter::trimmed("untouched"), "untouched");

@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <iterator>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -16,18 +15,14 @@
 #include "storage/Identifier.hpp"
 #include "types/Json.hpp"
 
-using std::back_inserter;
+using protocol::Body;
 using std::invalid_argument;
 using std::max;
-using std::min;
-using std::next;
 using std::nullopt;
 using std::optional;
-using std::ptrdiff_t;
 using std::size_t;
 using std::string;
 using std::string_view;
-using std::transform;
 using std::vector;
 using storage::HashPrefix;
 using storage::Identifier;
@@ -86,23 +81,11 @@ vector<Entry> entries_in(const Json& list, string_view key, Parse parse) {
     return entries;
 }
 
-// The text of each of the first count entries.
-template<typename Entry>
-Json::Array texts_of(const vector<Entry>& entries, size_t count) {
-    const auto kept = next(entries.begin(),
-                           static_cast<ptrdiff_t>(min(count, entries.size())));
-    Json::Array texts;
-
-    transform(entries.begin(), kept, back_inserter(texts),
-              [](const Entry& entry) { return Json(entry.to_string()); });
-    return texts;
-}
-
 // The first count of each of data and search, as HttpApi §10.7.1 lists them.
 Json json_of(const vector<Identifier>& data, const vector<HashPrefix>& search, size_t count) {
     return Json(Json::Object{
-        {string(data_key), texts_of(data, count)},
-        {string(search_key), texts_of(search, count)},
+        {string(data_key), Body::texts_of(data, count)},
+        {string(search_key), Body::texts_of(search, count)},
     });
 }
 

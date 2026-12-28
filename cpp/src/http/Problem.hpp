@@ -60,6 +60,10 @@ public:
     static void answer_method_not_allowed(const Request& request,
                                           std::initializer_list<std::string_view> allowed,
                                           Response& response);
+    // Whether request is for the resource at path, with method, the only one it
+    // takes. When it is not, it has been answered as the two above answer.
+    [[nodiscard]] static bool admits(std::string_view path, const Request& request,
+                                     std::string_view method, Response& response);
     // With 503, for content the node lacks and looks for, telling the client
     // to ask again after retry_after_ms, rounded up to the second (HttpApi
     // §5.2).

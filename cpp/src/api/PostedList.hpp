@@ -10,12 +10,14 @@
 
 namespace api {
 
-// A list a peer posts, as a protocol::NodeList or a protocol::SeekList.
+// A list a peer posts, as a protocol::NodeList, a protocol::SeekList, or
+// protocol::SearchResults.
 class PostedList {
 public:
     // The List the body of request, on connection, holds, decompressed to no
     // more than list_bytes; or nothing when it holds none, having answered 400
-    // saying why (HttpApi §10.5).
+    // saying why (HttpApi §10.5,
+    // §10.7.2).
     template<typename List>
     [[nodiscard]] static std::optional<List> read(const http::Request& request,
                                                   http::Response& response,

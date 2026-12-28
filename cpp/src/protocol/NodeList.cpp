@@ -1,7 +1,6 @@
 #include "NodeList.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cstddef>
 #include <iterator>
 #include <optional>
@@ -13,6 +12,7 @@
 #include <vector>
 
 #include "Body.hpp"
+#include "HostName.hpp"
 #include "http/Url.hpp"
 #include "logger/Logger.hpp"
 #include "net/IpAddress.hpp"
@@ -23,11 +23,10 @@
 using http::Url;
 using net::IpAddress;
 using protocol::Body;
+using protocol::HostName;
 using protocol::NodeList;
-using std::all_of;
 using std::inserter;
 using std::invalid_argument;
-using std::isalnum;
 using std::nullopt;
 using std::optional;
 using std::pair;
@@ -52,26 +51,12 @@ constexpr string_view localhost = "localhost";
 // What Body calls one.
 constexpr string_view body_kind = "node list";
 
-// Whether host, as Url reads it from an endpoint, is one: an IPv6
-// address, which the endpoint names in brackets, or a name or IPv4 address,
-// of the characters RFC 3986 §2.3 leaves unreserved.
-bool is_host(string_view host) {
-    if (host.find(':') != string_view::npos) {
-        return IpAddress::try_parse(host).has_value();
-    }
-
-    return !host.empty() && all_of(host.begin(), host.end(), [](char character) {
-        return isalnum(static_cast<unsigned char>(character)) != 0
-               || Url::unreserved.find(character) != string_view::npos;
-    });
-}
-
 // Whether url names only a scheme, http or https, a host, and a port if any
 // (HttpApi §10.6). Url gives a URL with no path the path "/".
 bool is_bare_endpoint(const Url& url) {
     const auto scheme = Converter::lower_case(url.scheme());
 
-    return ("http" == scheme || "https" == scheme) && is_host(url.host())
+    return ("http" == scheme || "https" == scheme) && HostName::is_host(url.host())
            && url.username().empty() && url.password().empty() && "/" == url.path()
            && url.query().empty() && url.fragment().empty();
 }

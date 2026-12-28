@@ -93,14 +93,6 @@ optional<string> Headers::read_body(MeteredReader& reader,
     return Converter::text_of(body);
 }
 
-string_view Headers::trim_trailing_cr(string_view line) noexcept {
-    if (!line.empty() && '\r' == line.back()) {
-        line.remove_suffix(1);
-    }
-
-    return line;
-}
-
 string_view Headers::trim_whitespace(string_view text) {
     const auto start = text.find_first_not_of(" \t\r\n");
 

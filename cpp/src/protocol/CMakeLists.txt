@@ -1,6 +1,7 @@
 add_library(libranet_protocol STATIC
     Body.cpp
     DialRequest.cpp
+    HostName.cpp
     NodeList.cpp
     SearchResults.cpp
     SeekList.cpp
@@ -19,6 +20,7 @@ if(BUILD_TESTING)
     add_executable(protocol_tests
         tests/TestBody.cpp
         tests/TestDialRequest.cpp
+        tests/TestHostName.cpp
         tests/TestNodeList.cpp
         tests/TestSearchResults.cpp
         tests/TestSeekList.cpp

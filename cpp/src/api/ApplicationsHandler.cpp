@@ -1,8 +1,6 @@
 #include "ApplicationsHandler.hpp"
 
-#include <initializer_list>
 #include <string>
-#include <string_view>
 #include <utility>
 
 #include "app/Registry.hpp"
@@ -16,6 +14,7 @@
 #include "logger/Logger.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
+#include "web/Refusals.hpp"
 
 using app::Registry;
 using http::applications_path;
@@ -25,17 +24,13 @@ using http::Problem;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
-using std::initializer_list;
-using std::string_view;
 using types::Json;
 using web::ConnectionInfo;
+using web::Refusals;
 
 namespace {
 
 using Status = ResponseCode::Status;
-
-// The methods /data/applications takes, as Allow names them.
-constexpr initializer_list<string_view> allowed_methods{get_method};
 
 // HttpApi §13.4.
 Json list_of(const Registry& registry) {
@@ -62,19 +57,12 @@ ApplicationsHandler::ApplicationsHandler(const Registry& registry)
 
 void ApplicationsHandler::operator()(const Request& request, Response& response,
                                      const ConnectionInfo& connection) const {
-    if (request.path() != applications_path) {
-        Problem::answer_not_found(response);
-        return;
-    }
-
-    if (get_method != request.method()) {
-        Problem::answer_method_not_allowed(request, allowed_methods, response);
+    if (!Problem::admits(applications_path, request, get_method, response)) {
         return;
     }
 
     if (auto refusal = m_pages.refusal(request)) {
-        lDebug << "Refused" << request.method() << request.path() << "from"
-               << connection.remote_address().to_string() + ":" << *refusal;
+        lDebug << "Refused" << Refusals::description_of(request, connection) << *refusal;
         Problem(Status::Forbidden, std::move(*refusal)).answer(response);
         return;
     }

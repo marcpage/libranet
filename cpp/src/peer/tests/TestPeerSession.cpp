@@ -290,6 +290,20 @@ TEST_F(PeerSessionTest, RequestsAreSignedAndAnswersGiven) {
     EXPECT_FALSE(session.was_turned_away());
 }
 
+TEST_F(PeerSessionTest, TryAskGivesTheAnswerOrNothingOnceTheSessionEnds) {
+    const StandInNode peer(signed_echo(peer_signer()));
+    const StandInNode stranger(unsigned_echo);
+    auto session = session_with(peer.address());
+    auto ended = session_with(stranger.address());
+
+    const auto answer = session.try_ask(request("GET", "/data/seek"));
+
+    EXPECT_EQ(answer.value_or(Response()).body().substr(0, 19), "GET /data/seek HTTP");
+    EXPECT_FALSE(ended.try_ask(request("GET", "/data/seek")).has_value());
+    EXPECT_FALSE(ended.is_open());
+    EXPECT_FALSE(ended.try_ask(request("GET", "/data/seek")).has_value());
+}
+
 TEST_F(PeerSessionTest, UnsignedAnswerEndsTheSession) {
     const StandInNode peer(unsigned_echo);
     auto session = session_with(peer.address());

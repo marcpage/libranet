@@ -18,7 +18,6 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
-#include "logger/Logger.hpp"
 #include "msg/Channel.hpp"
 #include "storage/DataNotFound.hpp"
 #include "storage/DataRequested.hpp"
@@ -28,6 +27,7 @@
 #include "types/Check.hpp"
 #include "types/Converter.hpp"
 #include "web/ConnectionInfo.hpp"
+#include "web/Refusals.hpp"
 
 using api::DataHandler;
 using http::data_path_prefix;
@@ -58,6 +58,7 @@ using storage::store_received;
 using types::Check;
 using types::Converter;
 using web::ConnectionInfo;
+using web::Refusals;
 using namespace std::string_view_literals;
 
 namespace {
@@ -106,22 +107,20 @@ constexpr array endpoint_names{
 // past it, neither part empty, and the algorithm is not another endpoint's
 // name; nothing otherwise.
 optional<DataPath> data_path(const Request& request) {
-    const auto path = request.path();
+    const auto rest = request.path_after(data_path_prefix);
 
-    if (path.substr(0, data_path_prefix.size()) != data_path_prefix) {
+    if (!rest) {
         return nullopt;
     }
-
-    const auto rest = path.substr(data_path_prefix.size());
-    const auto slash = rest.find('/');
+    const auto slash = rest->find('/');
 
     if (0 == slash || string_view::npos == slash) {
         return nullopt;
     }
 
-    const auto algorithm = rest.substr(0, slash);
-    const auto hash_end = rest.find('/', slash + 1);
-    const auto hash = rest.substr(0, hash_end).substr(slash + 1);
+    const auto algorithm = rest->substr(0, slash);
+    const auto hash_end = rest->find('/', slash + 1);
+    const auto hash = rest->substr(0, hash_end).substr(slash + 1);
 
     if (hash.empty()
         || find(endpoint_names.begin(), endpoint_names.end(), algorithm)
@@ -139,10 +138,9 @@ optional<Identifier> identifier_of(DataPath path, const Request& request, Respon
     try {
         return Identifier(std::move(path.algorithm), std::move(path.hash));
     } catch (const invalid_argument& error) {
-        lDebug << "Refused" << request.method() << request.uri() << "from"
-               << connection.remote_address().to_string() + ":" << error.what();
-        Problem(Problem::Type::InvalidContentAddress, Status::BadRequest, error.what())
-            .answer(response);
+        Refusals::answer(
+            Problem(Problem::Type::InvalidContentAddress, Status::BadRequest, error.what()),
+            request, connection, response);
         return nullopt;
     }
 }

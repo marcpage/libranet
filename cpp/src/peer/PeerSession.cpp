@@ -17,6 +17,7 @@
 #include "http/Response.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/MessageVerifier.hpp"
+#include "logger/Logger.hpp"
 #include "net/Address.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
@@ -144,6 +145,23 @@ vector<Response> PeerSession::exchange(vector<Request> requests) {
     }
 
     return checked;
+}
+
+optional<Response> PeerSession::try_ask(Request request) {
+    const auto asked = request.request_line();
+    vector<Request> requests;
+
+    requests.push_back(std::move(request));
+
+    try {
+        auto answers = exchange(std::move(requests));
+
+        return std::move(answers.at(0));
+    } catch (const Ended& error) {
+        lDebug << "No answer to" << asked << "from" << description() + ":" << error.what();
+    }
+
+    return nullopt;
 }
 
 const Identifier& PeerSession::node_id() const noexcept {

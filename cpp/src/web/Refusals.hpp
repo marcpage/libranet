@@ -1,0 +1,32 @@
+#pragma once
+
+#include <string>
+
+#include "ConnectionInfo.hpp"
+#include "http/Problem.hpp"
+#include "http/Request.hpp"
+#include "http/Response.hpp"
+
+namespace web {
+
+// How a handler turns a request down, so that each is logged alike.
+class Refusals {
+public:
+    // request, and who sent it on connection, as a refusal is logged:
+    // "GET /data/client from 192.0.2.1:50000:".
+    [[nodiscard]] static std::string description_of(const http::Request& request,
+                                                    const ConnectionInfo& connection);
+    // Answers request, on connection, with problem, which says why it is
+    // refused, and logs it.
+    static void answer(const http::Problem& problem, const http::Request& request,
+                       const ConnectionInfo& connection, http::Response& response);
+
+    Refusals() = delete;
+    ~Refusals() = delete;
+    Refusals(const Refusals&) = delete;
+    Refusals& operator=(const Refusals&) = delete;
+    Refusals(Refusals&&) = delete;
+    Refusals& operator=(Refusals&&) = delete;
+};
+
+} // namespace web

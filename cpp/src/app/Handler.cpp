@@ -13,7 +13,6 @@
 #include "bundle/FileReader.hpp"
 #include "bundle/Layers.hpp"
 #include "bundle/Reader.hpp"
-#include "http/HeaderNames.hpp"
 #include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
@@ -37,7 +36,6 @@ using bundle::Layers;
 using bundle::Reader;
 using http::get_method;
 using http::head_method;
-using http::location_header;
 using http::Problem;
 using http::Request;
 using http::Response;
@@ -45,7 +43,6 @@ using http::ResponseCode;
 using http::Url;
 using std::get_if;
 using std::holds_alternative;
-using std::invalid_argument;
 using std::logic_error;
 using std::nullopt;
 using std::optional;
@@ -85,26 +82,13 @@ optional<string> entry_path(string_view rest) {
         path += default_file;
     }
 
-    try {
-        return EntryPath::parse(path).to_string();
-    } catch (const invalid_argument&) {
-        // Not a path an entry may have: none.
-        return nullopt;
-    }
+    const auto entry = EntryPath::try_parse(path);
+
+    return entry ? optional(entry->to_string()) : nullopt;
 }
 
 void answer_no_file(Response& response) {
     Problem(Status::NotFound, "No application has a file at this path.").answer(response);
-}
-
-// Answers 302, naming path, which is not percent-encoded. An application may
-// later be given another bundle, so no answer says to keep it.
-void answer_moved(const string& path, Response& response) {
-    Url location;
-
-    location.set_path(path);
-    response.set_status_code(Status::Found);
-    response.headers().set(location_header, location.to_string());
 }
 
 // Answers 500 for an application whose bundle, or a file of it, the node
@@ -149,7 +133,7 @@ optional<Target> target_of(const Registry& registry, Handler::Serves serves,
     auto root = path.substr(0, path.size() - place->path.size()) + separator;
 
     if (place->path.empty()) {
-        answer_moved(root, response);
+        BundlePaths::answer_moved(root, response);
         return nullopt;
     }
 
@@ -181,13 +165,13 @@ void answer_entry(const BundlePaths& paths, const Layers::Entries& entries, cons
     }
 
     if (nullptr == place->file) {
-        answer_moved(place->path.empty() ? target.root : target.root + place->path + separator,
-                     response);
+        BundlePaths::answer_moved(
+            place->path.empty() ? target.root : target.root + place->path + separator, response);
         return;
     }
 
     if (place->path != target.path) {
-        answer_moved(target.root + place->path, response);
+        BundlePaths::answer_moved(target.root + place->path, response);
         return;
     }
 

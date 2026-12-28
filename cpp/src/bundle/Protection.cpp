@@ -14,7 +14,6 @@
 #include "crypto/IHasher.hpp"
 #include "crypto/IPasswordHasher.hpp"
 #include "storage/Zlib.hpp"
-#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 #include "unicode/Nfc.hpp"
@@ -34,7 +33,6 @@ using std::to_string;
 using std::uint32_t;
 using storage::Zlib;
 using types::Converter;
-using types::hex_digits;
 using types::Json;
 using unicode::Nfc;
 
@@ -112,29 +110,12 @@ Derivation derivation_of(string_view scheme) {
 // The IV that option, "-IV:" and its hex, names, or all zeros when there is
 // no option. Throws invalid_argument for hex that is not an IV's.
 Data vector_of(string_view option) {
-    constexpr size_t digits_per_byte = 2;
-
     if (option.empty()) {
         return Data(block_size);
     }
 
-    const auto hex = Converter::lower_case(option.substr(vector_prefix.size()));
-
-    if (hex.size() != block_size * digits_per_byte
-        || hex.find_first_not_of(hex_digits) != string::npos) {
-        throw invalid_argument("A password-protected bundle's IV must be "
-                               + to_string(block_size) + " bytes in hex");
-    }
-
-    Data vector;
-
-    for (size_t start = 0; start < hex.size(); start += digits_per_byte) {
-        const auto value = Converter::parse_hex(string_view(hex).substr(start, digits_per_byte));
-
-        vector.push_back(static_cast<byte>(value));
-    }
-
-    return vector;
+    return Converter::bytes_of_hex(option.substr(vector_prefix.size()), block_size,
+                                   "A password-protected bundle's IV");
 }
 
 // MARK: Keys

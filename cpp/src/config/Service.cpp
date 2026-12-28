@@ -176,13 +176,7 @@ string index_of_endpoints() {
 // Answers request, for /config/api or a path beneath it, with index, the
 // endpoints /config serves, for a GET of /config/api itself.
 void answer_index(const string& index, const Request& request, Response& response) {
-    if (request.path() != config_api_path) {
-        Problem::answer_not_found(response);
-        return;
-    }
-
-    if (get_method != request.method()) {
-        Problem::answer_method_not_allowed(request, {get_method}, response);
+    if (!Problem::admits(config_api_path, request, get_method, response)) {
         return;
     }
 

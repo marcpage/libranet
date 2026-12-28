@@ -159,6 +159,21 @@ void Problem::answer_method_not_allowed(const Request& request,
     response.headers().set(allow_header, methods);
 }
 
+bool Problem::admits(string_view path, const Request& request, string_view method,
+                     Response& response) {
+    if (request.path() != path) {
+        answer_not_found(response);
+        return false;
+    }
+
+    if (request.method() != method) {
+        answer_method_not_allowed(request, {method}, response);
+        return false;
+    }
+
+    return true;
+}
+
 // The answer is not to be kept, as a retry is meant to find the content
 // (HttpApi §20). The problem's retry_after repeats Retry-After (§17.2), and
 // each carries whole seconds.

@@ -1,6 +1,5 @@
 #include "ConnectHandler.hpp"
 
-#include <initializer_list>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -21,6 +20,7 @@
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
+#include "web/Refusals.hpp"
 
 using config::ConnectHandler;
 using config::DialOutcomes;
@@ -34,7 +34,6 @@ using http::ResponseCode;
 using msg::Channel;
 using peer::Connections;
 using protocol::DialRequest;
-using std::initializer_list;
 using std::invalid_argument;
 using std::nullopt;
 using std::optional;
@@ -43,6 +42,7 @@ using std::string_view;
 using types::Converter;
 using types::Json;
 using web::ConnectionInfo;
+using web::Refusals;
 
 namespace {
 
@@ -51,21 +51,17 @@ using DialRequested = Connections::DialRequested;
 using Outcome = AddressDialed::Outcome;
 using Status = ResponseCode::Status;
 
-// The one method the path takes, as Allow names it.
-constexpr initializer_list<string_view> allowed_methods{post_method};
-
 // Why no node was reached, when the dial does not say.
 constexpr string_view no_reason = "no reason was given";
 
-// Answers 415 for request, whose body does not say it is JSON.
-void refuse_media_type(const Request& request, Response& response) {
+// What is wrong with the Content-Type of request, whose body does not say it
+// is JSON.
+string media_type_fault(const Request& request) {
     const auto named = Converter::trimmed(request.headers().get(content_type_header, ""));
     const auto instead = named.empty() ? string("and this request names none")
                                        : "not " + string(named);
 
-    Problem(Status::UnsupportedMediaType, "A request body's Content-Type must be "
-                                              + string(json_content_type) + ", " + instead)
-        .answer(response);
+    return "A request body's Content-Type must be " + string(json_content_type) + ", " + instead;
 }
 
 // The address request, on connection, asks to have dialed; or nothing, having
@@ -74,19 +70,16 @@ void refuse_media_type(const Request& request, Response& response) {
 optional<DialRequest> asked_for(const Request& request, Response& response,
                                 const ConnectionInfo& connection) {
     if (!request.carries_json()) {
-        lDebug << "Refused" << request.method() << request.uri() << "from"
-               << connection.remote_address().to_string() + ":"
-               << "its body is not said to be JSON";
-        refuse_media_type(request, response);
+        Refusals::answer(Problem(Status::UnsupportedMediaType, media_type_fault(request)), request,
+                         connection, response);
         return nullopt;
     }
 
     try {
         return DialRequest::parse(request.body());
     } catch (const invalid_argument& error) {
-        lDebug << "Refused" << request.method() << request.uri() << "from"
-               << connection.remote_address().to_string() + ":" << error.what();
-        Problem(Problem::Type::InvalidRequest, Status::BadRequest, error.what()).answer(response);
+        Refusals::answer(Problem(Problem::Type::InvalidRequest, Status::BadRequest, error.what()),
+                         request, connection, response);
         return nullopt;
     }
 }
@@ -144,13 +137,7 @@ ConnectHandler::ConnectHandler(DialOutcomes& outcomes)
 
 void ConnectHandler::operator()(const Request& request, Response& response,
                                 const ConnectionInfo& connection) const {
-    if (request.path() != path) {
-        Problem::answer_not_found(response);
-        return;
-    }
-
-    if (post_method != request.method()) {
-        Problem::answer_method_not_allowed(request, allowed_methods, response);
+    if (!Problem::admits(path, request, post_method, response)) {
         return;
     }
 
