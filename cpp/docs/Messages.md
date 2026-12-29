@@ -1,6 +1,6 @@
 # Libranet C++ Messages
 
-Version 0.1 • November 2026
+Version 0.2 • December 2026
 
 ---
 
@@ -26,9 +26,10 @@ relative to `src/`:
 - Each part's `msg::AsyncChannel`, made in its constructor, lists exactly
   the names it takes.
 - Each class posts its messages from its `.cpp` file, with
-  `Channel::post()`.
+  `Channel::post()`. Content received is posted for its class by
+  `storage::store_received()` (`storage/Received.cpp`).
 
-These are in the code as of 2026-11-27.
+These are in the code as of 2026-12-28.
 
 ## 2. Conventions
 
@@ -36,10 +37,16 @@ These are in the code as of 2026-11-27.
 
 A message is a plain struct, whose members are its payload, with an
 `explicit operator std::string() const` that says what it holds, for the
-log. It is posted with `Channel::post(Type::name, value)`, which wraps it in
-a `msg::Message<Type>`. A taker reads it with `msg::value_of<Type>()`, which
-gives a pointer to the value, or none when the message is of another type.
-The payloads below list a struct's members.
+log. It is posted with `Channel::post(value)`, which wraps it in a
+`msg::Message<Type>` and posts it under `Type::name`. A type with no name of
+its own, as `msg::Timer::Tick`, is posted with `Channel::post(name, value)`.
+A taker reads a message with `msg::value_of<Type>()`, which gives a pointer
+to the value, or null when the message is of another type. The payloads
+below list a struct's members.
+
+A `msg::AsyncChannel` can instead be made with a `msg::Handler` for each type
+it takes, `Handler::of<Type>(function)`, and then listens on their names and
+hands each message to the one for its type. No part is made so yet.
 
 A content id, and a node id, is a `storage::Identifier`. A prefix of a hash
 is a `storage::HashPrefix`. A node list is a `protocol::NodeList`, and a seek
@@ -59,8 +66,9 @@ last.
 
 Every channel that takes a message is given the same one, which none may
 change. A part that is given a message of a type it does not take logs it
-as a warning. An exception its handler throws is logged with the channel's
-`Logger`, and the thread goes on to the next message.
+as a warning, or, for `DialOutcomes` and `Arrivals`, which each take one type
+alone, as an error. An exception thrown as it handles a message is logged as
+an error by the channel, and the thread goes on to the next message.
 
 Work a part does every so often is cued by a `msg::Timer`, which posts a
 `msg::Timer::Tick` under a name of the part's own (§4.6).
@@ -69,11 +77,11 @@ Work a part does every so often is cued by a `msg::Timer`, which posts a
 
 | Part | Classes that post or take | Code |
 | --- | --- | --- |
-| Web | `api::Service`, which takes for the handlers; `DataHandler`, `NodesHandler`, and `SearchHandler`, which post from the threads serving connections | `api/` |
+| Web | `api::Service`, which takes for the handlers; `DataHandler`, `SignedHandler`, `NodesHandler`, and `SearchHandler`, which post from the threads serving connections; `web::BundlePaths` and `bundle::FileReader`, which post from those threads too, for `BundleReadHandler` and `app::Handler`; `storage::Arrivals`, which takes on a channel of its own | `api/`, `app/`, `web/`, `bundle/`, `storage/` |
 | Stats | `stats::Recorder` | `stats/` |
 | Connections | `peer::Connections`, which takes, and posts from its threads; `FirstContact`, `Fetch`, and `PeerSearch`, which post from the threads using them; `Seeker`, which takes on a channel of its own, and runs `Fetch` and `PeerSearch` on threads of its own; `Pusher`, which takes on a channel of its own | `peer/` |
 | Eviction | `eviction::Evictor` | `eviction/` |
-| Config | `config::Service`, which serves `/config`'s port; `ConnectHandler`, which posts from the threads serving connections; `DialOutcomes`, which takes on a channel of its own | `config/` |
+| Config | `config::Service`, which serves `/config`'s port; `ConnectHandler`, which posts from the threads serving connections; `DialOutcomes`, which takes on a channel of its own; and an `app::Handler` and a `storage::Arrivals` of its own, for `/config`'s application, which post and take as the web server's do | `config/`, `app/`, `web/`, `bundle/`, `storage/` |
 
 `node::Node` makes every part (`node/Node.cpp`), each after those it uses.
 
@@ -81,11 +89,11 @@ Work a part does every so often is cued by a `msg::Timer`, which posts a
 
 | Message | Type | Posted by | Taken by | Purpose in brief |
 | --- | --- | --- | --- | --- |
-| `data.requested` | `storage::DataRequested` | Web | Stats | Count a request for content |
-| `data.not_found` | `storage::DataNotFound` | Web | Stats, Connections | Content is needed that is not held |
+| `data.requested` | `storage::DataRequested` | Web, Config | Stats | Count a request for content |
+| `data.not_found` | `storage::DataNotFound` | Web, Config | Stats, Connections | Content is needed that is not held |
 | `data.search_requested` | `stats::Recorder::SearchRequested` | Web | Stats, Connections | A prefix search was asked of this node |
 | `data.search_answered` | `storage::SearchAnswered` | Web, Connections | Web | What a peer named for a prefix |
-| `data.stored` | `storage::DataStored` | Web, Connections | Stats, Eviction, Connections | New content is held |
+| `data.stored` | `storage::DataStored` | Web, Connections | Stats, Eviction, Connections, Web, Config | New content is held |
 | `data.deleted` | `storage::DataDeleted` | Eviction | Stats | Content is no longer held |
 | `nodes.received` | `stats::Recorder::NodesReceived` | Web, Connections | Stats | Peer addresses learned |
 | `connection.opened` | `stats::Recorder::ConnectionOpened` | Connections | Stats | A node proved its id at an endpoint dialed |
@@ -114,20 +122,43 @@ and what each does with it.
 
 - **Type:** `storage::DataRequested` (`storage/DataRequested.hpp`).
 - **Payload:** `identifier`.
-- **Posted by:** `api::DataHandler`, for each `GET` of
-  `/data/{algorithm}/{hash}`, held or not.
+- **Posted by:**
+  - `api::DataHandler`, for each `GET` of `/data/{algorithm}/{hash}`, held or
+    not.
+  - `api::SignedHandler`, for each `GET` of
+    `/data/signed/{algorithm}/{hash}`, held or not.
+  - `web::BundlePaths`, for the bundle each request for an application's file
+    (`app::Handler`), or for what a bundle holds (`api::BundleReadHandler`),
+    reads, held or not. `/config`'s application is among them.
+  - `bundle::FileReader`, for each part of a file being sent, held or not,
+    once in each reading, as the part is first read or read ahead
+    (`network.read_ahead_parts`).
 - **Taken by:** `stats::Recorder`, which records that the content was asked
   for now (`ContentUses`), toward the score it is evicted by.
-- **Purpose:** record demand for content.
+- **Purpose:** record demand for content, so that what is being read is not
+  let go of.
 
 #### `data.not_found`
 
 - **Type:** `storage::DataNotFound` (`storage/DataNotFound.hpp`).
 - **Payload:** `identifier`.
-- **Posted by:** `api::DataHandler`, for a `GET` of content not held, which
-  it answers 503 (HttpApi §5.2). It posts none while a search for the
-  content is held off, as its `IsHeldOff` says, and answers 404 then
-  (§5.3).
+- **Posted by:**
+  - `api::DataHandler`, for a `GET` of content not held, which it answers 503
+    (HttpApi §5.2). It posts none while a search for the content is held off,
+    as its `IsHeldOff` says, and answers 404 then (§5.3).
+  - `api::SignedHandler`, for a signed bundle not held, or for its signer's
+    key when that is not, either of which it answers 503.
+  - `web::BundlePaths`, for a bundle, or an extension of one, that a request
+    needs and is not held. It waits for them, for `network.app_wait_seconds`
+    in all, posting again for those still lacked every
+    `network.retry_after_seconds`, and answers 503 when they do not come.
+  - `bundle::FileReader`, for each part not held of the one a file is read at
+    and those read ahead. While it waits for a part, it posts again for those
+    still lacked, each no sooner than `network.retry_after_seconds` after the
+    last.
+
+  Only `DataHandler` asks whether a search is held off before it posts. The
+  last two take a `network.retry_after_seconds` under 250 ms as 250 ms.
 - **Taken by:**
   - `stats::Recorder`, which adds the content to the seek list (`Sought`),
     posting `seek.updated` at once if the list did not name it, so that
@@ -204,6 +235,9 @@ and what each does with it.
   - `eviction::Evictor`, which keeps it from being let go of for
     `storage.stored_grace_seconds`, counts its size where the content held
     is limited, allows new hand-offs and a new list, and checks the limits.
+  - `storage::Arrivals`, one in `api::Service` and one in `config::Service`,
+    which wakes each request waiting for it, as `web::BundlePaths` and
+    `bundle::FileReader` wait for what they lack.
   - `peer::Pusher`, which puts it to the outgoing peer whose node id best
     matches its hash, unless that peer is the node it came from (HttpApi
     §7.4). What is stored while it pushes waits, and goes together, up to
@@ -302,8 +336,9 @@ and what each does with it.
 
 - **Type:** `peer::Connections::AddressDialed` (`peer/Connections.hpp`).
 - **Payload:** `dial_id`, the dial's; `outcome`, which is `connected`,
-  `already_connected`, `this_node`, or `unreached` (`AddressDialed::Outcome`);
-  `node_id`, the node reached, if one was; and `detail`, why none was.
+  `already_connected`, `this_node`, or `unreached`, as `outcome_name()` writes
+  its `AddressDialed::Outcome`; `node_id`, the node reached, if one was; and
+  `detail`, why none was.
 - **Posted by:** `peer::Connections`, once for each
   `address.dial_requested`: from its own thread when it answers at once, as
   `already_connected` or, when it is stopping, `unreached`; and otherwise
@@ -353,7 +388,7 @@ starts, posting all three, and then every `stats.derive_interval_seconds`
 #### `seek.updated`
 
 - **Type:** `stats::Recorder::SeekUpdated` (`stats/Recorder.hpp`).
-- **Payload:** `seek`, the seek list (HttpApi §10.7.1).
+- **Payload:** `seek_list`, the seek list (HttpApi §10.7.1).
 - **Posted by:** `stats::Recorder`, as it derives, once entries past
   `stats.seek_entry_ttl_seconds` are forgotten; and at once whenever a
   `data.not_found`, `data.search_requested`, or `data.stored` changes what
@@ -434,8 +469,8 @@ class's channel listens on it. The tick's `count` counts from 1.
 
 - **Type:** `msg::Timer::Tick` (`msg/Timer.hpp`).
 - **Payload:** `name`, `count`.
-- **Posted by:** `peer::Connections`'s timer, every check interval, once a
-  second by default.
+- **Posted by:** `peer::Connections`'s timer, every
+  `peers.check_interval_seconds`, once a second by default.
 - **Taken by:** `peer::Connections`, which lets go of each connection that
   has closed, resting its node; dials as its `DialPlan` says, as the rests
   that have ended allow; and has its `SeekFulfiller` read again the seek
@@ -449,8 +484,8 @@ class's channel listens on it. The tick's `count` counts from 1.
 
 - **Type:** `msg::Timer::Tick` (`msg/Timer.hpp`).
 - **Payload:** `name`, `count`.
-- **Posted by:** `peer::Seeker`'s timer, every check interval, once a second
-  by default.
+- **Posted by:** `peer::Seeker`'s timer, every
+  `peers.check_interval_seconds`, once a second by default.
 - **Taken by:** `peer::Seeker`, which makes the passes of the peers'
   searches that are due, on a thread of its own, unless passes are being
   made already.
@@ -461,11 +496,11 @@ class's channel listens on it. The tick's `count` counts from 1.
 
 | Part | Posts | Takes |
 | --- | --- | --- |
-| Web | `data.requested`, `data.not_found`, `data.search_requested`, `data.search_answered`, `data.stored`, `nodes.received` | `nodes.updated`, `seek.updated`, `data.search_answered` |
+| Web | `data.requested`, `data.not_found`, `data.search_requested`, `data.search_answered`, `data.stored`, `nodes.received` | `nodes.updated`, `seek.updated`, `data.search_answered`, `data.stored` (`Arrivals`) |
 | Stats | `nodes.updated`, `candidates.updated`, `seek.updated`, `eviction.candidates`, `stats.derive_due` | `data.requested`, `data.not_found`, `data.search_requested`, `data.stored`, `data.deleted`, `nodes.received`, `connection.opened`, `connection.failed`, `eviction.candidates_requested`, `stats.derive_due` |
 | Connections | `data.search_answered`, `data.stored`, `nodes.received`, `connection.opened`, `connection.failed`, `peers.connected`, `address.dialed`, `peers.check_due`, `peers.search_pass_due` | `data.stored` (`Pusher`), `data.not_found` and `data.search_requested` (`Seeker`), `nodes.updated`, `candidates.updated`, `seek.updated`, `address.dial_requested`, `peers.check_due`, `peers.search_pass_due` (`Seeker`) |
 | Eviction | `data.deleted`, `eviction.candidates_requested`, `eviction.handed_off` | `data.stored`, `eviction.candidates`, `eviction.handed_off` |
-| Config | `address.dial_requested` (`ConnectHandler`) | `address.dialed` (`DialOutcomes`) |
+| Config | `address.dial_requested` (`ConnectHandler`), `data.requested` and `data.not_found` (`BundlePaths`, `FileReader`) | `address.dialed` (`DialOutcomes`), `data.stored` (`Arrivals`) |
 
 ## 6. Where It Differs from the Python Node
 
@@ -495,6 +530,9 @@ class's channel listens on it. The tick's `count` counts from 1.
   `address.dial_requested` and takes `address.dialed`. Here
   `config::Service`, which serves `/config`'s port apart from the main port,
   does.
+- **Bundles are read as they are asked for.** There is no `app.path_not_found`
+  or `app.path_resolved`: the thread serving a request reads the bundle
+  itself, and waits on `storage::Arrivals` for what is not held.
 - **Fewer messages.** The Python node's other messages, such as
   `address.verified`, `connection.closed`, `fetch.requested`, and those of
   the rest of `/config`, backup, and Karma, have no counterpart here.
