@@ -1,8 +1,10 @@
 # Libranet in C++
 
-A reference node of [Libranet](../README.md), written in C++17. It is only
-begun: a node that serves the content it holds from `/data`, the libraries it
-is made of, and their tests.
+A reference node of [Libranet](../README.md), written in C++17. It stores and
+serves content, connects to other nodes, finds what it lacks among them, keeps
+within the storage it is given, and serves the applications every node ships.
+It does not yet do all that the Python node does: the [plans](docs/plans/) say
+what comes next, and the [Overview](docs/Overview.md) is a map of the code.
 What every node must do is in the specifications, in
 [`docs/specs/`](../docs/specs/).
 
@@ -28,9 +30,27 @@ conan build . --build=missing
 ```
 
 The node runs until Ctrl-C or `SIGTERM`. Its settings are in a YAML file laid
-out as the Python node's `libranet.yaml` is, given with `--config PATH`; without
-one, it uses the Python node's defaults. `libranet --help` says more, and
-[`src/node/Node.hpp`](src/node/Node.hpp) lists the settings it uses.
+out as the Python node's `libranet.yaml` is, given with `--config PATH`;
+without one, it reads `libranet/libranet.yaml` in the user's configuration
+directory, if it is there, and otherwise uses the Python node's defaults.
+`libranet --help` says more, and names that file. The settings it uses are read
+in [`src/node/Node.cpp`](src/node/Node.cpp) and named there, in
+[`src/node/SeedReader.cpp`](src/node/SeedReader.cpp), and in
+[`src/types/SharedSettings.hpp`](src/types/SharedSettings.hpp). It logs a
+warning for each setting it does not use.
+
+Six settings are the C++ node's own. The Python node refuses to start with a
+setting it does not know, so a file that uses one of these cannot be shared
+with it:
+
+| Setting | Default | What it limits |
+| ------- | ------- | -------------- |
+| `network.max_incoming_connections` | 128 | The connections the main port serves at once |
+| `network.idle_timeout_seconds` | 60 | How long a connection to the main port may sit idle |
+| `network.max_header_bytes` | 65536 | The size of a request's line and headers, on the main port |
+| `network.listen_backlog` | 128 | The connections waiting to be accepted, on the main port |
+| `identity.max_tracked_signers` | 4096 | The signers whose keys are not held yet that are kept count of |
+| `peers.check_interval_seconds` | 1 | How often the node checks for peers to dial and searches that are due |
 
 Conan needs a default profile, which names your compiler and its settings.
 `conan profile detect` writes one the first time, and with `--exist-ok`
@@ -66,25 +86,34 @@ parsers in `fuzz/`:
 
 | Directory | Library | What it holds |
 | ------------------------- | ---------------- | ------------------------------------------------------------- |
-| [`src/types/`](src/types/) | `libranet::types` | Data types: `Integer`, `Json`, and `BlockingQueue` |
-| [`src/http/`](src/http/) | `libranet::http` | Parsing and generating HTTP: URLs, queries, headers, structured fields, requests, responses, and problem details; uses `types`, `crypto`, and `io` |
-| [`src/msg/`](src/msg/) | `libranet::msg` | Messages, and the channels that carry them; uses `types` |
+| [`src/types/`](src/types/) | `libranet::types` | Data types: `Integer`, `Json`, `BlockingQueue`, and `ExpiringSet`; converting and checking values; and the constants and setting names several libraries share |
 | [`src/net/`](src/net/) | `libranet::net` | Addresses, IP addresses, and sockets, on POSIX systems |
 | [`src/crypto/`](src/crypto/) | `libranet::crypto` | Hashing, encrypting, and signing: SHA-256, AES, RSA, Ed25519, and Argon2id with OpenSSL; on macOS, SHA-256, AES, and RSA with Apple's frameworks instead |
-| [`src/protocol/`](src/protocol/) | `libranet::protocol` | What nodes send each other: node lists, seek lists, and search answers, read from JSON as sent, compressed or not, and written within 1 MiB; uses `types`, `http`, `net`, and `storage` |
-| [`src/api/`](src/api/) | `libranet::api` | What the web server serves: for now, `GET` and `PUT` of `/data/{algorithm}/{hash}`, each upload checked against its path before it is stored; uses `http`, `msg`, `storage`, and `web` |
-| [`src/node/`](src/node/) | `libranet::node` | The node, which makes its parts and runs them, and its settings file, in YAML, read with yaml-cpp |
+| [`src/unicode/`](src/unicode/) | `libranet::unicode` | Unicode Normalization Form C, with utf8proc; on macOS, with Core Foundation |
 | [`src/logger/`](src/logger/) | `libranet::logger` | The log: lines at levels, from any thread, to stderr, stdout, a file, or the system log |
 | [`src/db/`](src/db/) | `libranet::db` | A connection to an SQLite database, which makes its tables, its transactions, and the statements of SQL prepared on it |
-| [`src/identity/`](src/identity/) | `libranet::identity` | The node's identity and the signatures on what nodes send each other: so far, the signature base RFC 9421 signs, and the `Content-Digest` of a body; uses `types`, `http`, and `crypto` |
-| [`src/peer/`](src/peer/) | `libranet::peer` | The node's connections to its server nodes, the nodes it connects to: for now, the buckets of node ids they are spread over; uses `storage` |
+| [`src/msg/`](src/msg/) | `libranet::msg` | Messages, the channels that carry them, timers, and jobs run in the background |
+| [`src/io/`](src/io/) | `libranet::io` | Reading from files and sockets within limits, writing files whole, and where the user's data and settings are kept |
+| [`src/http/`](src/http/) | `libranet::http` | Reading and writing HTTP: URLs, queries, headers, structured fields, requests, responses, byte ranges, media types, and problem details |
+| [`src/storage/`](src/storage/) | `libranet::storage` | Content: its identifiers, the store that keeps it, on disk or in memory, searches by prefix, and waiting for what is not held yet |
+| [`src/bundle/`](src/bundle/) | `libranet::bundle` | Bundles: reading files and directories from their parts, with extensions, signatures, passwords, and encrypted parts; and building them |
+| [`src/identity/`](src/identity/) | `libranet::identity` | The node's identity, and the signatures on what nodes send each other, as RFC 9421 has them |
+| [`src/protocol/`](src/protocol/) | `libranet::protocol` | What nodes send each other: node lists, seek lists, and search answers, read from JSON as sent, compressed or not, and written within 1 MiB |
+| [`src/web/`](src/web/) | `libranet::web` | An HTTP/1.1 server, the checks that keep other sites' pages out, and serving files from bundles |
+| [`src/app/`](src/app/) | `libranet::app` | The applications every node ships, built into the program from [`applications/`](../applications/); serving them at their paths; and the values each keeps on this node |
+| [`src/api/`](src/api/) | `libranet::api` | What the main port serves: the endpoints beneath `/data`, and the applications |
+| [`src/eviction/`](src/eviction/) | `libranet::eviction` | Keeping storage within its limits |
+| [`src/stats/`](src/stats/) | `libranet::stats` | What the node remembers of the network, in SQLite: other nodes' addresses, how content is used, and what is sought |
+| [`src/peer/`](src/peer/) | `libranet::peer` | The node's connections to the nodes it dials, and what it does over them: first contact, fetching, searching, pushing, and handing off content |
+| [`src/config/`](src/config/) | `libranet::config` | `/config`, on a port of its own: whom it serves, and what it answers |
+| [`src/node/`](src/node/) | `libranet::node` | The node, which makes its parts and runs them, and its settings file, in YAML, read with yaml-cpp |
 
-Headers are included from `src/`, as in
-`#include "types/BlockingQueue.hpp"`. Each directory's `CMakeLists.txt`
-names its library's files and the libraries it uses. A library with only
-headers is an `INTERFACE` library, and becomes `STATIC` once it has a `.cpp`
-file. Every target is compiled with the same warnings, and any warning fails
-the build.
+Headers are included from `src/`, as in `#include "types/BlockingQueue.hpp"`.
+Each directory's `CMakeLists.txt` names its library's files and the libraries
+it uses. Which library uses which is in the
+[Overview](docs/Overview.md#4-library-dependencies). Every library is `STATIC`,
+and every target is compiled with the same warnings, any of which fails the
+build.
 
 ---
 
@@ -257,22 +286,31 @@ cannot read:
 | Fuzzer | Parser | Turns down bad input with |
 | ------ | ------ | ------------------------- |
 | `json_fuzzer` | `Json::parse` | `std::invalid_argument` |
-| `integer_fuzzer` | `Integer` from text | `std::invalid_argument` |
-| `url_fuzzer` | `Url::parse` | an empty `optional` |
-| `query_fuzzer` | `Query::parse` | nothing: it takes any text |
-| `headers_fuzzer` | reading `Headers` | `std::runtime_error` or `std::invalid_argument` |
-| `request_fuzzer` | reading a `Request` | a failed stream, or as `Headers` does |
-| `response_fuzzer` | reading a `Response`, from a stream and with `Response::read` | a failed stream, `std::invalid_argument`, or `io::LimitExceeded`, or as `Headers` does |
-| `structured_field_fuzzer` | `StructuredField::parse` | `std::invalid_argument` |
+| `integer_fuzzer` | `Integer::parse` | `std::invalid_argument` |
 | `address_fuzzer` | `Address::parse` | `std::invalid_argument` |
-| `ip_address_fuzzer` | `IpAddress::parse` | an empty `optional` |
+| `ip_address_fuzzer` | `IpAddress::try_parse` | an empty `optional` |
+| `der_reader_fuzzer` | `DerReader::read` | `std::invalid_argument` |
 | `rsa_der_fuzzer` | `RsaDer::pkcs1_from_spki` and `pkcs1_from_pkcs8` | `std::invalid_argument` |
-| `settings_file_fuzzer` | `SettingsFile::parse` | `std::invalid_argument` |
+| `url_fuzzer` | `Url::try_parse` | an empty `optional` |
+| `query_fuzzer` | `Query::parse` | nothing: it takes any text |
+| `headers_fuzzer` | `Headers::read` | `std::invalid_argument`, or an empty `optional` when the input ends first |
+| `request_fuzzer` | `Request::read` | `Request::Refused`, or an empty `optional` when the input ends first |
+| `response_fuzzer` | `Response::read` | `std::invalid_argument` or `io::LimitExceeded`, or an empty `optional` when the input ends first |
+| `structured_field_fuzzer` | `StructuredField::parse` | `std::invalid_argument` |
+| `basic_credentials_fuzzer` | `BasicCredentials::try_parse` | an empty `optional` |
+| `byte_range_fuzzer` | `ByteRange::try_parse` | an empty `optional` |
 | `zlib_fuzzer` | `Zlib::decompress` | an empty `optional` |
-| `node_list_fuzzer` | `NodeList::from_body` | `std::invalid_argument` |
-| `seek_list_fuzzer` | `SeekList::read` | `std::invalid_argument` |
-| `search_results_fuzzer` | `SearchResults::parse` | `std::invalid_argument` |
+| `bundle_fuzzer` | `Bundle::parse` | `std::invalid_argument` |
+| `entry_path_fuzzer` | `EntryPath::parse` | `std::invalid_argument` |
+| `part_path_fuzzer` | `PartPath::parse` and `open` | `std::invalid_argument` |
+| `protection_fuzzer` | `Protection::parse` and `open` | `std::invalid_argument` |
+| `signed_bundle_fuzzer` | `SignedBundle::parse` and `contents` | `std::invalid_argument`, or `SignedBundle::Unverified` from `contents` |
 | `content_digest_fuzzer` | `ContentDigest::parse` | `std::invalid_argument` |
+| `node_list_fuzzer` | `NodeList::from_body` | `std::invalid_argument` |
+| `seek_list_fuzzer` | `SeekList::from_body` | `std::invalid_argument` |
+| `search_results_fuzzer` | `SearchResults::from_body` | `std::invalid_argument` |
+| `dial_request_fuzzer` | `DialRequest::parse` | `std::invalid_argument` |
+| `settings_file_fuzzer` | `SettingsFile::parse` | `std::invalid_argument` |
 
 Anything else a parser does with an input is a fault: crashing, hanging,
 leaking, a finding of AddressSanitizer or UndefinedBehaviorSanitizer, a
@@ -367,17 +405,16 @@ cppcheck --project=build/Release/compile_commands.json -D__linux__ \
 
 cppcheck does not know the compiler's own macros, so `-D__linux__` names a
 platform, on macOS too; without one, `src/net/ISocket.cpp` stops at its
-`#error`. The POSIX code is the same on both. To check the code only macOS
-builds, the classes in `src/crypto/` built on Apple's frameworks, name
-`-D__APPLE__` in its place.
+`#error`. To check the code only macOS builds, as the classes in `src/crypto/`
+built on Apple's frameworks, name `-D__APPLE__` in its place.
 
 A suppression that matches no finding fails the check, and which findings
-cppcheck reports depends on the code it reads. Some are only in the fuzzers,
-as those the suppressions in `src/types/Integer.hpp` and
-`src/types/Json.hpp` match, and some only in the implementations Linux
-chooses. So after the build above, which has no fuzzers, or with
-`-D__APPLE__`, add `--suppress=unmatchedSuppression`. CI's Ubuntu run, which
-reads the most code, is the one that holds every suppression to a finding.
+cppcheck reports depends on the code it reads. Some are only in the fuzzers, as
+those the suppressions in `src/types/Json.hpp` match, and some only in the
+implementations Linux chooses. So after the build above, which has no fuzzers,
+or with `-D__APPLE__`, add `--suppress=unmatchedSuppression`. CI's Ubuntu run,
+which reads the most code, is the one that holds every suppression to a
+finding.
 
 In CI, the lint job builds nothing. On Ubuntu it configures with Clang,
 because clang-tidy cannot read the GCC-only warning options in a GCC
