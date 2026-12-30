@@ -58,7 +58,7 @@ public:
 
     // Whether place held a value before. Throws Changed, TooLarge, or
     // std::invalid_argument for a value that could not be read back, as one
-    // nested too deep.
+    // nested too deep, or not UTF-8.
     bool put(const Place& place, const types::Json& value,
              const std::optional<ETags>& if_match = std::nullopt);
 
