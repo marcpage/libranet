@@ -277,6 +277,7 @@ constexpr array unusable_settings{
     pair{"storage.max_storage_bytes", "99999999999999999999999"},
     pair{"storage.max_hand_offs", "0"},
     pair{"storage.candidates_timeout_seconds", "0"},
+    pair{"storage.check_interval_seconds", "0"},
     pair{"storage.max_candidates", "0"},
     pair{"storage.stored_grace_seconds", "-1"},
     pair{"storage.search_cache_ttl_seconds", "0"},

@@ -24,7 +24,8 @@ public:
 
     [[nodiscard]] bool has(const Identifier& identifier) const override;
     [[nodiscard]] std::optional<Data> get(const Identifier& identifier) const override;
-    // Throws std::runtime_error when the body cannot be written into place.
+    // Throws std::runtime_error when the body cannot be written into place,
+    // once that is posted as data.not_stored.
     void put(const Identifier& identifier, const Data& body) const override;
     // Throws std::runtime_error when the body is there but cannot be removed.
     [[nodiscard]] bool remove(const Identifier& identifier) const override;

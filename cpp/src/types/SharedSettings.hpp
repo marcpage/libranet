@@ -38,6 +38,7 @@ constexpr auto max_bundle_bytes_setting = "storage.max_decompressed_bundle_bytes
 constexpr auto max_hand_offs_setting = "storage.max_hand_offs";
 constexpr auto max_object_bytes_setting = "storage.max_object_bytes";
 constexpr auto search_cache_ttl_setting = "storage.search_cache_ttl_seconds";
+constexpr auto storage_check_interval_setting = "storage.check_interval_seconds";
 constexpr auto stored_grace_setting = "storage.stored_grace_seconds";
 
 // The defaults, as the Python node's are, of the settings that more than one

@@ -115,6 +115,7 @@ using types::seek_entry_ttl_setting;
 using types::seek_refresh_setting;
 using types::signature_clock_skew_setting;
 using types::signature_max_age_setting;
+using types::storage_check_interval_setting;
 using types::stored_grace_setting;
 using types::turned_away_rest_setting;
 using web::Server;
@@ -507,6 +508,8 @@ Evictor::Settings evictor_settings(SettingsReader& settings) {
         settings.seconds(stored_grace_setting, evictor.stored_grace_ms, Zero::Allowed);
     evictor.candidates_timeout_ms =
         settings.seconds(candidates_timeout_setting, evictor.candidates_timeout_ms);
+    evictor.check_interval_ms =
+        settings.seconds(storage_check_interval_setting, evictor.check_interval_ms);
     return evictor;
 }
 
