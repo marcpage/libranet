@@ -87,6 +87,10 @@ constexpr auto look_interval = 5ms;
 // A request timeout short enough for a test to wait out.
 constexpr auto short_timeout = 100ms;
 
+// The body of an answer that, sent a byte at a time with look_interval
+// between, takes many times short_timeout.
+constexpr size_t trickled_bytes = 400;
+
 // An answer of 200 OK with the body, and the headers, each ended with a
 // CRLF.
 string ok(const string& body, const string& headers = "") {
@@ -189,6 +193,42 @@ StandInNode::Part reads_then_sends(size_t count, string answers) {
     };
 }
 
+// The node's part: it reads a request, and sends the answer a byte at a time,
+// with a pause after each, until it is all sent or this node closes the
+// connection.
+StandInNode::Part reads_then_trickles(string answer) {
+    return [answer = std::move(answer)](ISocket& connection) {
+        (void)read_request(connection);
+
+        try {
+            for (const auto character : answer) {
+                connection.send_all(string(1, character));
+                sleep_for(look_interval);
+            }
+            // This node closed the connection, as it should.
+            // NOLINTNEXTLINE(bugprone-empty-catch)
+        } catch (const system_error&) {
+        }
+    };
+}
+
+// The node's part: it reads count requests, and answers each after a pause.
+StandInNode::Part reads_then_answers_each_after(size_t count,
+                                                PeerConnection::Milliseconds pause) {
+    return [count, pause](ISocket& connection) {
+        for (size_t index = 0; index < count; ++index) {
+            (void)read_request(connection);
+        }
+
+        for (size_t index = 0; index < count; ++index) {
+            sleep_for(pause);
+            connection.send_all(ok("done"));
+        }
+
+        wait_for_end(connection);
+    };
+}
+
 // A request with the method, target, and body.
 Request request(const string& method, const string& target,
                 const string& body = "") {
@@ -208,6 +248,17 @@ Response answer_of(future<Response>& answer) {
     }
 
     return answer.get();
+}
+
+// Whether the answer to come fails as it took too long.
+bool times_out(future<Response>& answer) {
+    try {
+        (void)answer_of(answer);
+    } catch (const system_error& error) {
+        return errc::timed_out == error.code();
+    }
+
+    return false;
 }
 
 // Whether the connection closes before a test gives up on it.
@@ -437,6 +488,54 @@ TEST(PeerConnectionTest, NoAnswerWithinTheRequestTimeoutFails) {
     }
 
     EXPECT_FALSE(connection.is_open());
+}
+
+// The request timeout is for the whole answer, so a node cannot hold a request
+// by sending a little at a time.
+TEST(PeerConnectionTest, TrickledAnswerFailsOnceTheRequestTimeoutPasses) {
+    const StandInNode node(reads_then_trickles(ok(string(trickled_bytes, 'x'))));
+    PeerConnection connection(node.address(), waiting(short_timeout));
+    auto answer = connection.send(request("GET", "/trickled"));
+
+    EXPECT_TRUE(times_out(answer));
+    EXPECT_FALSE(connection.is_open());
+}
+
+// Sending more requests gives the oldest no more time.
+TEST(PeerConnectionTest, LaterRequestsDoNotExtendATrickledAnswer) {
+    const StandInNode node(reads_then_trickles(ok(string(trickled_bytes, 'x'))));
+    PeerConnection connection(node.address(), waiting(short_timeout));
+    auto oldest = connection.send(request("GET", "/trickled"));
+
+    try {
+        vector<future<Response>> later;
+
+        while (future_status::ready != oldest.wait_for(look_interval)) {
+            later.push_back(connection.send(request("GET", "/later")));
+        }
+        // The connection closed between a look and a send.
+        // NOLINTNEXTLINE(bugprone-empty-catch)
+    } catch (const PeerConnection::Closed&) {
+    }
+
+    EXPECT_TRUE(times_out(oldest));
+}
+
+// Each answer has the request timeout from when the one before it came, so
+// that requests sent together may take longer than it in all.
+TEST(PeerConnectionTest, EachAnswerHasTheRequestTimeout) {
+    constexpr auto pause = 300ms;
+    constexpr auto timeout = pause * 2;
+    const StandInNode node(reads_then_answers_each_after(3, pause));
+    PeerConnection connection(node.address(), waiting(timeout));
+
+    auto first = connection.send(request("GET", "/first"));
+    auto second = connection.send(request("GET", "/second"));
+    auto third = connection.send(request("GET", "/third"));
+
+    EXPECT_EQ(answer_of(first).body(), "done");
+    EXPECT_EQ(answer_of(second).body(), "done");
+    EXPECT_EQ(answer_of(third).body(), "done");
 }
 
 // The request timeout counts only while a request waits: a connection with

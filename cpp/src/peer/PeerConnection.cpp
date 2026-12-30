@@ -262,9 +262,9 @@ future<Response> PeerConnection::send(Request request) {
             throw Closed("The connection to " + m_address.to_string() + " is closed");
         }
 
-        // The node has the request timeout from now to make progress.
+        // The node has the request timeout from now to take it.
         if (m_pending_requests.empty()) {
-            m_last_progress = Clock::now();
+            m_oldest_due_since = Clock::now();
         }
 
         m_pending_requests.push_back({std::move(request_line), is_search, std::move(answer)});
@@ -309,12 +309,12 @@ void PeerConnection::close() {
 
 // Sends each request queued, in turn, until the connection closes. A send
 // that fails closes it; the reader still reads the answers the node sent to
-// what was sent before, until the node closes it too, or makes no progress.
+// what was sent before, until the node closes it too, or one takes too long.
 void PeerConnection::_send_all() {
     try {
         while (const auto text = _next_to_send()) {
             m_socket->send_all(*text);
-            _note_progress();
+            _note_sent();
         }
     } catch (const exception& error) {
         lDebug << "Could not send to" << m_address.to_string() + ":" << error.what();
@@ -404,7 +404,7 @@ bool PeerConnection::_read_answer(MeteredReader& reader) {
 // Reads what the node sends next into data, up to size bytes, or nothing
 // once it has closed the connection. While no request waits, it waits as
 // long as the node sends nothing; while one does, it throws system_error
-// once the node has made no progress for the request timeout.
+// once the oldest has waited the request timeout for its whole answer.
 optional<size_t> PeerConnection::_receive(byte* data, size_t size) {
     SocketReader socket(*m_socket);
 
@@ -412,10 +412,7 @@ optional<size_t> PeerConnection::_receive(byte* data, size_t size) {
         m_socket->set_receive_timeout(_time_left());
 
         try {
-            const auto read = socket.read_some(data, size);
-
-            _note_progress();
-            return read;
+            return socket.read_some(data, size);
         } catch (const system_error& error) {
             if (!is_timeout(error)) {
                 throw;
@@ -435,26 +432,30 @@ PeerConnection::Milliseconds PeerConnection::_time_left() const {
         return m_limits.request_timeout_ms;
     }
 
-    const auto waited_ms = std::chrono::floor<Milliseconds>(Clock::now() - m_last_progress);
+    const auto waited_ms = std::chrono::floor<Milliseconds>(Clock::now() - m_oldest_due_since);
     const auto left_ms = m_limits.request_timeout_ms - waited_ms;
 
     if (left_ms.count() <= 0) {
         throw system_error(make_error_code(errc::timed_out),
-                           m_address.to_string() + " made no progress for "
+                           m_address.to_string() + " did not answer in full within "
                                + to_string(m_limits.request_timeout_ms.count()) + " ms");
     }
 
     return left_ms;
 }
 
-// Notes that the node took a request, or sent something.
-void PeerConnection::_note_progress() {
+// Notes that the node took a request. Its answer is due from now if no other
+// is waited for; otherwise the oldest gets no more time.
+void PeerConnection::_note_sent() {
     const scoped_lock lock(m_mutex);
 
-    m_last_progress = Clock::now();
+    if (m_pending_requests.size() == m_unsent_requests.size() + 1) {
+        m_oldest_due_since = Clock::now();
+    }
 }
 
-// The oldest request waiting. Throws invalid_argument where none waits, for
+// The oldest request waiting, now answered, so that the answer to the next is
+// due from now. Throws invalid_argument where none waits, for
 // an answer nothing asked for.
 PeerConnection::PendingRequest PeerConnection::_take_oldest_pending() {
     const scoped_lock lock(m_mutex);
@@ -466,6 +467,7 @@ PeerConnection::PendingRequest PeerConnection::_take_oldest_pending() {
     auto oldest = std::move(m_pending_requests.front());
 
     m_pending_requests.pop_front();
+    m_oldest_due_since = Clock::now();
     return oldest;
 }
 
