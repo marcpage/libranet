@@ -334,32 +334,6 @@ optional<ByteRange> range_of(const Bundle::File& file, const optional<string>& e
     return range;
 }
 
-// Has the node look for each of missing, and waits for them. Whether to look
-// in store again comes back: when they are all there, or it is time to ask
-// for them again, but not past deadline, nor once the node is stopping.
-bool await_all(const IDataSource& store, Arrivals& arrivals,
-               FileReader::Milliseconds retry_after_ms, const Reader::Missing& missing,
-               BundlePaths::Clock::time_point deadline) {
-    const auto ask_again = BundlePaths::Clock::now()
-                           + max(retry_after_ms, FileReader::Settings::min_retry_ms);
-    const auto until = min(deadline, ask_again);
-
-    for (const auto& identifier : missing) {
-        Channel::post(DataNotFound{identifier});
-    }
-
-    const auto has_come = [&store, &arrivals, until](const Identifier& identifier) {
-        return arrivals.await(identifier, until, [&store, &identifier] {
-            return store.get(identifier).has_value();
-        });
-    };
-    const auto all_came = all_of(missing.begin(), missing.end(), has_come);
-    const auto now = BundlePaths::Clock::now();
-
-    // A wait cut short is one the arrivals were stopped in.
-    return all_came || (now >= until && now < deadline);
-}
-
 // What reads file, or range of it. Throws Unusable for a file it cannot read.
 unique_ptr<FileReader> reader_of(const IDataSource::Ptr& store, Arrivals& arrivals,
                                  const FileReader::Settings& parts, const Bundle::File& file,
@@ -399,6 +373,28 @@ void BundlePaths::answer_moved(const string& path, Response& response, string_vi
     location.set_path(path);
     response.set_status_code(Status::Found);
     response.headers().set(location_header, string(before) + location.to_string());
+}
+
+bool BundlePaths::await_all(const IDataSource& store, Arrivals& arrivals,
+                            FileReader::Milliseconds retry_after_ms,
+                            const Reader::Missing& missing, Clock::time_point deadline) {
+    const auto ask_again = Clock::now() + max(retry_after_ms, FileReader::Settings::min_retry_ms);
+    const auto until = min(deadline, ask_again);
+
+    for (const auto& identifier : missing) {
+        Channel::post(DataNotFound{identifier});
+    }
+
+    const auto has_come = [&store, &arrivals, until](const Identifier& identifier) {
+        return arrivals.await(identifier, until, [&store, &identifier] {
+            return store.get(identifier).has_value();
+        });
+    };
+    const auto all_came = all_of(missing.begin(), missing.end(), has_come);
+    const auto now = Clock::now();
+
+    // A wait cut short is one the arrivals were stopped in.
+    return all_came || (now >= until && now < deadline);
 }
 
 BundlePaths::BundlePaths(IDataSource::Ptr store, Arrivals& arrivals, Reader::Limits limits,

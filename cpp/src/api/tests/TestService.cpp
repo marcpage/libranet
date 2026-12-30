@@ -516,6 +516,7 @@ TEST_F(ServiceTest, TellsClientsToRetryAfterItsSetting) {
     Settings settings;
 
     settings.retry_after_ms = retry_after;
+    settings.app_wait_ms = Service::Milliseconds::zero();
 
     const Service looking(identity, registry(), store, directory.path(), loopback(), settings);
 

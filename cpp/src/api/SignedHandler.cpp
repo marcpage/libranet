@@ -8,6 +8,7 @@
 #include <string_view>
 #include <utility>
 
+#include "bundle/FileReader.hpp"
 #include "bundle/SignedBundle.hpp"
 #include "http/ApiPaths.hpp"
 #include "http/HeaderNames.hpp"
@@ -20,7 +21,7 @@
 #include "http/ResponseCode.hpp"
 #include "logger/Logger.hpp"
 #include "msg/Channel.hpp"
-#include "storage/DataNotFound.hpp"
+#include "storage/Arrivals.hpp"
 #include "storage/DataRequested.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
@@ -28,10 +29,12 @@
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 #include "types/SharedSettings.hpp"
+#include "web/BundlePaths.hpp"
 #include "web/ConnectionInfo.hpp"
 #include "web/Refusals.hpp"
 
 using api::SignedHandler;
+using bundle::FileReader;
 using bundle::SignedBundle;
 using http::cache_control_header;
 using http::get_method;
@@ -51,20 +54,22 @@ using std::size_t;
 using std::string;
 using std::string_view;
 using std::to_string;
-using storage::DataNotFound;
+using storage::Arrivals;
 using storage::DataRequested;
 using storage::IDataSource;
 using storage::Identifier;
+using types::app_wait_setting;
 using types::Check;
 using types::Converter;
 using types::Json;
 using types::retry_after_setting;
+using web::BundlePaths;
 using web::ConnectionInfo;
 using web::Refusals;
 
 namespace {
 
-using Milliseconds = SignedHandler::Milliseconds;
+using Milliseconds = FileReader::Milliseconds;
 using Status = ResponseCode::Status;
 
 // The methods /data/signed/{algorithm}/{hash} takes, as Allow names them.
@@ -103,13 +108,35 @@ optional<Identifier> identifier_of(string_view text, const Request& request, Res
     }
 }
 
-// Has the node's other parts look for what identifier names, and answers 503
-// meanwhile (HttpApi §5.2).
-void ask_for(const Identifier& identifier, Milliseconds retry_after_ms, Response& response) {
-    Channel::post(DataNotFound{identifier});
-    Problem::answer_unavailable(
-        identifier.to_string() + " is not stored here yet; it is being looked for.",
-        retry_after_ms, response);
+// How a request waits for what the store lacks.
+struct Wait {
+    IDataSource::Ptr store;
+    Arrivals* arrivals = nullptr;
+    Milliseconds retry_after_ms;
+    BundlePaths::Clock::time_point deadline;
+};
+
+// What read, which needs what identifier names, gives, once it gives
+// something; or nothing when that is not stored by the wait's deadline, having
+// answered 503 (HttpApi §5.2).
+template<typename Read>
+auto read_once_stored(const Identifier& identifier, const Wait& wait, Response& response,
+                      const Read& read) {
+    auto result = read();
+
+    while (!result
+           && BundlePaths::await_all(*wait.store, *wait.arrivals, wait.retry_after_ms, {identifier},
+                                     wait.deadline)) {
+        result = read();
+    }
+
+    if (!result) {
+        Problem::answer_unavailable(
+            identifier.to_string() + " is not stored here yet; it is being looked for.",
+            wait.retry_after_ms, response);
+    }
+
+    return result;
 }
 
 // Answers 400 for the content identifier names, of type, saying why.
@@ -150,16 +177,16 @@ optional<SignedBundle> bundle_or_refusal(const IDataSource::Data& body,
 }
 
 // What bundle, which identifier names, signs, once it checks under its
-// signer's key; or 503 while store lacks the key, or 400 when it does not
+// signer's key; or 503 when the key does not come, or 400 when it does not
 // check.
-void answer_checked(const SignedBundle& bundle, const IDataSource& store,
-                    const Identifier& identifier, Milliseconds retry_after_ms,
+void answer_checked(const SignedBundle& bundle, const Identifier& identifier, const Wait& wait,
                     Response& response) {
     try {
-        const auto contents = bundle.contents(store);
+        const auto contents =
+            read_once_stored(bundle.signer(), wait, response,
+                             [&bundle, &wait] { return bundle.contents(*wait.store); });
 
         if (!contents) {
-            ask_for(bundle.signer(), retry_after_ms, response);
             return;
         }
 
@@ -180,12 +207,16 @@ void answer_checked(const SignedBundle& bundle, const IDataSource& store,
 
 namespace api {
 
-SignedHandler::SignedHandler(IDataSource::Ptr store, size_t max_decompressed_content_bytes,
-                             Milliseconds retry_after_ms)
+SignedHandler::SignedHandler(IDataSource::Ptr store, Arrivals& arrivals,
+                             size_t max_decompressed_content_bytes,
+                             const FileReader::Settings& parts)
     : m_store(Check::present(std::move(store), "A SignedHandler's store"))
+    , m_arrivals(&arrivals)
     , m_max_decompressed_content_bytes(max_decompressed_content_bytes)
-    , m_retry_after_ms(Check::at_least(retry_after_ms, Milliseconds::zero(),
-                                       retry_after_setting)) {}
+    , m_parts(parts) {
+    (void)Check::at_least(m_parts.part_wait_ms, Milliseconds::zero(), app_wait_setting);
+    (void)Check::at_least(m_parts.retry_after_ms, Milliseconds::zero(), retry_after_setting);
+}
 
 void SignedHandler::operator()(const Request& request, Response& response,
                                const ConnectionInfo& connection) const {
@@ -207,12 +238,19 @@ void SignedHandler::operator()(const Request& request, Response& response,
         return;
     }
 
-    const auto body = m_store->get(*identifier);
-
     Channel::post(DataRequested{*identifier});
 
+    const Wait wait{
+        m_store,
+        m_arrivals,
+        m_parts.retry_after_ms,
+        BundlePaths::Clock::now() + m_parts.part_wait_ms,
+    };
+    const auto body =
+        read_once_stored(*identifier, wait, response,
+                         [this, &identifier] { return m_store->get(*identifier); });
+
     if (!body) {
-        ask_for(*identifier, m_retry_after_ms, response);
         return;
     }
 
@@ -220,7 +258,7 @@ void SignedHandler::operator()(const Request& request, Response& response,
         bundle_or_refusal(*body, *identifier, m_max_decompressed_content_bytes, response);
 
     if (bundle) {
-        answer_checked(*bundle, *m_store, *identifier, m_retry_after_ms, response);
+        answer_checked(*bundle, *identifier, wait, response);
     }
 }
 

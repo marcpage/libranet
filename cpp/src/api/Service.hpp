@@ -67,8 +67,8 @@ public:
         std::size_t max_decompressed_content_bytes = types::max_decompressed_content_size;
         // storage.max_cached_bundles
         std::size_t max_cached_bundles = bundle::Reader::Limits::default_max_cached_bundles;
-        // network.app_wait_seconds: how long a request to read a bundle, or a
-        // file in one, waits for what the store lacks.
+        // network.app_wait_seconds: how long a request to read a bundle, a
+        // file in one, or signed content, waits for what the store lacks.
         Milliseconds app_wait_ms = bundle::FileReader::Settings::default_part_wait_ms;
         // network.read_ahead_parts
         std::size_t read_ahead_parts = bundle::FileReader::Settings::default_read_ahead_parts;
