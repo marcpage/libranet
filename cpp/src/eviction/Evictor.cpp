@@ -29,6 +29,7 @@
 #include "types/SharedSettings.hpp"
 
 using eviction::Evictor;
+using logger::Logger;
 using msg::Channel;
 using msg::IMessage;
 using msg::Timer;
@@ -296,7 +297,9 @@ void Evictor::_take_candidates(const Candidates& candidates) {
     const auto over = excess_bytes_of(m_settings, m_free_space, m_held_bytes, 0);
 
     if (over > 0 && m_handing_off.empty()) {
-        lWarn << "Storage is" << over << "bytes over its limits, with nothing left to let go of";
+        lAt(m_warned_over_limits ? Logger::Level::Debug : Logger::Level::Warning)
+            << "Storage is" << over << "bytes over its limits, with nothing left to let go of";
+        m_warned_over_limits = true;
     } else {
         lDebug << "Nothing more to let go of for now";
     }
@@ -327,10 +330,22 @@ void Evictor::_handle_handed_off(const HandedOff& handed_off) {
     _evict();
 }
 
+// Says, once, that storage is within its limits again after a warning that it
+// was over them.
+void Evictor::_note_back_within_limits() {
+    if (m_warned_over_limits
+        && 0 == excess_bytes_of(m_settings, m_free_space, m_held_bytes, 0)) {
+        m_warned_over_limits = false;
+        lInfo << "Storage is back within its limits";
+    }
+}
+
 // Starts hand-offs from the list, asking for one when it runs out, until
 // those under way would bring storage the headroom within its limits once
 // they are deleted, or as many are under way as may be.
 void Evictor::_evict() {
+    _note_back_within_limits();
+
     const auto excess =
         excess_bytes_of(m_settings, m_free_space, m_held_bytes, headroom_bytes_of(m_settings));
 
