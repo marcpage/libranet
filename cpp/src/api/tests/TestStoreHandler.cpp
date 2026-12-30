@@ -338,6 +338,19 @@ TEST_F(StoreHandlerTest, ABodyThatIsNoValueIsRefused) {
     EXPECT_TRUE(kept().empty());
 }
 
+// The answer is JSON too, so it cannot name the byte.
+TEST_F(StoreHandlerTest, ABodyThatIsNotUtf8IsRefused) {
+    for (const auto* const body : {"\"\xFF\"", "{\"\xFF\": 1}", "[\"\xED\xA0\x80\"]", "\xFF"}) {
+        const auto refused = put(last_path, body);
+
+        EXPECT_EQ(refused.status_code(), 400) << body;
+        EXPECT_EQ(type_of(refused), "https://libranet.org/problems/invalid-request") << body;
+        EXPECT_TRUE(Converter::is_utf8(refused.body())) << body;
+    }
+
+    EXPECT_TRUE(kept().empty());
+}
+
 // RFC 9110 §13.1.1. "*" is any value's only alone, and a weak tag is none's.
 TEST_F(StoreHandlerTest, AChangeToAValueItsIfMatchDoesNotNameIsRefused) {
     const string tag(value_etag);
