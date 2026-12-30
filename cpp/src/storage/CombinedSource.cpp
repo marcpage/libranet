@@ -1,8 +1,10 @@
 #include "CombinedSource.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -10,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "DataDir.hpp"
 #include "HashPrefix.hpp"
@@ -20,11 +23,14 @@ using std::accumulate;
 using std::any_of;
 using std::invalid_argument;
 using std::make_shared;
+using std::map;
 using std::nullopt;
 using std::optional;
 using std::set;
+using std::size_t;
 using std::string;
 using std::uintmax_t;
+using std::vector;
 using std::filesystem::directory_iterator;
 using std::filesystem::exists;
 using std::filesystem::path;
@@ -97,6 +103,26 @@ uintmax_t CombinedSource::size() const {
                       [](uintmax_t total, const auto& store) {
         return total + store->size();
     });
+}
+
+vector<IDataSource::Held> CombinedSource::held() const {
+    vector<Held> found;
+    map<string, size_t> places;
+
+    for (const auto& store : m_sources) {
+        for (auto& object : store->held()) {
+            const auto [place, is_new] =
+                places.emplace(object.identifier.to_string(), found.size());
+
+            if (is_new) {
+                found.push_back(std::move(object));
+            } else {
+                found.at(place->second).size += object.size;
+            }
+        }
+    }
+
+    return found;
 }
 
 IDataSource::Identifiers CombinedSource::starting_with(const HashPrefix& prefix) const {

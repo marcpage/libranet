@@ -179,6 +179,7 @@ public:
     void put(const Identifier& identifier, const Data& body) const override;
     [[nodiscard]] bool remove(const Identifier& identifier) const override;
     [[nodiscard]] uintmax_t size() const override;
+    [[nodiscard]] vector<Held> held() const override;
     [[nodiscard]] Identifiers starting_with(const HashPrefix& prefix) const override;
 
 private:
@@ -214,6 +215,12 @@ uintmax_t SharedSource::size() const {
     const scoped_lock lock(m_mutex);
 
     return m_source.size();
+}
+
+vector<IDataSource::Held> SharedSource::held() const {
+    const scoped_lock lock(m_mutex);
+
+    return m_source.held();
 }
 
 IDataSource::Identifiers SharedSource::starting_with(const HashPrefix& prefix) const {

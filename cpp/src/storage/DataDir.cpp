@@ -44,14 +44,12 @@ using std::filesystem::file_size;
 using std::filesystem::is_regular_file;
 using std::filesystem::path;
 using storage::DataNotStored;
+using storage::IDataSource;
 using storage::Identifier;
 
 namespace {
 
-struct Held {
-    Identifier identifier;
-    uintmax_t size = 0;
-};
+using Held = IDataSource::Held;
 
 // How many of a hash's digits name the directory it is kept in.
 constexpr size_t directory_digits = 3;
@@ -233,19 +231,23 @@ bool DataDir::remove(const Identifier& identifier) const {
 }
 
 uintmax_t DataDir::size() const {
-    const auto held = held_in(m_directory, "");
+    const auto bodies = held();
 
-    return accumulate(held.begin(), held.end(), uintmax_t{0},
+    return accumulate(bodies.begin(), bodies.end(), uintmax_t{0},
                       [](uintmax_t total, const Held& body) {
         return total + body.size;
     });
 }
 
+vector<IDataSource::Held> DataDir::held() const {
+    return held_in(m_directory, "");
+}
+
 DataDir::Identifiers DataDir::starting_with(const HashPrefix& prefix) const {
     Identifiers identifiers;
 
-    for (auto& held : held_in(m_directory, prefix.to_string())) {
-        identifiers.push_back(std::move(held.identifier));
+    for (auto& body : held_in(m_directory, prefix.to_string())) {
+        identifiers.push_back(std::move(body.identifier));
     }
 
     return identifiers;

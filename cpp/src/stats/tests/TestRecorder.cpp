@@ -31,6 +31,7 @@
 #include "storage/DataStored.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/MemorySource.hpp"
 
 using db::Database;
 using db::SqliteError;
@@ -49,12 +50,14 @@ using std::atomic;
 using std::back_inserter;
 using std::int64_t;
 using std::invalid_argument;
+using std::make_shared;
 using std::make_unique;
 using std::map;
 using std::nullopt;
 using std::optional;
 using std::pair;
 using std::runtime_error;
+using std::shared_ptr;
 using std::size_t;
 using std::string;
 using std::string_view;
@@ -69,6 +72,7 @@ using storage::DataRequested;
 using storage::DataStored;
 using storage::HashPrefix;
 using storage::Identifier;
+using storage::MemorySource;
 using testing::Test;
 using namespace std::chrono_literals;
 
@@ -189,7 +193,8 @@ vector<Dialable> dialable_of(const vector<Candidate>& candidates) {
 bool refused(const ScratchDirectory& directory, const vector<string>& own_endpoints,
              Settings settings) {
     try {
-        (void)Recorder(directory.database(), own_id(), own_endpoints, settings);
+        (void)Recorder(make_shared<MemorySource>(), directory.database(), own_id(), own_endpoints,
+                       settings);
     } catch (const invalid_argument&) {
         return true;
     }
@@ -206,6 +211,9 @@ protected:
     void start_recording(Settings new_settings = test_settings());
     // Stops the recorder, which closes the database.
     void stop_recording() noexcept;
+    // Has the store hold size bytes as the content of digit, with nothing
+    // posted. Only while the recorder is stopped, as nothing guards the store.
+    void hold(char digit, size_t size) const;
     // Moves the clock on, which the recorder's thread reads.
     void advance(milliseconds duration) noexcept;
 
@@ -228,6 +236,7 @@ protected:
 
 private:
     ScratchDirectory m_directory;
+    shared_ptr<MemorySource> m_store = make_shared<MemorySource>();
     Channel m_nodes{NodesUpdated::name};
     Channel m_candidates{CandidatesUpdated::name};
     Channel m_seek{SeekUpdated::name};
@@ -240,12 +249,16 @@ private:
 void RecorderTest::start_recording(Settings new_settings) {
     stop_recording();
     m_recorder = make_unique<Recorder>(
-        m_directory.database(), own_id(), vector<string>{string(own_endpoint)},
+        m_store, m_directory.database(), own_id(), vector<string>{string(own_endpoint)},
         new_settings, [this] { return start + milliseconds(m_elapsed_milliseconds); });
 }
 
 void RecorderTest::stop_recording() noexcept {
     m_recorder.reset();
+}
+
+void RecorderTest::hold(char digit, size_t size) const {
+    m_store->put(content(digit), MemorySource::Data(size));
 }
 
 void RecorderTest::advance(milliseconds duration) noexcept {
@@ -566,6 +579,48 @@ TEST_F(RecorderTest, NoMoreAreListedThanMayBe) {
               (Texts{listed('b', stored_size), listed('c', stored_size)}));
 }
 
+TEST_F(RecorderTest, WhatTheStoreHoldsUnrecordedIsListedOnceItStarts) {
+    hold('b', stored_size);
+    start_recording();
+
+    EXPECT_EQ(answer_to({largest_size, {}}), Texts{listed('b', stored_size)});
+}
+
+TEST_F(StartedRecorderTest, WhatTheStoreNoLongerHoldsIsNotListedAfterARestart) {
+    Channel::post(DataStored::name, DataStored{content('b'), nullopt, stored_size});
+    ASSERT_EQ(answer_to({largest_size, {}}), Texts{listed('b', stored_size)});
+    start_recording();
+
+    EXPECT_TRUE(answer_to({largest_size, {}}).empty());
+}
+
+TEST_F(StartedRecorderTest, WhatTheStoreHoldsInAnotherSizeTakesThatSizeAfterARestart) {
+    Channel::post(DataStored::name, DataStored{content('b'), nullopt, stored_size});
+    ASSERT_EQ(answer_to({largest_size, {}}), Texts{listed('b', stored_size)});
+    stop_recording();
+    hold('b', stored_size + 1);
+    start_recording();
+
+    EXPECT_EQ(answer_to({largest_size, {}}), Texts{listed('b', stored_size + 1)});
+}
+
+TEST_F(StartedRecorderTest, WhatIsRecordedAsTheStoreHoldsItIsKeptAfterARestart) {
+    Channel::post(DataStored::name, DataStored{content('b'), nullopt, stored_size});
+    Channel::post(DataRequested::name, DataRequested{content('b')});
+    ASSERT_EQ(answer_to({largest_size, {}}), Texts{listed('b', stored_size)});
+    stop_recording();
+    hold('b', stored_size);
+    advance(1s);
+    start_recording();
+    ASSERT_EQ(answer_to({largest_size, {}}), Texts{listed('b', stored_size)});
+    stop_recording();
+
+    const auto uses = uses_of('b').value_or(ContentUses::Uses());
+
+    EXPECT_EQ(uses.last_stored, start);
+    EXPECT_EQ(uses.requests, 1);
+}
+
 TEST_F(StartedRecorderTest, KeepsRecordingAfterAnEventItCannotRecord) {
     Channel::post(ConnectionOpened::name, ConnectionOpened{node('a'), "not an endpoint"});
     Channel::post(ConnectionOpened::name, ConnectionOpened{node('b'), string(third)});
@@ -674,11 +729,20 @@ TEST(RecorderSettingsTest, WhatItCannotUseIsRefused) {
     EXPECT_TRUE(refused(directory, own_endpoints, {derive_interval, {}, seek_entry_ttl, 0}));
 }
 
+TEST(RecorderSettingsTest, AStoreIsNeeded) {
+    const ScratchDirectory directory;
+
+    EXPECT_THROW((void)Recorder(nullptr, directory.database(), own_id(), {string(own_endpoint)},
+                                test_settings()),
+                 invalid_argument);
+}
+
 TEST(RecorderSettingsTest, ADatabaseThatCannotBeOpenedIsRefused) {
     const ScratchDirectory directory;
     const auto missing = directory.database().parent_path() / "missing" / "libranet.sqlite3";
 
-    EXPECT_THROW((void)Recorder(missing, own_id(), {string(own_endpoint)}, test_settings()),
+    EXPECT_THROW((void)Recorder(make_shared<MemorySource>(), missing, own_id(),
+                                {string(own_endpoint)}, test_settings()),
                  SqliteError);
 }
 

@@ -97,10 +97,11 @@ using testing::Test;
 using testing::UnitTest;
 using types::Converter;
 
-// The tests only take this, which the node posts from another file, so
-// nothing here would make its message's virtual to_string(), which next<>()
+// The tests only take these, which the node posts from other files, so
+// nothing here would make their messages' virtual to_string(), which next<>()
 // casts to.
 template class msg::Message<DataNotFound>;
+template class msg::Message<Evictor::Candidates>;
 
 namespace {
 
@@ -930,6 +931,27 @@ TEST_F(NodeTest, CountsNothingItShipsTowardItsStorageLimit) {
 
     EXPECT_TRUE(logged_eventually("Nothing more to let go of for now"));
     EXPECT_FALSE(logged("bytes over its limits"));
+}
+
+// As after a crash, which loses what was not yet committed, or with a new
+// database.
+TEST_F(NodeTest, MayLetGoOfWhatItHeldBeforeItStartedButHadNotRecorded) {
+    const auto kept = keep("held, but not recorded");
+    Channel answers(Evictor::Candidates::name);
+    auto values = loopback(data_dir());
+
+    // So that only the test asks.
+    values["storage.min_free_bytes"] = "0";
+
+    const auto node = node_of(settings_of(values));
+
+    Channel::post(Evictor::CandidatesRequested{1, {}});
+
+    const auto listed =
+        answers.next<Evictor::Candidates>(seconds(5)).value_or(Evictor::Candidates()).objects;
+
+    ASSERT_EQ(listed.size(), 1U);
+    EXPECT_EQ(listed.front().identifier, kept);
 }
 
 // What a file needs, and is not held, is waited for no longer than

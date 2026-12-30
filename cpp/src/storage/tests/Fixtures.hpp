@@ -78,6 +78,7 @@ public:
     void put(const storage::Identifier& identifier, const Data& body) const override;
     [[nodiscard]] bool remove(const storage::Identifier& identifier) const override;
     [[nodiscard]] std::uintmax_t size() const override;
+    [[nodiscard]] std::vector<Held> held() const override;
     [[nodiscard]] Identifiers starting_with(const storage::HashPrefix& prefix) const override;
 
 private:
@@ -115,6 +116,18 @@ inline std::uintmax_t MemorySource::size() const {
     }
 
     return total;
+}
+
+inline std::vector<storage::IDataSource::Held> MemorySource::held() const {
+    std::vector<Held> found;
+
+    found.reserve(m_data.size());
+
+    for (const auto& [name, body] : m_data) {
+        found.push_back({storage::Identifier::parse(name), body.size()});
+    }
+
+    return found;
 }
 
 inline storage::IDataSource::Identifiers

@@ -30,6 +30,7 @@ public:
     // Throws std::runtime_error when the body is there but cannot be removed.
     [[nodiscard]] bool remove(const Identifier& identifier) const override;
     [[nodiscard]] std::uintmax_t size() const override;
+    [[nodiscard]] std::vector<Held> held() const override;
     [[nodiscard]] Identifiers starting_with(const HashPrefix& prefix) const override;
 
     ~DataDir() override = default;

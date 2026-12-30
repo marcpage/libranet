@@ -93,6 +93,7 @@ public:
     void put(const Identifier& identifier, const Data& body) const override;
     [[nodiscard]] bool remove(const Identifier& identifier) const override;
     [[nodiscard]] uintmax_t size() const override;
+    [[nodiscard]] vector<Held> held() const override;
     [[nodiscard]] Identifiers starting_with(const HashPrefix& prefix) const override;
 
 private:
@@ -132,6 +133,10 @@ uintmax_t MemoryStore::size() const {
 }
 
 // The handler never lists what is held.
+vector<IDataSource::Held> MemoryStore::held() const {
+    return {};
+}
+
 IDataSource::Identifiers
 MemoryStore::starting_with([[maybe_unused]] const HashPrefix& prefix) const {
     return {};

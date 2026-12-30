@@ -317,6 +317,21 @@ TEST(DataDirTest, SizeIsTheBytesOfEveryBodyHeld) {
     EXPECT_EQ(store.size(), 13U);
 }
 
+TEST(DataDirTest, HeldIsEveryBodyAndTheBytesItTakes) {
+    const ScratchDirectory directory;
+    const DataDir store(directory.path());
+
+    EXPECT_TRUE(store.held().empty());
+
+    store.put(Identifier("sha256", hello_hash), Converter::bytes_of(hello));
+
+    const auto held = store.held();
+
+    ASSERT_EQ(held.size(), 1U);
+    EXPECT_EQ(held.front().identifier, Identifier("sha256", hello_hash));
+    EXPECT_EQ(held.front().size, 5U);
+}
+
 TEST(DataDirTest, SizeOfAStoreNotMadeYetIsNothing) {
     const ScratchDirectory directory;
     const DataDir store(directory.path() / "missing");

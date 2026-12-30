@@ -5,6 +5,7 @@
 #include <numeric>
 #include <optional>
 #include <utility>
+#include <vector>
 
 #include "HashPrefix.hpp"
 #include "IDataSource.hpp"
@@ -14,6 +15,7 @@ using std::accumulate;
 using std::nullopt;
 using std::optional;
 using std::uintmax_t;
+using std::vector;
 
 namespace storage {
 
@@ -44,6 +46,18 @@ uintmax_t MemorySource::size() const {
                       [](uintmax_t total, const auto& held) {
         return total + held.second.size();
     });
+}
+
+vector<IDataSource::Held> MemorySource::held() const {
+    vector<Held> found;
+
+    found.reserve(m_bodies.size());
+
+    for (const auto& [name, body] : m_bodies) {
+        found.push_back({Identifier::parse(name), body.size()});
+    }
+
+    return found;
 }
 
 IDataSource::Identifiers MemorySource::starting_with(const HashPrefix& prefix) const {
