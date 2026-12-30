@@ -38,7 +38,7 @@ public:
         // How often it looks for a pass that has come due.
         static constexpr Milliseconds default_check_interval_ms = types::default_check_interval_ms;
 
-        // The most fetches under way at once.
+        // The most fetches asking peers at once.
         std::size_t workers = default_workers;
         PeerSearch::Settings search;
         Milliseconds check_interval_ms = default_check_interval_ms;
@@ -85,6 +85,7 @@ private:
 
     void _handle(const msg::IMessage::Ptr& message);
     void _queue_fetch(const storage::Identifier& identifier);
+    void _resume_fetches();
     void _search(const stats::Recorder::SearchRequested& requested);
     void _start_passes_if_due();
     void _start_passes();

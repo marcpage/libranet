@@ -41,6 +41,7 @@ using fixtures::is_logged_by;
 using fixtures::MemorySource;
 using fixtures::read_request;
 using fixtures::ScratchDirectory;
+using fixtures::texts_of;
 using http::Response;
 using http::ResponseCode;
 using identity::KnownKeys;
@@ -318,6 +319,14 @@ Fetch::Settings quick() {
 
     settings.retry_after_ms = Milliseconds(0);
     settings.failed_search_hold_ms = minutes(1);
+    return settings;
+}
+
+// Settings that leave a peer a minute, and wait as long for a pass to begin.
+Fetch::Settings patient() {
+    Fetch::Settings settings;
+
+    settings.retry_after_ms = minutes(1);
     return settings;
 }
 
@@ -675,27 +684,99 @@ TEST_F(FetchTest, SearchUnderWayIsNotStartedAgain) {
     EXPECT_EQ(peer.asked(), 1U);
 }
 
-// The peer asks to be left a minute, so the search waits that long for its
-// next pass, until stopped.
-TEST_F(FetchTest, StopEndsTheSearches) {
-    auto settings = quick();
+// Between its passes a search takes no thread: it is carried on by fetching
+// the content again, once the time for its next pass has come.
+TEST_F(FetchTest, SearchWaitsForItsNextPassUntilItIsDue) {
+    StillClock clock;
+    auto settings = patient();
     const StandInNode peer(looking(MessageSigner(first()), "60"));
     Connected connected({session_with(peer, first())});
 
-    settings.retry_after_ms = minutes(1);
-    settings.failed_search_hold_ms = Fetch::Settings::default_failed_search_hold_ms;
+    settings.passes = 2;
 
-    auto fetch = fetch_from(connected, settings);
+    auto fetch = fetch_from(connected, settings, clock.function());
+
+    EXPECT_EQ(fetch.fetch(content_id()), Outcome::Waiting);
+
+    EXPECT_TRUE(fetch.take_due().empty());
+    EXPECT_EQ(fetch.fetch(content_id()), Outcome::Searching);
+    EXPECT_EQ(peer.asked(), 1U);
+
+    clock.advance(settings.retry_after_ms);
+
+    EXPECT_EQ(texts_of(fetch.take_due()), vector<string>{content_id().to_string()});
+    EXPECT_TRUE(fetch.take_due().empty());
+    EXPECT_EQ(fetch.fetch(content_id()), Outcome::NotFound);
+    EXPECT_EQ(peer.asked(), settings.passes);
+    EXPECT_TRUE(fetch.is_held_off(content_id()));
+}
+
+TEST_F(FetchTest, SearchesDueAreGivenSoonestFirst) {
+    StillClock clock;
+    const auto settings = patient();
+    const StandInNode peer(looking(MessageSigner(first()), "60"));
+    Connected connected({session_with(peer, first())});
+    auto fetch = fetch_from(connected, settings, clock.function());
+
+    EXPECT_EQ(fetch.fetch(second().id()), Outcome::Waiting);
+    clock.advance(seconds(1));
+    EXPECT_EQ(fetch.fetch(content_id()), Outcome::Waiting);
+    clock.advance(settings.retry_after_ms);
+
+    EXPECT_EQ(texts_of(fetch.take_due()),
+              (vector<string>{second().id().to_string(), content_id().to_string()}));
+}
+
+// Content that came by another way while the search waited ends it.
+TEST_F(FetchTest, SearchEndsOnceTheContentIsHeld) {
+    StillClock clock;
+    const auto settings = patient();
+    const StandInNode peer(looking(MessageSigner(first()), "60"));
+    Connected connected({session_with(peer, first())});
+    auto fetch = fetch_from(connected, settings, clock.function());
+
+    EXPECT_EQ(fetch.fetch(content_id()), Outcome::Waiting);
+    store()->put(content_id(), Converter::bytes_of(content_text));
+    clock.advance(settings.retry_after_ms);
+    EXPECT_EQ(fetch.take_due().size(), 1U);
+
+    EXPECT_EQ(fetch.fetch(content_id()), Outcome::Found);
+    EXPECT_EQ(peer.asked(), 1U);
+}
+
+TEST_F(FetchTest, StopEndsTheSearches) {
+    const StillClock clock;
+    const auto settings = patient();
+    promise<void> release;
+    const StandInNode peer(looking(MessageSigner(first()), "60"),
+                           waiting_for(release.get_future().share()));
+    Connected connected({session_with(peer, first())});
+    auto fetch = fetch_from(connected, settings, clock.function());
     auto searching = async(launch::async, [&fetch] { return fetch.fetch(content_id()); });
 
     ASSERT_TRUE(peer.is_asked(1));
     fetch.stop();
+    release.set_value();
 
-    ASSERT_EQ(searching.wait_for(patience), future_status::ready);
     EXPECT_EQ(searching.get(), Outcome::Stopped);
     EXPECT_FALSE(fetch.is_held_off(content_id()));
     EXPECT_EQ(fetch.fetch(content_id()), Outcome::Stopped);
     EXPECT_EQ(peer.asked(), 1U);
+}
+
+TEST_F(FetchTest, SearchesWaitingAreNotDueOnceStopped) {
+    StillClock clock;
+    const auto settings = patient();
+    const StandInNode peer(looking(MessageSigner(first()), "60"));
+    Connected connected({session_with(peer, first())});
+    auto fetch = fetch_from(connected, settings, clock.function());
+
+    EXPECT_EQ(fetch.fetch(content_id()), Outcome::Waiting);
+    fetch.stop();
+    clock.advance(settings.retry_after_ms);
+
+    EXPECT_TRUE(fetch.take_due().empty());
+    EXPECT_EQ(fetch.fetch(content_id()), Outcome::Stopped);
 }
 
 // With 3 passes and a retry after of a minute, a search may last two
