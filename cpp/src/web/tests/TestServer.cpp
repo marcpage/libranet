@@ -16,6 +16,8 @@
 #include <utility>
 #include <vector>
 
+#include <sys/resource.h>
+
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
@@ -43,11 +45,14 @@ using logger::Logger;
 using net::Address;
 using net::ISocket;
 using std::all_of;
-using std::any_of;
+using std::async;
 using std::byte;
 using std::copy;
+using std::count_if;
+using std::future_status;
 using std::initializer_list;
 using std::invalid_argument;
+using std::launch;
 using std::make_shared;
 using std::make_unique;
 using std::min;
@@ -348,6 +353,36 @@ Server::RequestHandler stopping(Server& server) {
     };
 }
 
+// Keeps the process from opening another descriptor, until it goes.
+class NoDescriptors {
+public:
+    NoDescriptors() {
+        if (0 != ::getrlimit(RLIMIT_NOFILE, &m_before)) {
+            throw runtime_error("Could not read the limit on descriptors");
+        }
+
+        auto none = m_before;
+
+        none.rlim_cur = 0;
+
+        if (0 != ::setrlimit(RLIMIT_NOFILE, &none)) {
+            throw runtime_error("Could not lower the limit on descriptors");
+        }
+    }
+
+    ~NoDescriptors() {
+        (void)::setrlimit(RLIMIT_NOFILE, &m_before);
+    }
+
+    NoDescriptors(const NoDescriptors&) = delete;
+    NoDescriptors& operator=(const NoDescriptors&) = delete;
+    NoDescriptors(NoDescriptors&&) = delete;
+    NoDescriptors& operator=(NoDescriptors&&) = delete;
+
+private:
+    rlimit m_before{};
+};
+
 // A server on the loopback address, at a port the system picks, which a test
 // starts on a thread of its own once it has registered its handlers.
 class ServerTest : public Test {
@@ -461,14 +496,21 @@ protected:
 
     // Whether a line logged has each of texts.
     [[nodiscard]] bool logged(initializer_list<string_view> texts) const {
+        return 0 < times_logged(texts);
+    }
+
+    // How many of the lines logged have each of texts.
+    [[nodiscard]] size_t times_logged(initializer_list<string_view> texts) const {
         const scoped_lock guard(m_kept->lock);
 
-        return any_of(m_kept->lines.begin(), m_kept->lines.end(),
-                      [texts](const string& line) {
+        const auto count = count_if(m_kept->lines.begin(), m_kept->lines.end(),
+                                    [texts](const string& line) {
             return all_of(texts.begin(), texts.end(), [&line](string_view text) {
                 return string::npos != line.find(text);
             });
         });
+
+        return static_cast<size_t>(count);
     }
 
 private:
@@ -959,6 +1001,36 @@ TEST_F(ServerTest, StopFromAHandler) {
     EXPECT_THROW((void)ISocket::connect(address()), system_error);
 }
 
+// stop() wakes the server by connecting to it, which takes a descriptor, so
+// it tries again until it has one.
+TEST_F(ServerTest, StopWithoutADescriptorEndsStartOnceThereIsOne) {
+    // Time for the server to wait for the next client, and for stop() to find
+    // no descriptor. The test passes without it, but then may not test that.
+    constexpr auto waiting = milliseconds(100);
+
+    server().register_handler("/hello", answer_with("Hello"));
+
+    const auto serving = async(launch::async, [this] {
+        server().start(backlog);
+    });
+
+    ASSERT_EQ(ask(address(), get("/hello")), answer("200 OK", "/hello", "Hello"));
+    sleep_for(waiting);
+
+    auto none = make_unique<NoDescriptors>();
+    const auto stopping = async(launch::async, [this] {
+        server().stop();
+    });
+
+    sleep_for(waiting);
+    none.reset();
+    EXPECT_EQ(serving.wait_for(answer_timeout), future_status::ready);
+
+    // Wakes the server if it was not, so that the test ends.
+    server().stop();
+    stopping.wait();
+}
+
 // Clients that hold connections open, sending nothing or halfway through a
 // request, do not keep the server from stopping: their connections are
 // ended.
@@ -1225,4 +1297,35 @@ TEST_F(LoggedServerTest, EachRequestOnAConnectionIsLogged) {
     EXPECT_EQ(read_answer(*connection), answer("200 OK", "/b", "bb"));
     EXPECT_TRUE(logged({"Answered GET /a from 127.0.0.1:", ": 200, 1 bytes"}));
     EXPECT_TRUE(logged({"Answered POST /b from 127.0.0.1:", ": 200, 2 bytes"}));
+}
+
+// A server with no descriptor for the next client says so once, however often
+// it tries, and serves clients again once it has one.
+TEST_F(LoggedServerTest, ServesAgainAfterRunningOutOfDescriptors) {
+    // Longer than the server waits before it tries again.
+    constexpr auto several_tries = milliseconds(1'500);
+    Server::Limits limits;
+
+    // The server takes the second client, connected while there are
+    // descriptors, only once the first has gone and there are none.
+    limits.max_connections = 1;
+    limit(limits);
+    server().register_handler("/hello", answer_with("Hello"));
+    start();
+
+    auto first = connect_when_listening(address());
+
+    first->send_all(get("/hello"));
+    ASSERT_EQ(read_answer(*first), answer("200 OK", "/hello", "Hello"));
+
+    auto second = connect_when_listening(address());
+    auto none = make_unique<NoDescriptors>();
+
+    first.reset();
+    sleep_for(several_tries);
+    EXPECT_EQ(times_logged({"[WRN]", "Could not accept a connection"}), 1U);
+
+    none.reset();
+    second.reset();
+    EXPECT_EQ(ask(address(), get("/hello")), answer("200 OK", "/hello", "Hello"));
 }
