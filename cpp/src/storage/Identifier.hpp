@@ -30,8 +30,8 @@ public:
     [[nodiscard]] static std::optional<Identifier> try_from_json(const types::Json& value);
 
     // Throws std::invalid_argument for an algorithm that is not supported, or
-    // a hash that is not its digest's hex digits. The hash is kept in lower
-    // case (HttpApi §5.4).
+    // a hash that is not its digest's hex digits. Both are taken in any case,
+    // and kept in lower case (HttpApi §5.4).
     Identifier(std::string algorithm, std::string hash);
 
     [[nodiscard]] const std::string& algorithm() const noexcept;
@@ -48,7 +48,7 @@ public:
     [[nodiscard]] std::optional<Data> content_of(const Data& body, std::size_t limit) const;
     [[nodiscard]] static std::size_t longest_hash_digits();
     // So that an identifier under an unknown algorithm can be told from one
-    // that is not valid.
+    // that is not valid. The algorithm may be in any case.
     [[nodiscard]] static bool is_supported(std::string_view algorithm) noexcept;
     // The algorithm text names, supported or not, or nothing when text is not
     // "{algorithm}/{hash}". Its hash is not checked, but for having no slash.

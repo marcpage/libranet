@@ -238,7 +238,8 @@ Service::Service(const NodeIdentity& identity, const Registry& registry,
     , m_seek_handler(settings.max_decompressed_list_bytes, settings.max_served_list_bytes)
     , m_answers(answers_of(store, settings))
     , m_search_handler(m_answers, settings.max_decompressed_list_bytes)
-    , m_signed_handler(store, settings.max_decompressed_content_bytes, settings.retry_after_ms)
+    , m_signed_handler(store, m_arrivals, settings.max_decompressed_content_bytes,
+                       parts_of(settings))
     , m_applications_handler(registry)
     , m_client_handler(OwnPages(registry))
     , m_application_store(data_dir, settings.max_application_store_bytes)

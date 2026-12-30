@@ -19,6 +19,7 @@
 
 #include "http/Request.hpp"
 #include "http/Response.hpp"
+#include "http/ResponseCode.hpp"
 #include "io/IReader.hpp"
 #include "io/MeteredReader.hpp"
 #include "io/SocketReader.hpp"
@@ -33,6 +34,7 @@ using fixtures::length_line;
 using fixtures::read_request;
 using http::Request;
 using http::Response;
+using http::ResponseCode;
 using io::IReader;
 using io::LimitExceeded;
 using io::SocketReader;
@@ -345,6 +347,21 @@ TEST(PeerConnectionTest, ConnectionCloseTurnsThisNodeAway) {
     EXPECT_FALSE(connection.is_open());
     EXPECT_THROW((void)answer_of(unanswered), PeerConnection::Closed);
     EXPECT_THROW((void)connection.send(request("GET", "/third")), PeerConnection::Closed);
+}
+
+// A node that refuses this node's signature closes the connection, as it must
+// (HandshakeProtocol §5.3), but does not turn this node away.
+TEST(PeerConnectionTest, RefusedSignatureDoesNotTurnThisNodeAway) {
+    const StandInNode node(reads_then_sends(1, "HTTP/1.1 401 Unauthorized\r\n"
+                                               "Connection: close\r\n"
+                                               "Content-Length: 0\r\n\r\n"));
+    PeerConnection connection(node.address(), {});
+
+    auto answered = connection.send(request("GET", "/first"));
+
+    EXPECT_EQ(answer_of(answered).code(), ResponseCode::Status::Unauthorized);
+    EXPECT_FALSE(connection.was_turned_away());
+    EXPECT_FALSE(connection.is_open());
 }
 
 // A node that closes the connection without answering does not turn this

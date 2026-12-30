@@ -108,6 +108,8 @@ constexpr auto poll_interval = 10ms;
 // How often connections are checked in the tests: often, so that a test
 // waits little for what a check finds.
 constexpr auto check_interval = 10ms;
+// How long a node rests in the tests that wait for it to be dialed again.
+constexpr auto short_rest = 10ms;
 // How often a peer's seek list is read again in the test of that: often,
 // so that it is read several times while the test waits.
 constexpr auto seek_refresh = 20ms;
@@ -192,6 +194,9 @@ public:
     [[nodiscard]] size_t accepted() const;
     // Ends the connection it is serving, if any.
     void hang_up();
+    // Answers the next request as one whose signature fails, and ends its
+    // connection.
+    void refuse_next_signature();
 
     StandInNode(const StandInNode&) = delete;
     StandInNode& operator=(const StandInNode&) = delete;
@@ -207,6 +212,7 @@ private:
     size_t m_accepted = 0;      // Guarded by m_mutex
     ISocket::Ptr m_connection;  // Guarded by m_mutex: the one served now
     bool m_stopping = false;    // Guarded by m_mutex
+    bool m_refusing = false;    // Guarded by m_mutex: the next signature
     thread m_thread;
 
     void _serve(ISocket& connection);
@@ -307,22 +313,41 @@ void StandInNode::hang_up() {
     }
 }
 
-// Answers each request on connection until it closes, is hung up, or is
-// idle too long.
+void StandInNode::refuse_next_signature() {
+    const scoped_lock lock(m_mutex);
+
+    m_refusing = true;
+}
+
+// Answers each request on connection until it closes, is hung up, is idle
+// too long, or a signature is refused.
 void StandInNode::_serve(ISocket& connection) {
     try {
         connection.set_receive_timeout(patience);
 
         while (const auto text = read_request(connection)) {
             auto request = parsed(*text);
-            const auto reply = _answer(request);
+            auto reply = _answer(request);
+            bool refused = false;
 
             {
                 const scoped_lock lock(m_mutex);
                 m_requests.push_back(std::move(request));
+                refused = m_refusing;
+                m_refusing = false;
+            }
+
+            if (refused) {
+                reply = answer(Status::Unauthorized);
+                reply.headers().set("Connection", "close");
+                m_signer.sign(reply);
             }
 
             connection.send_all(reply.to_string());
+
+            if (refused) {
+                return;
+            }
         }
         // Connections end the connection as they go, or it was hung up.
         // NOLINTNEXTLINE(bugprone-empty-catch)
@@ -639,6 +664,48 @@ TEST_F(ConnectionsTest, ClosedConnectionLeavesThePeersAndRests) {
     post_candidates({{peer().id(), {node.endpoint()}}});
     sleep_for(quiet);
     EXPECT_EQ(node.accepted(), 1U);
+}
+
+// A node that refuses this node's signature, as when either's clock is wrong,
+// rests as one whose connection closed, not as one that turned this node away.
+TEST_F(ConnectionsTest, NodeRefusingASignatureIsDialedAgainAfterTheRetryDelay) {
+    StandInNode node(peer());
+    Channel opened(ConnectionOpened::name);
+    auto with = settings();
+
+    with.rests.retry_delay_ms = short_rest;
+
+    const auto made = connections_with(std::move(with));
+    NodeList added;
+
+    post_candidates({{peer().id(), {node.endpoint()}}});
+    ASSERT_TRUE(opened.next<ConnectionOpened>(patience).has_value());
+
+    node.refuse_next_signature();
+    added.add(other_endpoint, other().id());
+    Channel::post(NodesUpdated::name, NodesUpdated{added, added});
+
+    EXPECT_TRUE(opened.next<ConnectionOpened>(patience).has_value());
+}
+
+// A node that failed too often is no longer dialed, so a signature that fails
+// while a clock is wrong is not counted, or its peers would be lost for good.
+TEST_F(ConnectionsTest, NodeRefusingASignatureAsItIsDialedDoesNotFail) {
+    StandInNode node(peer());
+    Channel failed(ConnectionFailed::name);
+    Channel opened(ConnectionOpened::name);
+    auto with = settings();
+
+    with.rests.retry_delay_ms = short_rest;
+
+    const auto made = connections_with(std::move(with));
+
+    node.refuse_next_signature();
+    post_candidates({{peer().id(), {node.endpoint()}}});
+
+    EXPECT_TRUE(opened.next<ConnectionOpened>(patience).has_value());
+    EXPECT_EQ(node.accepted(), 2U);
+    EXPECT_FALSE(failed.next<ConnectionFailed>(0ms).has_value());
 }
 
 TEST_F(ConnectionsTest, SeedsAreDialedWhileNoNodeIsKnown) {

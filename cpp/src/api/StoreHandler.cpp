@@ -219,10 +219,21 @@ void answer_value(const Store& store, const Store::Place& place, Response& respo
     response.headers().set(etag_header, Store::etag(held->second));
 }
 
+// Throws invalid_argument for a body that is not JSON in UTF-8 (RFC 8259 §8.1).
+Json value_in(const Request& request) {
+    const auto body = request.body();
+
+    if (!Converter::is_utf8(body)) {
+        throw invalid_argument("The request body is not UTF-8");
+    }
+
+    return Json::parse(body);
+}
+
 // With no ETag, as the value is not kept as it was sent (RFC 9110 §9.3.4).
 void put_value(Store& store, const Store::Place& place, const Request& request,
                Response& response) {
-    const auto was_held = store.put(place, Json::parse(request.body()), asked_etags(request));
+    const auto was_held = store.put(place, value_in(request), asked_etags(request));
 
     response.set_status_code(was_held ? Status::NoContent : Status::Created);
 }

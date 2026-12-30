@@ -84,6 +84,28 @@ TEST(DefaultFormatterTest, LineWithItsCondition) {
     EXPECT_TRUE(matches(line, time_pattern(DefaultFormatter::Location::Local) + rest)) << line;
 }
 
+TEST(DefaultFormatterTest, ControlCharactersInTheMessageAreEscaped) {
+    const DefaultFormatter formatter;
+    const Logger source(Logger::Level::Info);
+    const string message = string("a\nb\rc\td\x1b[31me\x7f") + '\0' + "f";
+
+    const auto line = formatter.format(message, 0, source);
+
+    const string expected = R"([NFO] a\nb\rc\td\x1b[31me\x7f\x00f)";
+
+    EXPECT_EQ(line.substr(line.find("[NFO]")), expected + "\n");
+}
+
+TEST(DefaultFormatterTest, OtherCharactersInTheMessageAreLeftAlone) {
+    const DefaultFormatter formatter;
+    const Logger source(Logger::Level::Info);
+    const string message = "~ C:\\new \"caf\u00e9\" \u65e5\u672c";
+
+    const auto line = formatter.format(message, 0, source);
+
+    EXPECT_EQ(line.substr(line.find("[NFO]")), "[NFO] " + message + "\n");
+}
+
 TEST(DefaultFormatterTest, Exception) {
     const DefaultFormatter formatter;
 

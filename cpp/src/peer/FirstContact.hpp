@@ -20,6 +20,13 @@ namespace peer {
 // thread may use it.
 class FirstContact {
 public:
+    // A signature failed, the node's or this one's, as when either's clock is
+    // wrong, which does not show that the node is not there.
+    class SignatureFailed : public PeerSession::Unauthenticated {
+    public:
+        using Unauthenticated::Unauthenticated;
+    };
+
     // seek is nothing when the node sent no seek list that could be read.
     struct Contact {
         PeerSession session;
@@ -35,7 +42,8 @@ public:
                  std::size_t max_decompressed_content_bytes = types::max_decompressed_content_size);
 
     // With whichever node proves its identity over connection. Throws
-    // PeerSession::Unauthenticated when none does; what
+    // PeerSession::Unauthenticated when none does, which is SignatureFailed
+    // where a signature failed; what
     // PeerSession::exchange() and PeerConnection::send() throw; and
     // std::invalid_argument for no connection.
     [[nodiscard]] Contact make(std::unique_ptr<PeerConnection> connection,

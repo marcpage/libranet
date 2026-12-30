@@ -212,6 +212,7 @@ TEST_F(StoreTest, AFileItCannotReadIsAnErrorAndNeverSavedOver) {
     EXPECT_TRUE(refused(R"({"application": 1, "values": {}})"));
     EXPECT_TRUE(refused(R"({"application": "Movie", "values": {}})"));
     EXPECT_TRUE(refused(R"({"application": "tv", "values": {}})"));
+    EXPECT_TRUE(refused("{\"application\": \"movie\", \"values\": {\"last\": \"\xFF\"}}"));
 }
 
 TEST_F(StoreTest, ADirectoryInPlaceOfAFileIsAnError) {
@@ -288,6 +289,12 @@ TEST_F(StoreTest, AValueTooDeepToReadBackIsRefused) {
 
     EXPECT_THROW(store().put({"movie", "last"}, nested(deepest + 1)), invalid_argument);
     EXPECT_EQ(store().values("movie"), (Store::Values{{"last", nested(deepest)}}));
+}
+
+TEST_F(StoreTest, TextThatIsNotUtf8IsRefused) {
+    EXPECT_THROW(store().put({"movie", "last"}, "\xFF"), invalid_argument);
+    EXPECT_THROW(store().put({"movie", "\xFF"}, 1), invalid_argument);
+    EXPECT_FALSE(exists(store().file("movie")));
 }
 
 TEST_F(StoreTest, ValuesPutAtOnceAreAllKept) {

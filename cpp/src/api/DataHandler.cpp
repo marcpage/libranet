@@ -13,6 +13,8 @@
 
 #include "SignatureGuard.hpp"
 #include "http/ApiPaths.hpp"
+#include "http/HeaderNames.hpp"
+#include "http/HeaderValues.hpp"
 #include "http/MediaTypes.hpp"
 #include "http/Methods.hpp"
 #include "http/Problem.hpp"
@@ -33,8 +35,10 @@
 
 using api::DataHandler;
 using api::SignatureGuard;
+using http::cache_control_header;
 using http::data_path_prefix;
 using http::get_method;
+using http::immutable_cache_control;
 using http::octet_stream_content_type;
 using http::Problem;
 using http::put_method;
@@ -191,6 +195,7 @@ void answer_get(const IDataSource& store, const IsHeldOff& is_held_off,
     }
 
     response.answer(Status::Ok, octet_stream_content_type, Converter::text_of(*body));
+    response.headers().set(cache_control_header, immutable_cache_control);
 }
 
 // Stores the body as it came, once it is checked to be signed, no larger than

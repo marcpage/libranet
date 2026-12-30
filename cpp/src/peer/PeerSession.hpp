@@ -57,7 +57,7 @@ public:
     // "{node id} at {address}", as messages name the node.
     [[nodiscard]] std::string description() const;
     [[nodiscard]] bool is_open() const;
-    // Answering with Connection: close.
+    // Answering with Connection: close, but not with 401, for a signature.
     [[nodiscard]] bool was_turned_away() const;
 
     // The sessions of sessions still open, those whose node ids best match

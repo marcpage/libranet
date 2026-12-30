@@ -232,7 +232,7 @@ TEST(NodeListTest, ReadsBodyAsItIsOrCompressed) {
 // A node id may be in upper case, and is kept in lower case (HttpApi §5.4).
 TEST(NodeListTest, NodeIdIsKeptInLowerCase) {
     const string upper = "2CF24DBA5FB0A30E26E83B2AC5B9E29E1B161E5C1FA7425E73043362938B9824";
-    const auto upper_id = json_string("sha256/" + upper);
+    const auto upper_id = json_string("SHA256/" + upper);
 
     const auto list = NodeList::from_body(list_of({entry("http://localhost:8080", upper_id)}));
 

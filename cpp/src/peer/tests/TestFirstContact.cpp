@@ -810,8 +810,39 @@ TEST_F(FirstContactTest, FirstAnswerWhoseSignatureFailsIsRefused) {
 
     const StandInNode node(std::move(answers));
 
-    EXPECT_THROW((void)contact_at(node.address()), PeerSession::Unauthenticated);
+    EXPECT_THROW((void)contact_at(node.address()), FirstContact::SignatureFailed);
     EXPECT_EQ(node.asked(), vector<string>{put_line()});
+}
+
+TEST_F(FirstContactTest, PeerRefusingThisNodesSignatureIsToldApart) {
+    auto answers = peer_answers();
+    auto refusal = answer(Status::Unauthorized);
+
+    refusal.headers().set("Connection", "close");
+    answers[put_line()] = signed_by(peer_signer(), refusal);
+
+    const StandInNode node(std::move(answers));
+
+    EXPECT_THROW((void)contact_at(node.address()), FirstContact::SignatureFailed);
+    EXPECT_EQ(node.asked(), vector<string>{put_line()});
+}
+
+// Any web server may answer so, which does not show that a node is there.
+TEST_F(FirstContactTest, UnsignedRefusalIsNoFailedSignature) {
+    auto answers = peer_answers();
+
+    answers[put_line()] = answer(Status::Unauthorized);
+
+    const StandInNode node(std::move(answers));
+
+    try {
+        (void)contact_at(node.address());
+        ADD_FAILURE() << "First contact was made";
+    } catch (const FirstContact::SignatureFailed& error) {
+        ADD_FAILURE() << error.what();
+    } catch (const PeerSession::Unauthenticated& error) {
+        EXPECT_NE(string(error.what()).find("It is not signed"), string::npos);
+    }
 }
 
 TEST_F(FirstContactTest, KeyNotSentIsRefused) {
