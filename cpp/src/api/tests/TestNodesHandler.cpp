@@ -30,6 +30,7 @@
 using api::NodesHandler;
 using fixtures::problem_type;
 using fixtures::request_of;
+using fixtures::with_signature;
 using http::nodes_path;
 using http::Request;
 using http::Response;
@@ -134,7 +135,7 @@ Request get(string uri = string(nodes_path)) {
 }
 
 Request post(string body) {
-    return request_of("POST", string(nodes_path), std::move(body));
+    return with_signature(request_of("POST", string(nodes_path), std::move(body)));
 }
 
 // A connection from host, carrying the signature of the peer.
@@ -335,7 +336,7 @@ TEST(NodesHandlerTest, LoopbackEndpointFromThisMachineIsKeptAsSent) {
     EXPECT_EQ(posted->sources, (Sources{{"http://127.0.0.1:4301", Source::Advertised}}));
 }
 
-// With no signature on the connection, no entry is the sender's own.
+// With no verified signature on the connection, no entry is the sender's own.
 TEST(NodesHandlerTest, ListFromNoNodeWasRelayed) {
     const auto handler = own_handler();
     Channel received(NodesReceived::name);

@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "api/PostedList.hpp"
+#include "api/tests/Fixtures.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "net/Address.hpp"
@@ -18,6 +19,10 @@
 #include "web/ConnectionInfo.hpp"
 
 using api::PostedList;
+using fixtures::problem_type;
+using fixtures::request_of;
+using fixtures::unsigned_connection;
+using fixtures::with_signature;
 using http::Request;
 using http::Response;
 using net::Address;
@@ -55,7 +60,8 @@ optional<List> posted(string body, Response& response,
 
     request.set_method("POST");
     request.set_body(std::move(body));
-    return PostedList::read<List>(request, response, connection, max_decompressed_list_bytes);
+    return PostedList::read<List>(with_signature(request), response, connection,
+                                  max_decompressed_list_bytes);
 }
 
 // What the problem a response describes says as its member.
@@ -77,6 +83,22 @@ TEST(PostedListTest, ListIsReadAndNotAnswered) {
     ASSERT_TRUE(list.has_value());
     EXPECT_EQ(list->search().size(), 1);
     EXPECT_EQ(response.to_string(), Response().to_string());
+}
+
+// A list must be signed (HandshakeProtocol §2.1), and is not looked at when
+// it is not.
+TEST(PostedListTest, UnsignedListIsUnauthorized) {
+    for (const auto* const body : {R"({"data":[],"search":["2cf2"]})", "not a list"}) {
+        Response response;
+
+        EXPECT_FALSE(PostedList::read<SeekList>(request_of("POST", "/data/seek", body), response,
+                                                unsigned_connection(), max_decompressed_list_size)
+                         .has_value())
+            << body;
+        EXPECT_EQ(response.status_code(), 401) << body;
+        EXPECT_EQ(problem_type(response), "https://libranet.org/problems/signature-required")
+            << body;
+    }
 }
 
 // The answer says what is wrong with the body, as its kind of list puts it

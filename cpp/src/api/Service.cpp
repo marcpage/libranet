@@ -292,8 +292,8 @@ Service::Service(const NodeIdentity& identity, const Registry& registry,
                             ConnectionInfo& connection) {
         m_client_handler(request, response, connection);
     });
-    // Not behind m_guard, which asks a signature of every PUT, and a browser
-    // sends none.
+    // Not behind m_guard: only the node's own pages use a store, and a browser
+    // signs nothing.
     m_server.register_handler(store_path_prefix,
                               [this](const Request& request, Response& response,
                                      ConnectionInfo& connection) {

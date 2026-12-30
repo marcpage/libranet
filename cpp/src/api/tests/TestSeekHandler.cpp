@@ -29,6 +29,7 @@ using fixtures::problem_type;
 using fixtures::request_of;
 using fixtures::status_of;
 using fixtures::unsigned_connection;
+using fixtures::with_signature;
 using http::Request;
 using logger::ILogOutput;
 using logger::Logger;
@@ -77,7 +78,7 @@ Request get(string uri = "/data/seek") {
 }
 
 Request post(string body) {
-    return request_of("POST", "/data/seek", std::move(body));
+    return with_signature(request_of("POST", "/data/seek", std::move(body)));
 }
 
 // A connection that carries the signature of the node node_hash names.
@@ -178,11 +179,11 @@ TEST(SeekHandlerTest, PostedListIsAccepted) {
     const SeekHandler handler;
 
     const auto from_node = answer(handler, post(string(hello_list_text)), signed_connection());
-    const auto unsigned_post = answer(handler, post(string(hello_list_text)));
+    const auto from_unknown = answer(handler, post(string(hello_list_text)));
 
     EXPECT_EQ(from_node.status_code(), 202);
     EXPECT_TRUE(from_node.body().empty());
-    EXPECT_EQ(unsigned_post.status_code(), 202);
+    EXPECT_EQ(from_unknown.status_code(), 202);
     EXPECT_EQ(served(handler), R"({"data":[],"search":[]})");
 }
 

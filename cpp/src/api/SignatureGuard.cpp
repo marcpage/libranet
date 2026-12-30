@@ -9,7 +9,7 @@
 #include <utility>
 
 #include "bundle/PartPath.hpp"
-#include "http/Methods.hpp"
+#include "http/HeaderNames.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -24,12 +24,11 @@
 
 using api::SignatureGuard;
 using bundle::PartPath;
-using http::post_method;
 using http::Problem;
-using http::put_method;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
+using http::signature_input_header;
 using identity::MessageSigner;
 using identity::MessageVerifier;
 using std::invalid_argument;
@@ -48,19 +47,6 @@ using web::ConnectionInfo;
 namespace {
 
 using Status = ResponseCode::Status;
-
-// Whether request sends what must be attributed to a node, and so must be
-// signed: an upload, or a published list (HandshakeProtocol §2.1).
-bool needs_signature(const Request& request) {
-    return put_method == request.method() || post_method == request.method();
-}
-
-// Answers 401 for an unsigned request that must be signed.
-void answer_signature_required(Response& response) {
-    Problem(Problem::Type::SignatureRequired, Status::Unauthorized,
-            "This request must carry the sending node's signature.")
-        .answer(response);
-}
 
 // Answers 401 for a signature refused, saying why, and has the connection
 // closed once it is sent (HandshakeProtocol §5.3).
@@ -90,6 +76,18 @@ SignatureGuard::Handler SignatureGuard::in_front_of(Handler handler) {
     };
 }
 
+bool SignatureGuard::accept_or_answer(const Request& request, Response& response) {
+    // The guard refuses either signature header sent without the other.
+    if (request.headers().has(signature_input_header)) {
+        return true;
+    }
+
+    Problem(Problem::Type::SignatureRequired, Status::Unauthorized,
+            "This request must carry the sending node's signature.")
+        .answer(response);
+    return false;
+}
+
 // Has handler answer request, if it is admitted, and signs the answer.
 void SignatureGuard::_serve(const Handler& handler, const Request& request, Response& response,
                             ConnectionInfo& connection) {
@@ -117,11 +115,6 @@ bool SignatureGuard::_verify_or_answer(const Request& request, Response& respons
     }
 
     if (!signer) {
-        if (needs_signature(request)) {
-            answer_signature_required(response);
-            return false;
-        }
-
         return true;
     }
 

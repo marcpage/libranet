@@ -11,6 +11,7 @@
 #include <string_view>
 #include <utility>
 
+#include "SignatureGuard.hpp"
 #include "http/ApiPaths.hpp"
 #include "http/HeaderNames.hpp"
 #include "http/HeaderValues.hpp"
@@ -33,6 +34,7 @@
 #include "web/Refusals.hpp"
 
 using api::DataHandler;
+using api::SignatureGuard;
 using http::cache_control_header;
 using http::data_path_prefix;
 using http::get_method;
@@ -196,12 +198,16 @@ void answer_get(const IDataSource& store, const IsHeldOff& is_held_off,
     response.headers().set(cache_control_header, immutable_cache_control);
 }
 
-// Stores the body as it came, once it is checked to be no larger than
-// max_body_bytes and to be the content, and tells the node's other parts where
+// Stores the body as it came, once it is checked to be signed, no larger than
+// max_body_bytes, and to be the content, and tells the node's other parts where
 // it came from; or says why not.
 void answer_put(const IDataSource& store, size_t max_decompressed_content_bytes,
                 size_t max_body_bytes, const Identifier& identifier, const Request& request,
                 Response& response, const ConnectionInfo& connection) {
+    if (!SignatureGuard::accept_or_answer(request, response)) {
+        return;
+    }
+
     if (request.body().size() > max_body_bytes) {
         answer_too_large(request.body().size(), max_body_bytes, response);
         return;

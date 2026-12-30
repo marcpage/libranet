@@ -3,6 +3,7 @@
 #include <string>
 #include <utility>
 
+#include "http/HeaderNames.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "net/Address.hpp"
@@ -20,6 +21,14 @@ inline http::Request request_of(std::string method, std::string uri, std::string
     request.set_method(std::move(method));
     request.set_uri(std::move(uri));
     request.set_body(std::move(body));
+    return request;
+}
+
+// request, with the headers of a signature, as one SignatureGuard let past
+// carries: they are not checked again.
+inline http::Request with_signature(http::Request request) {
+    request.headers().set(http::signature_input_header, "libranet=()");
+    request.headers().set(http::signature_header, "libranet=:AA==:");
     return request;
 }
 

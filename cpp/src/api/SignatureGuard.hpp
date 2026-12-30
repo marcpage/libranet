@@ -42,6 +42,13 @@ public:
     // it. What handler or the store throws is thrown on.
     [[nodiscard]] Handler in_front_of(Handler handler);
 
+    // For a handler behind one, of a request that must be attributed to a
+    // node, an upload or a published list: whether it is signed, though the
+    // signer's key may not be held yet. When it is not, it has been answered
+    // 401 (HandshakeProtocol §2.1).
+    [[nodiscard]] static bool accept_or_answer(const http::Request& request,
+                                               http::Response& response);
+
     ~SignatureGuard() = default;
 
     SignatureGuard(const SignatureGuard&) = delete;
