@@ -531,6 +531,20 @@ TEST_F(LoggedPeerConnectionTest, AnswerIsLogged) {
     EXPECT_TRUE(logged({where + " answered PUT /data/a: 200, " + put_bytes + " bytes"}));
 }
 
+// Searches are most of what a node asks, so their answers are logged at Debug.
+TEST_F(LoggedPeerConnectionTest, AnswerToASearchIsLoggedAtDebug) {
+    Logger::reset_levels(Logger::Level::Debug);
+    const StandInNode node(reads_then_echoes(1));
+    PeerConnection connection(node.address(), {});
+    const auto where = node.address().to_string();
+
+    auto found = connection.send(request("GET", "/data/search/ab"));
+    (void)answer_of(found);
+
+    EXPECT_TRUE(logged({"[DBG]", where + " answered GET /data/search/ab: 200, "}));
+    EXPECT_FALSE(logged({"[NFO]", "/data/search/ab"}));
+}
+
 // Each request waiting when the connection closes is logged, with why, before
 // it fails.
 TEST_F(LoggedPeerConnectionTest, RequestsNotAnsweredAreLogged) {

@@ -75,6 +75,7 @@ private:
 
     struct PendingRequest {
         std::string request_line; // Its method and target, as logged
+        bool is_search{false};    // Whether its answer is logged at Debug
         std::promise<http::Response> answer;
     };
 

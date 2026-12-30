@@ -31,6 +31,7 @@ else()
         -Wold-style-cast -Woverloaded-virtual -Wconversion -Wsign-conversion
         -Wimplicit-fallthrough -Wsuggest-override -Wextra-semi
         -Wzero-as-null-pointer-constant
+        "-fmacro-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/src/="
         "$<$<CXX_COMPILER_ID:GNU>:-Wduplicated-cond;-Wduplicated-branches;-Wlogical-op>"
     )
 endif()
