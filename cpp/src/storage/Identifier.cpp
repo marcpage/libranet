@@ -101,6 +101,8 @@ optional<Identifier> Identifier::try_from_json(const Json& value) {
 
 Identifier::Identifier(string algorithm, string hash)
     : m_algorithm(std::move(algorithm)), m_hash(std::move(hash)) {
+    m_algorithm = Converter::lower_case(m_algorithm);
+
     if (!is_supported(m_algorithm)) {
         warn_unsupported(m_algorithm);
         throw invalid_argument("Invalid identifier format: unsupported algorithm");
@@ -162,7 +164,7 @@ size_t Identifier::longest_hash_digits() {
 }
 
 bool Identifier::is_supported(string_view algorithm) noexcept {
-    return sha256 == algorithm;
+    return Converter::equal_ignoring_case(sha256, algorithm);
 }
 
 optional<string_view> Identifier::algorithm_in(string_view text) {
