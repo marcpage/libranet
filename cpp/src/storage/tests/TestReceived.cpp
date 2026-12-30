@@ -6,6 +6,7 @@
 
 #include "msg/Channel.hpp"
 #include "msg/Message.hpp"
+#include "storage/DataAlreadyHeld.hpp"
 #include "storage/DataStored.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Received.hpp"
@@ -20,6 +21,7 @@ using std::nullopt;
 using std::size_t;
 using std::string;
 using std::vector;
+using storage::DataAlreadyHeld;
 using storage::DataStored;
 using storage::Identifier;
 using storage::Received;
@@ -30,6 +32,7 @@ using namespace std::chrono_literals;
 
 // The tests only look for these, which are posted from another file, so
 // nothing here would make their messages' virtual to_string().
+template class msg::Message<DataAlreadyHeld>;
 template class msg::Message<DataStored>;
 
 namespace {
@@ -92,17 +95,20 @@ TEST(ReceivedTest, CompressedContentIsStoredAsItCame) {
 }
 
 // The body held may be compressed otherwise, and is left as it is.
-TEST(ReceivedTest, ContentAlreadyHeldIsLeftAndNotPosted) {
+TEST(ReceivedTest, ContentAlreadyHeldIsLeftAndPostedAsSuch) {
     const MemorySource store;
     const auto held = Zlib::compress(Converter::bytes_of("hello"), Zlib::max_level);
 
     store.put(hello(), held);
     Channel stored(DataStored::name);
+    Channel already_held(DataAlreadyHeld::name);
 
     EXPECT_EQ(store_received(store, hello(), Converter::bytes_of("hello"), enough, node()),
               Received::AlreadyHeld);
     EXPECT_EQ(store.get(hello()), held);
     EXPECT_TRUE(posted_to(stored).empty());
+    EXPECT_EQ(string(already_held.next<DataAlreadyHeld>(0ms).value_or(DataAlreadyHeld{node()})),
+              hello().to_string());
 }
 
 TEST(ReceivedTest, WhatIsNotTheContentIsNeitherStoredNorPosted) {

@@ -557,6 +557,25 @@ TEST(DataHandlerTest, PutOfContentHeldIsOk) {
     EXPECT_TRUE(stored.empty());
 }
 
+// Were it taken as held, the node handing it off here would delete its copy,
+// and this one its own.
+TEST(DataHandlerTest, PutOfContentBeingHandedOffIsUnavailable) {
+    const auto store = make_shared<MemoryStore>();
+    const DataHandler handler(
+        store, max_decompressed_content_size, DataHandler::default_retry_after_ms, nullptr,
+        DataHandler::protocol_max_body_bytes, nullptr,
+        [](const Identifier& identifier) { return identifier.hash() == hello_hash; });
+    const auto world_id = Identifier::of(Converter::bytes_of("world"));
+    store->put(hello_id(), Converter::bytes_of(hello));
+
+    const auto response = answer(handler, put(hello_path(), string(hello)));
+
+    EXPECT_EQ(response.status_code(), 503);
+    EXPECT_EQ(response.headers().get("Retry-After"), "5");
+    EXPECT_EQ(status_of(handler, get(hello_path())), 200);
+    EXPECT_EQ(status_of(handler, put("/data/" + world_id.to_string(), "world")), 201);
+}
+
 TEST(DataHandlerTest, PutOfOtherContentIsBadRequest) {
     const auto store = make_shared<MemoryStore>();
     const DataHandler handler(store);

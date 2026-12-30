@@ -4,6 +4,7 @@ add_library(libranet_storage STATIC
     Arrivals.cpp
     CombinedSource.cpp
     DataDir.cpp
+    Departures.cpp
     HashPrefix.cpp
     Identifier.cpp
     MemorySource.cpp
@@ -30,12 +31,14 @@ if(BUILD_TESTING)
     add_executable(storage_tests
         tests/TestArrivals.cpp
         tests/TestCombinedSource.cpp
+        tests/TestDataAlreadyHeld.cpp
         tests/TestDataDeleted.cpp
         tests/TestDataDir.cpp
         tests/TestDataNotFound.cpp
         tests/TestDataNotStored.cpp
         tests/TestDataRequested.cpp
         tests/TestDataStored.cpp
+        tests/TestDepartures.cpp
         tests/TestHashPrefix.cpp
         tests/TestIdentifier.cpp
         tests/TestMemorySource.cpp

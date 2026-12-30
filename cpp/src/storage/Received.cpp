@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <optional>
 
+#include "DataAlreadyHeld.hpp"
 #include "DataStored.hpp"
 #include "IDataSource.hpp"
 #include "Identifier.hpp"
@@ -22,6 +23,7 @@ Received store_received(const IDataSource& store, const Identifier& identifier,
     }
 
     if (store.has(identifier)) {
+        Channel::post(DataAlreadyHeld{identifier});
         return Received::AlreadyHeld;
     }
 

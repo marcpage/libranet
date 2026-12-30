@@ -170,6 +170,13 @@ void answer_not_content(const Identifier& identifier, size_t limit, Response& re
         .answer(response);
 }
 
+// Answers 503 for a PUT of content being handed off. To say it is held could
+// have the peer sending it delete its copy, as this node is about to.
+void answer_departing(Milliseconds retry_after_ms, Response& response) {
+    Problem::answer_unavailable("The content is being handed off to another node.",
+                                retry_after_ms, response);
+}
+
 // The body stored, as it was put; or 503, telling the node's other parts
 // that the content was needed, so that they look for it; or 404, while a
 // search for it is held off. Either way, tells them it was asked for.
@@ -226,14 +233,15 @@ namespace api {
 
 DataHandler::DataHandler(IDataSource::Ptr store, size_t max_decompressed_content_bytes,
                          Milliseconds retry_after_ms, IsHeldOff is_held_off, size_t max_body_bytes,
-                         Handler read_into)
+                         Handler read_into, IsDeparting is_departing)
     : m_store(std::move(store))
     , m_max_decompressed_content_bytes(max_decompressed_content_bytes)
     , m_retry_after_ms(Check::at_least(retry_after_ms, Milliseconds::zero(), retry_after_setting))
     , m_is_held_off(std::move(is_held_off))
     , m_max_body_bytes(Check::within(max_body_bytes, size_t{1}, protocol_max_body_bytes,
                                      max_object_bytes_setting))
-    , m_read_into(std::move(read_into)) {}
+    , m_read_into(std::move(read_into))
+    , m_is_departing(std::move(is_departing)) {}
 
 void DataHandler::operator()(const Request& request, Response& response,
                              ConnectionInfo& connection) const {
@@ -264,6 +272,10 @@ void DataHandler::operator()(const Request& request, Response& response,
 
     if (get_method == method) {
         answer_get(*m_store, m_is_held_off, m_retry_after_ms, *identifier, response);
+    } else if (m_is_departing && m_is_departing(*identifier)) {
+        // Asked before the store is, so that of two nodes handing the same
+        // content to each other, one at least refuses it.
+        answer_departing(m_retry_after_ms, response);
     } else {
         answer_put(*m_store, m_max_decompressed_content_bytes, m_max_body_bytes, *identifier,
                    request, response, connection);

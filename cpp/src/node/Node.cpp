@@ -39,6 +39,7 @@
 #include "protocol/Body.hpp"
 #include "stats/Recorder.hpp"
 #include "storage/CombinedSource.hpp"
+#include "storage/Departures.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/SharedSettings.hpp"
@@ -83,6 +84,7 @@ using std::chrono::seconds;
 using std::filesystem::create_directories;
 using std::filesystem::path;
 using storage::CombinedSource;
+using storage::Departures;
 using storage::IDataSource;
 using storage::Identifier;
 using types::app_wait_setting;
@@ -204,10 +206,14 @@ void check_outlasts_searches(const char* setting, Milliseconds hold_ms, size_t p
 }
 
 // The settings with the web server asking fetch whether it looks for content
-// it does not hold.
-Service::Settings with_held_off_searches(Service::Settings settings, const Fetch& fetch) {
+// it does not hold, and departures what the node is handing off.
+Service::Settings with_functions(Service::Settings settings, const Fetch& fetch,
+                                 const Departures::Ptr& departures) {
     settings.is_held_off = [&fetch](const Identifier& identifier) {
         return fetch.is_held_off(identifier);
+    };
+    settings.is_departing = [departures](const Identifier& identifier) {
+        return departures->includes(identifier);
     };
     return settings;
 }
@@ -615,9 +621,10 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
     , m_store(with_shipped_content(m_data_store, m_shipped))
     , m_identity(m_data_dir / key_file_name, *m_store)
     , m_fetch(m_store, sessions_of(m_connections), m_settings.fetch)
+    , m_departures(make_shared<Departures>())
     , m_registry(m_shipped.bundles())
     , m_service(m_identity, m_registry, m_store, m_data_dir, m_listen_address,
-                with_held_off_searches(m_settings.service, m_fetch))
+                with_functions(m_settings.service, m_fetch, m_departures))
     , m_connections(m_identity, m_service.own_endpoints(), m_store,
                     MessageVerifier(make_shared<KnownKeys>(m_store), m_settings.service.window),
                     m_settings.connections)
@@ -630,7 +637,7 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
     , m_pusher(m_store, sessions_of(m_connections),
                m_settings.connections.fulfiller.pipeline_depth)
     , m_hand_off(m_store, sessions_of(m_connections))
-    , m_evictor(m_identity.id(), m_data_store,
+    , m_evictor(m_identity.id(), m_data_store, m_departures,
                 Evictor::Peers{
                     [this](const Identifier& identifier) {
                         return m_hand_off.hand_off(identifier);

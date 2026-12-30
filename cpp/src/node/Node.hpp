@@ -22,6 +22,7 @@
 #include "peer/Seeker.hpp"
 #include "stats/Recorder.hpp"
 #include "storage/CombinedSource.hpp"
+#include "storage/Departures.hpp"
 
 namespace node {
 
@@ -79,6 +80,7 @@ private:
     storage::CombinedSource::Ptr m_store; // m_data_store, then what the node ships
     identity::NodeIdentity m_identity;
     peer::Fetch m_fetch;
+    storage::Departures::Ptr m_departures; // What m_evictor hands off, which m_service refuses
     app::Registry m_registry;
 
     // Each made after those it uses.

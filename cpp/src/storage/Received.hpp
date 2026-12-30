@@ -18,9 +18,9 @@ enum class Received : std::uint8_t {
 
 // Puts body in store, as it came, and posts it as data.stored, from node,
 // once it is shown to be identifier's content, as it is or decompressed to no
-// more than limit bytes, unless store holds that already. node is nothing for
-// a client whose connection carries no verified signature. Throws what store
-// throws.
+// more than limit bytes, unless store holds that already, which it posts as
+// data.already_held instead. node is nothing for a client whose connection
+// carries no verified signature. Throws what store throws.
 [[nodiscard]] Received store_received(const IDataSource& store, const Identifier& identifier,
                                       const IDataSource::Data& body, std::size_t limit,
                                       const std::optional<Identifier>& node);
