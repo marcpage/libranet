@@ -1190,6 +1190,18 @@ TEST_F(LoggedServerTest, KeyInATargetIsNotLogged) {
     EXPECT_FALSE(logged({key}));
 }
 
+// Searches are most of what a node answers, so they are logged at Debug.
+TEST_F(LoggedServerTest, AnswerToASearchIsLoggedAtDebug) {
+    server().register_handler("/data/search/", answer_with("{}"));
+    Logger::reset_levels(Logger::Level::Debug);
+    start();
+
+    (void)ask(address(), get("/data/search/ab"));
+
+    EXPECT_TRUE(logged({"[DBG]", "Answered GET /data/search/ab from 127.0.0.1:"}));
+    EXPECT_FALSE(logged({"[NFO]", "/data/search/ab"}));
+}
+
 // The answer to a HEAD is logged with the length sent, which is none.
 TEST_F(LoggedServerTest, AnswerToAHeadIsLoggedWithNoBody) {
     server().register_handler("/hello", answer_with("Hello"));

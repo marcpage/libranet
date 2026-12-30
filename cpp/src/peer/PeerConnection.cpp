@@ -17,6 +17,7 @@
 #include <thread>
 #include <utility>
 
+#include "http/ApiPaths.hpp"
 #include "http/HeaderNames.hpp"
 #include "http/HeaderValues.hpp"
 #include "http/Headers.hpp"
@@ -46,12 +47,14 @@ using http::put_method;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
+using http::search_path_prefix;
 using http::Tokens;
 using http::transfer_encoding_header;
 using io::BufferedReader;
 using io::IReader;
 using io::MeteredReader;
 using io::SocketReader;
+using logger::Logger;
 using net::Address;
 using net::ISocket;
 using peer::PeerConnection;
@@ -247,6 +250,7 @@ PeerConnection::~PeerConnection() {
 
 future<Response> PeerConnection::send(Request request) {
     auto request_line = request.request_line();
+    const auto is_search = request.path_after(search_path_prefix).has_value();
     auto text = framed(std::move(request), m_address);
     promise<Response> answer;
     auto answered = answer.get_future();
@@ -263,7 +267,7 @@ future<Response> PeerConnection::send(Request request) {
             m_last_progress = Clock::now();
         }
 
-        m_pending_requests.push_back({std::move(request_line), std::move(answer)});
+        m_pending_requests.push_back({std::move(request_line), is_search, std::move(answer)});
         m_unsent_requests.push_back(std::move(text));
     }
 
@@ -376,8 +380,9 @@ bool PeerConnection::_read_answer(MeteredReader& reader) {
     auto waiting = _take_oldest_pending();
     const auto closing = answer->headers().has_option(connection_header, connection_close_option);
 
-    lInfo << m_address.to_string() << "answered" << waiting.request_line + ":"
-          << to_string(answer->status_code()) + "," << answer->body().size() << "bytes";
+    lAt(waiting.is_search ? Logger::Level::Debug : Logger::Level::Info)
+        << m_address.to_string() << "answered" << waiting.request_line + ":"
+        << to_string(answer->status_code()) + "," << answer->body().size() << "bytes";
 
     // Closed before the answer is given, so that its request sees it so.
     if (closing) {

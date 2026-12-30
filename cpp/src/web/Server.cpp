@@ -20,6 +20,7 @@
 
 #include "ConnectionInfo.hpp"
 #include "bundle/PartPath.hpp"
+#include "http/ApiPaths.hpp"
 #include "http/HeaderNames.hpp"
 #include "http/HeaderValues.hpp"
 #include "http/Headers.hpp"
@@ -50,11 +51,13 @@ using http::Request;
 using http::request_path_header;
 using http::Response;
 using http::ResponseCode;
+using http::search_path_prefix;
 using http::Url;
 using io::BufferedReader;
 using io::IReader;
 using io::MeteredReader;
 using io::SocketReader;
+using logger::Logger;
 using net::Address;
 using net::ISocket;
 using std::count_if;
@@ -218,7 +221,7 @@ void make_ready(Response& response, ReadBody& read_body, const Received& receive
 
 // Logs the answer, ready to send, to the request received on connection: its
 // method and target, where its line was read, who asked, and the answer's
-// status and length.
+// status and length. Searches, most of what is asked, are logged at Debug.
 void log_answer(const Received& received, const Response& response, const ReadBody& read_body,
                 const ConnectionInfo& connection) {
     const auto from = connection.remote_address().to_string() + ":";
@@ -226,9 +229,12 @@ void log_answer(const Received& received, const Response& response, const ReadBo
     const auto bytes = body_size(response, read_body);
 
     if (received.line_read) {
-        lInfo << "Answered" << received.request.method()
-              << PartPath::without_keys(received.request.uri()) << "from" << from << status
-              << bytes << "bytes";
+        const auto is_search = received.request.path_after(search_path_prefix).has_value();
+
+        lAt(is_search ? Logger::Level::Debug : Logger::Level::Info)
+            << "Answered" << received.request.method()
+            << PartPath::without_keys(received.request.uri()) << "from" << from << status
+            << bytes << "bytes";
     } else {
         lInfo << "Answered a request from" << from << status << bytes << "bytes";
     }

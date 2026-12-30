@@ -101,6 +101,8 @@ Logger& Logger::operator<<(Number value) {
     ::logger::Logger(::logger::Logger::Level::level, __FILE__, __LINE__, __func__, \
                      static_cast<bool>(condition), #condition)
 
+// At a level worked out as the line is logged: lAt(level) << "Answered";.
+#define lAt(level) ::logger::Logger(level, __FILE__, __LINE__, __func__)
 #define lFatal LOGGER_AT(Fatal)
 #define lFatalIf(condition) LOGGER_IF(Fatal, condition)
 #define lLog LOGGER_AT(Log)

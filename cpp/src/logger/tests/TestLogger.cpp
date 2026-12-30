@@ -369,8 +369,17 @@ TEST_F(LoggerTest, MacrosSayWhereTheLineWasLogged) {
     const auto written = lines();
     ASSERT_EQ(written.size(), 1U);
     EXPECT_NE(written.at(0).find("[WRN]"), string::npos) << written.at(0);
-    const auto where = "TestLogger.cpp:" + to_string(line) + "][TestBody][full] Disk\n";
+    const auto where = "[logger/tests/TestLogger.cpp:" + to_string(line) + "][TestBody][full] Disk\n";
     EXPECT_NE(written.at(0).find(where), string::npos) << written.at(0);
+}
+
+TEST_F(LoggerTest, LevelCanBeChosenAsTheLineIsLogged) {
+    Logger::reset_levels(Logger::Level::Info);
+
+    lAt(Logger::Level::Info) << "shown";
+    lAt(Logger::Level::Debug) << "not shown";
+
+    EXPECT_EQ(lines(), Lines{"shown"});
 }
 
 TEST_F(LoggerTest, NullOutputIsLeftOut) {
