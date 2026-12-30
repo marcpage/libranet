@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cerrno>
 #include <cstddef>
 #include <exception>
 #include <filesystem>
@@ -7,7 +9,10 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
+
+#include <sys/resource.h>
 
 #include "io/Directories.hpp"
 #include "node/Node.hpp"
@@ -19,7 +24,9 @@ using node::SettingsFile;
 using std::cerr;
 using std::cout;
 using std::exception;
+using std::generic_category;
 using std::invalid_argument;
+using std::min;
 using std::next;
 using std::nullopt;
 using std::optional;
@@ -36,6 +43,10 @@ namespace {
 // used: the command line, the settings file, or a setting in it.
 constexpr int failed = 1;
 constexpr int unusable = 2;
+
+// How many files and sockets the node asks to have open at once: more than
+// the 256 macOS lets a program have, or the 1,024 Linux does, by default.
+constexpr rlim_t wanted_descriptors = 4096;
 
 // The settings file read when --config names none, where the Python node
 // looks for its own; or none, if HOME is not set to find it.
@@ -109,6 +120,30 @@ CommandLine command_line(const vector<string_view>& arguments) {
     return given;
 }
 
+// Raises the soft limit on open descriptors to wanted_descriptors, or to the
+// hard limit if that is lower. A limit already as high is left as it is, and
+// the node runs with the limit it has if it cannot be raised.
+void raise_descriptor_limit() {
+    rlimit limit{};
+
+    if (0 != ::getrlimit(RLIMIT_NOFILE, &limit)) {
+        cerr << "libranet: getrlimit: " << generic_category().message(errno) << '\n';
+        return;
+    }
+
+    const auto raised = min(wanted_descriptors, limit.rlim_max);
+
+    if (limit.rlim_cur >= raised) {
+        return;
+    }
+
+    limit.rlim_cur = raised;
+
+    if (0 != ::setrlimit(RLIMIT_NOFILE, &limit)) {
+        cerr << "libranet: setrlimit: " << generic_category().message(errno) << '\n';
+    }
+}
+
 // Does what the command line asks, and gives the exit status.
 int run(const vector<string_view>& arguments) {
     if (1 == arguments.size() && ("--help" == arguments.front() || "-h" == arguments.front())) {
@@ -124,6 +159,8 @@ int run(const vector<string_view>& arguments) {
         cerr << "libranet: " << error.what() << '\n';
         return unusable;
     }
+
+    raise_descriptor_limit();
 
     try {
         Node::run(given.settings, given.seeds);
