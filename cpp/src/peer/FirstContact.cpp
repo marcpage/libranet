@@ -90,6 +90,7 @@ using types::max_public_key_size;
 
 namespace {
 
+using SignatureFailed = FirstContact::SignatureFailed;
 using Source = NodeAddresses::Source;
 using Status = ResponseCode::Status;
 using Unauthenticated = PeerSession::Unauthenticated;
@@ -112,10 +113,11 @@ string own_key(const NodeIdentity& identity, const IDataSource& store) {
 }
 
 // Why the answer to asked, from address, does not show which node it is
-// from.
-Unauthenticated unauthenticated(string_view asked, const Address& address, string_view why) {
-    return Unauthenticated("The answer to " + string(asked) + " from " + address.to_string()
-                           + " does not show which node it is from: " + string(why));
+// from, as a Failure.
+template<typename Failure = Unauthenticated>
+Failure unauthenticated(string_view asked, const Address& address, string_view why) {
+    return Failure("The answer to " + string(asked) + " from " + address.to_string()
+                   + " does not show which node it is from: " + string(why));
 }
 
 // The answer to request, signed with signer, sent on connection. Throws what
@@ -126,8 +128,8 @@ Response answer_to(PeerConnection& connection, const MessageSigner& signer, Requ
 }
 
 // The node that signed answer, the answer to asked from address, as verifier
-// finds. Throws Unauthenticated for an answer that is not signed, or whose
-// signature fails.
+// finds. Throws Unauthenticated for an answer that is not signed, and
+// SignatureFailed for one whose signature fails.
 MessageVerifier::Signer signer_of(const Response& answer, string_view asked,
                                   const Address& address, const MessageVerifier& verifier) {
     optional<MessageVerifier::Signer> signer;
@@ -135,7 +137,7 @@ MessageVerifier::Signer signer_of(const Response& answer, string_view asked,
     try {
         signer = verifier.verify(answer);
     } catch (const invalid_argument& error) {
-        throw unauthenticated(asked, address, error.what());
+        throw unauthenticated<SignatureFailed>(asked, address, error.what());
     }
 
     if (!signer) {
@@ -319,7 +321,8 @@ void hold_key(const IDataSource& store, const MessageSigner& signer,
 // connection, once it has been given this node's key, identity's, and has
 // shown it holds the key of the node it names, which is fetched into store
 // when it is not held. Requests are signed with signer, and answers checked
-// with verifier. Throws Unauthenticated where it has not.
+// with verifier. Throws Unauthenticated where it has not, and SignatureFailed
+// where it refuses this node's signature.
 Identifier identify(const NodeIdentity& identity, const IDataSource& store,
                     const MessageSigner& signer, const MessageVerifier& verifier,
                     PeerConnection& connection) {
@@ -327,6 +330,11 @@ Identifier identify(const NodeIdentity& identity, const IDataSource& store,
     const auto asked = put.request_line();
     const auto answer = answer_to(connection, signer, std::move(put));
     const auto answered_by = signer_of(answer, asked, connection.address(), verifier);
+
+    if (Status::Unauthorized == answer.code()) {
+        throw SignatureFailed(connection.address().to_string()
+                              + " refused this node's signature of " + asked);
+    }
 
     if (!answered_by.verified) {
         hold_key(store, signer, verifier, connection, answered_by.node_id);

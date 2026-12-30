@@ -686,6 +686,26 @@ TEST_F(ConnectionsTest, NodeRefusingASignatureIsDialedAgainAfterTheRetryDelay) {
     EXPECT_TRUE(opened.next<ConnectionOpened>(patience).has_value());
 }
 
+// A node that failed too often is no longer dialed, so a signature that fails
+// while a clock is wrong is not counted, or its peers would be lost for good.
+TEST_F(ConnectionsTest, NodeRefusingASignatureAsItIsDialedDoesNotFail) {
+    StandInNode node(peer());
+    Channel failed(ConnectionFailed::name);
+    Channel opened(ConnectionOpened::name);
+    auto with = settings();
+
+    with.rests.retry_delay_ms = 10ms;
+
+    const auto made = connections_with(std::move(with));
+
+    node.refuse_next_signature();
+    post_candidates({{peer().id(), {node.endpoint()}}});
+
+    EXPECT_TRUE(opened.next<ConnectionOpened>(patience).has_value());
+    EXPECT_EQ(node.accepted(), 2U);
+    EXPECT_FALSE(failed.next<ConnectionFailed>(0ms).has_value());
+}
+
 TEST_F(ConnectionsTest, SeedsAreDialedWhileNoNodeIsKnown) {
     const StandInNode node(peer());
     Channel opened(ConnectionOpened::name);

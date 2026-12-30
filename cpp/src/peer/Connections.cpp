@@ -499,6 +499,11 @@ bool Connections::_try_endpoint(const string& endpoint, const optional<Identifie
 
     try {
         contact.emplace(_make_first_contact(endpoint));
+    } catch (const FirstContact::SignatureFailed& error) {
+        // Not posted as a failure: enough of them, while a clock is wrong,
+        // would have the node dialed no more once it is right.
+        lInfo << "Could not make first contact at" << endpoint + ":" << error.what();
+        return false;
     } catch (const exception& error) {
         lInfo << "Could not reach" << endpoint + ":" << error.what();
 
