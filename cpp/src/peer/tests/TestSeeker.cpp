@@ -2,36 +2,70 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <thread>
+#include <utility>
 #include <vector>
 
+#include "http/Response.hpp"
+#include "http/ResponseCode.hpp"
+#include "identity/MessageSigner.hpp"
+#include "identity/NodeIdentity.hpp"
 #include "msg/Channel.hpp"
+#include "msg/Message.hpp"
+#include "net/Address.hpp"
+#include "net/ISocket.hpp"
 #include "peer/Fetch.hpp"
+#include "peer/PeerConnection.hpp"
+#include "peer/PeerSession.hpp"
 #include "peer/Seeker.hpp"
+#include "peer/tests/Fixtures.hpp"
 #include "stats/Recorder.hpp"
+#include "storage/DataDir.hpp"
 #include "storage/DataNotFound.hpp"
+#include "storage/DataStored.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/tests/Fixtures.hpp"
+#include "types/Converter.hpp"
 
 using fixtures::MemorySource;
+using fixtures::read_request;
+using fixtures::ScratchDirectory;
+using fixtures::verifier_of;
+using http::Response;
+using http::ResponseCode;
+using identity::MessageSigner;
+using identity::NodeIdentity;
 using msg::Channel;
+using net::Address;
+using net::ISocket;
 using peer::Fetch;
+using peer::PeerConnection;
+using peer::PeerSession;
 using peer::Seeker;
 using stats::Recorder;
 using std::condition_variable;
+using std::exception;
 using std::invalid_argument;
 using std::make_shared;
 using std::make_unique;
 using std::mutex;
 using std::scoped_lock;
+using std::shared_ptr;
 using std::size_t;
 using std::string;
+using std::string_view;
+using std::system_error;
+using std::thread;
+using std::to_string;
 using std::unique_lock;
 using std::unique_ptr;
 using std::vector;
@@ -39,11 +73,19 @@ using std::chrono::milliseconds;
 using std::chrono::seconds;
 using std::chrono::steady_clock;
 using std::this_thread::sleep_for;
+using storage::DataDir;
 using storage::DataNotFound;
+using storage::DataStored;
 using storage::HashPrefix;
 using storage::Identifier;
 using testing::Test;
+using types::Converter;
 using namespace std::chrono_literals;
+
+// The tests only take DataStored, which Fetch posts from another file, so
+// nothing here would make its message's virtual to_string(), which next<>()
+// casts to.
+template class msg::Message<DataStored>;
 
 namespace {
 
@@ -252,7 +294,155 @@ private:
     }
 };
 
+// What the node one hop away holds.
+constexpr string_view content_text = "Content one hop away";
+
+// The identifier of the content that is text.
+Identifier id_of(string_view text) {
+    return Identifier::of(Converter::bytes_of(text));
+}
+
+// A node on the loopback address that takes one connection, and answers each
+// request on it in turn, until it closes: with content_text when asked for
+// it, and otherwise that it is looking, giving no Retry-After.
+class NodeOneHopAway {
+public:
+    // Looks for content_text too the first looking_count times it is asked.
+    explicit NodeOneHopAway(MessageSigner signer, size_t looking_count = 0);
+    ~NodeOneHopAway();
+
+    [[nodiscard]] Address address() const;
+
+    NodeOneHopAway(const NodeOneHopAway&) = delete;
+    NodeOneHopAway& operator=(const NodeOneHopAway&) = delete;
+    NodeOneHopAway(NodeOneHopAway&&) = delete;
+    NodeOneHopAway& operator=(NodeOneHopAway&&) = delete;
+
+private:
+    ISocket::Ptr m_listener;
+    MessageSigner m_signer;
+    size_t m_looking_count; // Used by m_thread alone
+    thread m_thread;
+
+    void _answer_all();
+    [[nodiscard]] string _answer_to(const string& request);
+};
+
+NodeOneHopAway::NodeOneHopAway(MessageSigner signer, size_t looking_count)
+    : m_listener(ISocket::bind(Address("127.0.0.1", 0)))
+    , m_signer(std::move(signer))
+    , m_looking_count(looking_count) {
+    m_listener->listen(1);
+    m_thread = thread([this] { _answer_all(); });
+}
+
+NodeOneHopAway::~NodeOneHopAway() {
+    m_thread.join();
+}
+
+Address NodeOneHopAway::address() const {
+    return m_listener->local_address();
+}
+
+void NodeOneHopAway::_answer_all() {
+    try {
+        const auto connection = m_listener->accept();
+
+        connection->set_receive_timeout(patience);
+
+        while (const auto request = read_request(*connection)) {
+            connection->send_all(_answer_to(*request));
+        }
+        // The node asking may end the connection while an answer is on its
+        // way.
+        // NOLINTNEXTLINE(bugprone-empty-catch)
+    } catch (const system_error&) {
+    } catch (const exception& error) {
+        ADD_FAILURE() << "The node failed to answer: " << error.what();
+    }
+}
+
+string NodeOneHopAway::_answer_to(const string& request) {
+    const auto is_for_content = string::npos != request.find(id_of(content_text).to_string());
+    Response made;
+
+    if (is_for_content && 0 == m_looking_count) {
+        made.set_status_code(ResponseCode::Status::Ok);
+        made.set_body(string(content_text));
+    } else {
+        made.set_status_code(ResponseCode::Status::ServiceUnavailable);
+        m_looking_count -= is_for_content ? 1 : 0;
+    }
+
+    made.headers().set("Content-Length", to_string(made.body().size()));
+    m_signer.sign(made);
+    return made.to_string();
+}
+
+// Each test has a session with a node one hop away, and a store, which holds
+// nothing to start with, that a seeker's fetches keep what they find in.
+class SeekerOneHopAwayTest : public SeekerTest {
+protected:
+    [[nodiscard]] Seeker::Session session_with(const NodeOneHopAway& node) const {
+        return make_shared<PeerSession>(
+            make_unique<PeerConnection>(node.address(), PeerConnection::Limits{}), m_other.id(),
+            MessageSigner(m_this_node), verifier_of(m_keys));
+    }
+
+    // A fetch from the peer session is with.
+    [[nodiscard]] Fetch fetch_from(const Seeker::Session& session,
+                                   const Fetch::Settings& settings = {}) const {
+        return {DataDir::create(m_directory.path() / "data"),
+                [session] { return vector<Seeker::Session>{session}; }, settings};
+    }
+
+    [[nodiscard]] MessageSigner other_signer() const {
+        return MessageSigner(m_other);
+    }
+
+private:
+    ScratchDirectory m_directory;
+    shared_ptr<MemorySource> m_keys = make_shared<MemorySource>();
+    NodeIdentity m_this_node{m_directory.path() / "this-node.pem", *m_keys};
+    NodeIdentity m_other{m_directory.path() / "other.pem", *m_keys};
+};
+
 } // namespace
+
+// The searches for what nobody has wait seconds for their next passes, and
+// hold up no other fetch meanwhile.
+TEST_F(SeekerOneHopAwayTest, UnknownContentDoesNotHoldUpOtherFetches) {
+    constexpr size_t unknown_count = 100;
+    constexpr auto most_time = 1s;
+    const NodeOneHopAway node(other_signer());
+    auto fetch = fetch_from(session_with(node));
+    const Seeker made(fetch, searched().function(), settings());
+    Channel stored(DataStored::name);
+
+    for (size_t index = 0; index < unknown_count; ++index) {
+        Channel::post(DataNotFound::name, DataNotFound{id_of(to_string(index))});
+    }
+
+    Channel::post(DataNotFound::name, DataNotFound{id_of(content_text)});
+
+    EXPECT_TRUE(stored.next<DataStored>(most_time));
+}
+
+// The node one hop away finds the content by the last pass.
+TEST_F(SeekerOneHopAwayTest, AFetchMakesItsNextPassOnceItIsDue) {
+    Fetch::Settings quick;
+    const NodeOneHopAway node(other_signer(), quick.passes - 1);
+
+    quick.retry_after_ms = pass_interval;
+
+    auto fetch = fetch_from(session_with(node), quick);
+    const Seeker made(fetch, searched().function(), settings());
+    Channel stored(DataStored::name);
+
+    Channel::post(DataNotFound::name, DataNotFound{id_of(content_text)});
+
+    EXPECT_TRUE(stored.next<DataStored>(patience));
+}
 
 TEST_F(SeekerTest, FetchesWhatIsNotFound) {
     const auto made = seeker();

@@ -7,12 +7,14 @@
 #include <exception>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "DataPath.hpp"
@@ -38,7 +40,10 @@ using peer::Fetch;
 using peer::PeerSession;
 using std::exception;
 using std::function;
+using std::get;
+using std::get_if;
 using std::invalid_argument;
+using std::make_shared;
 using std::map;
 using std::max;
 using std::min;
@@ -50,7 +55,7 @@ using std::set;
 using std::size_t;
 using std::string;
 using std::uint64_t;
-using std::unique_lock;
+using std::variant;
 using std::vector;
 using std::chrono::hours;
 using storage::IDataSource;
@@ -166,13 +171,17 @@ bool store_if_content(const IDataSource& store, const Identifier& identifier,
     return true;
 }
 
+} // namespace
+
+namespace peer {
+
 // A search for one object, and how far it has gone (HighLevelDesign §4.7).
 // Each pass asks each peer in turn, best match first, but one that did not
 // send the object until the Retry-After it gave has passed. One that
 // answered 404 is not looking for the object, so it is not asked again. The
 // next pass begins once each other may be asked again, but waits no longer
 // than this node's own Retry-After.
-class Search {
+class Fetch::Search {
 public:
     Search(Identifier identifier, IDataSource::Ptr store, const Fetch::Settings& settings,
            Fetch::ClockFunction clock)
@@ -181,6 +190,7 @@ public:
         , m_settings(settings)
         , m_clock(std::move(clock)) {}
 
+    [[nodiscard]] const Identifier& identifier() const noexcept;
     // The peer this pass asks next, of peers, best first; nothing once it
     // has asked or passed over each. One not due yet is passed over, as is
     // one that answered 404.
@@ -207,7 +217,11 @@ private:
     set<string> m_not_looking;                     // Those that answered 404, by node id
 };
 
-Session Search::next_peer(const vector<Session>& peers, Clock::time_point now) {
+const Identifier& Fetch::Search::identifier() const noexcept {
+    return m_identifier;
+}
+
+Session Fetch::Search::next_peer(const vector<Session>& peers, Clock::time_point now) {
     for (const auto& session : peers) {
         auto node_id = session->node_id().to_string();
         const auto due = m_ask_again_at.find(node_id);
@@ -229,7 +243,7 @@ Session Search::next_peer(const vector<Session>& peers, Clock::time_point now) {
     return nullptr;
 }
 
-bool Search::ask(PeerSession& session) {
+bool Fetch::Search::ask(PeerSession& session) {
     const auto answer = session.try_ask(DataPath::get(m_identifier));
 
     if (answer
@@ -250,11 +264,12 @@ bool Search::ask(PeerSession& session) {
     return false;
 }
 
-bool Search::is_last_pass() const noexcept {
+bool Fetch::Search::is_last_pass() const noexcept {
     return m_pass >= m_settings.passes;
 }
 
-Clock::time_point Search::start_next_pass(const vector<Session>& peers, Clock::time_point now) {
+Clock::time_point Fetch::Search::start_next_pass(const vector<Session>& peers,
+                                                 Clock::time_point now) {
     auto resume = now;
 
     ++m_pass;
@@ -271,13 +286,9 @@ Clock::time_point Search::start_next_pass(const vector<Session>& peers, Clock::t
     return min(resume, now + m_settings.retry_after_ms);
 }
 
-bool Search::has_asked() const noexcept {
+bool Fetch::Search::has_asked() const noexcept {
     return m_ask_count > 0;
 }
-
-} // namespace
-
-namespace peer {
 
 Fetch::Fetch(IDataSource::Ptr store, Peers peers, const Settings& settings,
              ClockFunction clock)
@@ -287,14 +298,44 @@ Fetch::Fetch(IDataSource::Ptr store, Peers peers, const Settings& settings,
     , m_clock(Check::present(std::move(clock), "A fetch's clock")) {}
 
 Fetch::Outcome Fetch::fetch(const Identifier& identifier) {
-    if (const auto refused = _start(identifier)) {
+    const auto started = _start(identifier);
+
+    if (const auto* const refused = get_if<Outcome>(&started)) {
         return *refused;
     }
 
-    // However the search ends, a new one may start after it.
-    const RunAtScopeExit ended([this, &identifier] { _end(identifier); });
+    auto outcome = Outcome::Stopped;
+    // However the search ends, a new one may start after it. One that waits
+    // may be carried on by another thread already.
+    const RunAtScopeExit ended([this, &identifier, &outcome] {
+        if (Outcome::Waiting != outcome) {
+            _end(identifier);
+        }
+    });
 
-    return _search(identifier);
+    outcome = _search(get<SearchPtr>(started));
+    return outcome;
+}
+
+vector<Identifier> Fetch::take_due() {
+    const scoped_lock lock(m_mutex);
+    vector<Identifier> due;
+
+    if (m_stopped) {
+        return due;
+    }
+
+    const auto first_not_due = m_waiting.upper_bound(m_clock());
+
+    for (auto entry = m_waiting.begin(); entry != first_not_due;
+         entry = m_waiting.erase(entry)) {
+        const auto& identifier = entry->second->identifier();
+
+        due.push_back(identifier);
+        m_due.emplace(identifier.to_string(), entry->second);
+    }
+
+    return due;
 }
 
 bool Fetch::is_held_off(const Identifier& identifier) const {
@@ -304,18 +345,14 @@ bool Fetch::is_held_off(const Identifier& identifier) const {
 }
 
 void Fetch::stop() {
-    {
-        const scoped_lock lock(m_mutex);
+    const scoped_lock lock(m_mutex);
 
-        m_stopped = true;
-    }
-
-    m_stopping.notify_all();
+    m_stopped = true;
 }
 
-// Marks a search for identifier under way, and gives nothing; or, when none
-// may start, why not.
-optional<Fetch::Outcome> Fetch::_start(const Identifier& identifier) {
+// The search for identifier to carry on: the one due, or a new one, now marked
+// under way; or, when there is neither, why not.
+variant<Fetch::Outcome, Fetch::SearchPtr> Fetch::_start(const Identifier& identifier) {
     const scoped_lock lock(m_mutex);
     auto key = identifier.to_string();
 
@@ -323,22 +360,33 @@ optional<Fetch::Outcome> Fetch::_start(const Identifier& identifier) {
         return Outcome::Stopped;
     }
 
+    if (const auto due = m_due.find(key); due != m_due.end()) {
+        auto search = std::move(due->second);
+
+        m_due.erase(due);
+        return search;
+    }
+
     if (m_held_off.is_held(key, m_clock())) {
         lDebug << "Not searching for" << key << "yet: the last search found nothing";
         return Outcome::HeldOff;
     }
 
-    if (!m_searches_under_way.insert(std::move(key)).second) {
+    if (0 != m_searches_under_way.count(key)) {
         return Outcome::Searching;
     }
 
-    return nullopt;
+    auto search = make_shared<Search>(identifier, m_store, m_settings, m_clock);
+
+    m_searches_under_way.insert(std::move(key));
+    return search;
 }
 
-// Asks the peers for identifier's content, pass after pass, until one sends
-// it, the node comes to hold it, the last pass ends, or stop() is called.
-Fetch::Outcome Fetch::_search(const Identifier& identifier) {
-    Search search(identifier, m_store, m_settings, m_clock);
+// Asks the peers for the content search seeks, pass after pass, until one
+// sends it, the node comes to hold it, the next pass is not due yet, the last
+// pass ends, or stop() is called.
+Fetch::Outcome Fetch::_search(const SearchPtr& search) {
+    const auto& identifier = search->identifier();
 
     while (!_is_stopped()) {
         if (m_store->has(identifier)) {
@@ -348,25 +396,30 @@ Fetch::Outcome Fetch::_search(const Identifier& identifier) {
         const auto peers = PeerSession::open_by_best_match(m_peers(), identifier);
         const auto now = m_clock();
 
-        if (const auto session = search.next_peer(peers, now)) {
-            if (search.ask(*session)) {
+        if (const auto session = search->next_peer(peers, now)) {
+            if (search->ask(*session)) {
                 return Outcome::Found;
             }
 
             continue;
         }
 
-        if (search.is_last_pass()) {
+        if (search->is_last_pass()) {
             // One that asked no peer set off no search of theirs, which
             // could start it again.
-            if (search.has_asked()) {
+            if (search->has_asked()) {
                 _hold_off(identifier);
             }
 
             return Outcome::NotFound;
         }
 
-        _wait_until(search.start_next_pass(peers, now));
+        const auto resume = search->start_next_pass(peers, now);
+
+        if (resume > now) {
+            _wait(search, resume);
+            return Outcome::Waiting;
+        }
     }
 
     return Outcome::Stopped;
@@ -378,11 +431,11 @@ bool Fetch::_is_stopped() const {
     return m_stopped;
 }
 
-// Waits until until, or until stop() is called.
-void Fetch::_wait_until(Clock::time_point until) {
-    unique_lock lock(m_mutex);
+// Keeps search until take_due() gives it, once it is until.
+void Fetch::_wait(const SearchPtr& search, Clock::time_point until) {
+    const scoped_lock lock(m_mutex);
 
-    m_stopping.wait_for(lock, until - m_clock(), [this] { return m_stopped; });
+    m_waiting.emplace(until, search);
 }
 
 // Holds off a new search for identifier for the failed search hold.

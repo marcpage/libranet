@@ -85,6 +85,7 @@ void Seeker::_handle(const IMessage::Ptr& message) {
         _search(*requested);
     } else if (nullptr != value_of<Timer::Tick>(message)) {
         _start_passes_if_due();
+        _resume_fetches();
     } else {
         lWarn << "Not an event the seeker takes:" << message->to_string();
     }
@@ -92,7 +93,7 @@ void Seeker::_handle(const IMessage::Ptr& message) {
 
 // Fetches identifier's content, on a thread of its own, unless as many
 // fetches are under way as may be, when it waits its turn, unless it waits
-// already.
+// already. A fetch waiting for its next pass is not counted.
 void Seeker::_queue_fetch(const Identifier& identifier) {
     const scoped_lock lock(m_mutex);
 
@@ -111,6 +112,13 @@ void Seeker::_queue_fetch(const Identifier& identifier) {
 
     ++m_active_fetches;
     m_jobs.start([this, to_fetch = identifier] { _fetch_from(to_fetch); });
+}
+
+// Carries on each fetch whose next pass has come due, as _queue_fetch() does.
+void Seeker::_resume_fetches() {
+    for (const auto& identifier : m_fetch->take_due()) {
+        _queue_fetch(identifier);
+    }
 }
 
 // Starts a search of the peers for what requested names, and makes its first
