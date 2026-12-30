@@ -9,6 +9,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <unordered_map>
 #include <utility>
@@ -88,14 +89,20 @@ private:
     net::Address m_wake_address;       // Where stop() connects, to wake accept()
     std::atomic<bool> m_running{true}; // False once stop() is called
     std::mutex m_mutex;                // Orders stop() with start()
-    std::condition_variable m_changed; // A connection closed, or stop() was called
+    std::condition_variable m_changed; // A connection closed, stop() was called,
+                                       // or start() is to return
     bool m_listening{false};           // Guarded by m_mutex
+    bool m_resting{false};             // Since accept() last failed; start()'s thread's own
     std::list<Client> m_connections;   // Guarded by m_mutex
     std::unordered_map<std::string, RequestHandler> m_handlers;
     std::vector<std::pair<std::string, std::string>> m_every_answer_headers;
 
     [[nodiscard]] bool _listen(int backlog);
+    // Call with m_mutex locked.
+    [[nodiscard]] std::size_t _open_connections() const;
     [[nodiscard]] bool _wait_for_room();
+    void _rest_after(const std::system_error& error);
+    void _wake();
     void _serve(net::ISocket::Ptr client);
     void _answer_requests(Client& client);
     void _end_all();

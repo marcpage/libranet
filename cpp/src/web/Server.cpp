@@ -1,6 +1,7 @@
 #include "Server.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <exception>
@@ -61,6 +62,8 @@ using logger::Logger;
 using net::Address;
 using net::ISocket;
 using std::count_if;
+using std::errc;
+using std::error_code;
 using std::exception;
 using std::list;
 using std::make_unique;
@@ -80,6 +83,7 @@ using std::to_string;
 using std::unique_lock;
 using std::unordered_map;
 using std::vector;
+using std::chrono::seconds;
 using types::Check;
 using types::Converter;
 using types::read_chunk_size;
@@ -240,6 +244,19 @@ void log_answer(const Received& received, const Response& response, const ReadBo
     }
 }
 
+// How long to wait, at most, for a connection to close before trying again
+// what failed for want of a descriptor.
+constexpr auto longest_rest = seconds(1);
+
+// Whether accept() may work later, having failed with error: there was no
+// descriptor or memory for the client, or it had gone. Any other error is the
+// listener's own.
+bool passes(const error_code& error) {
+    return errc::too_many_files_open == error || errc::too_many_files_open_in_system == error
+           || errc::no_buffer_space == error || errc::not_enough_memory == error
+           || errc::connection_aborted == error;
+}
+
 // Where to connect to the listener, to wake a thread waiting in accept():
 // the loopback address, for a listener bound to every address.
 Address wake_address(const ISocket::Ptr& listener) {
@@ -258,6 +275,18 @@ Address wake_address(const ISocket::Ptr& listener) {
     }
 
     return bound;
+}
+
+// Whether connecting to address, which wakes a thread waiting in accept()
+// there, worked.
+bool wakes(const Address& address) {
+    try {
+        (void)ISocket::connect(address);
+        return true;
+    } catch (const exception& error) {
+        lDebug << "Could not wake the server so that it stops:" << error.what();
+        return false;
+    }
 }
 
 // A handler that throws is answered with an Internal Server Error, in place of
@@ -427,7 +456,18 @@ void Server::start(int backlog) {
 
     try {
         while (_wait_for_room()) {
-            _serve(m_listener->accept());
+            try {
+                auto client = m_listener->accept();
+
+                m_resting = false;
+                _serve(std::move(client));
+            } catch (const system_error& error) {
+                if (!passes(error.code())) {
+                    throw;
+                }
+
+                _rest_after(error);
+            }
         }
     } catch (const exception&) {
         _end_all();
@@ -438,13 +478,10 @@ void Server::start(int backlog) {
 }
 
 void Server::stop() {
-    bool listening = false;
-
     {
         const scoped_lock lock(m_mutex);
 
         m_running = false;
-        listening = m_listening;
 
         for (const auto& connection : m_connections) {
             if (connection.socket) {
@@ -455,19 +492,7 @@ void Server::stop() {
         m_changed.notify_all();
     }
 
-    if (!listening) {
-        return;
-    }
-
-    try {
-        // accept() returns this connection, and start() then sees that it
-        // is to stop.
-        (void)ISocket::connect(m_wake_address);
-    } catch (const exception& error) {
-        // start() may have stopped listening since, which leaves nothing to
-        // wake.
-        lDebug << "Could not wake the server so that it stops:" << error.what();
-    }
+    _wake();
 }
 
 // Listens, unless stop() has been called. stop() wakes accept() only once
@@ -485,6 +510,15 @@ bool Server::_listen(int backlog) {
     return true;
 }
 
+size_t Server::_open_connections() const {
+    const auto open = count_if(m_connections.begin(), m_connections.end(),
+                               [](const Client& connection) {
+        return nullptr != connection.socket;
+    });
+
+    return static_cast<size_t>(open);
+}
+
 // Waits until fewer connections are served than the limit, and joins the
 // threads of those that have closed. Returns false once stop() has been
 // called.
@@ -496,12 +530,7 @@ bool Server::_wait_for_room() {
         unique_lock<mutex> lock(m_mutex);
 
         m_changed.wait(lock, [this] {
-            const auto open = count_if(m_connections.begin(), m_connections.end(),
-                                       [](const Client& connection) {
-                return nullptr != connection.socket;
-            });
-
-            return !m_running || static_cast<size_t>(open) < m_limits.max_connections;
+            return !m_running || _open_connections() < m_limits.max_connections;
         });
         running = m_running;
 
@@ -521,6 +550,47 @@ bool Server::_wait_for_room() {
     }
 
     return running;
+}
+
+// Waits, after accept() failed with error, until a connection closes, which
+// frees its descriptor, or stop() is called, for longest_rest at most: Linux
+// keeps the client waiting, so accept() would fail again at once. Logs only
+// the first failure since a client was accepted.
+void Server::_rest_after(const system_error& error) {
+    if (!m_resting) {
+        lWarn << "Could not accept a connection, and will try again:" << error.what();
+        m_resting = true;
+    }
+
+    unique_lock<mutex> lock(m_mutex);
+
+    // _wait_for_room() removed those that had closed before accept().
+    (void)m_changed.wait_for(lock, longest_rest, [this] {
+        return !m_running || _open_connections() < m_connections.size();
+    });
+}
+
+// Wakes accept(), once stop() has been called, by connecting to it: it
+// returns the connection, and start() then sees that it is to stop.
+// Connecting takes a descriptor, and there may be none, so it is tried again
+// as connections close, until start() no longer listens.
+void Server::_wake() {
+    unique_lock<mutex> lock(m_mutex);
+
+    while (m_listening) {
+        const auto open = _open_connections();
+
+        lock.unlock();
+
+        if (wakes(m_wake_address)) {
+            return;
+        }
+
+        lock.lock();
+        (void)m_changed.wait_for(lock, longest_rest, [this, open] {
+            return !m_listening || _open_connections() < open;
+        });
+    }
 }
 
 // Serves the client on a thread of its own, unless stop() has been called,
@@ -596,6 +666,7 @@ void Server::_end_all() {
         const scoped_lock lock(m_mutex);
 
         m_listening = false;
+        m_changed.notify_all();
 
         for (const auto& connection : m_connections) {
             if (connection.socket) {
