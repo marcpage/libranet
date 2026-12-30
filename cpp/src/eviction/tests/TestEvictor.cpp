@@ -19,6 +19,7 @@
 #include "msg/Channel.hpp"
 #include "msg/Message.hpp"
 #include "storage/DataDeleted.hpp"
+#include "storage/DataNotStored.hpp"
 #include "storage/DataStored.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/IDataSource.hpp"
@@ -55,6 +56,7 @@ using std::vector;
 using std::chrono::milliseconds;
 using std::filesystem::filesystem_error;
 using storage::DataDeleted;
+using storage::DataNotStored;
 using storage::DataStored;
 using storage::HashPrefix;
 using storage::IDataSource;
@@ -93,6 +95,15 @@ constexpr auto quiet_time = 50ms;
 // unanswered before it may be asked again.
 constexpr auto stored_grace = 10s;
 constexpr auto candidates_timeout = 20s;
+
+// How often the limits are checked in the tests of that, and in the others,
+// which end before the first check.
+constexpr auto short_interval = 10ms;
+constexpr auto long_interval = 1h;
+
+// The least free space the tests that limit it ask for, and what they have.
+constexpr uintmax_t min_free_bytes = 10 * Megabyte;
+constexpr uintmax_t free_bytes = 8 * Megabyte;
 
 // The most the content held may take. One hand-off at a time aims 1 MiB
 // short of it.
@@ -145,6 +156,17 @@ Settings test_settings() {
     settings.max_hand_offs = 1;
     settings.stored_grace_ms = stored_grace;
     settings.candidates_timeout_ms = candidates_timeout;
+    settings.check_interval_ms = long_interval;
+    return settings;
+}
+
+// The settings the tests start with, but that limit the free space, rather
+// than what is held.
+Settings free_space_settings() {
+    auto settings = test_settings();
+
+    settings.max_storage_bytes = nullopt;
+    settings.min_free_bytes = min_free_bytes;
     return settings;
 }
 
@@ -314,6 +336,8 @@ protected:
     // Puts the content of digit in the store, and posts it as stored,
     // taking size bytes.
     void store(char digit, size_t size);
+    // Posts the content of digit as what could not be stored.
+    static void fail_to_store(char digit);
     // Starts the evictor with settings, holding the content of a, 3 MiB,
     // which it counts as it starts; then stores the content of b, 1 MiB,
     // which is 1 MiB over what the test settings hold, with the headroom.
@@ -365,6 +389,10 @@ void EvictorTest::hold(char digit) {
 void EvictorTest::store(char digit, size_t size) {
     hold(digit);
     Channel::post(DataStored::name, DataStored{named(digit), nullopt, size});
+}
+
+void EvictorTest::fail_to_store(char digit) {
+    Channel::post(DataNotStored{named(digit)});
 }
 
 void EvictorTest::go_over(const Settings& settings) {
@@ -473,17 +501,37 @@ TEST_F(EvictorTest, OverItsLimitItAsksForWhatToLetGoOfFirst) {
 }
 
 TEST_F(EvictorTest, TooLittleFreeSpaceIsLetGoOfToo) {
-    constexpr uintmax_t min_free_bytes = 10 * Megabyte;
-    constexpr uintmax_t free_bytes = 8 * Megabyte;
-    auto settings = test_settings();
-
-    settings.max_storage_bytes = nullopt;
-    settings.min_free_bytes = min_free_bytes;
     set_free_bytes(free_bytes);
-    start_evicting(settings);
+    start_evicting(free_space_settings());
     store('a', 1);
 
     EXPECT_EQ(next_request().bytes, 3 * Megabyte);
+}
+
+// As on a disk too full for anything to be stored.
+TEST_F(EvictorTest, TooLittleFreeSpaceIsLetGoOfThoughNothingIsStored) {
+    auto settings = free_space_settings();
+
+    settings.check_interval_ms = short_interval;
+    set_free_bytes(free_bytes);
+    start_evicting(settings);
+
+    EXPECT_EQ(next_request().bytes, 3 * Megabyte);
+}
+
+TEST_F(EvictorTest, AFailedWriteChecksItsLimitsAtOnce) {
+    set_free_bytes(free_bytes);
+    start_evicting(free_space_settings());
+    fail_to_store('a');
+
+    EXPECT_EQ(next_request().bytes, 3 * Megabyte);
+}
+
+TEST_F(EvictorTest, WithinItsLimitsAFailedWriteAsksForNothing) {
+    start_evicting();
+    fail_to_store('a');
+
+    EXPECT_TRUE(no_request());
 }
 
 TEST_F(EvictorTest, WhatIsHeldIsCountedAsItStarts) {
@@ -519,6 +567,29 @@ TEST_F(EvictorTest, WhatNoPeerTookIsKeptAndHoldsOffMoreUntilTheNextStore) {
     EXPECT_EQ(stand_in().offered(), texts_of("c"));
 
     store('e', 1);
+
+    EXPECT_EQ(stand_in().offered(2), texts_of("cd"));
+}
+
+TEST_F(EvictorTest, WhatNoPeerTookHoldsOffMoreOnlyUntilTheNextCheck) {
+    auto settings = test_settings();
+
+    settings.check_interval_ms = short_interval;
+    go_over(settings);
+    (void)next_request();
+    answer({{named('c'), mebibyte}, {named('d'), mebibyte}});
+
+    EXPECT_EQ(stand_in().offered(2), texts_of("cd"));
+}
+
+TEST_F(EvictorTest, WhatNoPeerTookHoldsOffMoreOnlyUntilTheNextFailedWrite) {
+    go_over();
+    (void)next_request();
+    answer({{named('c'), mebibyte}, {named('d'), mebibyte}});
+    (void)next_handed_off();
+    // So that the hand-off's end is taken in before the failed write.
+    EXPECT_TRUE(none_deleted());
+    fail_to_store('e');
 
     EXPECT_EQ(stand_in().offered(2), texts_of("cd"));
 }
@@ -736,6 +807,9 @@ TEST(EvictorSettingsTest, WhatItCannotUseIsRefused) {
     EXPECT_TRUE(refused(settings));
     settings = test_settings();
     settings.candidates_timeout_ms = 0ms;
+    EXPECT_TRUE(refused(settings));
+    settings = test_settings();
+    settings.check_interval_ms = 0ms;
     EXPECT_TRUE(refused(settings));
 }
 

@@ -15,7 +15,9 @@
 #include "msg/Channel.hpp"
 #include "msg/IMessage.hpp"
 #include "msg/Message.hpp"
+#include "msg/Timer.hpp"
 #include "storage/DataDeleted.hpp"
+#include "storage/DataNotStored.hpp"
 #include "storage/DataStored.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
@@ -26,6 +28,7 @@
 using eviction::Evictor;
 using msg::Channel;
 using msg::IMessage;
+using msg::Timer;
 using msg::value_of;
 using std::exception;
 using std::find;
@@ -42,6 +45,7 @@ using std::vector;
 using std::filesystem::path;
 using std::filesystem::space;
 using storage::DataDeleted;
+using storage::DataNotStored;
 using storage::DataStored;
 using storage::IDataSource;
 using storage::Identifier;
@@ -49,13 +53,16 @@ using types::candidates_timeout_setting;
 using types::Check;
 using types::max_hand_offs_setting;
 using types::Megabyte;
+using types::storage_check_interval_setting;
 using types::stored_grace_setting;
 
 // The thread takes these events, which others post from other files, so
 // nothing here would make their messages' virtual to_string(), which
 // value_of() casts to.
+template class msg::Message<DataNotStored>;
 template class msg::Message<DataStored>;
 template class msg::Message<Evictor::Candidates>;
+template class msg::Message<Timer::Tick>;
 
 namespace {
 
@@ -82,6 +89,7 @@ Settings checked_settings(const Settings& settings) {
     (void)Check::at_least(settings.stored_grace_ms, Milliseconds::zero(),
                           stored_grace_setting);
     (void)Check::positive(settings.candidates_timeout_ms, candidates_timeout_setting);
+    (void)Check::positive(settings.check_interval_ms, storage_check_interval_setting);
     return settings;
 }
 
@@ -210,10 +218,18 @@ Evictor::Evictor(Identifier own_id, IDataSource::Ptr store, Peers peers, FreeSpa
     , m_settings(checked_settings(settings))
     , m_clock(Check::present(std::move(clock), "An evictor's clock"))
     , m_held_bytes(m_settings.max_storage_bytes ? m_store->size() : 0)
-    , m_channel({DataStored::name, Candidates::name, HandedOff::name},
-                [this](const IMessage::Ptr& message) { _handle(message); }) {}
+    , m_channel({
+                    Candidates::name,
+                    DataNotStored::name,
+                    DataStored::name,
+                    HandedOff::name,
+                    check_due,
+                },
+                [this](const IMessage::Ptr& message) { _handle(message); })
+    , m_timer(check_due, m_settings.check_interval_ms) {}
 
 Evictor::~Evictor() {
+    m_timer.stop();
     m_channel.stop();
     m_jobs.stop();
 }
@@ -224,6 +240,9 @@ void Evictor::_handle(const IMessage::Ptr& message) {
 
     if (const auto* const stored = value_of<DataStored>(message)) {
         _handle_stored(*stored);
+    } else if (nullptr != value_of<DataNotStored>(message)
+               || nullptr != value_of<Timer::Tick>(message)) {
+        _check();
     } else if (const auto* const candidates = value_of<Candidates>(message)) {
         _take_candidates(*candidates);
     } else if (const auto* const handed_off = value_of<HandedOff>(message)) {
@@ -233,8 +252,7 @@ void Evictor::_handle(const IMessage::Ptr& message) {
     }
 }
 
-// Keeps stored for its grace, counts it, and checks storage, with new
-// hand-offs, and a new list, allowed again.
+// Keeps stored for its grace, counts it, and checks storage.
 void Evictor::_handle_stored(const DataStored& stored) {
     m_stored_at[stored.identifier.to_string()] = m_clock();
 
@@ -242,13 +260,18 @@ void Evictor::_handle_stored(const DataStored& stored) {
         m_held_bytes += stored.size;
     }
 
+    _check();
+}
+
+// Checks storage, with new hand-offs, and a new list, allowed again.
+void Evictor::_check() {
     m_hand_offs_held_off = false;
     m_may_ask_candidates = true;
     _evict();
 }
 
 // Works through candidates, the list asked for. One that is empty leaves
-// nothing to let go of until the next data.stored.
+// nothing to let go of until the next check.
 void Evictor::_take_candidates(const Candidates& candidates) {
     m_candidates_asked_at.reset();
     m_candidates.assign(candidates.objects.begin(), candidates.objects.end());
@@ -268,7 +291,7 @@ void Evictor::_take_candidates(const Candidates& candidates) {
 }
 
 // Deletes what a peer took, unless it is to be kept now, and carries on.
-// What no peer took holds off new hand-offs until the next data.stored.
+// What no peer took holds off new hand-offs until the next check.
 void Evictor::_handle_handed_off(const HandedOff& handed_off) {
     const auto& held = handed_off.held;
 

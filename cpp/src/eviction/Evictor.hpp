@@ -14,6 +14,7 @@
 #include "msg/AsyncChannel.hpp"
 #include "msg/IMessage.hpp"
 #include "msg/Jobs.hpp"
+#include "msg/Timer.hpp"
 #include "storage/DataStored.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
@@ -80,6 +81,8 @@ public:
         static constexpr std::size_t default_max_hand_offs = 8;
         static constexpr Milliseconds default_stored_grace_ms{30'000};
         static constexpr Milliseconds default_candidates_timeout_ms{60'000};
+        // The Python node has no such setting.
+        static constexpr Milliseconds default_check_interval_ms{30'000};
 
         // None for no limit.
         std::optional<std::uintmax_t> max_storage_bytes = std::nullopt;
@@ -90,6 +93,8 @@ public:
         // How long a request for a list goes unanswered before it is asked
         // again.
         Milliseconds candidates_timeout_ms = default_candidates_timeout_ms;
+        // How often the limits are checked, whether or not anything is stored.
+        Milliseconds check_interval_ms = default_check_interval_ms;
     };
 
     // Read each time it is called. Throws std::filesystem::filesystem_error
@@ -113,6 +118,8 @@ public:
 private:
     using Identifiers = std::vector<storage::Identifier>;
 
+    static constexpr auto check_due = "eviction.check_due";
+
     storage::Identifier m_own_id;
     storage::IDataSource::Ptr m_store;
     Peers m_peers;
@@ -129,14 +136,16 @@ private:
     std::deque<Held> m_candidates;                          // The list, as left
     std::optional<Clock::time_point> m_candidates_asked_at; // While asking
     bool m_may_ask_candidates = false;                      // Since the last ask
-    bool m_hand_offs_held_off = false;                      // Until the next store
+    bool m_hand_offs_held_off = false;                      // Until the next check
     msg::Jobs m_jobs;                                       // The hand-offs
 
     // Made last, and so stopped first.
     msg::AsyncChannel m_channel;
+    msg::Timer m_timer;
 
     void _handle(const msg::IMessage::Ptr& message);
     void _handle_stored(const storage::DataStored& stored);
+    void _check();
     void _take_candidates(const Candidates& candidates);
     void _handle_handed_off(const HandedOff& handed_off);
     void _evict();

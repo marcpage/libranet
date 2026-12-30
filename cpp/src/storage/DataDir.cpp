@@ -13,15 +13,18 @@
 #include <utility>
 #include <vector>
 
+#include "DataNotStored.hpp"
 #include "HashPrefix.hpp"
 #include "IDataSource.hpp"
 #include "Identifier.hpp"
 #include "io/FileReader.hpp"
 #include "io/SafeWriteFile.hpp"
 #include "logger/Logger.hpp"
+#include "msg/Channel.hpp"
 
 using io::FileReader;
 using io::SafeWriteFile;
+using msg::Channel;
 using std::accumulate;
 using std::error_code;
 using std::invalid_argument;
@@ -40,6 +43,7 @@ using std::filesystem::exists;
 using std::filesystem::file_size;
 using std::filesystem::is_regular_file;
 using std::filesystem::path;
+using storage::DataNotStored;
 using storage::Identifier;
 
 namespace {
@@ -199,9 +203,14 @@ optional<DataDir::Data> DataDir::get(const Identifier& identifier) const {
 }
 
 void DataDir::put(const Identifier& identifier, const Data& body) const {
-    SafeWriteFile file(path_of(m_directory, identifier));
+    try {
+        SafeWriteFile file(path_of(m_directory, identifier));
 
-    file.write(body);
+        file.write(body);
+    } catch (const runtime_error&) {
+        Channel::post(DataNotStored{identifier});
+        throw;
+    }
 }
 
 // Only a file is a body, so a directory in its place is left.

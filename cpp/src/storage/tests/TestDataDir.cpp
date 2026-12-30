@@ -12,7 +12,10 @@
 
 #include "io/tests/Fixtures.hpp"
 #include "logger/Logger.hpp"
+#include "msg/Channel.hpp"
+#include "msg/Message.hpp"
 #include "storage/DataDir.hpp"
+#include "storage/DataNotStored.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Zlib.hpp"
@@ -27,6 +30,7 @@ using fixtures::names_in;
 using fixtures::ScratchDirectory;
 using fixtures::write_file;
 using logger::Logger;
+using msg::Channel;
 using std::any_of;
 using std::back_inserter;
 using std::byte;
@@ -45,11 +49,18 @@ using std::filesystem::file_size;
 using std::filesystem::is_directory;
 using std::filesystem::is_regular_file;
 using storage::DataDir;
+using storage::DataNotStored;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::Zlib;
 using types::Converter;
 using types::Megabyte;
+using namespace std::chrono_literals;
+
+// The tests only take these, which are posted from another file, so nothing
+// here would make their messages' virtual to_string(), which next<>() casts
+// to.
+template class msg::Message<DataNotStored>;
 
 namespace {
 
@@ -230,6 +241,32 @@ TEST(DataDirTest, PutWhereNoFileCanBeMadeIsRefused) {
     write_file(not_a_directory, hello);
 
     EXPECT_THROW(store.put(identifier, Converter::bytes_of(hello)), runtime_error);
+}
+
+TEST(DataDirTest, WhatCannotBePutIsPostedAsNotStored) {
+    const ScratchDirectory directory;
+    const auto not_a_directory = directory.path() / "file";
+    const DataDir store(not_a_directory);
+    const Identifier identifier("sha256", hello_hash);
+    Channel not_stored(DataNotStored::name);
+
+    write_file(not_a_directory, hello);
+    EXPECT_THROW(store.put(identifier, Converter::bytes_of(hello)), runtime_error);
+
+    const auto posted = not_stored.next<DataNotStored>(0ms);
+
+    EXPECT_EQ(posted.value_or(DataNotStored{Identifier("sha256", world_hash)}).identifier,
+              identifier);
+}
+
+TEST(DataDirTest, WhatIsPutIsNotPostedAsNotStored) {
+    const ScratchDirectory directory;
+    const DataDir store(directory.path());
+    Channel not_stored(DataNotStored::name);
+
+    store.put(Identifier("sha256", hello_hash), Converter::bytes_of(hello));
+
+    EXPECT_FALSE(not_stored.next<DataNotStored>(0ms).has_value());
 }
 
 // A directory where the body goes: the body is written beside it, but

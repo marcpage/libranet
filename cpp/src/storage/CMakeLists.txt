@@ -33,6 +33,7 @@ if(BUILD_TESTING)
         tests/TestDataDeleted.cpp
         tests/TestDataDir.cpp
         tests/TestDataNotFound.cpp
+        tests/TestDataNotStored.cpp
         tests/TestDataRequested.cpp
         tests/TestDataStored.cpp
         tests/TestHashPrefix.cpp
