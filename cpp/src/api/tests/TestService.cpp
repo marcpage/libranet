@@ -564,15 +564,13 @@ TEST_F(ServiceTest, AnswersNotFoundWhileTheSearchIsHeldOff) {
     EXPECT_TRUE(has_status(answer, "404 Not Found")) << answer;
 }
 
-// The guard stands in front of every handler, so an unsigned upload to any
-// of them is refused (HandshakeProtocol §2.1).
-TEST_F(ServiceTest, RefusesUnsignedUploadsToEachHandler) {
+// An unsigned upload, or list, is refused (HandshakeProtocol §2.1).
+TEST_F(ServiceTest, RefusesUnsignedUploadsAndLists) {
     const vector<string> uploads = {
         request_of("PUT", "/data/" + hello_id().to_string(), hello),
         request_of("POST", "/data/nodes", own_list().to_string()),
         request_of("POST", "/data/seek", R"({"data":[],"search":[]})"),
         request_of("POST", "/data/search/2cf2", R"({"results":[]})"),
-        request_of("PUT", "/movie/index.html", hello),
     };
 
     for (const auto& upload : uploads) {
@@ -580,6 +578,27 @@ TEST_F(ServiceTest, RefusesUnsignedUploadsToEachHandler) {
 
         EXPECT_TRUE(has_status(answer, "401 Unauthorized")) << upload << answer;
         EXPECT_TRUE(is_signed_by_node(answer)) << upload << answer;
+    }
+}
+
+// An unsigned write to what takes none is told so, not to sign it: a
+// browser's sign-in, an endpoint this node lacks, is one.
+TEST_F(ServiceTest, UnsignedWritesToWhatTakesNoneAreNotAskedForASignature) {
+    const vector<pair<string, string>> writes = {
+        {request_of("POST", "/data/session", "{}"), "404 Not Found"},
+        {request_of("POST", "/data/users", "{}"), "404 Not Found"},
+        {request_of("PUT", "/data/trust/" + hello_id().to_string(), "{}"), "404 Not Found"},
+        {request_of("POST", "/data/signed", "{}"), "404 Not Found"},
+        {request_of("POST", "/data/" + hello_id().to_string(), hello), "405 Method Not Allowed"},
+        {request_of("POST", "/data/client", "{}"), "405 Method Not Allowed"},
+        {request_of("PUT", "/movie/index.html", hello), "405 Method Not Allowed"},
+    };
+
+    for (const auto& [write, status] : writes) {
+        const auto answer = answer_to(address(), write);
+
+        EXPECT_TRUE(has_status(answer, status)) << write << answer;
+        EXPECT_TRUE(is_signed_by_node(answer)) << write << answer;
     }
 }
 

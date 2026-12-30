@@ -202,36 +202,40 @@ private:
 
 } // namespace
 
-TEST_F(SignatureGuardTest, UnsignedReadsAreServed) {
+// Whether what a request asks for must be signed is for its handler to say.
+TEST_F(SignatureGuardTest, UnsignedRequestsAreServed) {
     const auto guard = new_guard();
     const auto guarded = guard->in_front_of(handler());
     auto connection = new_connection();
-    const auto response = answer(guarded, request_of("GET", hello_path), connection);
 
-    EXPECT_EQ(response.status_code(), 200);
-    EXPECT_EQ(response.body(), served);
+    for (const auto* const method : {"GET", "HEAD", "DELETE", "PUT", "POST"}) {
+        const auto response = answer(guarded, request_of(method, hello_path), connection);
+
+        EXPECT_EQ(response.status_code(), 200) << method;
+        EXPECT_EQ(response.body(), served) << method;
+    }
+
     EXPECT_FALSE(connection.node().has_value());
     EXPECT_FALSE(connection.is_closing());
-    EXPECT_EQ(answer(guarded, request_of("HEAD", hello_path), connection).status_code(), 200);
-    EXPECT_EQ(answer(guarded, request_of("DELETE", hello_path), connection).status_code(), 200);
-    EXPECT_EQ(served_count(), 3U);
+    EXPECT_EQ(served_count(), 5U);
 }
 
-TEST_F(SignatureGuardTest, UnsignedWritesAreRefused) {
-    const auto guard = new_guard();
-    const auto guarded = guard->in_front_of(handler());
-    auto connection = new_connection();
-    const auto put = answer(guarded, request_of("PUT", hello_path, "hello"), connection);
-    const auto post = answer(guarded, request_of("POST", "/data/nodes", "{}"), connection);
+TEST_F(SignatureGuardTest, UnsignedRequestIsAnsweredWhereASignatureIsNeeded) {
+    Response response;
 
-    EXPECT_EQ(put.status_code(), 401);
-    EXPECT_EQ(put.headers().get("Content-Type"), "application/problem+json");
-    EXPECT_EQ(problem_type(put), signature_required);
-    EXPECT_TRUE(is_signed_by_node(put));
-    EXPECT_EQ(post.status_code(), 401);
-    EXPECT_EQ(problem_type(post), signature_required);
-    EXPECT_FALSE(connection.is_closing());
-    EXPECT_EQ(served_count(), 0U);
+    EXPECT_FALSE(
+        SignatureGuard::accept_or_answer(request_of("PUT", hello_path, "hello"), response));
+    EXPECT_EQ(response.status_code(), 401);
+    EXPECT_EQ(response.headers().get("Content-Type"), "application/problem+json");
+    EXPECT_EQ(problem_type(response), signature_required);
+}
+
+TEST_F(SignatureGuardTest, SignedRequestIsNotAnsweredWhereASignatureIsNeeded) {
+    Response response;
+
+    EXPECT_TRUE(SignatureGuard::accept_or_answer(
+        signed_by(new_peer("peer"), request_of("PUT", hello_path, "hello")), response));
+    EXPECT_EQ(response.to_string(), Response().to_string());
 }
 
 TEST_F(SignatureGuardTest, EachAnswerIsSigned) {

@@ -34,6 +34,7 @@ using fixtures::problem_type;
 using fixtures::request_of;
 using fixtures::status_of;
 using fixtures::unsigned_connection;
+using fixtures::with_signature;
 using http::Request;
 using http::search_relays_header;
 using msg::Channel;
@@ -123,7 +124,7 @@ Request get(string uri, string_view relays) {
 }
 
 Request post(string uri, string body) {
-    return request_of("POST", std::move(uri), std::move(body));
+    return with_signature(request_of("POST", std::move(uri), std::move(body)));
 }
 
 // A connection that carries the signature of the node node_id() names.

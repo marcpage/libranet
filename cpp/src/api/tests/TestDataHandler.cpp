@@ -35,6 +35,7 @@ using fixtures::problem_type;
 using fixtures::request_of;
 using fixtures::status_of;
 using fixtures::unsigned_connection;
+using fixtures::with_signature;
 using http::Request;
 using http::Response;
 using msg::Channel;
@@ -155,7 +156,7 @@ Request get(string uri) {
 }
 
 Request put(string uri, string body) {
-    return request_of("PUT", std::move(uri), std::move(body));
+    return with_signature(request_of("PUT", std::move(uri), std::move(body)));
 }
 
 // Says each search is held off, and keeps the text of each identifier it is
@@ -435,6 +436,7 @@ TEST(DataHandlerTest, OtherPathsAreNotFound) {
     EXPECT_EQ(status_of(handler, get("/data/karma/head")), 404);
     EXPECT_EQ(status_of(handler, get("/database")), 404);
     EXPECT_EQ(status_of(handler, request_of("POST", "/data/nodes/x")), 404);
+    EXPECT_EQ(status_of(handler, request_of("POST", "/data/session")), 404);
 }
 
 // What goes on past an identifier is handed on, whatever the method, but not
@@ -501,6 +503,22 @@ TEST(DataHandlerTest, PutStoresCompressedContentAsReceived) {
     EXPECT_EQ(store->get(hello_id()), Converter::bytes_of(compressed_hello()));
     ASSERT_TRUE(posted.has_value());
     EXPECT_EQ(posted->size, compressed_hello().size());
+}
+
+// An upload must be signed (HandshakeProtocol §2.1), though the node that
+// sent an earlier request on the connection is known.
+TEST(DataHandlerTest, UnsignedPutIsUnauthorized) {
+    const auto store = make_shared<MemoryStore>();
+    const DataHandler handler(store);
+    auto connection = unsigned_connection();
+    connection.set_node(Identifier("sha256", string(node_hash)));
+
+    const auto response =
+        answer(handler, request_of("PUT", hello_path(), string(hello)), std::move(connection));
+
+    EXPECT_EQ(response.status_code(), 401);
+    EXPECT_EQ(problem_type(response), "https://libranet.org/problems/signature-required");
+    EXPECT_FALSE(store->has(hello_id()));
 }
 
 // What is stored is named as coming from the node whose signature the
