@@ -11,6 +11,7 @@
 #include "ContentUses.hpp"
 #include "NodeAddresses.hpp"
 #include "Sought.hpp"
+#include "db/Batch.hpp"
 #include "db/Database.hpp"
 #include "msg/AsyncChannel.hpp"
 #include "msg/IMessage.hpp"
@@ -108,7 +109,8 @@ public:
     static constexpr std::size_t default_max_candidates = 256;
 
     struct Settings {
-        // stats.derive_interval_seconds.
+        // stats.derive_interval_seconds. What is recorded is committed as
+        // often, so a crash loses as much.
         Milliseconds derive_interval_ms = default_derive_interval_ms;
         NodeAddresses::Limits limits;
         // stats.seek_entry_ttl_seconds.
@@ -123,7 +125,7 @@ public:
              std::vector<std::string> own_endpoints, Settings settings,
              ClockFunction clock = &Clock::now);
 
-    // What it has not yet recorded is let go.
+    // Commits what it has recorded. The events it has not are let go.
     ~Recorder() = default;
 
     // Its thread holds this object, so it is neither copied nor moved.
@@ -152,6 +154,10 @@ private:
     // Mistaken: cppcheck loses Sought's constructors.
     // cppcheck-suppress uninitMemberVarPrivate
     Sought m_sought;
+    // Destroyed once the thread has stopped, which commits what is left.
+    // Mistaken: cppcheck loses Batch's constructor.
+    // cppcheck-suppress uninitMemberVarPrivate
+    db::Batch m_batch;
 
     // Used only by the thread.
     bool m_derived = false;
@@ -163,6 +169,7 @@ private:
     msg::AsyncChannel m_channel;
     msg::Timer m_timer;
 
+    void _receive(const msg::IMessage::Ptr& message);
     void _handle(const msg::IMessage::Ptr& message);
     void _derive();
     void _post_seek_list();

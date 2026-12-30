@@ -5,10 +5,12 @@
 #include <string_view>
 
 #include "db/Database.hpp"
+#include "db/Statement.hpp"
 #include "db/tests/Fixtures.hpp"
 
 using db::Database;
 using db::SqliteError;
+using db::Statement;
 using fixtures::ScratchDirectory;
 using std::logic_error;
 using std::string;
@@ -99,6 +101,17 @@ TEST(DatabaseTest, WritesAheadToALog) {
     ASSERT_TRUE(adds(database, "alice"));
 
     EXPECT_TRUE(exists(directory.database().string() + "-wal"));
+}
+
+TEST(DatabaseTest, DoesNotSyncEachCommit) {
+    constexpr int normal = 1; // As SQLite numbers it; it syncs each commit at 2
+    const ScratchDirectory directory;
+    Database database(directory.database(), names_schema);
+    Statement statement(database, "PRAGMA synchronous");
+
+    ASSERT_TRUE(statement.step());
+
+    EXPECT_EQ(statement.integer(0), normal);
 }
 
 TEST(DatabaseTest, FileThatCannotBeOpenedSaysWhy) {

@@ -91,6 +91,10 @@ Database::Database(const std::filesystem::path& path, string_view schema)
     // itself, as the Python node's are, which makes each of the many small
     // transactions the node writes quicker.
     execute("PRAGMA journal_mode = WAL");
+    // The log is synced when it is copied to the database, not at each
+    // commit. A power cut may undo the last commits, but cannot corrupt the
+    // database.
+    execute("PRAGMA synchronous = NORMAL");
 
     Transaction transaction(*this);
 

@@ -223,8 +223,7 @@ protected:
     // The addresses of the node of digit, read from the database once the
     // recorder has stopped.
     [[nodiscard]] vector<NodeAddresses::Address> addresses_of(char digit) const;
-    // What is known of the content of digit, read from the database once the
-    // recorder has stopped.
+    // What the database says of the content of digit.
     [[nodiscard]] optional<ContentUses::Uses> uses_of(char digit) const;
 
 private:
@@ -507,6 +506,33 @@ TEST_F(StartedRecorderTest, ContentDeletedIsRecorded) {
 
     EXPECT_FALSE(deleted.size.has_value());
     EXPECT_EQ(deleted.last_stored, start);
+}
+
+TEST_F(StartedRecorderTest, WhatItRecordedIsKeptBeforeItDerivesTheLists) {
+    Channel::post(DataRequested::name, DataRequested{content('c')});
+    Channel::post(ConnectionOpened::name, ConnectionOpened{node('a'), string(first)});
+    (void)next_nodes();
+
+    EXPECT_TRUE(uses_of('c').has_value());
+}
+
+// Each event kept on its own would write to the disk for each GET and
+// search.
+TEST_F(RecorderTest, WhatItRecordsBetweenDerivationsIsKeptTogether) {
+    auto settings = test_settings();
+
+    settings.derive_interval_ms = 1h;
+    start_recording(settings);
+    (void)next_seek();
+    Channel::post(DataStored::name, DataStored{content('c'), nullopt, stored_size});
+
+    // The recorder reads what it has not yet kept.
+    EXPECT_EQ(answer_to({1, {}}), Texts{listed('c', stored_size)});
+    EXPECT_FALSE(uses_of('c').has_value());
+
+    stop_recording();
+
+    EXPECT_TRUE(uses_of('c').has_value());
 }
 
 // Small content never asked for scores highest, then content of 1 MiB,
