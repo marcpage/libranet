@@ -50,6 +50,16 @@ public:
     static void answer_moved(const std::string& path, http::Response& response,
                              std::string_view before = "");
 
+    // Has the node look for each of missing, and waits for them. Whether to
+    // look in store again comes back: when they are all there, or it is time
+    // to ask for them again, after retry_after_ms, but not past deadline, nor
+    // once the node is stopping. Throws what the store throws.
+    [[nodiscard]] static bool await_all(const storage::IDataSource& store,
+                                        storage::Arrivals& arrivals,
+                                        bundle::FileReader::Milliseconds retry_after_ms,
+                                        const bundle::Reader::Missing& missing,
+                                        Clock::time_point deadline);
+
     // A request waits up to parts.part_wait_ms in all for what the store lacks
     // of the bundle, its extensions, and its file's first part, and a client
     // answered 503 is told to ask again after parts.retry_after_ms. arrivals

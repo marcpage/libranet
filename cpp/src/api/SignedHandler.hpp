@@ -1,10 +1,11 @@
 #pragma once
 
-#include <chrono>
 #include <cstddef>
 
+#include "bundle/FileReader.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
+#include "storage/Arrivals.hpp"
 #include "storage/IDataSource.hpp"
 #include "web/ConnectionInfo.hpp"
 
@@ -12,16 +13,16 @@ namespace api {
 
 // GET of /data/signed/{algorithm}/{hash}, which checks signed content (HttpApi
 // §11.5). Called from several threads at once.
-// cppcheck-suppress noConstructor
 class SignedHandler {
 public:
-    using Milliseconds = std::chrono::milliseconds;
-
-    // A client answered 503 is told to ask again after retry_after_ms, rounded
-    // up to the second. Throws std::invalid_argument for no store, or a
-    // negative retry_after_ms.
-    SignedHandler(storage::IDataSource::Ptr store, std::size_t max_decompressed_content_bytes,
-                  Milliseconds retry_after_ms);
+    // A request waits up to parts.part_wait_ms in all for the signed content,
+    // and then its signer's key, when the store lacks them, and a client
+    // answered 503 is told to ask again after parts.retry_after_ms, rounded up
+    // to the second. arrivals must outlive this. Throws std::invalid_argument
+    // for no store, or a negative time.
+    SignedHandler(storage::IDataSource::Ptr store, storage::Arrivals& arrivals,
+                  std::size_t max_decompressed_content_bytes,
+                  const bundle::FileReader::Settings& parts);
 
     // Throws what the store throws, and std::bad_alloc if zlib runs out of
     // memory.
@@ -37,10 +38,9 @@ public:
 
 private:
     storage::IDataSource::Ptr m_store;
-    // Mistaken: cppcheck loses the constructor in files `using` the class.
-    // cppcheck-suppress uninitMemberVarNoCtor
+    storage::Arrivals* m_arrivals;
     std::size_t m_max_decompressed_content_bytes;
-    Milliseconds m_retry_after_ms;
+    bundle::FileReader::Settings m_parts;
 };
 
 } // namespace api

@@ -1,12 +1,15 @@
 #include <gtest/gtest.h>
 #include <chrono>
+#include <future>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 
 #include "api/SignedHandler.hpp"
+#include "bundle/FileReader.hpp"
 #include "crypto/Base64.hpp"
 #include "crypto/ISignKey.hpp"
 #include "http/Request.hpp"
@@ -15,33 +18,46 @@
 #include "msg/Channel.hpp"
 #include "msg/Message.hpp"
 #include "net/Address.hpp"
+#include "storage/Arrivals.hpp"
+#include "storage/DataDir.hpp"
 #include "storage/DataNotFound.hpp"
 #include "storage/DataRequested.hpp"
+#include "storage/DataStored.hpp"
+#include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
-#include "storage/MemorySource.hpp"
 #include "storage/Zlib.hpp"
+#include "storage/tests/Fixtures.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
 
 using api::SignedHandler;
+using bundle::FileReader;
 using crypto::Base64;
 using crypto::ISignKey;
+using fixtures::ScratchDirectory;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
 using msg::Channel;
 using net::Address;
+using std::async;
 using std::invalid_argument;
-using std::make_shared;
-using std::shared_ptr;
+using std::launch;
+using std::make_unique;
+using std::nullopt;
 using std::string;
 using std::string_view;
+using std::unique_ptr;
+using std::chrono::steady_clock;
+using storage::Arrivals;
+using storage::DataDir;
 using storage::DataNotFound;
 using storage::DataRequested;
+using storage::DataStored;
+using storage::IDataSource;
 using storage::Identifier;
-using storage::MemorySource;
 using storage::Zlib;
 using testing::Test;
 using types::Converter;
@@ -64,6 +80,9 @@ using Status = ResponseCode::Status;
 constexpr auto max_decompressed_content_bytes = max_decompressed_content_size;
 constexpr auto retry_after = 5s;
 
+// Long enough that a test never waits it out unless what it tests is broken.
+constexpr auto patience = 30s;
+
 constexpr string_view unusable_bundle = "https://libranet.org/problems/unusable-bundle";
 constexpr string_view invalid_signature =
     "https://libranet.org/problems/invalid-bundle-signature";
@@ -72,7 +91,8 @@ constexpr string_view invalid_signature =
 // but the text signed shows.
 constexpr string_view contents = "{ \"name\" :\"Zo\u00eb \U0001f3ac\",\n\"version\": 1 }";
 
-// Asks a handler over a store of its own for what a key of its own signs.
+// Asks a handler over a store of its own, which waits for nothing it lacks,
+// for what a key of its own signs.
 class SignedHandlerTest : public Test {
 protected:
     [[nodiscard]] Identifier put(string_view text) const {
@@ -81,6 +101,36 @@ protected:
 
         m_store->put(identifier, content);
         return identifier;
+    }
+
+    // Stores text, telling whoever waits for it.
+    void deliver(string_view text) const {
+        Channel::post(DataStored::name, DataStored{put(text), nullopt, text.size()});
+    }
+
+    // Has requests wait up to wait_ms for what is lacked, asking again after
+    // retry_after_ms.
+    void wait_for(FileReader::Milliseconds wait_ms,
+                  FileReader::Milliseconds retry_after_ms = retry_after) {
+        m_handler = make_unique<SignedHandler>(m_store, m_arrivals, max_decompressed_content_bytes,
+                                               parts(wait_ms, retry_after_ms));
+    }
+
+    [[nodiscard]] static FileReader::Settings parts(FileReader::Milliseconds wait_ms,
+                                                    FileReader::Milliseconds retry_after_ms) {
+        FileReader::Settings settings;
+
+        settings.part_wait_ms = wait_ms;
+        settings.retry_after_ms = retry_after_ms;
+        return settings;
+    }
+
+    [[nodiscard]] string public_key() const {
+        return string(m_key->public_pem());
+    }
+
+    [[nodiscard]] Arrivals& arrivals() noexcept {
+        return m_arrivals;
     }
 
     // Has the store hold the key the bundles are signed with.
@@ -121,21 +171,24 @@ protected:
     }
 
     [[nodiscard]] Response get(const string& uri) const {
-        return answer(m_handler, "GET", uri);
+        return answer(*m_handler, "GET", uri);
     }
 
     [[nodiscard]] Response check(const Identifier& identifier) const {
         return get("/data/signed/" + identifier.to_string());
     }
 
-    [[nodiscard]] const shared_ptr<MemorySource>& store() const noexcept {
+    [[nodiscard]] const IDataSource::Ptr& store() const noexcept {
         return m_store;
     }
 
 private:
-    shared_ptr<MemorySource> m_store = make_shared<MemorySource>();
+    ScratchDirectory m_directory;
+    IDataSource::Ptr m_store = DataDir::create(m_directory.path());
     ISignKey::Ptr m_key = ISignKey::Ed25519();
-    SignedHandler m_handler{m_store, max_decompressed_content_bytes, retry_after};
+    Arrivals m_arrivals;
+    unique_ptr<SignedHandler> m_handler = make_unique<SignedHandler>(
+        m_store, m_arrivals, max_decompressed_content_bytes, parts(0ms, retry_after));
 };
 
 bool is_served(const Response& response) {
@@ -246,8 +299,9 @@ TEST_F(SignedHandlerTest, ContentDecompressesToNoMoreThanTheLimit) {
     const auto content = Converter::bytes_of(bundle().to_string());
     const auto identifier = Identifier::of(content);
     const auto uri = "/data/signed/" + identifier.to_string();
-    const SignedHandler roomy(store(), content.size(), retry_after);
-    const SignedHandler cramped(store(), content.size() - 1, retry_after);
+    const SignedHandler roomy(store(), arrivals(), content.size(), parts(0ms, retry_after));
+    const SignedHandler cramped(store(), arrivals(), content.size() - 1,
+                                parts(0ms, retry_after));
 
     hold_the_key();
     store()->put(identifier, Zlib::compress(content, Zlib::max_level));
@@ -321,7 +375,8 @@ TEST_F(SignedHandlerTest, OtherPathsAreNotFound) {
 }
 
 TEST_F(SignedHandlerTest, OtherMethodsAreNotAllowed) {
-    const SignedHandler handler(store(), max_decompressed_content_bytes, retry_after);
+    const SignedHandler handler(store(), arrivals(), max_decompressed_content_bytes,
+                                parts(0ms, retry_after));
     const auto uri = "/data/signed/" + signer().to_string();
 
     for (const auto* const method : {"HEAD", "POST", "PUT", "DELETE"}) {
@@ -332,11 +387,78 @@ TEST_F(SignedHandlerTest, OtherMethodsAreNotAllowed) {
     }
 }
 
-TEST_F(SignedHandlerTest, NeedsAStoreAndATimeToRetryAfter) {
-    EXPECT_THROW(SignedHandler(nullptr, max_decompressed_content_bytes, retry_after),
-                 invalid_argument);
-    EXPECT_THROW(SignedHandler(store(), max_decompressed_content_bytes, -1ms), invalid_argument);
-    EXPECT_NO_THROW(SignedHandler(store(), max_decompressed_content_bytes, 0ms));
+TEST_F(SignedHandlerTest, NeedsAStoreAndTimesToWaitAndRetryAfter) {
+    constexpr auto limit = max_decompressed_content_bytes;
+
+    EXPECT_THROW(SignedHandler(nullptr, arrivals(), limit, parts(0ms, 0ms)), invalid_argument);
+    EXPECT_THROW(SignedHandler(store(), arrivals(), limit, parts(-1ms, 0ms)), invalid_argument);
+    EXPECT_THROW(SignedHandler(store(), arrivals(), limit, parts(0ms, -1ms)), invalid_argument);
+    EXPECT_NO_THROW(SignedHandler(store(), arrivals(), limit, parts(0ms, 0ms)));
+}
+
+// Each is stored only once it is looked for, so one request waits for each in
+// turn: the bundle, and the key of the signer it names.
+TEST_F(SignedHandlerTest, RequestWaitsForTheBundleAndThenItsSignersKey) {
+    const auto text = bundle().to_string();
+    const auto identifier = Identifier::of(Converter::bytes_of(text));
+    Channel not_found(DataNotFound::name);
+    wait_for(patience);
+
+    auto answer = async(launch::async, [this, &identifier] { return check(identifier); });
+
+    for (const auto& lacked : {text, public_key()}) {
+        const auto posted = not_found.next<DataNotFound>(patience);
+
+        ASSERT_TRUE(posted.has_value());
+        EXPECT_EQ(posted->identifier.to_string(),
+                  Identifier::of(Converter::bytes_of(lacked)).to_string());
+        deliver(lacked);
+    }
+
+    EXPECT_TRUE(is_served(answer.get()));
+    EXPECT_TRUE(not_found.empty());
+}
+
+TEST_F(SignedHandlerTest, WhatIsLackedIsAskedForAgain) {
+    const auto identifier = put(bundle().to_string());
+    Channel not_found(DataNotFound::name);
+    wait_for(patience, 0ms);
+
+    auto answer = async(launch::async, [this, &identifier] { return check(identifier); });
+
+    EXPECT_TRUE(not_found.next<DataNotFound>(patience).has_value());
+    EXPECT_TRUE(not_found.next<DataNotFound>(patience).has_value());
+    deliver(public_key());
+
+    EXPECT_TRUE(is_served(answer.get()));
+}
+
+TEST_F(SignedHandlerTest, RequestWaitsNoLongerThanItsSetting) {
+    constexpr auto wait = 50ms;
+    const auto identifier = put(bundle().to_string());
+    wait_for(wait);
+    const auto start = steady_clock::now();
+
+    const auto response = check(identifier);
+
+    EXPECT_GE(steady_clock::now() - start, wait);
+    EXPECT_EQ(response.status_code(), 503);
+    EXPECT_EQ(response.headers().get("Retry-After"), "5");
+}
+
+TEST_F(SignedHandlerTest, WaitingRequestIsLetGoAsTheNodeStops) {
+    const auto identifier = Identifier::of(Converter::bytes_of("not held"));
+    Channel not_found(DataNotFound::name);
+    wait_for(patience, patience);
+    const auto start = steady_clock::now();
+
+    auto answer = async(launch::async, [this, &identifier] { return check(identifier); });
+
+    EXPECT_TRUE(not_found.next<DataNotFound>(patience).has_value());
+    arrivals().stop();
+
+    EXPECT_EQ(answer.get().status_code(), 503);
+    EXPECT_LT(steady_clock::now() - start, patience);
 }
 
 // NOLINTEND(bugprone-unchecked-optional-access)
