@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 #include <filesystem>
+#include <fstream>
+#include <ios>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -8,20 +11,46 @@
 #include "db/Statement.hpp"
 #include "db/tests/Fixtures.hpp"
 
+using db::DamagedError;
 using db::Database;
 using db::SqliteError;
 using db::Statement;
 using fixtures::ScratchDirectory;
+using std::ifstream;
+using std::ios;
 using std::logic_error;
+using std::ofstream;
+using std::ostringstream;
 using std::string;
 using std::string_view;
+using std::filesystem::canonical;
 using std::filesystem::exists;
+using std::filesystem::path;
 
 namespace {
 
 // A table of names, each held once, made only if it is missing.
 constexpr string_view names_schema =
     "CREATE TABLE IF NOT EXISTS names (name TEXT PRIMARY KEY)";
+
+// What a damaged database's file holds: no SQLite header.
+constexpr string_view damage = "This was a database once, before the disk failed.";
+
+void write_file(const path& file, string_view text) {
+    ofstream(file, ios::binary) << text;
+}
+
+string contents_of(const path& file) {
+    ostringstream contents;
+
+    contents << ifstream(file, ios::binary).rdbuf();
+    return contents.str();
+}
+
+// file, with suffix added to its name.
+path beside(path file, string_view suffix) {
+    return file += suffix;
+}
 
 // Whether name could be added to the names table in database, as it can be
 // only when the table is there and does not hold name already.
@@ -124,6 +153,103 @@ TEST(DatabaseTest, FileThatCannotBeOpenedSaysWhy) {
               "Cannot open the database " + path.string() + ": unable to open database file");
 }
 
+TEST(DatabaseTest, FileThatIsNotADatabaseSaysWhichItIs) {
+    const ScratchDirectory directory;
+
+    write_file(directory.database(), damage);
+
+    EXPECT_EQ(open_error(directory.database()),
+              "Cannot run SQL on " + canonical(directory.database()).string()
+                  + ": file is not a database");
+    EXPECT_THROW(const Database database(directory.database(), names_schema), DamagedError);
+}
+
+// Its header is whole, but the page that lists its tables is not.
+TEST(DatabaseTest, DatabaseWhosePagesAreDamagedThrows) {
+    constexpr auto header_size = 100;
+    const ScratchDirectory directory;
+
+    (void)Database(directory.database(), names_schema);
+    write_file(directory.database(),
+               contents_of(directory.database()).replace(header_size, damage.size(), damage));
+
+    EXPECT_THROW(const Database database(directory.database(), names_schema), DamagedError);
+}
+
+TEST(DatabaseTest, OpenOrReplaceKeepsADatabaseThatIsWhole) {
+    const ScratchDirectory directory;
+
+    {
+        Database database(directory.database(), names_schema);
+
+        ASSERT_TRUE(adds(database, "alice"));
+    }
+
+    auto database = Database::open_or_replace(directory.database(), names_schema);
+
+    EXPECT_FALSE(adds(database, "alice"));
+    EXPECT_FALSE(exists(beside(directory.database(), ".damaged")));
+}
+
+TEST(DatabaseTest, OpenOrReplaceSetsADamagedFileAside) {
+    const ScratchDirectory directory;
+
+    write_file(directory.database(), damage);
+
+    auto database = Database::open_or_replace(directory.database(), names_schema);
+
+    EXPECT_TRUE(adds(database, "alice"));
+    EXPECT_EQ(contents_of(beside(directory.database(), ".damaged")), damage);
+}
+
+TEST(DatabaseTest, OpenOrReplaceKeepsOnlyTheLastDamagedFile) {
+    const ScratchDirectory directory;
+
+    write_file(beside(directory.database(), ".damaged"), "older");
+    write_file(beside(directory.database(), ".damaged-wal"), "older");
+    write_file(directory.database(), damage);
+
+    (void)Database::open_or_replace(directory.database(), names_schema);
+
+    EXPECT_EQ(contents_of(beside(directory.database(), ".damaged")), damage);
+    EXPECT_FALSE(exists(beside(directory.database(), ".damaged-wal")));
+}
+
+// Only damage is a reason to: another program may hold a database that is
+// whole, or its schema be wrong.
+TEST(DatabaseTest, OpenOrReplaceLeavesAFileThatIsNotDamaged) {
+    const ScratchDirectory directory;
+    Database holder(directory.database(), names_schema);
+
+    holder.execute("BEGIN EXCLUSIVE");
+
+    EXPECT_THROW((void)Database::open_or_replace(directory.database(), "CREATE TABLE others (id)"),
+                 SqliteError);
+    holder.execute("ROLLBACK");
+    EXPECT_THROW((void)Database::open_or_replace(directory.database(), "CREATE TABLE names ("),
+                 SqliteError);
+    EXPECT_FALSE(exists(beside(directory.database(), ".damaged")));
+}
+
+// SQLite would take what a log left behind holds for the new database's.
+TEST(DatabaseTest, OpenOrReplaceSetsTheLogAsideToo) {
+    const ScratchDirectory directory;
+
+    (void)Database(directory.database(), names_schema);
+
+    // Still open, so SQLite does not remove the log. The log holds the name,
+    // but not the first page, which would mend the damaged file.
+    Database holder(directory.database(), names_schema);
+
+    ASSERT_TRUE(adds(holder, "alice"));
+    write_file(directory.database(), damage);
+
+    auto database = Database::open_or_replace(directory.database(), names_schema);
+
+    EXPECT_TRUE(adds(database, "alice"));
+    EXPECT_TRUE(exists(beside(directory.database(), ".damaged-wal")));
+}
+
 TEST(DatabaseTest, SchemaThatCannotBeRunThrows) {
     const ScratchDirectory directory;
 
@@ -150,7 +276,8 @@ TEST(DatabaseTest, StatementThatCannotBeRunSaysWhy) {
 
     const auto error = execute_error(database, "INSERT INTO missing (name) VALUES ('alice')");
 
-    EXPECT_EQ(error, "Cannot run SQL: no such table: missing");
+    EXPECT_EQ(error, "Cannot run SQL on " + canonical(directory.database()).string()
+                         + ": no such table: missing");
 }
 
 TEST(DatabaseTest, ChangesCommittedAreKept) {

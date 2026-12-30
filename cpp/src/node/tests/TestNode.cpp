@@ -567,6 +567,20 @@ TEST_F(NodeTest, KeepsItsDatabase) {
     EXPECT_TRUE(is_regular_file(data_dir() / "libranet.sqlite3"));
 }
 
+// It holds nothing the node cannot learn again.
+TEST_F(NodeTest, StartsWithANewDatabaseWhenItsOwnIsDamaged) {
+    const auto database = data_dir() / "libranet.sqlite3";
+    const auto damaged = data_dir() / "libranet.sqlite3.damaged";
+
+    write_file(database, "Not a database");
+
+    const auto node = node_of(settings_of(loopback(data_dir())));
+
+    EXPECT_TRUE(is_regular_file(database));
+    EXPECT_TRUE(is_regular_file(damaged));
+    EXPECT_TRUE(logged(damaged.string()));
+}
+
 // The seeds are those the command line names, then those of the seed file.
 TEST_F(NodeTest, TakesItsSeedsFromTheCommandLineAndTheSeedFile) {
     const auto seed_file = data_dir() / "seeds.json";

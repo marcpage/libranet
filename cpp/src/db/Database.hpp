@@ -16,6 +16,12 @@ public:
     using std::runtime_error::runtime_error;
 };
 
+// The file is not an SQLite database, or is one that is damaged.
+class DamagedError : public SqliteError {
+public:
+    using SqliteError::SqliteError;
+};
+
 // A connection to an SQLite database, used by only one thread. A statement run
 // outside a Transaction is a transaction of its own.
 class Database {
@@ -43,8 +49,17 @@ public:
     };
 
     // Makes the file if it is not there, and runs schema in one transaction.
-    // Throws SqliteError when the file cannot be opened, or schema run.
-    Database(const std::filesystem::path& path, std::string_view schema);
+    // Throws DamagedError when the file is damaged, as far as opening it shows,
+    // and SqliteError when it cannot be opened otherwise, or schema run.
+    Database(const std::filesystem::path& file, std::string_view schema);
+
+    // For a database whose contents can be done without. A file that opening
+    // finds damaged is renamed, with ".damaged" added, over any set aside
+    // before it, and a new database takes its place. Throws SqliteError as the
+    // constructor does, and std::filesystem::filesystem_error when the file
+    // cannot be renamed.
+    [[nodiscard]] static Database open_or_replace(const std::filesystem::path& file,
+                                                  std::string_view schema);
 
     // One statement or more, which take no values, and whose rows are not
     // read. Throws SqliteError when one cannot be run, and runs none after it.
