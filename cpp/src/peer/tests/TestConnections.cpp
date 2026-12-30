@@ -108,6 +108,8 @@ constexpr auto poll_interval = 10ms;
 // How often connections are checked in the tests: often, so that a test
 // waits little for what a check finds.
 constexpr auto check_interval = 10ms;
+// How long a node rests in the tests that wait for it to be dialed again.
+constexpr auto short_rest = 10ms;
 // How often a peer's seek list is read again in the test of that: often,
 // so that it is read several times while the test waits.
 constexpr auto seek_refresh = 20ms;
@@ -671,7 +673,7 @@ TEST_F(ConnectionsTest, NodeRefusingASignatureIsDialedAgainAfterTheRetryDelay) {
     Channel opened(ConnectionOpened::name);
     auto with = settings();
 
-    with.rests.retry_delay_ms = 10ms;
+    with.rests.retry_delay_ms = short_rest;
 
     const auto made = connections_with(std::move(with));
     NodeList added;
@@ -694,7 +696,7 @@ TEST_F(ConnectionsTest, NodeRefusingASignatureAsItIsDialedDoesNotFail) {
     Channel opened(ConnectionOpened::name);
     auto with = settings();
 
-    with.rests.retry_delay_ms = 10ms;
+    with.rests.retry_delay_ms = short_rest;
 
     const auto made = connections_with(std::move(with));
 
