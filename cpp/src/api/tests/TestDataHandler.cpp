@@ -185,6 +185,18 @@ TEST(DataHandlerTest, HeldContentIsServed) {
     EXPECT_EQ(response.body(), "hello");
 }
 
+// What an identifier names never changes, so a cache may keep it for good
+// (HttpApi §20).
+TEST(DataHandlerTest, HeldContentIsCacheable) {
+    const auto store = make_shared<MemoryStore>();
+    const DataHandler handler(store);
+    store->put(hello_id(), Converter::bytes_of(hello));
+
+    const auto response = answer(handler, get(hello_path()));
+
+    EXPECT_EQ(response.headers().get("Cache-Control"), "public, max-age=31536000, immutable");
+}
+
 // Content stored compressed is served as it was stored (HttpApi §5.1).
 TEST(DataHandlerTest, CompressedContentIsServedAsStored) {
     const auto store = make_shared<MemoryStore>();
@@ -295,6 +307,7 @@ TEST(DataHandlerTest, ContentHeldOffIsNotFound) {
     EXPECT_EQ(response.status_code(), 404);
     EXPECT_EQ(response.headers().get("Content-Type"), "application/problem+json");
     EXPECT_FALSE(response.headers().has("Retry-After"));
+    EXPECT_FALSE(response.headers().has("Cache-Control"));
     EXPECT_EQ(problem_type(response), "about:blank");
     EXPECT_EQ(*asked, vector<string>{hello_id().to_string()});
     EXPECT_TRUE(not_found.empty());
