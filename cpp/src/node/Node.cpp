@@ -645,8 +645,8 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
                     [this] { return m_connections.connected_ids(); },
                 },
                 Evictor::free_space_in(m_data_dir), m_settings.evictor)
-    , m_recorder(m_data_dir / database_file_name, m_identity.id(), m_service.own_endpoints(),
-                 m_settings.recorder) {
+    , m_recorder(m_data_store, m_data_dir / database_file_name, m_identity.id(),
+                 m_service.own_endpoints(), m_settings.recorder) {
     m_service.set_config_port(m_config.local_address().port());
     lInfo << data_dir_setting << "=" << m_data_dir.string();
     lInfo << listen_address_setting << "=" << m_listen_address.host();

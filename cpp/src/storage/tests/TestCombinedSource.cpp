@@ -171,6 +171,28 @@ TEST(CombinedSourceTest, SizeOfNoSourceIsNothing) {
     EXPECT_EQ(CombinedSource::create()->size(), 0U);
 }
 
+TEST(CombinedSourceTest, HeldNamesWhatEverySourceHoldsOnceWithAllItTakes) {
+    const auto combined = CombinedSource::create();
+    const auto first = make_shared<MemorySource>();
+    const auto second = make_shared<MemorySource>();
+    const Identifier hello_identifier("sha256", hello_hash);
+    const Identifier empty_identifier("sha256", empty_hash);
+
+    combined->add(first);
+    combined->add(second);
+    first->put(hello_identifier, Converter::bytes_of(hello));
+    second->put(hello_identifier, Converter::bytes_of("hello, compressed"));
+    second->put(empty_identifier, {});
+
+    const auto held = combined->held();
+
+    ASSERT_EQ(held.size(), 2U);
+    EXPECT_EQ(held.front().identifier, hello_identifier);
+    EXPECT_EQ(held.front().size, 22U);
+    EXPECT_EQ(held.back().identifier, empty_identifier);
+    EXPECT_EQ(held.back().size, 0U);
+}
+
 TEST(CombinedSourceTest, StartingWithNamesWhatEverySourceHoldsOnce) {
     const auto combined = CombinedSource::create();
     const auto first = make_shared<MemorySource>();

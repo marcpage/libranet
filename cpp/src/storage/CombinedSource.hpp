@@ -28,6 +28,8 @@ public:
     void put(const Identifier& identifier, const Data& body) const override;
     [[nodiscard]] bool remove(const Identifier& identifier) const override;
     [[nodiscard]] std::uintmax_t size() const override;
+    // Each identifier once, with the bytes it takes in every source together.
+    [[nodiscard]] std::vector<Held> held() const override;
     // Each identifier once, though more than one source holds it.
     [[nodiscard]] Identifiers starting_with(const HashPrefix& prefix) const override;
 

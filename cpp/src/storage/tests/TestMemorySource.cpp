@@ -79,6 +79,18 @@ TEST(MemorySourceTest, SizeIsOfTheBodiesAsPut) {
     EXPECT_EQ(source.size(), 8U);
 }
 
+TEST(MemorySourceTest, HeldIsEveryBodyAndTheBytesItTakes) {
+    const MemorySource source;
+
+    source.put(Identifier("sha256", hello_hash), Converter::bytes_of(hello));
+
+    const auto held = source.held();
+
+    ASSERT_EQ(held.size(), 1U);
+    EXPECT_EQ(held.front().identifier, Identifier("sha256", hello_hash));
+    EXPECT_EQ(held.front().size, 5U);
+}
+
 TEST(MemorySourceTest, StartingWithMatchesTheWholePrefix) {
     const MemorySource source;
 

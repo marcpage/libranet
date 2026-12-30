@@ -4,6 +4,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "HashPrefix.hpp"
 #include "IDataSource.hpp"
@@ -20,6 +21,7 @@ public:
     void put(const Identifier& identifier, const Data& body) const override;
     [[nodiscard]] bool remove(const Identifier& identifier) const override;
     [[nodiscard]] std::uintmax_t size() const override;
+    [[nodiscard]] std::vector<Held> held() const override;
     [[nodiscard]] Identifiers starting_with(const HashPrefix& prefix) const override;
 
     MemorySource() = default;

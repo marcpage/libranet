@@ -17,6 +17,12 @@ public:
     using Data = std::vector<std::byte>;
     using Identifiers = std::vector<Identifier>;
 
+    // An object held, and how many bytes it takes as stored.
+    struct Held {
+        Identifier identifier;
+        std::uintmax_t size = 0;
+    };
+
     [[nodiscard]] virtual bool has(const Identifier& identifier) const = 0;
     // As it was put.
     [[nodiscard]] virtual std::optional<Data> get(const Identifier& identifier) const = 0;
@@ -28,6 +34,8 @@ public:
     [[nodiscard]] virtual bool remove(const Identifier& identifier) const = 0;
     // As stored.
     [[nodiscard]] virtual std::uintmax_t size() const = 0;
+    // Every object, in no particular order.
+    [[nodiscard]] virtual std::vector<Held> held() const = 0;
     // In no particular order.
     [[nodiscard]] virtual Identifiers starting_with(const HashPrefix& prefix) const = 0;
 

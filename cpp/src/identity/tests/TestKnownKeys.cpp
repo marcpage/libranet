@@ -97,6 +97,10 @@ public:
         return m_data.size();
     }
 
+    [[nodiscard]] vector<Held> held() const override {
+        return {};
+    }
+
     [[nodiscard]] Identifiers starting_with(
         [[maybe_unused]] const HashPrefix& prefix) const override {
         return {};

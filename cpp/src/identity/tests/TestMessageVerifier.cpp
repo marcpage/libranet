@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "crypto/Base64.hpp"
 #include "crypto/ISignKey.hpp"
@@ -48,6 +49,7 @@ using std::to_string;
 using std::toupper;
 using std::transform;
 using std::uintmax_t;
+using std::vector;
 using storage::HashPrefix;
 using storage::IDataSource;
 using storage::Identifier;
@@ -133,6 +135,10 @@ public:
 
     [[nodiscard]] uintmax_t size() const override {
         return m_data.size();
+    }
+
+    [[nodiscard]] vector<Held> held() const override {
+        return {};
     }
 
     [[nodiscard]] Identifiers starting_with(

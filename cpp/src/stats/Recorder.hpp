@@ -19,6 +19,7 @@
 #include "protocol/NodeList.hpp"
 #include "protocol/SeekList.hpp"
 #include "storage/HashPrefix.hpp"
+#include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 
 namespace stats {
@@ -118,12 +119,14 @@ public:
         std::size_t max_candidates = default_max_candidates; // storage.max_candidates
     };
 
-    // own_id and own_endpoints are this node's. Throws std::invalid_argument
-    // for a setting it cannot use, an own endpoint that is not one, or no
+    // What store holds is compared with the records as this starts, since a
+    // crash, a full disk or a new database leaves them behind it. own_id and
+    // own_endpoints are this node's. Throws std::invalid_argument for a
+    // setting it cannot use, an own endpoint that is not one, no store, or no
     // clock; and what db::Database::open_or_replace() does when the database
     // cannot be opened. A damaged one is set aside, and a new one started.
-    Recorder(const std::filesystem::path& database_path, storage::Identifier own_id,
-             std::vector<std::string> own_endpoints, Settings settings,
+    Recorder(storage::IDataSource::Ptr store, const std::filesystem::path& database_path,
+             storage::Identifier own_id, std::vector<std::string> own_endpoints, Settings settings,
              ClockFunction clock = &Clock::now);
 
     // Commits what it has recorded. The events it has not are let go.
@@ -138,6 +141,7 @@ public:
 private:
     static constexpr auto derive_due = "stats.derive_due";
 
+    storage::IDataSource::Ptr m_store;
     storage::Identifier m_own_id;
     std::vector<std::string> m_own_endpoints;
     Milliseconds m_derive_interval_ms;
@@ -162,6 +166,7 @@ private:
 
     // Used only by the thread.
     bool m_derived = false;
+    bool m_store_compared = false;
     protocol::NodeList m_node_list;
     std::vector<NodeAddresses::Candidate> m_candidates;
     protocol::SeekList m_seek_list;
@@ -172,6 +177,7 @@ private:
 
     void _receive(const msg::IMessage::Ptr& message);
     void _handle(const msg::IMessage::Ptr& message);
+    void _compare_store();
     void _derive();
     void _post_seek_list();
 };

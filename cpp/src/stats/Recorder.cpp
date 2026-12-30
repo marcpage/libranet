@@ -31,6 +31,7 @@
 #include "storage/DataRequested.hpp"
 #include "storage/DataStored.hpp"
 #include "storage/HashPrefix.hpp"
+#include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
 #include "types/SharedSettings.hpp"
@@ -53,6 +54,7 @@ using std::copy_if;
 using std::inserter;
 using std::map;
 using std::max;
+using std::pair;
 using std::set;
 using std::size_t;
 using std::stable_sort;
@@ -68,6 +70,7 @@ using storage::DataNotFound;
 using storage::DataRequested;
 using storage::DataStored;
 using storage::HashPrefix;
+using storage::IDataSource;
 using storage::Identifier;
 using types::Check;
 using types::derive_interval_setting;
@@ -136,6 +139,16 @@ string schema() {
 vector<string> checked_endpoints(const Identifier& own_id, vector<string> own_endpoints) {
     (void)NodeList(own_id, own_endpoints);
     return own_endpoints;
+}
+
+// The size of each object held, by identifier.
+map<string, size_t> sizes_by_name(const vector<Held>& held) {
+    map<string, size_t> sizes;
+
+    transform(held.begin(), held.end(), inserter(sizes, sizes.end()), [](const Held& object) {
+        return pair(object.identifier.to_string(), object.uses.size.value_or(0));
+    });
+    return sizes;
 }
 
 // The extremes of held, at now, that each of it is scored against, with
@@ -270,9 +283,10 @@ Recorder::SeekUpdated::operator string() const {
            + to_string(seek_list.search().size()) + " prefixes";
 }
 
-Recorder::Recorder(const path& database_path, Identifier own_id, vector<string> own_endpoints,
-                   Settings settings, ClockFunction clock)
-    : m_own_id(std::move(own_id))
+Recorder::Recorder(IDataSource::Ptr store, const path& database_path, Identifier own_id,
+                   vector<string> own_endpoints, Settings settings, ClockFunction clock)
+    : m_store(Check::present(std::move(store), "A recorder's store"))
+    , m_own_id(std::move(own_id))
     , m_own_endpoints(checked_endpoints(m_own_id, std::move(own_endpoints)))
     , m_derive_interval_ms(Check::positive(settings.derive_interval_ms,
                                            derive_interval_setting))
@@ -302,11 +316,20 @@ Recorder::Recorder(const path& database_path, Identifier own_id, vector<string> 
 }
 
 void Recorder::_receive(const IMessage::Ptr& message) {
-    if (nullptr != value_of<Timer::Tick>(message)) {
+    const auto is_tick = nullptr != value_of<Timer::Tick>(message);
+
+    if (is_tick) {
         m_batch.commit();
     }
 
     m_batch.record([this, &message] { _handle(message); });
+
+    // After the lists are posted, as reading a large store takes a while. One
+    // that fails is tried again at the next tick.
+    if (is_tick && !m_store_compared) {
+        m_batch.record([this] { _compare_store(); });
+        m_store_compared = true;
+    }
 }
 
 void Recorder::_handle(const IMessage::Ptr& message) {
@@ -341,6 +364,38 @@ void Recorder::_handle(const IMessage::Ptr& message) {
         _derive();
     } else {
         lWarn << "Not an event stats records:" << message->to_string();
+    }
+}
+
+// Records what the store holds that the records lack, or give another size,
+// as stored now, and what they say is held that it does not hold as deleted.
+// What is stored or deleted while it is read is posted too, and so is put
+// right by the events that wait behind this.
+void Recorder::_compare_store() {
+    auto unseen = sizes_by_name(m_content_uses.held());
+    size_t added = 0;
+
+    for (const auto& object : m_store->held()) {
+        const auto size = static_cast<size_t>(object.size);
+        const auto recorded = unseen.find(object.identifier.to_string());
+
+        if (unseen.end() == recorded || recorded->second != size) {
+            m_content_uses.record_stored(object.identifier, size);
+            ++added;
+        }
+
+        if (unseen.end() != recorded) {
+            unseen.erase(recorded);
+        }
+    }
+
+    for (const auto& [name, size] : unseen) {
+        m_content_uses.record_deleted(Identifier::parse(name));
+    }
+
+    if (added > 0 || !unseen.empty()) {
+        lInfo << "The records lacked" << added << "objects the store holds, and named"
+              << unseen.size() << "it does not";
     }
 }
 
