@@ -5,6 +5,7 @@
 #include <ctime>
 #include <exception>
 #include <iomanip>
+#include <ios>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -14,6 +15,7 @@
 
 using logger::DefaultFormatter;
 using std::exception;
+using std::hex;
 using std::ostringstream;
 using std::put_time;
 using std::runtime_error;
@@ -65,6 +67,41 @@ string timestamp(DefaultFormatter::Location location) {
     return text.str();
 }
 
+// Whether character is an ASCII control character. The bytes of a UTF-8
+// character beyond ASCII never are.
+bool is_control(char character) {
+    constexpr unsigned char first_printable = 0x20;
+    constexpr unsigned char delete_character = 0x7F;
+    const auto value = static_cast<unsigned char>(character);
+
+    return value < first_printable || delete_character == value;
+}
+
+// The message with each control character as visible text, as "\n" or
+// "\x1b", so that it can neither start a line of its own nor control the
+// terminal that shows it.
+string escaped(string_view message) {
+    ostringstream text;
+
+    text << hex << setfill('0');
+
+    for (const auto character : message) {
+        if ('\n' == character) {
+            text << "\\n";
+        } else if ('\r' == character) {
+            text << "\\r";
+        } else if ('\t' == character) {
+            text << "\\t";
+        } else if (is_control(character)) {
+            text << "\\x" << setw(2) << static_cast<unsigned int>(character);
+        } else {
+            text << character;
+        }
+    }
+
+    return text.str();
+}
+
 } // namespace
 
 namespace logger {
@@ -108,7 +145,7 @@ string DefaultFormatter::format(string_view message, size_t thread,
         line << '[' << logger.condition() << ']';
     }
 
-    line << ' ' << message << '\n';
+    line << ' ' << escaped(message) << '\n';
     return line.str();
 }
 
