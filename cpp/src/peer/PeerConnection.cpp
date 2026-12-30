@@ -386,8 +386,15 @@ bool PeerConnection::_read_answer(MeteredReader& reader) {
 
     // Closed before the answer is given, so that its request sees it so.
     if (closing) {
-        _close_for(make_exception_ptr(Closed(m_address.to_string() + " turned this node away")),
-                   true);
+        // A signature refused, as when either clock is wrong, says nothing of
+        // whether the node would keep this one (HandshakeProtocol §5.3).
+        const auto turned_away = Status::Unauthorized != answer->code();
+
+        _close_for(make_exception_ptr(
+                       Closed(m_address.to_string()
+                              + (turned_away ? " turned this node away"
+                                             : " refused this node's signature"))),
+                   turned_away);
     }
 
     waiting.answer.set_value(std::move(*answer));
@@ -464,7 +471,8 @@ PeerConnection::PendingRequest PeerConnection::_take_oldest_pending() {
 
 // Closes the connection for failure, unless it has closed already: no
 // request is taken or sent after it, and those waiting fail once the reader
-// has stopped. turned_away says the node closed it after answering.
+// has stopped. turned_away says the node closed it after answering, but not
+// for a signature it refused.
 void PeerConnection::_close_for(const exception_ptr& failure, bool turned_away) {
     {
         const scoped_lock lock(m_mutex);

@@ -59,7 +59,7 @@ public:
 
     [[nodiscard]] const net::Address& address() const noexcept;
     [[nodiscard]] bool is_open() const;
-    // Answering with Connection: close.
+    // Answering with Connection: close, but not with 401, for a signature.
     [[nodiscard]] bool was_turned_away() const;
 
     // Fails every request still waiting, and waits for its threads.
