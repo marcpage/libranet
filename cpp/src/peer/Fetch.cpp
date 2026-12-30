@@ -168,9 +168,10 @@ bool store_if_content(const IDataSource& store, const Identifier& identifier,
 
 // A search for one object, and how far it has gone (HighLevelDesign §4.7).
 // Each pass asks each peer in turn, best match first, but one that did not
-// send the object until the Retry-After it gave has passed, and the next
-// pass begins once each may be asked again, but waits no longer than this
-// node's own Retry-After.
+// send the object until the Retry-After it gave has passed. One that
+// answered 404 is not looking for the object, so it is not asked again. The
+// next pass begins once each other may be asked again, but waits no longer
+// than this node's own Retry-After.
 class Search {
 public:
     Search(Identifier identifier, IDataSource::Ptr store, const Fetch::Settings& settings,
@@ -181,7 +182,8 @@ public:
         , m_clock(std::move(clock)) {}
 
     // The peer this pass asks next, of peers, best first; nothing once it
-    // has asked or passed over each. One not due yet is passed over.
+    // has asked or passed over each. One not due yet is passed over, as is
+    // one that answered 404.
     [[nodiscard]] Session next_peer(const vector<Session>& peers, Clock::time_point now);
     // Asks session's node for the object; whether it sent it, now kept.
     [[nodiscard]] bool ask(PeerSession& session);
@@ -202,12 +204,17 @@ private:
     size_t m_ask_count{0};
     set<string> m_handled_this_pass;               // This pass's, asked or passed over, by node id
     map<string, Clock::time_point> m_ask_again_at; // When each may be asked again, by node id
+    set<string> m_not_looking;                     // Those that answered 404, by node id
 };
 
 Session Search::next_peer(const vector<Session>& peers, Clock::time_point now) {
     for (const auto& session : peers) {
         auto node_id = session->node_id().to_string();
         const auto due = m_ask_again_at.find(node_id);
+
+        if (0 != m_not_looking.count(node_id)) {
+            continue;
+        }
 
         if (!m_handled_this_pass.insert(std::move(node_id)).second) {
             continue;
@@ -229,6 +236,11 @@ bool Search::ask(PeerSession& session) {
         && store_if_content(*m_store, m_identifier, session, *answer,
                             m_settings.max_decompressed_content_bytes)) {
         return true;
+    }
+
+    if (answer && ResponseCode::Status::NotFound == answer->code().status()) {
+        m_not_looking.insert(session.node_id().to_string());
+        return false;
     }
 
     const auto retry_after_ms = answer ? retry_after_of(*answer, session) : nullopt;

@@ -487,8 +487,8 @@ TEST_F(FetchTest, BestMatchIsAskedFirst) {
 TEST_F(FetchTest, EachPeerIsAskedInEachPass) {
     constexpr size_t passes = 4;
     auto settings = quick();
-    const StandInNode first_peer(lacking(MessageSigner(first())));
-    const StandInNode second_peer(lacking(MessageSigner(second())));
+    const StandInNode first_peer(looking(MessageSigner(first()), "0"));
+    const StandInNode second_peer(looking(MessageSigner(second()), "0"));
     Connected connected({session_with(first_peer, first()), session_with(second_peer, second())});
 
     settings.passes = passes;
@@ -500,6 +500,38 @@ TEST_F(FetchTest, EachPeerIsAskedInEachPass) {
     EXPECT_EQ(second_peer.asked(), passes);
 }
 
+// A peer that answers 404 is not looking for the content, so only the other,
+// which is, may have it by a later pass.
+TEST_F(FetchTest, PeerThatAnsweredNotFoundIsNotAskedAgain) {
+    const StandInNode first_peer(lacking(MessageSigner(first())));
+    const StandInNode second_peer(looking(MessageSigner(second()), "0"));
+    Connected connected({session_with(first_peer, first()), session_with(second_peer, second())});
+    auto fetch = fetch_from(connected);
+
+    EXPECT_EQ(fetch.fetch(content_id()), Outcome::NotFound);
+    EXPECT_EQ(first_peer.asked(), 1U);
+    EXPECT_EQ(second_peer.asked(), 3U);
+}
+
+// No peer is left to ask again, so the search ends well within the minute a
+// pass would wait for one.
+TEST_F(FetchTest, SearchDoesNotWaitForPeersThatAnsweredNotFound) {
+    auto settings = quick();
+    const StandInNode peer(lacking(MessageSigner(first())));
+    Connected connected({session_with(peer, first())});
+
+    settings.retry_after_ms = minutes(1);
+    settings.failed_search_hold_ms = Fetch::Settings::default_failed_search_hold_ms;
+
+    auto fetch = fetch_from(connected, settings);
+    auto searching = async(launch::async, [&fetch] { return fetch.fetch(content_id()); });
+
+    EXPECT_EQ(searching.wait_for(patience), future_status::ready);
+    fetch.stop();
+    EXPECT_EQ(searching.get(), Outcome::NotFound);
+    EXPECT_EQ(peer.asked(), 1U);
+}
+
 // The third peer moves the clock on a second as it answers, so a second
 // passes in each pass: the second peer, which asked to be left that long, is
 // asked in each, and the first, which asked to be left a minute, only once.
@@ -507,7 +539,7 @@ TEST_F(FetchTest, PeerIsLeftUntilItsRetryAfterHasPassed) {
     StillClock clock;
     const StandInNode first_peer(looking(MessageSigner(first()), "60"));
     const StandInNode second_peer(looking(MessageSigner(second()), "1"));
-    const StandInNode third_peer(lacking(MessageSigner(third())), taking_a_second(clock));
+    const StandInNode third_peer(looking(MessageSigner(third()), "0"), taking_a_second(clock));
     Connected connected({
         session_with(first_peer, first()),
         session_with(second_peer, second()),
@@ -561,13 +593,13 @@ TEST_F(FetchTest, SearchThatFoundNothingIsHeldOff) {
     EXPECT_EQ(fetch.fetch(content_id()), Outcome::NotFound);
     EXPECT_TRUE(fetch.is_held_off(content_id()));
     EXPECT_EQ(fetch.fetch(content_id()), Outcome::HeldOff);
-    EXPECT_EQ(peer.asked(), 3U);
+    EXPECT_EQ(peer.asked(), 1U);
 
     clock.advance(quick().failed_search_hold_ms);
 
     EXPECT_FALSE(fetch.is_held_off(content_id()));
     EXPECT_EQ(fetch.fetch(content_id()), Outcome::NotFound);
-    EXPECT_EQ(peer.asked(), 6U);
+    EXPECT_EQ(peer.asked(), 2U);
 }
 
 // A search that asked no peer set off no search of theirs, which could start
