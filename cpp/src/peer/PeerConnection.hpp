@@ -40,7 +40,8 @@ public:
 
     struct Limits {
         Milliseconds connect_timeout_ms{default_connect_timeout_ms};
-        // How long the node may make no progress while a request waits.
+        // How long the node may take to be sent a request, and then to send its
+        // whole answer, from when the answer before it came.
         Milliseconds request_timeout_ms{default_request_timeout_ms};
         http::Response::Limits answer;
     };
@@ -89,11 +90,11 @@ private:
     std::deque<std::string> m_unsent_requests; // Guarded by m_mutex
     // Guarded by m_mutex: oldest first, sent or not.
     std::deque<PendingRequest> m_pending_requests;
-    Clock::time_point m_last_progress; // Guarded by m_mutex
-    bool m_closed{false};              // Guarded by m_mutex
-    bool m_turned_away{false};         // Guarded by m_mutex
-    std::exception_ptr m_failure;      // Guarded by m_mutex: why it closed
-    std::mutex m_join_mutex;           // Held while close() joins the threads
+    Clock::time_point m_oldest_due_since; // Guarded by m_mutex
+    bool m_closed{false};                 // Guarded by m_mutex
+    bool m_turned_away{false};            // Guarded by m_mutex
+    std::exception_ptr m_failure;         // Guarded by m_mutex: why it closed
+    std::mutex m_join_mutex;              // Held while close() joins the threads
     std::thread m_sender;
     std::thread m_reader;
 
@@ -103,7 +104,7 @@ private:
     [[nodiscard]] bool _read_answer(io::MeteredReader& reader);
     [[nodiscard]] std::optional<std::size_t> _receive(std::byte* data, std::size_t size);
     [[nodiscard]] Milliseconds _time_left() const;
-    void _note_progress();
+    void _note_sent();
     [[nodiscard]] PendingRequest _take_oldest_pending();
     void _close_for(const std::exception_ptr& failure, bool turned_away = false);
     void _fail_pending();
