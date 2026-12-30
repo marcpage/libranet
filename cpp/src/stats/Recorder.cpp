@@ -16,7 +16,6 @@
 #include "ContentUses.hpp"
 #include "NodeAddresses.hpp"
 #include "Sought.hpp"
-#include "db/Database.hpp"
 #include "eviction/Evictor.hpp"
 #include "eviction/Scorer.hpp"
 #include "logger/Logger.hpp"
@@ -35,7 +34,6 @@
 #include "types/Check.hpp"
 #include "types/SharedSettings.hpp"
 
-using db::Database;
 using eviction::Evictor;
 using eviction::Scorer;
 using msg::Channel;
@@ -102,16 +100,6 @@ struct Scored {
     Held held;
 };
 
-// Runs record in a transaction of its own on database, so that what it
-// records is kept whole or not at all.
-template<typename Function>
-void in_transaction(Database& database, const Function& record) {
-    Database::Transaction transaction(database);
-
-    record();
-    transaction.commit();
-}
-
 // The entries received names, in a list for each way they were learned.
 map<Source, NodeList> lists_by_source(const Recorder::NodesReceived& received) {
     map<Source, NodeList> lists;
@@ -127,13 +115,11 @@ map<Source, NodeList> lists_by_source(const Recorder::NodesReceived& received) {
 }
 
 // Records each address received names, as learned in the way it says.
-void record_received(NodeAddresses& addresses, Database& database,
-                     const Recorder::NodesReceived& received) {
-    in_transaction(database, [&addresses, &received] {
-        for (const auto& [source, list] : lists_by_source(received)) {
-            addresses.record_learned(list, source);
-        }
-    });
+void record_received(NodeAddresses& addresses, const Recorder::NodesReceived& received) {
+    for (const auto& [source, list] : lists_by_source(received)) {
+        addresses.record_learned(list, source);
+    }
+
     lInfo << "A node list named" << received.nodes.entries().size() << "addresses";
 }
 
@@ -294,6 +280,7 @@ Recorder::Recorder(const path& database_path, Identifier own_id, vector<string> 
     , m_addresses(m_database, settings.limits, clock)
     , m_content_uses(m_database, clock)
     , m_sought(m_database, settings.seek_entry_ttl_ms, std::move(clock))
+    , m_batch(m_database)
     , m_node_list(m_own_id, m_own_endpoints)
     , m_channel({
                     CandidatesRequested::name,
@@ -307,22 +294,26 @@ Recorder::Recorder(const path& database_path, Identifier own_id, vector<string> 
                     SearchRequested::name,
                     derive_due,
                 },
-                [this](const IMessage::Ptr& message) { _handle(message); })
+                [this](const IMessage::Ptr& message) { _receive(message); })
     , m_timer(derive_due, m_derive_interval_ms) {
     Channel::post(derive_due, Timer::Tick{derive_due, 0});
 }
 
+void Recorder::_receive(const IMessage::Ptr& message) {
+    if (nullptr != value_of<Timer::Tick>(message)) {
+        m_batch.commit();
+    }
+
+    m_batch.record([this, &message] { _handle(message); });
+}
+
 void Recorder::_handle(const IMessage::Ptr& message) {
     if (const auto* const received = value_of<NodesReceived>(message)) {
-        record_received(m_addresses, m_database, *received);
+        record_received(m_addresses, *received);
     } else if (const auto* const opened = value_of<ConnectionOpened>(message)) {
-        in_transaction(m_database, [this, opened] {
-            m_addresses.record_success(opened->node_id, opened->endpoint);
-        });
+        m_addresses.record_success(opened->node_id, opened->endpoint);
     } else if (const auto* const failed = value_of<ConnectionFailed>(message)) {
-        in_transaction(m_database, [this, failed] {
-            m_addresses.record_failure(failed->node_id, failed->endpoint);
-        });
+        m_addresses.record_failure(failed->node_id, failed->endpoint);
     } else if (const auto* const requested = value_of<DataRequested>(message)) {
         m_content_uses.record_requested(requested->identifier);
     } else if (const auto* const lacked = value_of<DataNotFound>(message)) {
