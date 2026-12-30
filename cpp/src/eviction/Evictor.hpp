@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -16,6 +17,7 @@
 #include "msg/Jobs.hpp"
 #include "msg/Timer.hpp"
 #include "storage/DataStored.hpp"
+#include "storage/Departures.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Constants.hpp"
@@ -101,10 +103,12 @@ public:
     // when they cannot be read.
     [[nodiscard]] static FreeSpace free_space_in(std::filesystem::path directory);
 
-    // Throws std::invalid_argument for a setting it cannot use, no store, or a
-    // function missing.
-    Evictor(storage::Identifier own_id, storage::IDataSource::Ptr store, Peers peers,
-            FreeSpace free_space, Settings settings, ClockFunction clock = &Clock::now);
+    // departures is to include what it hands off, for as long as it may delete
+    // it. Throws std::invalid_argument for a setting it cannot use, no store
+    // or departures, or a function missing.
+    Evictor(storage::Identifier own_id, storage::IDataSource::Ptr store,
+            storage::Departures::Ptr departures, Peers peers, FreeSpace free_space,
+            Settings settings, ClockFunction clock = &Clock::now);
     // Waits for each hand-off under way, which ends within the peers' request
     // timeouts.
     ~Evictor();
@@ -116,12 +120,14 @@ public:
     Evictor& operator=(Evictor&&) = delete;
 
 private:
+    using Departure = std::unique_ptr<storage::Departures::Departure>;
     using Identifiers = std::vector<storage::Identifier>;
 
     static constexpr auto check_due = "eviction.check_due";
 
     storage::Identifier m_own_id;
     storage::IDataSource::Ptr m_store;
+    storage::Departures::Ptr m_departures;
     Peers m_peers;
     FreeSpace m_free_space;
     Settings m_settings;
@@ -133,6 +139,7 @@ private:
     std::uintmax_t m_held_bytes;                            // Counted where limited
     std::map<std::string, Clock::time_point> m_stored_at;   // Within the grace
     std::map<std::string, Held> m_handing_off;              // By identifier
+    std::map<std::string, Departure> m_departing;           // As m_handing_off
     std::deque<Held> m_candidates;                          // The list, as left
     std::optional<Clock::time_point> m_candidates_asked_at; // While asking
     bool m_may_ask_candidates = false;                      // Since the last ask

@@ -234,7 +234,8 @@ Service::Service(const NodeIdentity& identity, const Registry& registry,
                      [this](const Request& request, Response& response,
                             ConnectionInfo& connection) {
                          m_bundle_read_handler(request, response, connection);
-                     })
+                     },
+                     std::move(settings.is_departing))
     , m_seek_handler(settings.max_decompressed_list_bytes, settings.max_served_list_bytes)
     , m_answers(answers_of(store, settings))
     , m_search_handler(m_answers, settings.max_decompressed_list_bytes)

@@ -21,6 +21,9 @@ public:
     using Milliseconds = std::chrono::milliseconds;
     // As peer::Fetch::is_held_off(). Called from several threads at once.
     using IsHeldOff = std::function<bool(const storage::Identifier& identifier)>;
+    // Whether the node is handing off identifier's content, to delete it.
+    // Called from several threads at once.
+    using IsDeparting = std::function<bool(const storage::Identifier& identifier)>;
     using Handler = web::Server::RequestHandler;
 
     // As sent (HttpApi §7.1).
@@ -33,12 +36,14 @@ public:
     // Throws std::invalid_argument for a negative retry_after_ms, or
     // max_body_bytes of zero or more than protocol_max_body_bytes. read_into answers a path
     // that goes on past the hash, /data/{algorithm}/{hash}/{path}; with none,
-    // nothing is there.
+    // nothing is there. A PUT of what is_departing names is refused; with
+    // none, nothing is departing.
     explicit DataHandler(
         storage::IDataSource::Ptr store,
         std::size_t max_decompressed_content_bytes = types::max_decompressed_content_size,
         Milliseconds retry_after_ms = default_retry_after_ms, IsHeldOff is_held_off = nullptr,
-        std::size_t max_body_bytes = protocol_max_body_bytes, Handler read_into = nullptr);
+        std::size_t max_body_bytes = protocol_max_body_bytes, Handler read_into = nullptr,
+        IsDeparting is_departing = nullptr);
 
     // Throws what the store throws, and std::bad_alloc if zlib runs out of
     // memory.
@@ -59,6 +64,7 @@ private:
     IsHeldOff m_is_held_off;
     std::size_t m_max_body_bytes;
     Handler m_read_into;
+    IsDeparting m_is_departing;
 };
 
 } // namespace api

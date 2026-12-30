@@ -58,6 +58,8 @@ public:
         // With no function, the node always looks for content it does not
         // hold.
         DataHandler::IsHeldOff is_held_off = nullptr;
+        // With no function, the node takes itself to be handing nothing off.
+        DataHandler::IsDeparting is_departing = nullptr;
         identity::MessageVerifier::Window window;
         std::size_t provisional_trust_attempts =
             SignatureGuard::default_provisional_trust_attempts;

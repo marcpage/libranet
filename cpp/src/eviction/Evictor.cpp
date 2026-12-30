@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -16,9 +17,11 @@
 #include "msg/IMessage.hpp"
 #include "msg/Message.hpp"
 #include "msg/Timer.hpp"
+#include "storage/DataAlreadyHeld.hpp"
 #include "storage/DataDeleted.hpp"
 #include "storage/DataNotStored.hpp"
 #include "storage/DataStored.hpp"
+#include "storage/Departures.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
@@ -33,6 +36,7 @@ using msg::value_of;
 using std::exception;
 using std::find;
 using std::function;
+using std::make_unique;
 using std::map;
 using std::max;
 using std::min;
@@ -44,9 +48,11 @@ using std::uintmax_t;
 using std::vector;
 using std::filesystem::path;
 using std::filesystem::space;
+using storage::DataAlreadyHeld;
 using storage::DataDeleted;
 using storage::DataNotStored;
 using storage::DataStored;
+using storage::Departures;
 using storage::IDataSource;
 using storage::Identifier;
 using types::candidates_timeout_setting;
@@ -59,6 +65,7 @@ using types::stored_grace_setting;
 // The thread takes these events, which others post from other files, so
 // nothing here would make their messages' virtual to_string(), which
 // value_of() casts to.
+template class msg::Message<DataAlreadyHeld>;
 template class msg::Message<DataNotStored>;
 template class msg::Message<DataStored>;
 template class msg::Message<Evictor::Candidates>;
@@ -209,10 +216,11 @@ Evictor::FreeSpace Evictor::free_space_in(path directory) {
     };
 }
 
-Evictor::Evictor(Identifier own_id, IDataSource::Ptr store, Peers peers, FreeSpace free_space,
-                 Settings settings, ClockFunction clock)
+Evictor::Evictor(Identifier own_id, IDataSource::Ptr store, Departures::Ptr departures,
+                 Peers peers, FreeSpace free_space, Settings settings, ClockFunction clock)
     : m_own_id(std::move(own_id))
     , m_store(Check::present(std::move(store), "An evictor's store"))
+    , m_departures(Check::present(std::move(departures), "An evictor's departures"))
     , m_peers(checked_peers(std::move(peers)))
     , m_free_space(Check::present(std::move(free_space), "An evictor's reading of the bytes free"))
     , m_settings(checked_settings(settings))
@@ -220,6 +228,7 @@ Evictor::Evictor(Identifier own_id, IDataSource::Ptr store, Peers peers, FreeSpa
     , m_held_bytes(m_settings.max_storage_bytes ? m_store->size() : 0)
     , m_channel({
                     Candidates::name,
+                    DataAlreadyHeld::name,
                     DataNotStored::name,
                     DataStored::name,
                     HandedOff::name,
@@ -240,6 +249,9 @@ void Evictor::_handle(const IMessage::Ptr& message) {
 
     if (const auto* const stored = value_of<DataStored>(message)) {
         _handle_stored(*stored);
+    } else if (const auto* const already_held = value_of<DataAlreadyHeld>(message)) {
+        // Whoever sent it may have deleted its own copy.
+        m_stored_at[already_held->identifier.to_string()] = m_clock();
     } else if (nullptr != value_of<DataNotStored>(message)
                || nullptr != value_of<Timer::Tick>(message)) {
         _check();
@@ -294,8 +306,11 @@ void Evictor::_take_candidates(const Candidates& candidates) {
 // What no peer took holds off new hand-offs until the next check.
 void Evictor::_handle_handed_off(const HandedOff& handed_off) {
     const auto& held = handed_off.held;
+    const auto name = held.identifier.to_string();
+    // Lasts until held is deleted, or kept.
+    const auto departure = m_departing.extract(name);
 
-    m_handing_off.erase(held.identifier.to_string());
+    m_handing_off.erase(name);
 
     if (!handed_off.holder) {
         lInfo << "No peer took" << held.identifier.to_string() + ", so it is kept for now";
@@ -388,12 +403,17 @@ void Evictor::_ask_candidates(uintmax_t bytes, const Identifiers& kept) {
 // Offers held to the peers on a thread of its own, which posts what came of
 // it to this one.
 void Evictor::_hand_off(const Held& held) {
+    const auto name = held.identifier.to_string();
+    // From before the offer, so that no peer is told that held is held.
+    auto departure = make_unique<Departures::Departure>(m_departures, held.identifier);
+
     // Captured as copies of their own, so that moving the job moves them.
     m_jobs.start([hand_off = m_peers.hand_off, to_offer = held] {
         Channel::post(HandedOff{to_offer, taker_of(hand_off, to_offer.identifier)});
     });
-    m_handing_off.emplace(held.identifier.to_string(), held);
-    lDebug << "Handing off" << held.identifier.to_string();
+    m_handing_off.emplace(name, held);
+    m_departing.emplace(name, std::move(departure));
+    lDebug << "Handing off" << name;
 }
 
 // Deletes held, which holder took.

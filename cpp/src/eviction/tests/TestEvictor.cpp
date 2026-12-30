@@ -6,21 +6,25 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include "eviction/Evictor.hpp"
 #include "msg/Channel.hpp"
 #include "msg/Message.hpp"
+#include "storage/DataAlreadyHeld.hpp"
 #include "storage/DataDeleted.hpp"
 #include "storage/DataNotStored.hpp"
 #include "storage/DataStored.hpp"
+#include "storage/Departures.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
@@ -35,6 +39,7 @@ using msg::Channel;
 using std::atomic;
 using std::back_inserter;
 using std::condition_variable;
+using std::function;
 using std::int64_t;
 using std::invalid_argument;
 using std::make_shared;
@@ -54,10 +59,14 @@ using std::unique_lock;
 using std::unique_ptr;
 using std::vector;
 using std::chrono::milliseconds;
+using std::chrono::steady_clock;
 using std::filesystem::filesystem_error;
+using std::this_thread::sleep_for;
+using storage::DataAlreadyHeld;
 using storage::DataDeleted;
 using storage::DataNotStored;
 using storage::DataStored;
+using storage::Departures;
 using storage::HashPrefix;
 using storage::IDataSource;
 using storage::Identifier;
@@ -180,10 +189,13 @@ public:
     [[nodiscard]] bool remove(const Identifier& identifier) const override;
     [[nodiscard]] uintmax_t size() const override;
     [[nodiscard]] Identifiers starting_with(const HashPrefix& prefix) const override;
+    // Has each removal call new_on_remove first.
+    void set_on_remove(function<void(const Identifier&)> new_on_remove);
 
 private:
     mutable mutex m_mutex;
-    MemorySource m_source; // Guarded by m_mutex
+    function<void(const Identifier&)> m_on_remove; // Guarded by m_mutex
+    MemorySource m_source;                         // Guarded by m_mutex
 };
 
 bool SharedSource::has(const Identifier& identifier) const {
@@ -207,7 +219,17 @@ void SharedSource::put(const Identifier& identifier, const Data& body) const {
 bool SharedSource::remove(const Identifier& identifier) const {
     const scoped_lock lock(m_mutex);
 
+    if (m_on_remove) {
+        m_on_remove(identifier);
+    }
+
     return m_source.remove(identifier);
+}
+
+void SharedSource::set_on_remove(function<void(const Identifier&)> new_on_remove) {
+    const scoped_lock lock(m_mutex);
+
+    m_on_remove = std::move(new_on_remove);
 }
 
 uintmax_t SharedSource::size() const {
@@ -358,9 +380,15 @@ protected:
     [[nodiscard]] SharedSource& store() noexcept;
     [[nodiscard]] StandInPeers& stand_in() noexcept;
     void set_free_bytes(uintmax_t new_free_bytes) noexcept;
+    // What the evictor says it is handing off.
+    [[nodiscard]] const Departures& departures() const noexcept;
+    // Whether the content of digit is no longer departing, once it is not, or
+    // the wait for that ends.
+    [[nodiscard]] bool stays(char digit) const;
 
 private:
     shared_ptr<SharedSource> m_store = make_shared<SharedSource>();
+    Departures::Ptr m_departures = make_shared<Departures>();
     StandInPeers m_peers;
     atomic<uintmax_t> m_free_bytes{0};
     Channel m_requests{CandidatesRequested::name};
@@ -378,7 +406,8 @@ void EvictorTest::TearDown() {
 
 void EvictorTest::start_evicting(const Settings& settings) {
     m_evictor = make_unique<Evictor>(
-        own_id(), m_store, m_peers.for_evictor(), [this] { return m_free_bytes.load(); }, settings,
+        own_id(), m_store, m_departures, m_peers.for_evictor(),
+        [this] { return m_free_bytes.load(); }, settings,
         [this] { return start + milliseconds(m_elapsed_milliseconds); });
 }
 
@@ -463,6 +492,20 @@ void EvictorTest::set_free_bytes(uintmax_t new_free_bytes) noexcept {
     m_free_bytes = new_free_bytes;
 }
 
+const Departures& EvictorTest::departures() const noexcept {
+    return *m_departures;
+}
+
+bool EvictorTest::stays(char digit) const {
+    const auto deadline = steady_clock::now() + post_timeout;
+
+    while (m_departures->includes(named(digit)) && steady_clock::now() < deadline) {
+        sleep_for(1ms);
+    }
+
+    return !m_departures->includes(named(digit));
+}
+
 // Whether an Evictor refuses settings, or what it is given, as invalid.
 bool refused(const Settings& settings, IDataSource::Ptr store = make_shared<SharedSource>(),
              Evictor::Peers peers = {
@@ -470,10 +513,11 @@ bool refused(const Settings& settings, IDataSource::Ptr store = make_shared<Shar
                  [] { return vector<Identifier>(); },
              },
              Evictor::FreeSpace free_space = [] { return uintmax_t{0}; },
-             Evictor::ClockFunction clock = &Evictor::Clock::now) {
+             Evictor::ClockFunction clock = &Evictor::Clock::now,
+             Departures::Ptr departures = make_shared<Departures>()) {
     try {
-        (void)Evictor(own_id(), std::move(store), std::move(peers), std::move(free_space),
-                      settings, std::move(clock));
+        (void)Evictor(own_id(), std::move(store), std::move(departures), std::move(peers),
+                      std::move(free_space), settings, std::move(clock));
     } catch (const invalid_argument&) {
         return true;
     }
@@ -643,6 +687,80 @@ TEST_F(EvictorTest, AHandOffThatFailsTookItToNoPeer) {
     EXPECT_FALSE(next_handed_off().holder.has_value());
     EXPECT_TRUE(none_deleted());
     EXPECT_TRUE(store().has(named('c')));
+}
+
+// An upload of it is refused until then, as a peer handing it off here would
+// delete its own copy too.
+TEST_F(EvictorTest, WhatAPeerTookIsDepartingFromItsOfferUntilItIsDeleted) {
+    atomic<bool> was_departing{false};
+
+    store().set_on_remove([this, &was_departing](const Identifier& identifier) {
+        was_departing = departures().includes(identifier);
+    });
+    stand_in().set_taker(named('9'));
+    stand_in().hold();
+    go_over();
+    (void)next_request();
+    answer({{named('c'), mebibyte}});
+    (void)stand_in().offered(1);
+
+    EXPECT_TRUE(departures().includes(named('c')));
+
+    stand_in().let_go();
+    (void)next_deleted();
+
+    EXPECT_TRUE(was_departing);
+    EXPECT_TRUE(stays('c'));
+}
+
+TEST_F(EvictorTest, WhatNoPeerTookIsNoLongerDeparting) {
+    stand_in().hold();
+    go_over();
+    (void)next_request();
+    answer({{named('c'), mebibyte}});
+    (void)stand_in().offered(1);
+
+    EXPECT_TRUE(departures().includes(named('c')));
+
+    stand_in().let_go();
+
+    EXPECT_TRUE(stays('c'));
+    EXPECT_TRUE(store().has(named('c')));
+}
+
+TEST_F(EvictorTest, WhatCouldNotBeDeletedIsNoLongerDeparting) {
+    store().set_on_remove([](const Identifier&) { throw runtime_error("Not deleted"); });
+    stand_in().set_taker(named('9'));
+    stand_in().hold();
+    go_over();
+    (void)next_request();
+    answer({{named('c'), mebibyte}});
+    (void)stand_in().offered(1);
+
+    EXPECT_TRUE(departures().includes(named('c')));
+
+    stand_in().let_go();
+
+    EXPECT_TRUE(stays('c'));
+}
+
+// A peer told so may have deleted its own copy.
+TEST_F(EvictorTest, WhatWasSaidToBeHeldIsKeptForItsGrace) {
+    stand_in().set_taker(named('9'));
+    go_over();
+    (void)next_request();
+    Channel::post(DataAlreadyHeld{named('c')});
+    answer({{named('c'), mebibyte}, {named('d'), mebibyte}});
+
+    EXPECT_EQ(next_deleted().identifier.to_string(), named('d').to_string());
+    EXPECT_EQ(stand_in().offered(), texts_of("d"));
+
+    advance(stored_grace);
+    store('e', mebibyte);
+    (void)next_request();
+    answer({{named('c'), mebibyte}});
+
+    EXPECT_EQ(next_deleted().identifier.to_string(), named('c').to_string());
 }
 
 TEST_F(EvictorTest, KeysAndWhatIsWithinItsGraceArePassedOver) {
@@ -824,6 +942,8 @@ TEST(EvictorSettingsTest, WhatItIsGivenMustBeThere) {
         refused(test_settings(), make_shared<SharedSource>(), {none, nobody}, nullptr));
     EXPECT_TRUE(refused(test_settings(), make_shared<SharedSource>(), {none, nobody},
                         [] { return uintmax_t{0}; }, nullptr));
+    EXPECT_TRUE(refused(test_settings(), make_shared<SharedSource>(), {none, nobody},
+                        [] { return uintmax_t{0}; }, &Evictor::Clock::now, nullptr));
 }
 
 TEST(EvictorFreeSpaceTest, IsWhatTheFileSystemHasFree) {
