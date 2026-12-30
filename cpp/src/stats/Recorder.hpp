@@ -120,7 +120,8 @@ public:
 
     // own_id and own_endpoints are this node's. Throws std::invalid_argument
     // for a setting it cannot use, an own endpoint that is not one, or no
-    // clock; and db::SqliteError when the database cannot be opened.
+    // clock; and what db::Database::open_or_replace() does when the database
+    // cannot be opened. A damaged one is set aside, and a new one started.
     Recorder(const std::filesystem::path& database_path, storage::Identifier own_id,
              std::vector<std::string> own_endpoints, Settings settings,
              ClockFunction clock = &Clock::now);

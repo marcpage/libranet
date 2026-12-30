@@ -16,6 +16,7 @@
 #include "ContentUses.hpp"
 #include "NodeAddresses.hpp"
 #include "Sought.hpp"
+#include "db/Database.hpp"
 #include "eviction/Evictor.hpp"
 #include "eviction/Scorer.hpp"
 #include "logger/Logger.hpp"
@@ -34,6 +35,7 @@
 #include "types/Check.hpp"
 #include "types/SharedSettings.hpp"
 
+using db::Database;
 using eviction::Evictor;
 using eviction::Scorer;
 using msg::Channel;
@@ -276,7 +278,7 @@ Recorder::Recorder(const path& database_path, Identifier own_id, vector<string> 
                                            derive_interval_setting))
     , m_max_candidates(Check::positive(settings.max_candidates, max_candidates_setting))
     , m_clock(clock)
-    , m_database(database_path, schema())
+    , m_database(Database::open_or_replace(database_path, schema()))
     , m_addresses(m_database, settings.limits, clock)
     , m_content_uses(m_database, clock)
     , m_sought(m_database, settings.seek_entry_ttl_ms, std::move(clock))
