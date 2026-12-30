@@ -210,6 +210,15 @@ TEST(DataHandlerTest, UpperCaseHashAndQueryAreTaken) {
     EXPECT_EQ(status_of(handler, get(hello_path() + "?from=test")), 200);
 }
 
+// So does an algorithm in upper case, as the Python node takes it.
+TEST(DataHandlerTest, UpperCaseAlgorithmIsTaken) {
+    const auto store = make_shared<MemoryStore>();
+    const DataHandler handler(store);
+    store->put(hello_id(), Converter::bytes_of(hello));
+
+    EXPECT_EQ(status_of(handler, get("/data/SHA256/" + hello_id().hash())), 200);
+}
+
 // Content not held is looked for, and the client told when to ask again,
 // in Retry-After and in the problem, and not to keep the answer (HttpApi
 // §5.2, §17.2, §20).

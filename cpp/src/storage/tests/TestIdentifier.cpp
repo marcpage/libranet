@@ -229,10 +229,11 @@ TEST(IdentifierTest, LongestHashIsSha256s) {
     EXPECT_EQ(Identifier::longest_hash_digits(), 64U);
 }
 
-// Only SHA-256 is supported, named as an identifier names it.
+// Only SHA-256 is supported, named in any case.
 TEST(IdentifierTest, OnlySha256IsSupported) {
     EXPECT_TRUE(Identifier::is_supported("sha256"));
-    EXPECT_FALSE(Identifier::is_supported("SHA256"));
+    EXPECT_TRUE(Identifier::is_supported("SHA256"));
+    EXPECT_FALSE(Identifier::is_supported("SHA2560"));
     EXPECT_FALSE(Identifier::is_supported("md5"));
     EXPECT_FALSE(Identifier::is_supported(""));
 }
@@ -249,6 +250,18 @@ TEST(IdentifierTest, HashInUpperOrMixedCaseIsKeptInLowerCase) {
     EXPECT_EQ(upper.hash(), hello_hash);
     EXPECT_EQ(mixed_case.hash(), hello_hash);
     EXPECT_EQ(mixed_case.to_string(), "sha256/" + hash);
+}
+
+// So is the algorithm's name, which names a directory in a store.
+TEST(IdentifierTest, AlgorithmInUpperOrMixedCaseIsKeptInLowerCase) {
+    const string hash(hello_hash);
+
+    const Identifier mixed_case("Sha256", hash);
+
+    EXPECT_EQ(read_from("SHA256/" + upper_case(hash)), "sha256/" + hash);
+    EXPECT_EQ(made_from("SHA256/" + hash), "sha256/" + hash);
+    EXPECT_EQ(mixed_case.algorithm(), "sha256");
+    EXPECT_TRUE(mixed_case == Identifier("sha256", hash));
 }
 
 // An unknown algorithm may mean the node needs updating, so it is logged,
