@@ -353,8 +353,8 @@ is the same bytes.
 **Class implementation.** Builds a directory bundle from files given by
 path and bytes, as the Python node builds those it ships (§2), and puts the
 bundle and its parts in a store. A path a bundle cannot hold, or a hidden
-file's, is left out and named. [Phase 4](Phase%204.md) builds folders with
-it.
+file's, is left out and named. [Phase 4](Phase%204.md) builds folders with a
+class of its own.
 
 **Issue:** not yet created. **Depends on:** 1.1 ✅, 1.2 ✅, 3.1 ✅. **Python:**
 Phase 1 Step 37; `bundle/building.py`, `applications/packaged.py`.
@@ -694,8 +694,8 @@ Step 80; `webserver/signed_handlers.py`.
 
 - **Password-protected applications**, asking for a username and password
   ([HTTP API §13.1](../../../docs/specs/HttpApi.md#131-password-protected-apps)),
-  come with registering applications in [Phase 4](Phase%204.md). Until
-  then, no name serves one.
+  are in no phase, since the Python node does not serve them either. One
+  registered in [Phase 4](Phase%204.md) is `500`.
 - **Untrusted applications**, sandboxed as
   [§13.5](../../../docs/specs/HttpApi.md#135-trusted-applications) asks, come
   with trusting them in [Phase 4](Phase%204.md), since every application
@@ -725,8 +725,8 @@ Step 80; `webserver/signed_handlers.py`.
   stopped.
 - **The cost of opening a protected bundle.** Argon2id at 64 MiB and 4 lanes
   costs each open of a password-protected bundle. Nothing opens one in this
-  phase but the tests. [Phase 4](Phase%204.md), which serves them, decides
-  whether a key once derived is kept.
+  phase but the tests. [Phase 4](Phase%204.md) opens only those protected with
+  a SHA-256 of the password, which costs nothing to derive again.
 
 ## 6. Cleanup Issues
 
