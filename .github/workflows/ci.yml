@@ -386,6 +386,8 @@ jobs:
         run: bash ../scripts/run_test_shards.sh build/address
 
       - name: Test with ThreadSanitizer
+        env:
+          TSAN_OPTIONS: suppressions=${{ github.workspace }}/cpp/tsan-suppressions.txt
         run: bash ../scripts/run_test_shards.sh build/thread
 
   # libFuzzer comes with LLVM's Clang, which Ubuntu has, and not with
