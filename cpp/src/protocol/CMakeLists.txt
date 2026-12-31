@@ -2,6 +2,7 @@ add_library(libranet_protocol STATIC
     Body.cpp
     DialRequest.cpp
     HostName.cpp
+    LocalPath.cpp
     NodeList.cpp
     SearchResults.cpp
     SeekList.cpp
@@ -9,6 +10,7 @@ add_library(libranet_protocol STATIC
 add_library(libranet::protocol ALIAS libranet_protocol)
 target_include_directories(libranet_protocol PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(libranet_protocol PUBLIC
+    libranet::crypto
     libranet::http
     libranet::logger
     libranet::net
@@ -22,6 +24,7 @@ if(BUILD_TESTING)
         tests/TestDialRequest.cpp
         tests/TestHostName.cpp
         tests/TestJobsState.cpp
+        tests/TestLocalPath.cpp
         tests/TestNodeList.cpp
         tests/TestSearchResults.cpp
         tests/TestSeekList.cpp
@@ -33,6 +36,7 @@ endif()
 
 if(LIBRANET_FUZZERS)
     libranet_add_fuzzer(dial_request_fuzzer fuzz/FuzzDialRequest.cpp libranet::protocol)
+    libranet_add_fuzzer(local_path_fuzzer fuzz/FuzzLocalPath.cpp libranet::protocol)
     libranet_add_fuzzer(node_list_fuzzer fuzz/FuzzNodeList.cpp libranet::protocol)
     libranet_add_fuzzer(search_results_fuzzer fuzz/FuzzSearchResults.cpp libranet::protocol)
     libranet_add_fuzzer(seek_list_fuzzer fuzz/FuzzSeekList.cpp libranet::protocol)
