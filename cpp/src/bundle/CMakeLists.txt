@@ -5,6 +5,7 @@ add_library(libranet_bundle STATIC
     EntryPath.cpp
     FileReader.cpp
     Layers.cpp
+    NeededObjects.cpp
     PartPath.cpp
     PartWriter.cpp
     PathWalk.cpp
@@ -35,6 +36,7 @@ if(BUILD_TESTING)
         tests/TestEntryPath.cpp
         tests/TestFileReader.cpp
         tests/TestLayers.cpp
+        tests/TestNeededObjects.cpp
         tests/TestPartPath.cpp
         tests/TestPartWriter.cpp
         tests/TestPathWalk.cpp

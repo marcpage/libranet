@@ -136,26 +136,12 @@ optional<Bundle> stored_bundle(const IDataSource& store, const Reader::Name& nam
     }
 }
 
-// What path, among a directory's extensions, names. Throws invalid_argument
-// for a path that names nothing the node can read. The path is not shown,
-// since that of an extension stored encrypted has its key.
-Reader::Name extension_name(const string& path) {
-    const auto is_encrypted = count(path.begin(), path.end(), '/') > 1;
-
-    try {
-        return is_encrypted ? Reader::Name(PartPath::parse(path)) : Identifier::parse(path);
-    } catch (const invalid_argument& error) {
-        throw invalid_argument(string("Cannot tell what an extension's path names: ")
-                               + error.what());
-    }
-}
-
 // The entries of top with its extensions, read from store, overlaid, or the
 // extensions store lacks.
 Reader::Result read_directory(const IDataSource& store, const Bundle::Directory& top,
                               const optional<Credentials>& credentials, size_t limit) {
     const auto layers = Layers::resolve(top, [&store, &credentials, limit](const string& path) {
-        return stored_bundle(store, extension_name(path), credentials, limit);
+        return stored_bundle(store, Reader::parse_name(path), credentials, limit);
     });
     const auto& lacked = layers.missing();
 
@@ -165,7 +151,7 @@ Reader::Result read_directory(const IDataSource& store, const Bundle::Directory&
 
     Reader::Missing missing;
     transform(lacked.begin(), lacked.end(), back_inserter(missing),
-              [](const string& path) { return Reader::identifier_of(extension_name(path)); });
+              [](const string& path) { return Reader::identifier_of(Reader::parse_name(path)); });
     return missing;
 }
 
@@ -219,6 +205,16 @@ Reader::Result read_bundle(const IDataSource& store, const Reader::Name& name,
 } // namespace
 
 namespace bundle {
+
+Reader::Name Reader::parse_name(const string& path) {
+    const auto is_encrypted = count(path.begin(), path.end(), '/') > 1;
+
+    try {
+        return is_encrypted ? Name(PartPath::parse(path)) : Identifier::parse(path);
+    } catch (const invalid_argument& error) {
+        throw invalid_argument(string("Cannot tell what a path names: ") + error.what());
+    }
+}
 
 const Identifier& Reader::identifier_of(const Name& name) {
     if (const auto* encrypted = get_if<PartPath>(&name)) {
