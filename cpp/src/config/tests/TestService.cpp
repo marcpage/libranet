@@ -32,6 +32,8 @@
 #include "net/ISocket.hpp"
 #include "net/tests/Fixtures.hpp"
 #include "peer/Connections.hpp"
+#include "protocol/BuildRequest.hpp"
+#include "protocol/TasksState.hpp"
 #include "storage/DataNotFound.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
@@ -60,6 +62,8 @@ using msg::Channel;
 using net::Address;
 using net::ISocket;
 using peer::Connections;
+using protocol::BuildRequest;
+using protocol::TasksState;
 using std::any_of;
 using std::async;
 using std::byte;
@@ -96,6 +100,7 @@ using types::Megabyte;
 // here would make their messages' virtual to_string(), which next<>() casts
 // to.
 template class msg::Message<Connections::DialRequested>;
+template class msg::Message<BuildRequest>;
 template class msg::Message<DataNotFound>;
 
 namespace {
@@ -476,6 +481,8 @@ TEST_F(ConfigServiceTest, ListsItsEndpoints) {
         "POST /config/api/applications",
         "PATCH /config/api/applications/{name}",
         "DELETE /config/api/applications/{name}",
+        "GET /config/api/builds",
+        "POST /config/api/builds",
     };
     const auto answer = answer_to(address(), get("/config/api"));
 
@@ -725,6 +732,46 @@ TEST_F(ConfigServiceTest, RegisteringAnApplicationIsBehindTheGuard) {
     EXPECT_TRUE(has_status(answer, "401 Unauthorized")) << answer;
 }
 
+// Nothing here does the build, and so nothing reports it until the test does.
+TEST_F(ConfigServiceTest, TakesABuildAndListsThoseReported) {
+    Channel requests(BuildRequest::name);
+    const auto unreported = answer_to(address(), get("/config/api/builds"));
+
+    EXPECT_TRUE(has_status(unreported, "503 Service Unavailable")) << unreported;
+    EXPECT_TRUE(has_header(unreported, "Retry-After", "5")) << unreported;
+    EXPECT_TRUE(is_signed_by_node(unreported)) << unreported;
+
+    const auto accepted = answer_to(address(), post_with("/config/api/builds",
+                                                         R"({"directory": "/nosuch/site"})",
+                                                         string(from_config_page)
+                                                             + authorization(admin)));
+
+    EXPECT_TRUE(has_status(accepted, "202 Accepted")) << accepted;
+    EXPECT_TRUE(is_signed_by_node(accepted)) << accepted;
+    EXPECT_TRUE(requests.next<BuildRequest>(wait_timeout).has_value());
+
+    Channel::post(TasksState{});
+
+    const auto deadline = steady_clock::now() + wait_timeout;
+    auto listed = answer_to(address(), get("/config/api/builds"));
+
+    while (!has_status(listed, "200 OK") && steady_clock::now() < deadline) {
+        listed = answer_to(address(), get("/config/api/builds"));
+    }
+
+    EXPECT_EQ(body_of(listed), R"({"builds":[]})") << listed;
+}
+
+TEST_F(ConfigServiceTest, AskingForABuildIsBehindTheGuard) {
+    const Channel requests(BuildRequest::name);
+    const auto answer = answer_to(address(), post_with("/config/api/builds",
+                                                       R"({"directory": "/nosuch/site"})",
+                                                       from_config_page));
+
+    EXPECT_TRUE(has_status(answer, "401 Unauthorized")) << answer;
+    EXPECT_TRUE(requests.empty());
+}
+
 // A request waits 75 seconds for what came of its dial with the Python
 // node's limits, but is let go at once.
 TEST_F(ConfigServiceTest, StopsWithinFiveSecondsWithARequestWaitingOnADial) {
@@ -792,7 +839,6 @@ TEST_F(ConfigServiceTest, SaysWhatTheNodeDoesNotOfferYet) {
              },
              Asked{"POST", "/config/api/karma/payments", "This node does not offer Karma yet."},
              Asked{"POST", "/config/api/users", "This node does not offer users yet."},
-             Asked{"POST", "/config/api/builds", "This node does not offer builds yet."},
              Asked{"POST", "/config/api/exports", "This node does not offer exports yet."},
              Asked{"POST", "/config/api/backups/job/run", "This node does not offer backups yet."},
              Asked{"GET", "/config/api/restores?x=1", "This node does not offer restores yet."},

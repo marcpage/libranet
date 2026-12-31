@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "BackupReports.hpp"
 #include "DialOutcomes.hpp"
 #include "app/Handler.hpp"
 #include "app/Registry.hpp"
@@ -36,6 +37,8 @@ public:
         // Those peer::Connections dials with.
         peer::PeerConnection::Limits dial_limits;
         // How the /config application's bundle, and its files, are read.
+        // parts.retry_after_ms is also how long a client asking for what is not
+        // reported yet is told to wait.
         bundle::Reader::Limits bundle_limits;
         bundle::FileReader::Settings parts;
     };
@@ -64,6 +67,7 @@ public:
 
 private:
     // Made first, and so let go of last, once no handler waits on them.
+    BackupReports m_backup_reports;
     DialOutcomes m_dial_outcomes;
     storage::Arrivals m_arrivals;
     // Mistaken: cppcheck loses the constructors in files `using` the class.
