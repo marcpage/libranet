@@ -334,6 +334,24 @@ TEST_F(RegistryFileTest, FirstChangeSavesWhatItStartedWithToo) {
     EXPECT_EQ(read_again().size(), 4U);
 }
 
+TEST_F(RegistryFileTest, IsWrittenForAnOperatorToRead) {
+    registry().remove("config");
+    registry().remove("movie");
+
+    const auto expected = R"({
+  "applications": {
+    "/": ")" + bundle_of("root").to_string()
+                          + R"("
+  },
+  "trusted": [
+    "/"
+  ]
+}
+)";
+
+    EXPECT_EQ(read_file(registry().file()), expected);
+}
+
 TEST_F(RegistryFileTest, AnApplicationAddedIsUntrustedUntilItIsTrusted) {
     registry().add("wiki", bundle_of("wiki"));
 

@@ -91,6 +91,9 @@ public:
     // escape, as Python's json.dumps writes it. Throws std::domain_error for a
     // string that is not UTF-8, which has no characters to escape.
     [[nodiscard]] std::string to_ascii_string(int indent = -1) const;
+    // As to_ascii_string(), indented by two spaces a level and ending in a
+    // newline, for a file an operator may read.
+    [[nodiscard]] std::string to_file_text() const;
 
     Json& operator[](std::size_t index);
     const Json& operator[](std::size_t index) const;

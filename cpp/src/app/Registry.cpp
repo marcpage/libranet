@@ -224,7 +224,7 @@ string registry_text(const Registry::Applications& applications) {
 
     registry.emplace(applications_member, std::move(bundles));
     registry.emplace(trusted_member, std::move(trusted));
-    return Json(std::move(registry)).to_string();
+    return Json(std::move(registry)).to_file_text();
 }
 
 // Throws Registry::Unreadable, saying why.

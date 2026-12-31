@@ -934,6 +934,12 @@ std::string Json::to_ascii_string(int indent) const {
     return ascii;
 }
 
+std::string Json::to_file_text() const {
+    constexpr int spaces_a_level = 2;
+
+    return to_ascii_string(spaces_a_level) + '\n';
+}
+
 Json& Json::operator[](size_t index) {
     if (is_null()) {
         m_data = Array{};
