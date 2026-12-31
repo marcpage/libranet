@@ -41,7 +41,6 @@ using std::size_t;
 using std::stable_sort;
 using std::string;
 using std::string_view;
-using std::unique_ptr;
 using std::vector;
 using storage::HashPrefix;
 using storage::Identifier;
@@ -106,7 +105,7 @@ void check_answer(const MessageVerifier& verifier, PeerSession& session, const R
 
 namespace peer {
 
-PeerSession::PeerSession(unique_ptr<PeerConnection> connection, Identifier node_id,
+PeerSession::PeerSession(shared_ptr<PeerConnection> connection, Identifier node_id,
                          MessageSigner signer, MessageVerifier verifier)
     : m_connection(Check::present(std::move(connection), "A session's connection"))
     , m_node_id(std::move(node_id))

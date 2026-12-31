@@ -114,11 +114,15 @@ public:
                 const std::vector<std::string>& own_endpoints,
                 const storage::IDataSource::Ptr& store, identity::MessageVerifier verifier,
                 Settings settings, ClockFunction clock = &Clock::now);
-    // Waits for each dial under way, which ends within the connect and request
-    // timeouts, and closes every connection.
+    // Closes every connection, as close() does, and waits for each dial under
+    // way, which ends within the connect timeout.
     ~Connections();
 
     // Any thread may call these.
+
+    // Closes every connection, failing the requests waiting on each, and makes
+    // no more. A dial asked for after it is answered at once, as Unreached.
+    void close();
     [[nodiscard]] std::vector<std::shared_ptr<PeerSession>> open_sessions() const;
     [[nodiscard]] std::vector<storage::Identifier> connected_ids() const;
 
@@ -152,6 +156,7 @@ private:
     protocol::NodeList m_own_list;                            // Guarded: posted at first contact
     protocol::SeekList m_own_seek_list;                       // Guarded: asked at first contact
     std::map<std::string, Peer> m_peers;                      // Guarded: by node id
+    std::vector<std::weak_ptr<PeerConnection>> m_made;        // Guarded: some may be gone
     std::map<std::string, storage::Identifier> m_dialing;     // Guarded: by node id
     std::set<std::string> m_seeds_dialing;                    // Guarded: by endpoint
     std::map<std::string, Clock::time_point> m_seeds_resting; // Guarded: until, by endpoint
@@ -163,6 +168,8 @@ private:
     msg::AsyncChannel m_channel;
     msg::Timer m_timer;
 
+    [[nodiscard]] bool _is_stopping() const;
+    void _keep_to_close(const std::shared_ptr<PeerConnection>& connection);
     void _handle(const msg::IMessage::Ptr& message);
     void _publish_nodes(const protocol::NodeList& nodes, const protocol::NodeList& added);
     void _check_closed();

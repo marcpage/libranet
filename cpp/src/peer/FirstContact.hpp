@@ -46,7 +46,7 @@ public:
     // where a signature failed; what
     // PeerSession::exchange() and PeerConnection::send() throw; and
     // std::invalid_argument for no connection.
-    [[nodiscard]] Contact make(std::unique_ptr<PeerConnection> connection,
+    [[nodiscard]] Contact make(std::shared_ptr<PeerConnection> connection,
                                const protocol::NodeList& own_list,
                                const protocol::SeekList& own_seek_list) const;
 

@@ -45,7 +45,7 @@ public:
 
     // verifier's keys must hold the node's. Throws std::invalid_argument for
     // no connection, or a node_id with no hash.
-    PeerSession(std::unique_ptr<PeerConnection> connection, storage::Identifier node_id,
+    PeerSession(std::shared_ptr<PeerConnection> connection, storage::Identifier node_id,
                 identity::MessageSigner signer, identity::MessageVerifier verifier);
 
     // Sends the requests without waiting for each answer, and gives the
@@ -90,7 +90,7 @@ public:
     void close();
 
 private:
-    std::unique_ptr<PeerConnection> m_connection;
+    std::shared_ptr<PeerConnection> m_connection;
     storage::Identifier m_node_id;
     identity::MessageSigner m_signer;
     identity::MessageVerifier m_verifier;
