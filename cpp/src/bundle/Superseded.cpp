@@ -317,11 +317,11 @@ Json Superseded::to_json() const {
     json["layering"] = Json();
 
     if (m_layering) {
-        Json::Object layering;
+        Json::Object counts;
 
-        layering.emplace("layers", static_cast<int64_t>(beneath.size()));
-        layering.emplace("extensions", static_cast<int64_t>(m_layering->extension_count));
-        json["layering"] = std::move(layering);
+        counts.emplace("layers", static_cast<int64_t>(beneath.size()));
+        counts.emplace("extensions", static_cast<int64_t>(m_layering->extension_count));
+        json["layering"] = std::move(counts);
     }
 
     return json;
