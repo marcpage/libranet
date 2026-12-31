@@ -28,6 +28,7 @@ using std::out_of_range;
 using std::runtime_error;
 using std::size_t;
 using std::string;
+using std::to_string;
 using storage::IDataSource;
 using storage::Identifier;
 using storage::MemorySource;
@@ -219,7 +220,21 @@ TEST(BuilderTest, HiddenFilesAreSkipped) {
     EXPECT_FALSE(skipped("js/app.min.js", ""));
 }
 
-TEST(BuilderTest, ABundleTooLargeIsRefused) {
+TEST(BuilderTest, ABundleTooLargeForOneObjectIsSplit) {
+    constexpr size_t file_count = 20;
+    const auto store = make_shared<MemorySource>();
+    Builder builder(store, max_object_bytes);
+
+    for (size_t number = 0; number < file_count; ++number) {
+        add_text(builder, to_string(number), to_string(number));
+    }
+
+    const auto bundle = Bundle::parse(stored(*store, builder.store_bundle()));
+
+    EXPECT_GT(get<Bundle::Directory>(bundle.contents()).extensions.size(), 1U);
+}
+
+TEST(BuilderTest, AFileTooLargeToListIsRefused) {
     constexpr size_t small_object_bytes = 64;
     Builder builder(make_shared<MemorySource>(), small_object_bytes);
 

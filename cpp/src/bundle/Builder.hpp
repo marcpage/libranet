@@ -33,8 +33,8 @@ public:
     void add(const std::string& path, const Data& content);
     // Each file add() skipped, and why, as {".DS_Store", "Hidden"}.
     [[nodiscard]] const ReasonsByPath& skipped_files() const noexcept;
-    // Stores the bundle of the files added, and names it. Throws
-    // std::logic_error if it is over max_object_bytes even compressed.
+    // Stores the bundle of the files added, split if it is too large for one
+    // object, and names it. Throws what StoredDirectory::store() does.
     [[nodiscard]] storage::Identifier store_bundle() const;
 
 private:

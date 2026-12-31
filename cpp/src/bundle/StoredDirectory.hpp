@@ -1,0 +1,39 @@
+#pragma once
+
+#include <cstddef>
+
+#include "Bundle.hpp"
+#include "PartWriter.hpp"
+#include "storage/Identifier.hpp"
+
+namespace bundle {
+
+// A directory bundle as it is stored: whole if it fits in one object, and
+// otherwise with its entries split into chunks, each a directory bundle that
+// it extends (BundleSpecification §4). A directory that changes a little
+// keeps most of its chunks.
+// Mistaken: cppcheck loses the constructor in files `using` the class.
+// cppcheck-suppress noConstructor
+class StoredDirectory {
+public:
+    // Throws std::logic_error for a directory needing more extensions than a
+    // reader follows, before anything is stored, and for one with an entry
+    // that does not fit in an object even alone, which leaves the chunks
+    // before it stored.
+    [[nodiscard]] static StoredDirectory store(Bundle::Directory directory,
+                                               const PartWriter& writer);
+
+    // Of the bundle it is read back by.
+    [[nodiscard]] const storage::Identifier& identifier() const noexcept;
+    // Its first extensions are its chunks. None when it is stored whole.
+    [[nodiscard]] std::size_t chunk_count() const noexcept;
+
+private:
+    storage::Identifier m_identifier;
+    // cppcheck-suppress uninitMemberVarNoCtor
+    std::size_t m_chunk_count;
+
+    StoredDirectory(storage::Identifier identifier, std::size_t chunk_count);
+};
+
+} // namespace bundle

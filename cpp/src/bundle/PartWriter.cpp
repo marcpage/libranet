@@ -73,7 +73,22 @@ PartWriter::PartWriter(IDataSource::Ptr store, size_t max_object_bytes)
     : m_store(Check::present(std::move(store), "A part writer's store"))
     , m_max_object_bytes(Check::positive(max_object_bytes, max_object_bytes_setting)) {}
 
+size_t PartWriter::max_object_bytes() const noexcept {
+    return m_max_object_bytes;
+}
+
 Identifier PartWriter::store(const Data& content) const {
+    auto identifier = try_store(content);
+
+    if (!identifier) {
+        throw logic_error(to_string(content.size()) + " bytes do not fit in "
+                          + to_string(m_max_object_bytes) + ", even compressed");
+    }
+
+    return *std::move(identifier);
+}
+
+optional<Identifier> PartWriter::try_store(const Data& content) const {
     auto identifier = Identifier::of(content);
 
     if (m_store->has(identifier)) {
@@ -84,8 +99,7 @@ Identifier PartWriter::store(const Data& content) const {
     const auto& body = compressed.size() < content.size() ? compressed : content;
 
     if (body.size() > m_max_object_bytes) {
-        throw logic_error(to_string(content.size()) + " bytes do not fit in "
-                          + to_string(m_max_object_bytes) + ", even compressed");
+        return nullopt;
     }
 
     m_store->put(identifier, body);
