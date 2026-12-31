@@ -553,6 +553,20 @@ TEST(JsonTest, PrettyPrinted) {
     EXPECT_EQ(Json::parse(value.to_string(2)), value);
 }
 
+// Each expected text is what the Python node's pretty_json writes.
+TEST(JsonTest, FileTextIsIndentedAndEndsInANewline) {
+    const Json value = {{"jobs", {1}}, {"caf\xc3\xa9", Json::Object()}};
+
+    EXPECT_EQ(value.to_file_text(), "{\n"
+                                    "  \"caf\\u00e9\": {},\n"
+                                    "  \"jobs\": [\n"
+                                    "    1\n"
+                                    "  ]\n"
+                                    "}\n");
+    EXPECT_EQ(Json(Json::Array()).to_file_text(), "[]\n");
+    EXPECT_EQ(Json::parse(value.to_file_text()), value);
+}
+
 TEST(JsonTest, EveryKindOfWhitespaceSkipped) {
     EXPECT_EQ(Json::parse("\t[\r\n 1 ,\t2\r]\n"), Json({1, 2}));
 }
