@@ -2,17 +2,23 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
+
+#include <sys/resource.h>
 
 #include "db/Database.hpp"
 #include "db/tests/Fixtures.hpp"
@@ -48,24 +54,30 @@ using stats::NodeAddresses;
 using stats::Recorder;
 using std::atomic;
 using std::back_inserter;
+using std::condition_variable;
 using std::int64_t;
 using std::invalid_argument;
 using std::make_shared;
 using std::make_unique;
 using std::map;
+using std::mutex;
 using std::nullopt;
 using std::optional;
 using std::pair;
 using std::runtime_error;
+using std::scoped_lock;
 using std::shared_ptr;
 using std::size_t;
 using std::string;
 using std::string_view;
 using std::to_string;
 using std::transform;
+using std::unique_lock;
 using std::unique_ptr;
 using std::vector;
 using std::chrono::milliseconds;
+using std::chrono::steady_clock;
+using std::this_thread::sleep_for;
 using storage::DataDeleted;
 using storage::DataNotFound;
 using storage::DataRequested;
@@ -202,6 +214,87 @@ bool refused(const ScratchDirectory& directory, const vector<string>& own_endpoi
     return false;
 }
 
+// Keeps the process from writing to a file, as a full disk does, until it
+// goes.
+class NoWrites {
+public:
+    NoWrites() {
+        if (0 != ::getrlimit(RLIMIT_FSIZE, &m_before)) {
+            throw runtime_error("Could not read the limit on the size of files");
+        }
+
+        auto none = m_before;
+
+        none.rlim_cur = 0;
+
+        if (0 != ::setrlimit(RLIMIT_FSIZE, &none)) {
+            throw runtime_error("Could not lower the limit on the size of files");
+        }
+    }
+
+    ~NoWrites() {
+        (void)::setrlimit(RLIMIT_FSIZE, &m_before);
+        (void)std::signal(SIGXFSZ, m_handler);
+    }
+
+    NoWrites(const NoWrites&) = delete;
+    NoWrites& operator=(const NoWrites&) = delete;
+    NoWrites(NoWrites&&) = delete;
+    NoWrites& operator=(NoWrites&&) = delete;
+
+private:
+    using Handler = void (*)(int);
+
+    // Ignored first, as a write over the limit otherwise ends the process.
+    Handler m_handler = std::signal(SIGXFSZ, SIG_IGN);
+    rlimit m_before{};
+};
+
+// A store that a test adds to while the recorder runs, and that counts the
+// times it is compared with the records.
+class CountingSource : public MemorySource {
+public:
+    void put(const Identifier& identifier, const Data& body) const override;
+    [[nodiscard]] vector<Held> held() const override;
+
+    [[nodiscard]] size_t comparisons() const;
+    // Whether it has been compared count times, waiting until it has.
+    [[nodiscard]] bool compared(size_t count) const;
+
+private:
+    mutable mutex m_mutex;
+    mutable condition_variable m_compared;
+    mutable size_t m_comparisons = 0; // Guarded by m_mutex
+};
+
+void CountingSource::put(const Identifier& identifier, const Data& body) const {
+    const scoped_lock lock(m_mutex);
+
+    MemorySource::put(identifier, body);
+}
+
+vector<MemorySource::Held> CountingSource::held() const {
+    const scoped_lock lock(m_mutex);
+
+    ++m_comparisons;
+    m_compared.notify_all();
+    return MemorySource::held();
+}
+
+size_t CountingSource::comparisons() const {
+    const scoped_lock lock(m_mutex);
+
+    return m_comparisons;
+}
+
+bool CountingSource::compared(size_t count) const {
+    unique_lock lock(m_mutex);
+
+    return m_compared.wait_for(lock, post_timeout, [this, count] {
+        return m_comparisons >= count;
+    });
+}
+
 // A recorder on a database of the test's own, with a clock that stands
 // still until a test moves it on, and channels that take the lists it
 // posts, made before it so that they take the first.
@@ -212,7 +305,7 @@ protected:
     // Stops the recorder, which closes the database.
     void stop_recording() noexcept;
     // Has the store hold size bytes as the content of digit, with nothing
-    // posted. Only while the recorder is stopped, as nothing guards the store.
+    // posted.
     void hold(char digit, size_t size) const;
     // Moves the clock on, which the recorder's thread reads.
     void advance(milliseconds duration) noexcept;
@@ -233,10 +326,13 @@ protected:
     [[nodiscard]] vector<NodeAddresses::Address> addresses_of(char digit) const;
     // What the database says of the content of digit.
     [[nodiscard]] optional<ContentUses::Uses> uses_of(char digit) const;
+    // Whether the database comes to say that the content of digit is held.
+    [[nodiscard]] bool committed(char digit) const;
+    [[nodiscard]] const CountingSource& store() const noexcept;
 
 private:
     ScratchDirectory m_directory;
-    shared_ptr<MemorySource> m_store = make_shared<MemorySource>();
+    shared_ptr<CountingSource> m_store = make_shared<CountingSource>();
     Channel m_nodes{NodesUpdated::name};
     Channel m_candidates{CandidatesUpdated::name};
     Channel m_seek{SeekUpdated::name};
@@ -332,6 +428,24 @@ optional<ContentUses::Uses> RecorderTest::uses_of(char digit) const {
     const ContentUses content_uses(database);
 
     return content_uses.uses(node(digit));
+}
+
+bool RecorderTest::committed(char digit) const {
+    const auto deadline = steady_clock::now() + post_timeout;
+
+    while (!uses_of(digit).value_or(ContentUses::Uses()).size) {
+        if (steady_clock::now() > deadline) {
+            return false;
+        }
+
+        sleep_for(derive_interval);
+    }
+
+    return true;
+}
+
+const CountingSource& RecorderTest::store() const noexcept {
+    return *m_store;
 }
 
 // The recorder, once it has posted the lists it starts with.
@@ -619,6 +733,50 @@ TEST_F(StartedRecorderTest, WhatIsRecordedAsTheStoreHoldsItIsKeptAfterARestart) 
 
     EXPECT_EQ(uses.last_stored, start);
     EXPECT_EQ(uses.requests, 1);
+}
+
+TEST_F(StartedRecorderTest, WhatACommitThatFailsLosesIsRecordedWithoutARestart) {
+    ASSERT_TRUE(store().compared(1));
+
+    {
+        const NoWrites full_disk;
+
+        hold('b', stored_size);
+        Channel::post(DataStored::name, DataStored{content('b'), nullopt, stored_size});
+        EXPECT_TRUE(store().compared(2));
+    }
+
+    EXPECT_TRUE(committed('b'));
+}
+
+TEST_F(StartedRecorderTest, TheStoreIsComparedUntilWhatThatRecordsIsCommitted) {
+    ASSERT_TRUE(store().compared(1));
+
+    {
+        const NoWrites full_disk;
+
+        hold('b', stored_size);
+        Channel::post(DataStored::name, DataStored{content('b'), nullopt, stored_size});
+        // The second records b again, and the third follows its failed commit.
+        EXPECT_TRUE(store().compared(3));
+    }
+
+    ASSERT_TRUE(committed('b'));
+
+    const auto comparisons = store().comparisons();
+
+    sleep_for(quiet_time);
+
+    EXPECT_EQ(store().comparisons(), comparisons);
+}
+
+TEST_F(StartedRecorderTest, TheStoreIsComparedOnlyOnceWhileCommitsSucceed) {
+    ASSERT_TRUE(store().compared(1));
+    Channel::post(DataStored::name, DataStored{content('b'), nullopt, stored_size});
+    ASSERT_TRUE(committed('b'));
+    sleep_for(quiet_time);
+
+    EXPECT_EQ(store().comparisons(), 1U);
 }
 
 TEST_F(StartedRecorderTest, KeepsRecordingAfterAnEventItCannotRecord) {

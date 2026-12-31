@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <optional>
 
@@ -26,6 +27,9 @@ public:
     // Logs a failure to, and lets go of the records.
     void commit() noexcept;
 
+    // How many times records that waited were lost, by commit() or record().
+    [[nodiscard]] std::size_t losses() const noexcept;
+
     Batch(const Batch&) = delete;
     Batch& operator=(const Batch&) = delete;
     Batch(Batch&&) = delete;
@@ -34,6 +38,7 @@ public:
 private:
     Database* m_database;
     std::optional<Database::Transaction> m_transaction; // While records wait
+    std::size_t m_losses = 0;
 };
 
 } // namespace db

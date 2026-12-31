@@ -119,12 +119,13 @@ public:
         std::size_t max_candidates = default_max_candidates; // storage.max_candidates
     };
 
-    // What store holds is compared with the records as this starts, since a
-    // crash, a full disk or a new database leaves them behind it. own_id and
-    // own_endpoints are this node's. Throws std::invalid_argument for a
-    // setting it cannot use, an own endpoint that is not one, no store, or no
-    // clock; and what db::Database::open_or_replace() does when the database
-    // cannot be opened. A damaged one is set aside, and a new one started.
+    // What store holds is compared with the records as this starts, and after
+    // records are lost, since a crash, a full disk or a new database leaves
+    // them behind it. own_id and own_endpoints are this node's. Throws
+    // std::invalid_argument for a setting it cannot use, an own endpoint that
+    // is not one, no store, or no clock; and what
+    // db::Database::open_or_replace() does when the database cannot be opened.
+    // A damaged one is set aside, and a new one started.
     Recorder(storage::IDataSource::Ptr store, const std::filesystem::path& database_path,
              storage::Identifier own_id, std::vector<std::string> own_endpoints, Settings settings,
              ClockFunction clock = &Clock::now);
@@ -166,7 +167,8 @@ private:
 
     // Used only by the thread.
     bool m_derived = false;
-    bool m_store_compared = false;
+    // The batch's losses() when the store was last compared, if it was.
+    std::optional<std::size_t> m_compared_losses;
     protocol::NodeList m_node_list;
     std::vector<NodeAddresses::Candidate> m_candidates;
     protocol::SeekList m_seek_list;
