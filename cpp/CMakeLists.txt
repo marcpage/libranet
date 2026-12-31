@@ -79,6 +79,7 @@ if(LIBRANET_SANITIZERS)
         -fsanitize=${LIBRANET_SANITIZERS} -fno-sanitize-recover=all
         -fno-omit-frame-pointer
     )
+    add_compile_definitions(LIBRANET_SANITIZED)
     add_link_options(-fsanitize=${LIBRANET_SANITIZERS})
 endif()
 
