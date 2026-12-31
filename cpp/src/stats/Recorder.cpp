@@ -325,10 +325,11 @@ void Recorder::_receive(const IMessage::Ptr& message) {
     m_batch.record([this, &message] { _handle(message); });
 
     // After the lists are posted, as reading a large store takes a while. One
-    // that fails is tried again at the next tick.
-    if (is_tick && !m_store_compared) {
+    // that fails, or whose own changes are lost, is tried again at the next
+    // tick.
+    if (is_tick && m_compared_losses != m_batch.losses()) {
         m_batch.record([this] { _compare_store(); });
-        m_store_compared = true;
+        m_compared_losses = m_batch.losses();
     }
 }
 

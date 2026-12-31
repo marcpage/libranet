@@ -76,6 +76,7 @@ TEST_F(BatchTest, RecordsAreCommittedTogether) {
     batch.commit();
 
     EXPECT_EQ(committed(), 2);
+    EXPECT_EQ(batch.losses(), 0U);
 }
 
 TEST_F(BatchTest, RecordsAfterACommitWaitForTheNext) {
@@ -122,6 +123,7 @@ TEST_F(BatchTest, ARecordThatThrowsIsUndoneAlone) {
     batch.commit();
 
     EXPECT_EQ(committed(), 2);
+    EXPECT_EQ(batch.losses(), 0U);
 }
 
 // As SQLite does itself on some errors, such as a full disk.
@@ -139,6 +141,7 @@ TEST_F(BatchTest, StartsAgainAfterARecordThatEndsItsTransaction) {
     batch.commit();
 
     EXPECT_EQ(committed(), 1);
+    EXPECT_EQ(batch.losses(), 1U);
 }
 
 TEST_F(BatchTest, StartsAgainAfterACommitThatFails) {
@@ -152,6 +155,7 @@ TEST_F(BatchTest, StartsAgainAfterACommitThatFails) {
     batch.commit();
 
     EXPECT_EQ(committed(), 1);
+    EXPECT_EQ(batch.losses(), 1U);
 }
 
 TEST_F(BatchTest, RecordsNothingWhileAnotherTransactionIsOpen) {
