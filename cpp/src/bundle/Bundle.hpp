@@ -165,6 +165,8 @@ public:
     // Reads a bundle's bytes, once decompressed. Throws std::invalid_argument,
     // saying why, for what is not a bundle.
     [[nodiscard]] static Bundle parse(std::string_view data);
+    // As parse() reads it, for JSON parsed from UTF-8. Throws as parse() does.
+    [[nodiscard]] static Bundle from_json(const types::Json& value);
 
     explicit Bundle(Contents contents);
 

@@ -623,7 +623,7 @@ Bundle Bundle::parse(string_view data) {
     const auto json = Converter::is_utf8(data) ? Json::try_parse(data) : nullopt;
 
     if (json) {
-        return Bundle(read_contents(*json));
+        return from_json(*json);
     }
 
     if (is_password_protected(data)) {
@@ -631,6 +631,10 @@ Bundle Bundle::parse(string_view data) {
     }
 
     throw invalid_argument("A bundle must be JSON or password-protected");
+}
+
+Bundle Bundle::from_json(const Json& value) {
+    return Bundle(read_contents(value));
 }
 
 Bundle::Bundle(Contents contents)

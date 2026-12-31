@@ -6,6 +6,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 
 #include "Bundle.hpp"
@@ -47,6 +48,12 @@ public:
     // Of what is stored, which for a bundle stored encrypted is its
     // ciphertext. name must outlive what comes back.
     [[nodiscard]] static const storage::Identifier& identifier_of(const Name& name);
+
+    // What path, as a directory lists its extensions, names. Throws
+    // std::invalid_argument, not showing the path, since that of a bundle
+    // stored encrypted has its key, for one that names nothing the node can
+    // read.
+    [[nodiscard]] static Name parse_name(std::string_view path);
 
     // Throws std::invalid_argument for no store, or for a limit of zero.
     Reader(storage::IDataSource::Ptr store, Limits limits);
