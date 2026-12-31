@@ -71,8 +71,7 @@ PathInfo file_in(const ScratchDirectory& scratch, const path& name) {
 TEST(PathInfoTest, IsThePathItWasMadeWith) {
     const PathInfo info(path("site") / "index.html");
 
-    EXPECT_EQ(info, path("site") / "index.html");
-    EXPECT_EQ(info.filename(), "index.html");
+    EXPECT_EQ(info.path(), path("site") / "index.html");
 }
 
 TEST(PathInfoTest, SameUnderAnotherSpelling) {
@@ -90,7 +89,7 @@ TEST(PathInfoTest, SameUnderAnotherHardLink) {
     const auto file = file_in(scratch, "file");
     const PathInfo linked(scratch.path() / "linked");
 
-    create_hard_link(file, linked);
+    create_hard_link(file.path(), linked.path());
 
     EXPECT_TRUE(file.same_as(linked));
 }
@@ -109,18 +108,18 @@ TEST(PathInfoTest, SymlinkIsNotWhatItLeadsTo) {
     const PathInfo directory(scratch.path());
     const PathInfo link(scratch.path() / "link");
 
-    create_directory_symlink(directory, link);
+    create_directory_symlink(directory.path(), link.path());
 
     EXPECT_FALSE(link.same_as(directory));
     EXPECT_TRUE(link.same_as(link));
-    EXPECT_TRUE(PathInfo(canonical(link)).same_as(directory));
+    EXPECT_TRUE(PathInfo(canonical(link.path())).same_as(directory));
 }
 
 TEST(PathInfoTest, PathThatNamesNothingIsTheSameAsNone) {
     const ScratchDirectory scratch;
     const auto file = file_in(scratch, "file");
     const PathInfo missing(scratch.path() / "missing");
-    const PathInfo beneath_file(file / "beneath");
+    const PathInfo beneath_file(file.path() / "beneath");
 
     EXPECT_FALSE(missing.same_as(file));
     EXPECT_FALSE(file.same_as(missing));
@@ -148,7 +147,7 @@ TEST(PathInfoTest, FileIsLookedAtOnce) {
     const PathInfo moved(scratch.path() / "moved");
 
     EXPECT_TRUE(file.same_as(file));
-    std::filesystem::rename(file, moved);
+    std::filesystem::rename(file.path(), moved.path());
 
     EXPECT_TRUE(file.same_as(moved));
 }
@@ -164,20 +163,6 @@ TEST(PathInfoTest, PathThatNamedNothingIsLookedAtAgain) {
     EXPECT_TRUE(missing.same_as(file));
 }
 
-// As the methods of std::filesystem::path can change it.
-TEST(PathInfoTest, ChangedPathIsLookedAtAgain) {
-    const ScratchDirectory scratch;
-    const auto file = file_in(scratch, "file");
-    const auto other = file_in(scratch, "other");
-    auto changed = file;
-
-    EXPECT_TRUE(changed.same_as(file));
-    changed.replace_filename("other");
-
-    EXPECT_FALSE(changed.same_as(file));
-    EXPECT_TRUE(changed.same_as(other));
-}
-
 TEST(PathInfoTest, CopiesAndMoves) {
     const ScratchDirectory scratch;
     const auto file = file_in(scratch, "file");
@@ -187,19 +172,19 @@ TEST(PathInfoTest, CopiesAndMoves) {
 
     auto copied = file;
 
-    EXPECT_EQ(copied, file);
+    EXPECT_EQ(copied.path(), file.path());
     EXPECT_TRUE(copied.same_as(file));
 
     copied = other;
-    EXPECT_EQ(copied, other);
+    EXPECT_EQ(copied.path(), other.path());
     EXPECT_TRUE(copied.same_as(other));
 
     auto moved = std::move(copied);
 
-    EXPECT_EQ(moved, other);
+    EXPECT_EQ(moved.path(), other.path());
     EXPECT_TRUE(moved.same_as(other));
 
-    moved = PathInfo(file);
-    EXPECT_EQ(moved, file);
+    moved = PathInfo(file.path());
+    EXPECT_EQ(moved.path(), file.path());
     EXPECT_TRUE(moved.same_as(file));
 }

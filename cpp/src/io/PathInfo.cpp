@@ -46,29 +46,26 @@ namespace io {
 // What has been found out about a path.
 class PathInfo::Data {
 public:
-    // Looked for when first asked for, and until there is one. file is the
-    // path as it is now, since what was found is of no use once it changes.
-    [[nodiscard]] const optional<Identity>& identity(const path& file) {
-        if (!m_identity || m_file != file) {
+    // Looked for when first asked for, and until there is one.
+    [[nodiscard]] const optional<Identity>& identity(const std::filesystem::path& file) {
+        if (!m_identity) {
             m_identity = identity_of(file);
-            m_file = file;
         }
 
         return m_identity;
     }
 
 private:
-    path m_file;
     optional<Identity> m_identity;
 };
 
 PathInfo::PathInfo(std::filesystem::path file)
-    : std::filesystem::path(std::move(file)) {}
+    : m_path(std::move(file)) {}
 
 PathInfo::~PathInfo() = default;
 
 PathInfo::PathInfo(const PathInfo& other)
-    : std::filesystem::path(other)
+    : m_path(other.m_path)
     , m_data(other.m_data ? make_unique<Data>(*other.m_data) : nullptr) {}
 
 PathInfo& PathInfo::operator=(const PathInfo& other) {
@@ -83,9 +80,13 @@ PathInfo::PathInfo(PathInfo&& other) noexcept = default;
 
 PathInfo& PathInfo::operator=(PathInfo&& other) noexcept = default;
 
+const std::filesystem::path& PathInfo::path() const noexcept {
+    return m_path;
+}
+
 bool PathInfo::same_as(const PathInfo& other) const {
-    const auto& identity = _data().identity(*this);
-    const auto& other_identity = other._data().identity(other);
+    const auto& identity = _data().identity(m_path);
+    const auto& other_identity = other._data().identity(other.m_path);
 
     return identity && identity == other_identity;
 }
