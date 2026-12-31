@@ -11,13 +11,13 @@
 #include <system_error>
 #include <utility>
 #include <variant>
-#include <vector>
 
 #include "ConnectionInfo.hpp"
 #include "bundle/Bundle.hpp"
 #include "bundle/EntryPath.hpp"
 #include "bundle/FileReader.hpp"
 #include "bundle/Layers.hpp"
+#include "bundle/PathWalk.hpp"
 #include "bundle/Reader.hpp"
 #include "http/ByteRange.hpp"
 #include "http/HeaderNames.hpp"
@@ -42,6 +42,7 @@ using bundle::Bundle;
 using bundle::EntryPath;
 using bundle::FileReader;
 using bundle::Layers;
+using bundle::PathWalk;
 using bundle::Reader;
 using http::accept_ranges_header;
 using http::ByteRange;
@@ -61,7 +62,6 @@ using msg::Channel;
 using std::all_of;
 using std::get;
 using std::get_if;
-using std::holds_alternative;
 using std::invalid_argument;
 using std::make_unique;
 using std::max;
@@ -76,7 +76,6 @@ using std::system_error;
 using std::to_string;
 using std::uint64_t;
 using std::unique_ptr;
-using std::vector;
 using storage::Arrivals;
 using storage::DataNotFound;
 using storage::DataRequested;
@@ -93,8 +92,6 @@ namespace {
 using Entries = Layers::Entries;
 using Status = ResponseCode::Status;
 using Unusable = BundlePaths::Unusable;
-
-constexpr char separator = '/';
 
 // parts, asking again no sooner than it may. Throws invalid_argument for a
 // negative time.
@@ -115,131 +112,12 @@ optional<string> field_of(const Request& request, string_view name) {
 
 // MARK: Paths
 
-// Whether entries has any beneath directory. A bundle need not list a
-// directory that others are in (BundleSpecification §3.1).
-bool leads_on(const Entries& entries, const string& directory) {
-    const auto beneath = directory + separator;
-    // Those beneath it are together, and none is before this, as no path has a
-    // NUL.
-    const auto first = entries.lower_bound(EntryPath::parse(beneath + '\x01'));
-
-    return first != entries.end() && 0 == first->first.to_string().rfind(beneath, 0);
-}
-
 // The file at path, the root's being empty, or null when there is none.
 const Bundle::File* file_at(const Entries& entries, const string& path) {
     const auto entry = path.empty() ? entries.end() : entries.find(EntryPath::parse(path));
 
     return entry == entries.end() ? nullptr : get_if<Bundle::File>(&entry->second);
 }
-
-// Follows a path through a directory bundle's entries as POSIX does: a
-// symlink's target is from the directory the link is in, and ".." climbs from
-// wherever the path has got to (BundleSpecification §3.1).
-class Walk {
-public:
-    // Each must outlive this.
-    Walk(const Entries& entries, string_view path)
-        : m_entries(&entries) {
-        _add(path);
-    }
-
-    // The path of the file or directory it leads to, by way of no symlink, the
-    // root's being empty. None when it leads to neither, climbs out of the
-    // bundle, or follows too many symlinks.
-    [[nodiscard]] optional<string> reached() {
-        while (!m_pending.empty()) {
-            const auto segment = m_pending.back();
-            m_pending.pop_back();
-
-            if (!_follow(segment)) {
-                return nullopt;
-            }
-        }
-
-        return m_reached;
-    }
-
-private:
-    // As Linux's MAXSYMLINKS and PATH_MAX, so that no bundle can have a
-    // request followed without end.
-    static constexpr size_t max_links = 40;
-    static constexpr size_t max_target_size = 4'096;
-
-    const Entries* m_entries;
-    vector<string_view> m_pending; // Segments, the next to follow last
-    string m_reached;
-    size_t m_links = 0;
-
-    void _add(string_view path) {
-        auto segment_start = path.rfind(separator);
-
-        while (string_view::npos != segment_start) {
-            m_pending.push_back(path.substr(segment_start + 1));
-            path = path.substr(0, segment_start);
-            segment_start = path.rfind(separator);
-        }
-
-        m_pending.push_back(path);
-    }
-
-    // Whether segment leads anywhere.
-    [[nodiscard]] bool _follow(string_view segment) {
-        if (segment.empty() || "." == segment) {
-            return true;
-        }
-
-        if (".." == segment) {
-            return _climb();
-        }
-
-        const auto directory_size = m_reached.size();
-
-        if (!m_reached.empty()) {
-            m_reached += separator;
-        }
-
-        m_reached += segment;
-
-        const auto entry = m_entries->find(EntryPath::parse(m_reached));
-
-        if (entry == m_entries->end()) {
-            return leads_on(*m_entries, m_reached);
-        }
-
-        const auto* const link = get_if<Bundle::Symlink>(&entry->second);
-
-        if (nullptr != link) {
-            m_reached.resize(directory_size);
-            return _follow_link(link->target());
-        }
-
-        // A path that goes on past a file leads nowhere.
-        return m_pending.empty() || !holds_alternative<Bundle::File>(entry->second);
-    }
-
-    [[nodiscard]] bool _climb() {
-        if (m_reached.empty()) {
-            return false;
-        }
-
-        const auto parent_end = m_reached.rfind(separator);
-
-        m_reached.resize(string::npos == parent_end ? 0 : parent_end);
-        return true;
-    }
-
-    [[nodiscard]] bool _follow_link(const string& target) {
-        ++m_links;
-
-        if (m_links > max_links || target.size() > max_target_size) {
-            return false;
-        }
-
-        _add(target);
-        return true;
-    }
-};
 
 // MARK: Answers
 
@@ -356,15 +234,16 @@ unique_ptr<FileReader> reader_of(const IDataSource::Ptr& store, Arrivals& arriva
 namespace web {
 
 optional<BundlePaths::Place> BundlePaths::place_of(const Entries& entries, string_view path) {
-    auto reached = Walk(entries, path).reached();
+    auto result = PathWalk::follow(entries, path);
+    auto* const reached = get_if<string>(&result);
 
-    if (!reached) {
+    if (nullptr == reached) {
         return nullopt;
     }
 
     const auto* const file = file_at(entries, *reached);
 
-    return Place{*std::move(reached), file};
+    return Place{std::move(*reached), file};
 }
 
 void BundlePaths::answer_moved(const string& path, Response& response, string_view before) {
