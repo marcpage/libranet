@@ -98,9 +98,10 @@ constexpr mode_t new_file_mode = S_IRUSR | S_IWUSR;
 // As much of it as the umask lets there be.
 constexpr mode_t new_folder_mode = S_IRWXU | S_IRWXG | S_IRWXO;
 
-constexpr mode_t write_bits = S_IWUSR | S_IWGRP | S_IWOTH;
-constexpr mode_t execute_bits = S_IXUSR | S_IXGRP | S_IXOTH;
-constexpr mode_t read_bits = S_IRUSR | S_IRGRP | S_IROTH;
+// Not mode_t, which macOS has narrower than int, and so signed once inverted.
+constexpr uint32_t write_bits = S_IWUSR | S_IWGRP | S_IWOTH;
+constexpr uint32_t execute_bits = S_IXUSR | S_IXGRP | S_IXOTH;
+constexpr uint32_t read_bits = S_IRUSR | S_IRGRP | S_IROTH;
 // How far above who may execute is who may read.
 constexpr unsigned read_above_execute = 2;
 
@@ -264,8 +265,7 @@ Missing copy_all(FileReader& reader, int output, const string& path) {
 
 // mode, with who may write and execute as properties record it of the owner.
 mode_t mode_of(mode_t mode, const Bundle::Properties& properties) {
-    // mode_t is narrower on macOS.
-    uint32_t permissions = mode & ~execute_bits;
+    auto permissions = mode & ~execute_bits;
 
     // Whoever may read it may also run it or, for a folder, search it.
     if (properties.executable) {
