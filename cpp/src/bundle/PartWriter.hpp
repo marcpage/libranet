@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 
 #include "Bundle.hpp"
 #include "io/IReader.hpp"
@@ -22,9 +23,12 @@ public:
     // max_object_bytes of zero.
     PartWriter(storage::IDataSource::Ptr store, std::size_t max_object_bytes);
 
+    [[nodiscard]] std::size_t max_object_bytes() const noexcept;
     // Stores content, compressed unless that is no smaller. Throws
     // std::logic_error if it is over max_object_bytes even so.
     [[nodiscard]] storage::Identifier store(const Data& content) const;
+    // Nothing, in place of what store() throws.
+    [[nodiscard]] std::optional<storage::Identifier> try_store(const Data& content) const;
     // The file that is all reader gives, each of its parts stored, held in
     // memory one at a time. It records only what its bytes decide. An empty
     // one has no parts. Throws what reader does, which leaves the parts

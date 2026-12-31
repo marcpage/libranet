@@ -20,11 +20,6 @@ using std::to_string;
 
 namespace {
 
-// As many as the Python node follows. A directory may reach more, as one
-// updated for years does if each version extends the last, and is refused
-// too, since the work a bundle can ask for must have a bound.
-constexpr size_t max_extensions = 1024;
-
 // The algorithm and hash path starts with, without the key that may follow
 // them (BundleSpecification §7), which no error may show.
 string without_key(const string& path) {
@@ -103,9 +98,9 @@ private:
     [[nodiscard]] bool _is_new(const string& path) {
         const auto is_new = m_met.insert(path).second;
 
-        if (m_met.size() > max_extensions) {
+        if (m_met.size() > Layers::max_extensions) {
             throw invalid_argument("A directory must not reach more than "
-                                   + to_string(max_extensions) + " extensions");
+                                   + to_string(Layers::max_extensions) + " extensions");
         }
 
         return is_new;

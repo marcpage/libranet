@@ -9,6 +9,7 @@
 
 #include "Bundle.hpp"
 #include "EntryPath.hpp"
+#include "StoredDirectory.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Converter.hpp"
@@ -16,6 +17,7 @@
 using bundle::Builder;
 using bundle::Bundle;
 using bundle::EntryPath;
+using bundle::StoredDirectory;
 using std::invalid_argument;
 using std::nullopt;
 using std::optional;
@@ -83,9 +85,7 @@ Identifier Builder::store_bundle() const {
 
     directory.entries.insert(m_files.begin(), m_files.end());
 
-    const auto text = Bundle(std::move(directory)).to_json().to_ascii_string();
-
-    return m_writer.store(Converter::bytes_of(text));
+    return StoredDirectory::store(std::move(directory), m_writer).identifier();
 }
 
 } // namespace bundle

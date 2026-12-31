@@ -191,6 +191,14 @@ TEST(PartWriterTest, WhatIsHeldIsNotStoredAgain) {
     EXPECT_EQ(store->get(Identifier::parse(hello_part)), held);
 }
 
+TEST(PartWriterTest, TryingToStoreWhatFitsStoresIt) {
+    const auto store = make_shared<MemorySource>();
+    const PartWriter writer(store, max_object_bytes);
+
+    EXPECT_EQ(writer.try_store(Converter::bytes_of(hello)), Identifier::parse(hello_part));
+    EXPECT_TRUE(store->has(Identifier::parse(hello_part)));
+}
+
 TEST(PartWriterTest, WhatFitsOnlyCompressedIsStored) {
     const auto store = make_shared<MemorySource>();
     const PartWriter writer(store, max_object_bytes);
@@ -204,6 +212,7 @@ TEST(PartWriterTest, WhatDoesNotFitEvenCompressedIsRefused) {
     const PartWriter writer(store, hello.size() - 1);
 
     EXPECT_THROW((void)writer.store(Converter::bytes_of(hello)), logic_error);
+    EXPECT_EQ(writer.try_store(Converter::bytes_of(hello)), nullopt);
     EXPECT_TRUE(store->held().empty());
 }
 
