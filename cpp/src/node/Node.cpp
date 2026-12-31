@@ -39,6 +39,7 @@
 #include "peer/Seeker.hpp"
 #include "protocol/Body.hpp"
 #include "stats/Recorder.hpp"
+#include "storage/ArchiveSource.hpp"
 #include "storage/CombinedSource.hpp"
 #include "storage/Departures.hpp"
 #include "storage/IDataSource.hpp"
@@ -76,6 +77,7 @@ using std::make_shared;
 using std::nullopt;
 using std::numeric_limits;
 using std::optional;
+using std::runtime_error;
 using std::size_t;
 using std::string;
 using std::to_string;
@@ -85,6 +87,7 @@ using std::chrono::milliseconds;
 using std::chrono::seconds;
 using std::filesystem::create_directories;
 using std::filesystem::path;
+using storage::ArchiveSource;
 using storage::CombinedSource;
 using storage::Departures;
 using storage::IDataSource;
@@ -580,11 +583,23 @@ CombinedSource::Ptr open_data_store(const path& directory) {
     return store;
 }
 
-// What kept holds, and then what the node ships, which nothing is put among.
-CombinedSource::Ptr with_shipped_content(const IDataSource::Ptr& kept, const Shipped& shipped) {
+// What kept holds, then what each of archives does, but for those that cannot
+// be opened, and then what the node ships. Nothing is put among the last two.
+CombinedSource::Ptr with_read_only_content(const IDataSource::Ptr& kept,
+                                           const vector<string>& archives,
+                                           const Shipped& shipped) {
     auto store = CombinedSource::create();
 
     store->add(kept);
+
+    for (const auto& file : archives) {
+        try {
+            store->add(ArchiveSource::create(file));
+        } catch (const runtime_error& error) {
+            lErr << error.what();
+        }
+    }
+
     store->add(shipped.source());
     return store;
 }
@@ -632,9 +647,10 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
     , m_listen_address(listen_address(settings))
     , m_config_port(config_port(settings, m_listen_address.port()))
     , m_config_hosts(config_hosts(settings))
+    , m_archives(settings.list("storage.archives", {}))
     , m_settings(_settings_of(settings, seeds))
     , m_data_store(open_data_store(m_data_dir))
-    , m_store(with_shipped_content(m_data_store, m_shipped))
+    , m_store(with_read_only_content(m_data_store, m_archives, m_shipped))
     , m_identity(m_data_dir / key_file_name, *m_store)
     , m_fetch(m_store, sessions_of(m_connections), m_settings.fetch)
     , m_departures(make_shared<Departures>())
