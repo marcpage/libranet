@@ -1,16 +1,25 @@
 #include <gtest/gtest.h>
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <ctime>
 #include <filesystem>
 #include <random>
 #include <string>
 #include <system_error>
 #include <utility>
 
+#include <fcntl.h>
+#include <sys/stat.h>
+
 #include "io/PathInfo.hpp"
 #include "io/tests/Fixtures.hpp"
 
 using fixtures::write_file;
 using io::PathInfo;
+using std::array;
 using std::error_code;
+using std::int64_t;
 using std::random_device;
 using std::string;
 using std::system_error;
@@ -19,6 +28,8 @@ using std::filesystem::create_directories;
 using std::filesystem::create_directory_symlink;
 using std::filesystem::create_hard_link;
 using std::filesystem::path;
+using std::filesystem::permissions;
+using std::filesystem::perms;
 using std::filesystem::remove_all;
 using std::filesystem::temp_directory_path;
 using testing::UnitTest;
@@ -64,6 +75,27 @@ private:
 PathInfo file_in(const ScratchDirectory& scratch, const path& name) {
     write_file(scratch.path() / name, "text");
     return PathInfo(scratch.path() / name);
+}
+
+// Those of info, which must name something.
+PathInfo::Details details_of(const PathInfo& info) {
+    // value() throws when there is none, which fails the test.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+    return info.details().value();
+}
+
+// Sets when file was last changed.
+void set_modified(const PathInfo& file, const timespec& modified) {
+    const array<timespec, 2> times = {modified, modified};
+
+    ASSERT_EQ(::utimensat(AT_FDCWD, file.path().c_str(), times.data(), 0), 0);
+}
+
+// When file was last changed, in microseconds after the epoch.
+int64_t modified_us(const PathInfo& file) {
+    // value() throws when there is none, which fails the test.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+    return details_of(file).modified.value().time_since_epoch().count();
 }
 
 } // namespace
@@ -187,4 +219,85 @@ TEST(PathInfoTest, CopiesAndMoves) {
     moved = PathInfo(file.path());
     EXPECT_EQ(moved.path(), file.path());
     EXPECT_TRUE(moved.same_as(file));
+}
+
+TEST(PathInfoTest, KindOfEach) {
+    const ScratchDirectory scratch;
+    const auto file = file_in(scratch, "file");
+    const PathInfo link(scratch.path() / "link");
+    const PathInfo fifo(scratch.path() / "fifo");
+
+    create_directory_symlink(scratch.path(), link.path());
+    ASSERT_EQ(::mkfifo(fifo.path().c_str(), S_IRUSR | S_IWUSR), 0);
+
+    EXPECT_EQ(details_of(file).kind, PathInfo::Kind::File);
+    EXPECT_EQ(details_of(PathInfo(scratch.path())).kind, PathInfo::Kind::Directory);
+    EXPECT_EQ(details_of(link).kind, PathInfo::Kind::Symlink);
+    EXPECT_EQ(details_of(fifo).kind, PathInfo::Kind::Other);
+}
+
+TEST(PathInfoTest, SizeOfFile) {
+    const ScratchDirectory scratch;
+
+    EXPECT_EQ(details_of(file_in(scratch, "file")).size, 4);
+}
+
+TEST(PathInfoTest, OwnersPermissions) {
+    const ScratchDirectory scratch;
+    const auto writable = file_in(scratch, "writable");
+    const auto executable = file_in(scratch, "executable");
+
+    permissions(writable.path(), perms::owner_write | perms::group_exec | perms::others_exec);
+    permissions(executable.path(), perms::owner_exec | perms::group_write | perms::others_write);
+
+    EXPECT_TRUE(details_of(writable).writable);
+    EXPECT_FALSE(details_of(writable).executable);
+    EXPECT_FALSE(details_of(executable).writable);
+    EXPECT_TRUE(details_of(executable).executable);
+}
+
+TEST(PathInfoTest, ModifiedIsCutToTheMicrosecond) {
+    constexpr timespec after_epoch = {1'700'000'000, 123'456'999};
+    constexpr timespec before_epoch = {-2, 999'999'999};
+    const ScratchDirectory scratch;
+    const auto after = file_in(scratch, "after");
+    const auto before = file_in(scratch, "before");
+
+    set_modified(after, after_epoch);
+    set_modified(before, before_epoch);
+
+    EXPECT_EQ(modified_us(after), 1'700'000'000'123'456);
+    // Towards the past, as the Python node cuts it, not towards the epoch.
+    EXPECT_EQ(modified_us(before), -1'000'001);
+}
+
+TEST(PathInfoTest, CreatedOnlyWhereThePlatformSays) {
+    const ScratchDirectory scratch;
+    const auto created = details_of(file_in(scratch, "file")).created;
+
+#if __APPLE__
+    constexpr auto longest_test = std::chrono::hours(1);
+
+    // The epoch, if there is none, is too long ago.
+    const auto age = std::chrono::system_clock::now() - created.value_or(PathInfo::Time());
+
+    EXPECT_LT(std::chrono::abs(age), longest_test);
+#else
+    EXPECT_FALSE(created.has_value());
+#endif
+}
+
+TEST(PathInfoTest, PathThatNamesNothingHasNoDetails) {
+    const ScratchDirectory scratch;
+
+    EXPECT_FALSE(PathInfo(scratch.path() / "missing").details().has_value());
+}
+
+TEST(PathInfoTest, DetailsOfPathThatCannotBeLookedAtThrow) {
+    const ScratchDirectory scratch;
+    const auto loop = scratch.path() / "loop";
+
+    create_directory_symlink(loop, loop);
+
+    EXPECT_THROW((void)PathInfo(loop / "file").details(), system_error);
 }
