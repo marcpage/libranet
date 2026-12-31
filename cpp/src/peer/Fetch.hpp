@@ -47,19 +47,23 @@ public:
         static constexpr std::size_t default_passes = types::default_search_passes;
         static constexpr Milliseconds default_failed_search_hold_ms = std::chrono::minutes(5);
         static constexpr Milliseconds default_retry_after_ms = types::default_retry_after_ms;
-        // The Python node has neither.
+        // The Python node has none of these.
         static constexpr Milliseconds default_next_peer_delay_ms = std::chrono::seconds(2);
         static constexpr std::size_t default_max_open_requests = 4;
+        static constexpr std::size_t default_min_bytes_per_second = 8 * types::Kilobyte;
 
         std::size_t passes = default_passes;
         Milliseconds failed_search_hold_ms = default_failed_search_hold_ms;
         // How long a peer that gave no Retry-After is left, and the longest a
         // pass waits to begin.
         Milliseconds retry_after_ms = default_retry_after_ms;
-        // How long the peer asked last may take before the next is asked too.
+        // How long the peers asked may send nothing useful before the next is
+        // asked too.
         Milliseconds next_peer_delay_ms = default_next_peer_delay_ms;
         // The most peers one search waits for at once.
         std::size_t max_open_requests = default_max_open_requests;
+        // The slowest, on average, a peer may send its answer and be waited for.
+        std::size_t min_bytes_per_second = default_min_bytes_per_second;
         std::size_t max_decompressed_content_bytes = types::max_decompressed_content_size;
     };
 

@@ -248,7 +248,8 @@ PeerConnection::~PeerConnection() {
     }
 }
 
-future<Response> PeerConnection::send(Request request, Answered answered) {
+future<Response> PeerConnection::send(Request request, Answered answered,
+                                      Receiving receiving) {
     auto request_line = request.request_line();
     const auto is_search = request.path_after(search_path_prefix).has_value();
     auto text = framed(std::move(request), m_address);
@@ -267,8 +268,13 @@ future<Response> PeerConnection::send(Request request, Answered answered) {
             m_oldest_due_since = Clock::now();
         }
 
-        m_pending_requests.push_back(
-            {std::move(request_line), is_search, std::move(answer), std::move(answered)});
+        m_pending_requests.push_back({
+            std::move(request_line),
+            is_search,
+            std::move(answer),
+            std::move(answered),
+            std::move(receiving),
+        });
         m_unsent_requests.push_back(std::move(text));
     }
 
@@ -413,7 +419,10 @@ optional<size_t> PeerConnection::_receive(byte* data, size_t size) {
         m_socket->set_receive_timeout(_time_left());
 
         try {
-            return socket.read_some(data, size);
+            const auto read = socket.read_some(data, size);
+
+            _note_received(read.value_or(0));
+            return read;
         } catch (const system_error& error) {
             if (!is_timeout(error)) {
                 throw;
@@ -443,6 +452,25 @@ PeerConnection::Milliseconds PeerConnection::_time_left() const {
     }
 
     return left_ms;
+}
+
+// Says that bytes of the answer to the oldest request waiting came.
+void PeerConnection::_note_received(size_t bytes) const {
+    Receiving receiving;
+
+    {
+        const scoped_lock lock(m_mutex);
+
+        if (0 == bytes || m_pending_requests.empty()) {
+            return;
+        }
+
+        receiving = m_pending_requests.front().receiving;
+    }
+
+    if (receiving) {
+        receiving(bytes);
+    }
 }
 
 // Notes that the node took a request. Its answer is due from now if no other
