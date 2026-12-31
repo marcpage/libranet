@@ -5,10 +5,12 @@
 #include <system_error>
 
 #include "io/IgnoredPaths.hpp"
+#include "io/PathInfo.hpp"
 #include "io/tests/Fixtures.hpp"
 
 using fixtures::write_file;
 using io::IgnoredPaths;
+using io::PathInfo;
 using std::errc;
 using std::error_code;
 using std::random_device;
@@ -89,8 +91,8 @@ TEST(IgnoredPathsTest, IncludesEachPath) {
 
     const IgnoredPaths ignored({data, file});
 
-    EXPECT_TRUE(ignored.includes(data));
-    EXPECT_TRUE(ignored.includes(file));
+    EXPECT_TRUE(ignored.includes(PathInfo(data)));
+    EXPECT_TRUE(ignored.includes(PathInfo(file)));
 }
 
 TEST(IgnoredPathsTest, IncludesNothingElse) {
@@ -100,9 +102,9 @@ TEST(IgnoredPathsTest, IncludesNothingElse) {
     const auto beside = scratch.make("site");
     const IgnoredPaths ignored({data});
 
-    EXPECT_FALSE(ignored.includes(scratch.path()));
-    EXPECT_FALSE(ignored.includes(within));
-    EXPECT_FALSE(ignored.includes(beside));
+    EXPECT_FALSE(ignored.includes(PathInfo(scratch.path())));
+    EXPECT_FALSE(ignored.includes(PathInfo(within)));
+    EXPECT_FALSE(ignored.includes(PathInfo(beside)));
 }
 
 TEST(IgnoredPathsTest, PathGivenThroughSymlink) {
@@ -114,9 +116,9 @@ TEST(IgnoredPathsTest, PathGivenThroughSymlink) {
 
     const IgnoredPaths ignored({link});
 
-    EXPECT_TRUE(ignored.includes(data));
+    EXPECT_TRUE(ignored.includes(PathInfo(data)));
     // The symlink itself is not what it names.
-    EXPECT_FALSE(ignored.includes(link));
+    EXPECT_FALSE(ignored.includes(PathInfo(link)));
 }
 
 TEST(IgnoredPathsTest, IncludesPathUnderAnotherName) {
@@ -127,7 +129,7 @@ TEST(IgnoredPathsTest, IncludesPathUnderAnotherName) {
     write_file(file, "text");
     create_hard_link(file, linked);
 
-    EXPECT_TRUE(IgnoredPaths({file}).includes(linked));
+    EXPECT_TRUE(IgnoredPaths({file}).includes(PathInfo(linked)));
 }
 
 TEST(IgnoredPathsTest, IncludesPathRenamedSince) {
@@ -138,7 +140,7 @@ TEST(IgnoredPathsTest, IncludesPathRenamedSince) {
 
     std::filesystem::rename(data, moved);
 
-    EXPECT_TRUE(ignored.includes(moved));
+    EXPECT_TRUE(ignored.includes(PathInfo(moved)));
     EXPECT_TRUE(refused(ignored, moved));
 }
 
@@ -152,8 +154,17 @@ TEST(IgnoredPathsTest, PathThatNamesNothingIsLeftOut) {
 
     const IgnoredPaths ignored({scratch.path() / "missing", file / "beneath", data});
 
-    EXPECT_TRUE(ignored.includes(data));
+    EXPECT_TRUE(ignored.includes(PathInfo(data)));
     EXPECT_FALSE(refused(ignored, site));
+}
+
+TEST(IgnoredPathsTest, SymlinkThatLeadsNowhereIsLeftOut) {
+    const ScratchDirectory scratch;
+    const auto link = scratch.path() / "link";
+
+    create_directory_symlink(scratch.path() / "missing", link);
+
+    EXPECT_FALSE(IgnoredPaths({link}).includes(PathInfo(link)));
 }
 
 TEST(IgnoredPathsTest, PathThatCannotBeLookedAtThrows) {
@@ -169,14 +180,14 @@ TEST(IgnoredPathsTest, DoesNotIncludeWhatIsNotThere) {
     const ScratchDirectory scratch;
     const IgnoredPaths ignored({scratch.make("data")});
 
-    EXPECT_FALSE(ignored.includes(scratch.path() / "missing"));
+    EXPECT_FALSE(ignored.includes(PathInfo(scratch.path() / "missing")));
 }
 
 TEST(IgnoredPathsTest, NoPathsIgnoreNothing) {
     const ScratchDirectory scratch;
     const IgnoredPaths ignored({});
 
-    EXPECT_FALSE(ignored.includes(scratch.path()));
+    EXPECT_FALSE(ignored.includes(PathInfo(scratch.path())));
     EXPECT_FALSE(refused(ignored, scratch.path()));
 }
 
