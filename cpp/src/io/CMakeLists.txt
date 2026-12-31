@@ -5,6 +5,7 @@ add_library(libranet_io STATIC
     FileReader.cpp
     IReader.cpp
     MeteredReader.cpp
+    PathInfo.cpp
     SafeWriteFile.cpp
     SocketReader.cpp
 )
@@ -19,6 +20,7 @@ if(BUILD_TESTING)
         tests/TestExtendedAttributes.cpp
         tests/TestFileReader.cpp
         tests/TestMeteredReader.cpp
+        tests/TestPathInfo.cpp
         tests/TestSafeWriteFile.cpp
         tests/TestSocketReader.cpp
     )
