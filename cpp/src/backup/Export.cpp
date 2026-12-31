@@ -1,0 +1,199 @@
+#include "Export.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <filesystem>
+#include <mutex>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "bundle/NeededObjects.hpp"
+#include "bundle/Protection.hpp"
+#include "io/IgnoredPaths.hpp"
+#include "logger/Logger.hpp"
+#include "msg/Channel.hpp"
+#include "protocol/ExportRequest.hpp"
+#include "protocol/OnConflict.hpp"
+#include "storage/ArchiveWriter.hpp"
+#include "storage/DataNotFound.hpp"
+#include "storage/IDataSource.hpp"
+#include "types/Constants.hpp"
+#include "types/Json.hpp"
+
+using backup::Export;
+using bundle::NeededObjects;
+using bundle::Protection;
+using io::IgnoredPaths;
+using msg::Channel;
+using protocol::ExportRequest;
+using protocol::OnConflict;
+using std::exception;
+using std::int64_t;
+using std::nullopt;
+using std::optional;
+using std::runtime_error;
+using std::scoped_lock;
+using std::size_t;
+using std::string;
+using std::string_view;
+using std::chrono::duration;
+using std::chrono::system_clock;
+using std::filesystem::exists;
+using std::filesystem::path;
+using std::filesystem::symlink_status;
+using storage::ArchiveWriter;
+using storage::DataNotFound;
+using storage::IDataSource;
+using types::Json;
+using types::max_decompressed_content_size;
+
+namespace {
+
+// In seconds since 1970, as the Python node reports it.
+Json unix_time_of(const Export::Time& time) {
+    return duration<double>(time.time_since_epoch()).count();
+}
+
+optional<Protection::Credentials> credentials_in(const ExportRequest& request) {
+    const auto& password = request.password();
+
+    return password ? optional(Protection::Credentials{"", *password}) : nullopt;
+}
+
+} // namespace
+
+namespace backup {
+
+Export::Export(ExportRequest request, Time requested_at, size_t max_bundle_bytes)
+    : m_request(std::move(request))
+    , m_requested_at(requested_at)
+    , m_max_bundle_bytes(max_bundle_bytes) {}
+
+void Export::begin() {
+    const scoped_lock lock(m_mutex);
+
+    m_status = Status::Running;
+}
+
+void Export::run(const IDataSource::Ptr& store, const IgnoredPaths& ignored) {
+    const auto bundle = m_request.bundle().to_string();
+    const auto& archive = m_request.archive().to_string();
+
+    try {
+        const auto [objects, missing] = _write(store, ignored);
+
+        if (missing.empty()) {
+            _finish(objects);
+            lInfo << "Exported " + bundle + " to " + archive + ", objects:" << objects;
+            return;
+        }
+
+        for (const auto& identifier : missing) {
+            Channel::post(DataNotFound{identifier});
+        }
+
+        throw runtime_error("Lacks " + std::to_string(missing.size())
+                            + " of the objects it needs");
+    } catch (const exception& error) {
+        _fail(error.what());
+        lWarn << "Could not export " + bundle + " to " + archive + ":" << error.what();
+    }
+}
+
+Json Export::report() const {
+    const scoped_lock lock(m_mutex);
+
+    return Json::Object{
+        {"export_id", m_request.export_id()},
+        {"bundle", m_request.bundle().to_string()},
+        {"archive", m_request.archive().to_string()},
+        {"on_conflict", OnConflict::to_string(m_request.on_conflict())},
+        {"status", Json(_text(m_status))},
+        {"error", m_error ? Json(*m_error) : Json()},
+        {"requested_at", unix_time_of(m_requested_at)},
+        {"finished_at", m_finished_at ? unix_time_of(*m_finished_at) : Json()},
+        {"objects", static_cast<int64_t>(m_objects)},
+    };
+}
+
+string_view Export::_text(Status status) {
+    switch (status) {
+        case Status::Waiting:
+            return "waiting";
+        case Status::Running:
+            return "running";
+        case Status::Done:
+            return "done";
+        case Status::Failed:
+            break;
+    }
+
+    return "failed";
+}
+
+Export::Outcome Export::_write(const IDataSource::Ptr& store, const IgnoredPaths& ignored) const {
+    const path archive(m_request.archive().to_string());
+
+    ignored.check(archive);
+
+    // Not followed, so that a symlink that leads nowhere is not replaced.
+    if (OnConflict::Behavior::Refuse == m_request.on_conflict()
+        && exists(symlink_status(archive))) {
+        throw runtime_error("Already there, and the export may not overwrite it: "
+                            + archive.string());
+    }
+
+    const auto needed = NeededObjects::of(m_request.bundle(), store, m_max_bundle_bytes,
+                                          credentials_in(m_request));
+
+    if (!needed.missing().empty()) {
+        return {0, needed.missing()};
+    }
+
+    // A bundle may be let be larger than other content.
+    const auto limit = std::max(m_max_bundle_bytes, max_decompressed_content_size);
+    ArchiveWriter writer(archive);
+
+    for (const auto& identifier : needed.identifiers()) {
+        const auto body = store->get(identifier);
+
+        if (!body) {
+            return {0, {identifier}};
+        }
+
+        // Checked, since a node trusts what an archive it is given holds.
+        if (!identifier.content_of(*body, limit)) {
+            throw runtime_error("What is stored does not match its id, "
+                                + identifier.to_string());
+        }
+
+        (void)writer.put(identifier, *body);
+    }
+
+    writer.commit();
+    return {needed.identifiers().size(), {}};
+}
+
+void Export::_finish(size_t objects) {
+    const scoped_lock lock(m_mutex);
+
+    m_status = Status::Done;
+    m_finished_at = system_clock::now();
+    m_objects = objects;
+}
+
+void Export::_fail(const string& why) {
+    const scoped_lock lock(m_mutex);
+
+    m_status = Status::Failed;
+    m_finished_at = system_clock::now();
+    m_error = why;
+}
+
+} // namespace backup

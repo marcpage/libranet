@@ -1,10 +1,12 @@
 #include "OnConflict.hpp"
 
 #include <stdexcept>
+#include <string>
 
 #include "types/Json.hpp"
 
 using std::invalid_argument;
+using std::string;
 using types::Json;
 
 namespace protocol {
@@ -21,6 +23,10 @@ OnConflict::Behavior OnConflict::behavior_in(const Json& request) {
     }
 
     throw invalid_argument(R"("on_conflict" must be "refuse" or "overwrite")");
+}
+
+string OnConflict::to_string(Behavior behavior) {
+    return Behavior::Overwrite == behavior ? "overwrite" : "refuse";
 }
 
 } // namespace protocol

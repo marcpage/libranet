@@ -47,3 +47,8 @@ TEST(OnConflictTest, AnythingElseIsRefused) {
     EXPECT_EQ(refusal_of(true), not_a_behavior);
     EXPECT_EQ(refusal_of(nullptr), not_a_behavior);
 }
+
+TEST(OnConflictTest, TextIsWhatARequestSays) {
+    EXPECT_EQ(OnConflict::to_string(OnConflict::Behavior::Refuse), "refuse");
+    EXPECT_EQ(OnConflict::to_string(OnConflict::Behavior::Overwrite), "overwrite");
+}
