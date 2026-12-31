@@ -36,6 +36,7 @@
 #include "web/Server.hpp"
 
 using fixtures::connect_when_listening;
+using fixtures::own_address;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
@@ -369,13 +370,15 @@ Server::RequestHandler stopping(Server& server) {
 }
 
 // The server's limits in the tests of clients that hold connections: room for
-// two, and little time to be slow in. All come from one address.
+// two, and little time to be slow in. All come from loopback, which the limit
+// for each address leaves out, and no other.
 Server::Limits limits_for_holding() {
     constexpr auto slowest = milliseconds(500);
     constexpr size_t min_speed = 1'000;
     Server::Limits limits;
 
     limits.max_connections = 2;
+    limits.max_connections_per_address = 1;
     limits.head_timeout_ms = slowest;
     limits.min_bytes_per_second = min_speed;
     limits.slow_grace_ms = slowest;
@@ -479,7 +482,7 @@ protected:
 
     // Makes the server again, with limits, before its handlers are
     // registered.
-    void limit(const Server::Limits& limits);
+    void limit(const Server::Limits& limits, const string& host = "127.0.0.1");
     // Makes the server again, at endpoint, before its handlers are
     // registered.
     void bind(const Address& endpoint);
@@ -506,8 +509,8 @@ void ServerTest::TearDown() {
     stop();
 }
 
-void ServerTest::limit(const Server::Limits& limits) {
-    m_server = make_unique<Server>(Address("127.0.0.1", 0), limits);
+void ServerTest::limit(const Server::Limits& limits, const string& host) {
+    m_server = make_unique<Server>(Address(host, 0), limits);
     m_address = m_server->local_address();
 }
 
@@ -1139,10 +1142,15 @@ TEST_F(ServerTest, ConnectionIdleLongestIsClosedForAnother) {
 
 // An address is served no more connections at once than its limit.
 TEST_F(ServerTest, ConnectionsPastTheLimitForAnAddressAreClosed) {
+    const auto host = own_address();
     Server::Limits limits;
 
+    if (!host) {
+        GTEST_SKIP() << "This machine has no address but loopback";
+    }
+
     limits.max_connections_per_address = 1;
-    limit(limits);
+    limit(limits, *host);
     server().register_handler("/hello", answer_with("Hello"));
     start();
 
@@ -1155,6 +1163,29 @@ TEST_F(ServerTest, ConnectionsPastTheLimitForAnAddressAreClosed) {
     first->send_all("GET /hello HTTP/1.1\r\nConnection: close\r\n\r\n");
     ASSERT_NE(read_all(*first), "");
     EXPECT_EQ(ask(address(), get("/hello")), answer("200 OK", "/hello", "Hello"));
+}
+
+// All that is on this machine shares its loopback address, so the limit for
+// each address leaves it out.
+TEST_F(ServerTest, LoopbackIsNotLimitedAsAnAddress) {
+    constexpr size_t count = 5;
+    Server::Limits limits;
+    vector<ISocket::Ptr> open;
+
+    limits.max_connections_per_address = 1;
+    limit(limits);
+    server().register_handler("/hello", answer_with("Hello"));
+    start();
+    open.reserve(count);
+
+    for (size_t index = 0; index < count; ++index) {
+        open.push_back(connect_when_listening(address()));
+    }
+
+    for (const auto& connection : open) {
+        connection->send_all(get("/hello"));
+        EXPECT_EQ(read_answer(*connection), answer("200 OK", "/hello", "Hello"));
+    }
 }
 
 // A peer keeps its connection open and quiet between requests, for longer
