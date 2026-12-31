@@ -169,9 +169,35 @@ Reader::Result read_directory(const IDataSource& store, const Bundle::Directory&
     return missing;
 }
 
+// The bundle stored_bundle() gives, which is a file, a directory, or, given no
+// credentials, password-protected. Throws invalid_argument for any other, as
+// stored_bundle() does.
+optional<Bundle> top_bundle(const IDataSource& store, const Reader::Name& name,
+                            const optional<Credentials>& credentials, size_t limit) {
+    auto bundle = stored_bundle(store, name, credentials, limit);
+
+    if (!bundle) {
+        return nullopt;
+    }
+
+    const auto& contents = bundle->contents();
+    // One still protected once it is opened is not a bundle the format allows
+    // (BundleSpecification §6).
+    const auto is_locked =
+        !credentials && holds_alternative<Bundle::PasswordProtected>(contents);
+
+    if (!is_locked && !holds_alternative<Bundle::File>(contents)
+        && !holds_alternative<Bundle::Directory>(contents)) {
+        throw invalid_argument("Neither a file nor a directory bundle: "
+                               + Reader::identifier_of(name).to_string());
+    }
+
+    return bundle;
+}
+
 Reader::Result read_bundle(const IDataSource& store, const Reader::Name& name,
                            const optional<Credentials>& credentials, size_t limit) {
-    const auto bundle = stored_bundle(store, name, credentials, limit);
+    const auto bundle = top_bundle(store, name, credentials, limit);
 
     if (!bundle) {
         return Reader::Missing{Reader::identifier_of(name)};
@@ -187,16 +213,7 @@ Reader::Result read_bundle(const IDataSource& store, const Reader::Name& name,
         return make_shared<const Reader::Contents>(*file);
     }
 
-    const auto* const locked = get_if<Bundle::PasswordProtected>(&contents);
-
-    // One still protected once it is opened is not a bundle the format allows
-    // (BundleSpecification §6).
-    if (nullptr != locked && !credentials) {
-        return make_shared<const Reader::Contents>(*locked);
-    }
-
-    throw invalid_argument("Neither a file nor a directory bundle: "
-                           + Reader::identifier_of(name).to_string());
+    return make_shared<const Reader::Contents>(get<Bundle::PasswordProtected>(contents));
 }
 
 } // namespace
@@ -234,6 +251,11 @@ Reader::Result Reader::read(const Name& name, const optional<Credentials>& crede
     }
 
     return result;
+}
+
+optional<Bundle> Reader::read_stored(const Name& name,
+                                     const optional<Credentials>& credentials) const {
+    return top_bundle(*m_store, name, credentials, m_limits.max_bundle_bytes);
 }
 
 Reader::ContentsPtr Reader::_find_cached(const string& cache_key) {
