@@ -1,6 +1,5 @@
 #include "ApplicationsHandler.hpp"
 
-#include <string>
 #include <utility>
 
 #include "app/Registry.hpp"
@@ -12,7 +11,6 @@
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
 #include "logger/Logger.hpp"
-#include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
 #include "web/Refusals.hpp"
 
@@ -24,29 +22,12 @@ using http::Problem;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
-using types::Json;
 using web::ConnectionInfo;
 using web::Refusals;
 
 namespace {
 
 using Status = ResponseCode::Status;
-
-// HttpApi §13.4.
-Json list_of(const Registry& registry) {
-    Json::Object bundles;
-    Json::Array trusted;
-
-    for (const auto& [name, application] : registry.applications()) {
-        bundles[name] = application.bundle.to_string();
-
-        if (application.is_trusted) {
-            trusted.emplace_back(name);
-        }
-    }
-
-    return Json::Object{{"applications", std::move(bundles)}, {"trusted", std::move(trusted)}};
-}
 
 } // namespace
 
@@ -67,7 +48,8 @@ void ApplicationsHandler::operator()(const Request& request, Response& response,
         return;
     }
 
-    response.answer(Status::Ok, json_content_type, list_of(*m_registry).to_string());
+    response.answer(Status::Ok, json_content_type,
+                    Registry::to_json(m_registry->applications()).to_string());
 }
 
 } // namespace api

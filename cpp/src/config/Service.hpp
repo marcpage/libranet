@@ -46,7 +46,7 @@ public:
     // left above the main port, for no own_endpoints, or for a setting it
     // cannot use, as a host holding a NUL, and std::system_error when it
     // cannot listen.
-    Service(const identity::NodeIdentity& identity, const app::Registry& registry,
+    Service(const identity::NodeIdentity& identity, app::Registry& registry,
             const storage::IDataSource::Ptr& store, const std::filesystem::path& data_dir,
             const net::Address& main_address, const std::vector<std::string>& own_endpoints,
             Settings settings);

@@ -1,4 +1,5 @@
 add_library(libranet_config STATIC
+    ApplicationsHandler.cpp
     BackupReports.cpp
     ConnectHandler.cpp
     Credential.cpp
@@ -30,6 +31,7 @@ target_link_libraries(libranet_config PUBLIC
 
 if(BUILD_TESTING)
     add_executable(config_tests
+        tests/TestApplicationsHandler.cpp
         tests/TestBackupReports.cpp
         tests/TestConnectHandler.cpp
         tests/TestCredential.cpp

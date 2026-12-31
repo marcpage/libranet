@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "ApplicationsHandler.hpp"
 #include "ConnectHandler.hpp"
 #include "Credential.hpp"
 #include "Guard.hpp"
@@ -38,6 +39,7 @@
 
 using app::Handler;
 using app::Registry;
+using config::ApplicationsHandler;
 using config::ConnectHandler;
 using config::Credential;
 using config::Guard;
@@ -48,8 +50,10 @@ using http::config_api_path;
 using http::config_listen_host;
 using http::config_path;
 using http::content_security_policy_header;
+using http::delete_method;
 using http::get_method;
 using http::json_content_type;
+using http::patch_method;
 using http::post_method;
 using http::Problem;
 using http::Request;
@@ -100,6 +104,10 @@ constexpr array endpoints{
     Endpoint{get_method, config_api_path, "The endpoints /config serves, and what each does"},
     Endpoint{get_method, NodeHandler::path, "What this node is and where it listens"},
     Endpoint{post_method, ConnectHandler::path, "Connect to a node at an address"},
+    Endpoint{get_method, ApplicationsHandler::path, "Registered applications"},
+    Endpoint{post_method, ApplicationsHandler::path, "Register an application"},
+    Endpoint{patch_method, ApplicationsHandler::application_path, "Trust an application, or not"},
+    Endpoint{delete_method, ApplicationsHandler::application_path, "Remove an application"},
 };
 
 // The ports /config may listen on, in the order they are tried: port alone
@@ -198,7 +206,7 @@ Server::RequestHandler guarded(const Guard& guard, const MessageSigner& signer,
 
 namespace config {
 
-Service::Service(const NodeIdentity& identity, const Registry& registry,
+Service::Service(const NodeIdentity& identity, Registry& registry,
                  const IDataSource::Ptr& store, const std::filesystem::path& data_dir,
                  const Address& main_address, const vector<string>& own_endpoints,
                  Settings settings)
@@ -233,6 +241,8 @@ Service::Service(const NodeIdentity& identity, const Registry& registry,
         guarded(guard, signer, NodeHandler(identity.id(), main_address, own_endpoints)));
     m_server.register_handler(ConnectHandler::path,
                               guarded(guard, signer, ConnectHandler(m_dial_outcomes)));
+    m_server.register_handler(ApplicationsHandler::path,
+                              guarded(guard, signer, ApplicationsHandler(registry)));
 
     for (const auto& feature : NotOffered::features) {
         m_server.register_handler(feature.path, guarded(guard, signer, NotOffered(feature)));
