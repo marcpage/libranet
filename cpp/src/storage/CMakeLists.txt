@@ -11,6 +11,7 @@ add_library(libranet_storage STATIC
     Identifier.cpp
     MemorySource.cpp
     Received.cpp
+    Room.cpp
     SearchAnswers.cpp
     Zlib.cpp
 )
@@ -47,6 +48,7 @@ if(BUILD_TESTING)
         tests/TestIdentifier.cpp
         tests/TestMemorySource.cpp
         tests/TestReceived.cpp
+        tests/TestRoom.cpp
         tests/TestSearchAnswered.cpp
         tests/TestSearchAnswers.cpp
         tests/TestStorageFull.cpp
