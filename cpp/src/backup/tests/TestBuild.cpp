@@ -168,13 +168,7 @@ TEST_F(BuildTest, BuiltFolderIsReportedAsDone) {
     EXPECT_LE(finished_at - milliseconds(1), after.time_since_epoch());
 }
 
-#if !__APPLE__
-// What the Python node's Build makes of the same folder, with parts of
-// max_object_bytes. On macOS, it records when each file was created.
 TEST_F(BuildTest, BuildsWhatThePythonNodeDoes) {
-    constexpr auto python_bundle =
-        "sha256/e7fad7be39d32ccb5826e7bca4d22d9cc160e004bc9ec80a6214aefbfeb11182";
-
     write_file(folder() / "index.html", hello);
     write_file(folder() / "images" / "logo.png", "\x89PNG");
     create_directories(folder() / "empty");
@@ -186,9 +180,19 @@ TEST_F(BuildTest, BuildsWhatThePythonNodeDoes) {
     set_modified(folder() / "images" / "logo.png");
     set_modified(folder() / "empty");
 
-    EXPECT_EQ(built().at("bundle").string(), python_bundle);
-}
+    const auto report = built();
+
+    EXPECT_EQ(report.at("status").string(), "done");
+    EXPECT_EQ(report.at("skipped").integer(), 0);
+
+#if !__APPLE__
+    // What the Python node's Build makes of the same folder, with parts of
+    // max_object_bytes. On macOS, it records when each file was created, so no
+    // one bundle can be expected there.
+    EXPECT_EQ(report.at("bundle").string(),
+              "sha256/e7fad7be39d32ccb5826e7bca4d22d9cc160e004bc9ec80a6214aefbfeb11182");
 #endif
+}
 
 TEST_F(BuildTest, WhatIsLeftOutIsLogged) {
     create_symlink("/elsewhere", folder() / "absolute");
