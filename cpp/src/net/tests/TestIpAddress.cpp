@@ -24,6 +24,13 @@ string url_host(string_view text) {
     return address ? address->url_host() : "";
 }
 
+// The network of the address text names; empty when it names none.
+string network(string_view text) {
+    const auto address = IpAddress::try_parse(text);
+
+    return address ? address->network().to_string() : "";
+}
+
 // Whether text names a loopback address.
 bool is_loopback(string_view text) {
     const auto address = IpAddress::try_parse(text);
@@ -102,6 +109,16 @@ TEST(IpAddressTest, AddressesThatAreNotLoopback) {
     EXPECT_FALSE(is_loopback("::"));
     EXPECT_FALSE(is_loopback("::2"));
     EXPECT_FALSE(is_loopback("::ffff:203.0.113.42"));
+}
+
+// All the addresses of a /64 are on one network, and an IPv4 address is alone
+// on its own.
+TEST(IpAddressTest, Network) {
+    EXPECT_EQ(network("2001:db8:1:2:3:4:5:6"), "2001:db8:1:2::");
+    EXPECT_EQ(network("2001:db8:1:3:3:4:5:6"), "2001:db8:1:3::");
+    EXPECT_EQ(network("::1"), "::");
+    EXPECT_EQ(network("203.0.113.42"), "203.0.113.42");
+    EXPECT_EQ(network("::ffff:203.0.113.42"), "203.0.113.42");
 }
 
 TEST(IpAddressTest, SameAddressIsEqual) {

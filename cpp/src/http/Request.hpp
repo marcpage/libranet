@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -39,9 +40,11 @@ public:
     };
 
     // The next request sent, or nothing if the input ends before the whole of
-    // it. Throws Refused.
+    // it. Throws Refused. on_head, if given, is called once its line and
+    // headers are read, before its body is.
     [[nodiscard]] static std::optional<Request> read(io::MeteredReader& reader,
-                                                     const Limits& limits);
+                                                     const Limits& limits,
+                                                     const std::function<void()>& on_head = {});
 
     // A request with a Content-Type only where content_type is not empty.
     [[nodiscard]] static Request make(std::string_view method, std::string target,

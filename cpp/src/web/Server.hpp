@@ -7,6 +7,7 @@
 #include <functional>
 #include <list>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -21,6 +22,7 @@
 #include "http/Response.hpp"
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
+#include "types/Constants.hpp"
 
 namespace web {
 
@@ -38,14 +40,35 @@ public:
     static constexpr std::chrono::milliseconds default_idle_timeout_ms{std::chrono::seconds(60)};
     static constexpr std::size_t default_max_head_bytes = http::Headers::default_max_head_bytes;
     static constexpr std::size_t default_max_body_bytes = http::Headers::default_max_body_bytes;
+    // As many as the 32 nodes a home router may keep behind one address, each
+    // keeping one to this node.
+    static constexpr std::size_t default_max_connections_per_address = 32;
+    static constexpr std::chrono::milliseconds default_head_timeout_ms{std::chrono::seconds(20)};
+    // Slower than any link a node is of use on; a lost packet or two takes
+    // less than the grace.
+    static constexpr std::size_t default_min_bytes_per_second = 1 * types::Kilobyte;
+    static constexpr std::chrono::milliseconds default_slow_grace_ms{std::chrono::seconds(20)};
     // For start().
     static constexpr int default_backlog = 128;
 
     struct Limits {
-        // At least one. Those beyond it wait until one closes.
+        // At least one. For another, the one that has waited longest for its
+        // next request is closed; where none waits, it waits for one to.
         std::size_t max_connections{default_max_connections};
+        // At least one. Those beyond it are closed unanswered. IPv6 addresses
+        // of one /64 count as one.
+        std::size_t max_connections_per_address{default_max_connections_per_address};
         // Without sending or taking a byte; zero for no limit.
         std::chrono::milliseconds idle_timeout_ms{default_idle_timeout_ms};
+        // More than zero. From the first byte of a request to the blank line
+        // that ends its headers.
+        std::chrono::milliseconds head_timeout_ms{default_head_timeout_ms};
+        // At least one. The slowest a client may send a body, or take an
+        // answer, on average, once slow_grace_ms has passed. The server's own
+        // delays do not count.
+        std::size_t min_bytes_per_second{default_min_bytes_per_second};
+        // More than zero.
+        std::chrono::milliseconds slow_grace_ms{default_slow_grace_ms};
         // A request's line and headers, line ends included: beyond it, 414 or
         // 431.
         std::size_t max_head_bytes{default_max_head_bytes};
@@ -54,7 +77,8 @@ public:
     };
 
     explicit Server(net::Address address);
-    // Throws std::invalid_argument if limits allows no connection.
+    // Throws std::invalid_argument if limits allows no connection, or a client
+    // no time.
     Server(net::Address address, const Limits& limits);
 
     // Before start(). Handlers are called from the threads serving
@@ -81,6 +105,10 @@ private:
     struct Client {
         net::ISocket::Ptr socket; // Null once the thread has closed it
         std::thread thread;
+        std::string network; // Whose connections are limited together
+        // Since when it has waited for a request; nothing while it has one.
+        std::optional<std::chrono::steady_clock::time_point> idle_since;
+        bool ended{false}; // To make room, though its thread may not have closed it yet
     };
 
     net::Address m_address;
@@ -93,18 +121,24 @@ private:
                                        // or start() is to return
     bool m_listening{false};           // Guarded by m_mutex
     bool m_resting{false};             // Since accept() last failed; start()'s thread's own
-    std::list<Client> m_connections;   // Guarded by m_mutex
+    std::list<Client> m_connections;   // Guarded by m_mutex, but for each thread's own socket
     std::unordered_map<std::string, RequestHandler> m_handlers;
     std::vector<std::pair<std::string, std::string>> m_every_answer_headers;
 
     [[nodiscard]] bool _listen(int backlog);
     // Call with m_mutex locked.
     [[nodiscard]] std::size_t _open_connections() const;
-    [[nodiscard]] bool _wait_for_room();
+    [[nodiscard]] std::size_t _connections_from(const std::string& network) const;
+    [[nodiscard]] Client* _longest_idle();
+    [[nodiscard]] bool _make_room(std::unique_lock<std::mutex>& lock);
+
+    [[nodiscard]] bool _join_closed();
     void _rest_after(const std::system_error& error);
     void _wake();
     void _serve(net::ISocket::Ptr client);
     void _answer_requests(Client& client);
+    void _set_idle(Client& client);
+    void _set_busy(Client& client);
     void _end_all();
 };
 

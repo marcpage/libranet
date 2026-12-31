@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "ConnectionInfo.hpp"
+#include "PacedSocket.hpp"
 #include "bundle/PartPath.hpp"
 #include "http/ApiPaths.hpp"
 #include "http/HeaderNames.hpp"
@@ -34,10 +35,10 @@
 #include "io/BufferedReader.hpp"
 #include "io/IReader.hpp"
 #include "io/MeteredReader.hpp"
-#include "io/SocketReader.hpp"
 #include "logger/Logger.hpp"
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
+#include "net/IpAddress.hpp"
 #include "types/Check.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
@@ -57,9 +58,9 @@ using http::Url;
 using io::BufferedReader;
 using io::IReader;
 using io::MeteredReader;
-using io::SocketReader;
 using logger::Logger;
 using net::Address;
+using net::IpAddress;
 using net::ISocket;
 using std::count_if;
 using std::errc;
@@ -84,10 +85,12 @@ using std::unique_lock;
 using std::unordered_map;
 using std::vector;
 using std::chrono::seconds;
+using std::chrono::steady_clock;
 using types::Check;
 using types::Converter;
 using types::read_chunk_size;
 using web::ConnectionInfo;
+using web::PacedSocket;
 using web::Server;
 
 namespace {
@@ -152,11 +155,16 @@ Problem problem_of(Reason reason, size_t max_bytes) {
     return unreadable();
 }
 
-// The next request on the connection, or nothing if the connection ended
-// before it was all sent, as a client's does once it is done.
-optional<Received> read_request(MeteredReader& reader, const Server::Limits& limits) {
+// The next request on the connection, which reader reads from client, or
+// nothing if the connection ended before it was all sent, as a client's does
+// once it is done.
+optional<Received> read_request(MeteredReader& reader, PacedSocket& client,
+                                const Server::Limits& limits) {
     try {
-        auto request = Request::read(reader, {limits.max_head_bytes, limits.max_body_bytes});
+        auto request = Request::read(reader, {limits.max_head_bytes, limits.max_body_bytes},
+                                     [&client] {
+            client.start_body();
+        });
 
         if (!request) {
             return nullopt;
@@ -317,7 +325,31 @@ void end(ISocket& client) noexcept {
 
 Server::Limits checked(const Server::Limits& limits) {
     (void)Check::positive(limits.max_connections, "The most connections a server takes");
+    (void)Check::positive(limits.max_connections_per_address,
+                          "The most connections a server takes from an address");
+    (void)Check::positive(limits.head_timeout_ms, "The time a server gives a request's headers");
+    (void)Check::positive(limits.min_bytes_per_second, "The slowest a server lets a client be");
+    (void)Check::positive(limits.slow_grace_ms, "The time a server lets a client be slower");
     return limits;
+}
+
+PacedSocket::Limits pace_of(const Server::Limits& limits) {
+    PacedSocket::Limits pace;
+
+    pace.idle_timeout_ms = limits.idle_timeout_ms;
+    pace.head_timeout_ms = limits.head_timeout_ms;
+    pace.min_bytes_per_second = limits.min_bytes_per_second;
+    pace.slow_grace_ms = limits.slow_grace_ms;
+    return pace;
+}
+
+// What names the clients at address whose connections are limited together.
+string network_of(const Address& address) {
+    const auto& host = address.host();
+    // Without the zone of a link-local address, as in fe80::1%eth0.
+    const auto ip_address = IpAddress::try_parse(host.substr(0, host.find('%')));
+
+    return ip_address ? ip_address->network().to_string() : host;
 }
 
 // The handler in handlers, by path, that has uri: the one at uri itself, or
@@ -362,7 +394,7 @@ string next_piece(IReader& reader, size_t size) {
 
 // Sends the client the body, as it reads it. Returns whether it sent it all:
 // the reader may fail first.
-bool send_body(ISocket& client, const ConnectionInfo::Body& body) {
+bool send_body(PacedSocket& client, const ConnectionInfo::Body& body) {
     size_t sent = 0;
 
     while (sent < body.length) {
@@ -385,9 +417,9 @@ bool send_body(ISocket& client, const ConnectionInfo::Body& body) {
 // and answers it with the handler in handlers that has it, carrying each of
 // every_answer. Returns whether the connection stays open for another.
 bool answer_next(const Server::Limits& limits, const Handlers& handlers,
-                 const HeaderValues& every_answer, ISocket& client, MeteredReader& reader,
+                 const HeaderValues& every_answer, PacedSocket& client, MeteredReader& reader,
                  ConnectionInfo& connection) {
-    const auto received = read_request(reader, limits);
+    const auto received = read_request(reader, client, limits);
 
     if (!received.has_value()) {
         return false;
@@ -413,6 +445,7 @@ bool answer_next(const Server::Limits& limits, const Handlers& handlers,
 
     make_ready(response, read_body, *received, closing);
     log_answer(*received, response, read_body, connection);
+    client.start_answer();
     client.send_all(response.to_string());
 
     // A body cut short leaves the client waiting for the rest, so the
@@ -455,7 +488,7 @@ void Server::start(int backlog) {
     }
 
     try {
-        while (_wait_for_room()) {
+        while (_join_closed()) {
             try {
                 auto client = m_listener->accept();
 
@@ -519,19 +552,70 @@ size_t Server::_open_connections() const {
     return static_cast<size_t>(open);
 }
 
-// Waits until fewer connections are served than the limit, and joins the
-// threads of those that have closed. Returns false once stop() has been
-// called.
-bool Server::_wait_for_room() {
+size_t Server::_connections_from(const string& network) const {
+    const auto open = count_if(m_connections.begin(), m_connections.end(),
+                               [&network](const Client& connection) {
+        return nullptr != connection.socket && network == connection.network;
+    });
+
+    return static_cast<size_t>(open);
+}
+
+// The connection that has waited longest for its next request, or null where
+// none waits.
+Server::Client* Server::_longest_idle() {
+    Client* longest = nullptr;
+    auto since = steady_clock::time_point::max();
+
+    for (auto& connection : m_connections) {
+        const auto& idle_since = connection.idle_since;
+
+        if (idle_since && *idle_since < since) {
+            longest = &connection;
+            since = *idle_since;
+        }
+    }
+
+    return longest;
+}
+
+// Waits until fewer connections are served than the limit, ending the one
+// idle longest, or the first to be idle where none is. Returns false once
+// stop() has been called.
+bool Server::_make_room(unique_lock<mutex>& lock) {
+    const auto has_room = [this] {
+        return !m_running || _open_connections() < m_limits.max_connections;
+    };
+
+    while (!has_room()) {
+        auto* const idle = _longest_idle();
+
+        if (nullptr == idle) {
+            m_changed.wait(lock, [this, &has_room] {
+                return has_room() || nullptr != _longest_idle();
+            });
+            continue;
+        }
+
+        idle->ended = true;
+        idle->idle_since.reset();
+        end(*idle->socket);
+        // Its thread, which only waits to read, closes it at once.
+        m_changed.wait(lock, has_room);
+    }
+
+    return m_running;
+}
+
+// Joins the threads of the connections that have closed. Returns false once
+// stop() has been called.
+bool Server::_join_closed() {
     list<Client> closed;
     bool running = false;
 
     {
-        unique_lock<mutex> lock(m_mutex);
+        const scoped_lock lock(m_mutex);
 
-        m_changed.wait(lock, [this] {
-            return !m_running || _open_connections() < m_limits.max_connections;
-        });
         running = m_running;
 
         for (auto connection = m_connections.begin(); connection != m_connections.end();) {
@@ -564,7 +648,7 @@ void Server::_rest_after(const system_error& error) {
 
     unique_lock<mutex> lock(m_mutex);
 
-    // _wait_for_room() removed those that had closed before accept().
+    // _join_closed() removed those that had closed before accept().
     (void)m_changed.wait_for(lock, longest_rest, [this] {
         return !m_running || _open_connections() < m_connections.size();
     });
@@ -593,30 +677,40 @@ void Server::_wake() {
     }
 }
 
-// Serves the client on a thread of its own, unless stop() has been called,
-// or the client cannot be served, which closes its connection.
+// Serves the client on a thread of its own, once there is room for it, unless
+// stop() has been called, its address has as many connections as it may, or
+// it cannot be served, which closes its connection.
 void Server::_serve(ISocket::Ptr client) {
     if (!client || !client->is_open()) {
         return;
     }
 
+    string network;
+
     try {
-        client->set_timeout(m_limits.idle_timeout_ms);
-    } catch (const system_error& error) {
+        network = network_of(client->remote_address());
+    } catch (const exception& error) {
         // The client may have gone already.
-        lDebug << "Not serving a connection whose timeout cannot be set:" << error.what();
+        lDebug << "Not serving a connection whose address cannot be read:" << error.what();
         return;
     }
 
-    const scoped_lock lock(m_mutex);
+    unique_lock<mutex> lock(m_mutex);
 
-    if (!m_running) {
+    if (_connections_from(network) >= m_limits.max_connections_per_address) {
+        lDebug << "Not serving another connection from" << network;
+        return;
+    }
+
+    if (!_make_room(lock)) {
         return;
     }
 
     auto& connection = m_connections.emplace_back();
 
     connection.socket = std::move(client);
+    connection.network = std::move(network);
+    connection.idle_since = steady_clock::now();
 
     try {
         connection.thread = thread([this, &connection] {
@@ -637,13 +731,27 @@ void Server::_answer_requests(Client& client) {
         auto& socket = *client.socket;
         ConnectionInfo connection(socket.remote_address(), socket.local_address());
         // One reader for the connection, whose buffer keeps what was sent
-        // after one request, as the next, for the next read.
-        auto buffered = make_unique<BufferedReader>(make_unique<SocketReader>(socket));
-        MeteredReader reader(std::move(buffered), m_limits.max_head_bytes);
+        // after one request, as the next, for the next read. Each reader owns
+        // the one before it.
+        auto owned_paced = make_unique<PacedSocket>(socket, pace_of(m_limits));
+        auto& paced = *owned_paced;
+        auto owned_buffered = make_unique<BufferedReader>(std::move(owned_paced));
+        const auto& buffered = *owned_buffered;
+        MeteredReader reader(std::move(owned_buffered), m_limits.max_head_bytes);
+        auto is_open = true;
 
-        while (m_running
-               && answer_next(m_limits, m_handlers, m_every_answer_headers, socket, reader,
-                              connection)) {
+        while (m_running && is_open) {
+            if (buffered.buffered_bytes() > 0) {
+                paced.start_head();
+            } else {
+                _set_idle(client);
+                paced.await_request([this, &client] {
+                    _set_busy(client);
+                });
+            }
+
+            is_open = answer_next(m_limits, m_handlers, m_every_answer_headers, paced, reader,
+                                  connection);
         }
         // The client may go, send nothing for too long, or its connection
         // fail. Only that connection ends; the server goes on.
@@ -654,7 +762,32 @@ void Server::_answer_requests(Client& client) {
     const scoped_lock lock(m_mutex);
 
     client.socket.reset();
+    client.idle_since.reset();
     m_changed.notify_all();
+}
+
+// Notes that the client's connection waits for a request, so that it may be
+// ended to make room for another.
+void Server::_set_idle(Client& client) {
+    const scoped_lock lock(m_mutex);
+
+    if (!client.ended) {
+        client.idle_since = steady_clock::now();
+        m_changed.notify_all();
+    }
+}
+
+// Notes that a request has started to come on the client's connection. Throws
+// runtime_error where the connection was ended first, so that the request is
+// not acted on without an answer.
+void Server::_set_busy(Client& client) {
+    const scoped_lock lock(m_mutex);
+
+    if (client.ended) {
+        throw runtime_error("It was closed to make room for another");
+    }
+
+    client.idle_since.reset();
 }
 
 // Stops listening, once start() is to return, and ends every connection,

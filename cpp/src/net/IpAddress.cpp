@@ -2,12 +2,15 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <iterator>
 #include <string>
 
 using std::equal;
+using std::fill;
 using std::next;
 using std::string;
+using std::uint8_t;
 
 namespace net {
 
@@ -17,6 +20,17 @@ bool IpAddress::is_loopback() const {
     }
 
     return ipv6_loopback == m_bytes;
+}
+
+IpAddress IpAddress::network() const {
+    if (_is_ipv4()) {
+        return *this;
+    }
+
+    auto bytes = m_bytes;
+
+    fill(next(bytes.begin(), ipv6_network_size), bytes.end(), uint8_t{0});
+    return IpAddress(bytes);
 }
 
 string IpAddress::url_host() const {
