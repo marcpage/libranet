@@ -18,8 +18,10 @@
 #include <vector>
 
 #include "eviction/Evictor.hpp"
+#include "logger/Logger.hpp"
 #include "msg/Channel.hpp"
 #include "msg/Message.hpp"
+#include "msg/tests/Fixtures.hpp"
 #include "storage/DataAlreadyHeld.hpp"
 #include "storage/DataDeleted.hpp"
 #include "storage/DataNotStored.hpp"
@@ -33,12 +35,15 @@
 #include "types/Converter.hpp"
 
 using eviction::Evictor;
+using fixtures::KeptLog;
 using fixtures::MemorySource;
 using fixtures::ScratchDirectory;
+using logger::Logger;
 using msg::Channel;
 using std::atomic;
 using std::back_inserter;
 using std::condition_variable;
+using std::count_if;
 using std::function;
 using std::int64_t;
 using std::invalid_argument;
@@ -125,6 +130,11 @@ constexpr size_t three_mebibytes = 3 * Megabyte;
 
 // When the tests' clock starts.
 constexpr auto start = Evictor::Clock::time_point(1'000'000s);
+
+// What the evictor logs of its limits.
+constexpr auto over_limits = "bytes over its limits, with nothing left to let go of";
+constexpr auto within_limits = "Storage is back within its limits";
+constexpr auto nothing_more = "Nothing more to let go of for now";
 
 // The id of a node, or the identifier of content, whose hash is digit, over
 // and over.
@@ -511,6 +521,59 @@ bool EvictorTest::stays(char digit) const {
     }
 
     return !m_departures->includes(named(digit));
+}
+
+// An evictor that is to keep free space, and what it logs. Each check is made
+// by a failed write.
+class EvictorLogTest : public EvictorTest {
+protected:
+    void SetUp() override;
+    // Checks with new_free_bytes free, and answers the request that follows,
+    // as it does while short of the headroom, with nothing to let go of. Waits
+    // for the evictor to take the answer in, as that reads the bytes free.
+    void check_with_nothing_to_let_go_of(uintmax_t new_free_bytes);
+    // Whether count lines logged at level hold text, once that many do, or
+    // the wait for that ends.
+    [[nodiscard]] bool logged(size_t count, const string& level, const string& text) const;
+
+private:
+    KeptLog m_log;
+    size_t m_answers = 0;
+
+    [[nodiscard]] size_t _count(const string& level, const string& text) const;
+};
+
+void EvictorLogTest::SetUp() {
+    Logger::reset_levels(Logger::Level::Debug);
+    start_evicting(free_space_settings());
+}
+
+void EvictorLogTest::check_with_nothing_to_let_go_of(uintmax_t new_free_bytes) {
+    set_free_bytes(new_free_bytes);
+    fail_to_store('a');
+    (void)next_request();
+    answer({});
+    ++m_answers;
+    ASSERT_TRUE(logged(m_answers, "", "to let go of"));
+}
+
+bool EvictorLogTest::logged(size_t count, const string& level, const string& text) const {
+    const auto deadline = steady_clock::now() + post_timeout;
+
+    while (_count(level, text) < count && steady_clock::now() < deadline) {
+        sleep_for(1ms);
+    }
+
+    return _count(level, text) == count;
+}
+
+size_t EvictorLogTest::_count(const string& level, const string& text) const {
+    const auto lines = m_log.lines();
+
+    return static_cast<size_t>(
+        count_if(lines.begin(), lines.end(), [&level, &text](const string& line) {
+        return string::npos != line.find(level) && string::npos != line.find(text);
+    }));
 }
 
 // Whether an Evictor refuses settings, or what it is given, as invalid.
@@ -919,6 +982,48 @@ TEST_F(EvictorTest, AnEventOfAnotherKindUnderItsNamesIsLetGo) {
     store('b', mebibyte);
 
     EXPECT_EQ(next_request().bytes, Megabyte);
+}
+
+TEST_F(EvictorLogTest, WarnsOnceWhileOverItsLimitsWithNothingToLetGoOf) {
+    check_with_nothing_to_let_go_of(free_bytes);
+    check_with_nothing_to_let_go_of(free_bytes);
+    check_with_nothing_to_let_go_of(free_bytes);
+
+    EXPECT_TRUE(logged(2, "DBG", over_limits));
+    EXPECT_TRUE(logged(1, "WRN", over_limits));
+}
+
+// Short of the headroom it aims for, it is still within its limits.
+TEST_F(EvictorLogTest, SaysOnceThatItIsBackWithinItsLimits) {
+    check_with_nothing_to_let_go_of(free_bytes);
+    check_with_nothing_to_let_go_of(min_free_bytes);
+    check_with_nothing_to_let_go_of(min_free_bytes);
+
+    EXPECT_TRUE(logged(2, "DBG", nothing_more));
+    EXPECT_TRUE(logged(1, "NFO", within_limits));
+}
+
+TEST_F(EvictorLogTest, SaysItIsBackThoughNoListIsAskedFor) {
+    check_with_nothing_to_let_go_of(free_bytes);
+    set_free_bytes(2 * min_free_bytes);
+    fail_to_store('a');
+
+    EXPECT_TRUE(logged(1, "NFO", within_limits));
+}
+
+TEST_F(EvictorLogTest, WarnsAgainOnceItWasBackWithinItsLimits) {
+    check_with_nothing_to_let_go_of(free_bytes);
+    check_with_nothing_to_let_go_of(min_free_bytes);
+    check_with_nothing_to_let_go_of(free_bytes);
+
+    EXPECT_TRUE(logged(2, "WRN", over_limits));
+}
+
+TEST_F(EvictorLogTest, NeverOverItsLimitsItDoesNotSayItIsBack) {
+    check_with_nothing_to_let_go_of(min_free_bytes);
+
+    EXPECT_TRUE(logged(1, "DBG", nothing_more));
+    EXPECT_TRUE(logged(0, "NFO", within_limits));
 }
 
 TEST(EvictorSettingsTest, WhatItCannotUseIsRefused) {

@@ -144,6 +144,7 @@ private:
     std::optional<Clock::time_point> m_candidates_asked_at; // While asking
     bool m_may_ask_candidates = false;                      // Since the last ask
     bool m_hand_offs_held_off = false;                      // Until the next check
+    bool m_warned_over_limits = false;                      // Until back within them
     msg::Jobs m_jobs;                                       // The hand-offs
 
     // Made last, and so stopped first.
@@ -155,6 +156,7 @@ private:
     void _check();
     void _take_candidates(const Candidates& candidates);
     void _handle_handed_off(const HandedOff& handed_off);
+    void _note_back_within_limits();
     void _evict();
     void _ask_candidates(std::uintmax_t bytes, const Identifiers& kept);
     void _hand_off(const Held& held);
