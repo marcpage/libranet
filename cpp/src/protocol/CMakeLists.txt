@@ -6,6 +6,7 @@ add_library(libranet_protocol STATIC
     LocalPath.cpp
     NodeList.cpp
     OnConflict.cpp
+    RestoreRequest.cpp
     SearchResults.cpp
     SeekList.cpp
 )
@@ -29,6 +30,7 @@ if(BUILD_TESTING)
         tests/TestLocalPath.cpp
         tests/TestNodeList.cpp
         tests/TestOnConflict.cpp
+        tests/TestRestoreRequest.cpp
         tests/TestSearchResults.cpp
         tests/TestSeekList.cpp
     )
@@ -41,6 +43,7 @@ if(LIBRANET_FUZZERS)
     libranet_add_fuzzer(export_request_fuzzer fuzz/FuzzExportRequest.cpp libranet::protocol)
     libranet_add_fuzzer(local_path_fuzzer fuzz/FuzzLocalPath.cpp libranet::protocol)
     libranet_add_fuzzer(node_list_fuzzer fuzz/FuzzNodeList.cpp libranet::protocol)
+    libranet_add_fuzzer(restore_request_fuzzer fuzz/FuzzRestoreRequest.cpp libranet::protocol)
     libranet_add_fuzzer(search_results_fuzzer fuzz/FuzzSearchResults.cpp libranet::protocol)
     libranet_add_fuzzer(seek_list_fuzzer fuzz/FuzzSeekList.cpp libranet::protocol)
 endif()
