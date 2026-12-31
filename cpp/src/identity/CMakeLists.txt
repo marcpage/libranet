@@ -1,4 +1,5 @@
 add_library(libranet_identity STATIC
+    BackupSecret.cpp
     ContentDigest.cpp
     KnownKeys.cpp
     MessageSigner.cpp
@@ -20,6 +21,7 @@ target_link_libraries(libranet_identity PUBLIC
 
 if(BUILD_TESTING)
     add_executable(identity_tests
+        tests/TestBackupSecret.cpp
         tests/TestContentDigest.cpp
         tests/TestKnownKeys.cpp
         tests/TestMessageSigner.cpp

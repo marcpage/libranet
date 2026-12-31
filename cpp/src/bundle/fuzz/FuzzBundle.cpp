@@ -3,7 +3,8 @@
 // an input, such as crash, hang, or throw something else, is a fault. A
 // file's sizes, where it takes them, must be as many as its parts, and add up
 // to the size its metadata gives, and its content type must be fit to send in
-// a header.
+// a header. What it reads, unless it is signed or password-protected, it must
+// write as text it reads back as the same bundle.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -23,7 +24,9 @@ using std::accumulate;
 using std::all_of;
 using std::cerr;
 using std::copy_n;
+using std::get;
 using std::get_if;
+using std::holds_alternative;
 using std::invalid_argument;
 using std::optional;
 using std::size_t;
@@ -71,6 +74,18 @@ void check_directory(const Bundle::Directory& directory) {
     }
 }
 
+void check_rewriting(const Bundle& read) {
+    const auto text = read.to_json().to_ascii_string();
+    const auto again = Bundle::parse(text);
+    const auto* const directory = get_if<Bundle::Directory>(&read.contents());
+
+    check(again.to_json().to_ascii_string() == text,
+          "Bundle did not read back what it wrote: " + text);
+    check(nullptr == directory
+              || get<Bundle::Directory>(again.contents()).entries == directory->entries,
+          "Bundle read back other entries than it wrote: " + text);
+}
+
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
@@ -90,6 +105,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
 
     if (const auto* directory = get_if<Bundle::Directory>(&read->contents())) {
         check_directory(*directory);
+    }
+
+    if (!holds_alternative<Bundle::Signed>(read->contents())
+        && !holds_alternative<Bundle::PasswordProtected>(read->contents())) {
+        check_rewriting(*read);
     }
 
     return 0;

@@ -118,7 +118,7 @@ Bundle::CasPaths paths_of(const vector<string_view>& parts) {
 
 // What a bundle records of a file that holds text.
 Bundle::Metadata metadata_of(string_view text) {
-    return {text.size(), Bundle::WholeHash{"sha256", id_of(text).hash()}, nullopt};
+    return {text.size(), Bundle::WholeHash{"sha256", id_of(text).hash()}, nullopt, {}};
 }
 
 // The file of parts, recorded in full.
@@ -328,7 +328,7 @@ TEST_F(BundleFileReaderTest, EmptyFileHasNoPartToWaitFor) {
     // One that should hold something is found out before any answer is begun.
     EXPECT_TRUE(refused(Bundle::File({}, nullopt, metadata_of(first))));
     EXPECT_TRUE(refused(
-        Bundle::File({}, nullopt, {nullopt, metadata_of(first).whole_hash, nullopt})));
+        Bundle::File({}, nullopt, {nullopt, metadata_of(first).whole_hash, nullopt, {}})));
 }
 
 TEST_F(BundleFileReaderTest, PartsMayBeStoredCompressedOrEncrypted) {
@@ -347,7 +347,7 @@ TEST_F(BundleFileReaderTest, PartsMayBeStoredCompressedOrEncrypted) {
 
 TEST_F(BundleFileReaderTest, WhatTheNodeCannotReadIsRefused) {
     const auto path = id_of(first).to_string();
-    const Bundle::Metadata other_hash{nullopt, Bundle::WholeHash{"sha256", "00"}, nullopt};
+    const Bundle::Metadata other_hash{nullopt, Bundle::WholeHash{"sha256", "00"}, nullopt, {}};
 
     EXPECT_TRUE(refused(Bundle::File({"other/00"}, nullopt, {})));
     EXPECT_TRUE(refused(Bundle::File({path + "/AES256-CBC"}, nullopt, {})));
@@ -358,7 +358,7 @@ TEST_F(BundleFileReaderTest, WhatTheNodeCannotReadIsRefused) {
 // file is checked with another algorithm's hasher.
 TEST_F(BundleFileReaderTest, HashUnderAnAlgorithmWithNoHasherIsRefused) {
     const Bundle::WholeHash whole_hash{"sha512", id_of(first).hash()};
-    const Bundle::File file(paths_of({first}), nullopt, {nullopt, whole_hash, nullopt});
+    const Bundle::File file(paths_of({first}), nullopt, {nullopt, whole_hash, nullopt, {}});
 
     EXPECT_NE(refusal(file).find("cannot check: sha512"), string::npos);
 }
@@ -419,7 +419,7 @@ TEST_F(BundleFileReaderTest, LastPartIsHeldBackFromAFileThatDoesNotMatchItsHash)
 
     const auto size = first.size() + second.size();
     const Bundle::File file(paths_of({first, second}), Bundle::Sizes{first.size(), second.size()},
-                            {size, metadata_of(third).whole_hash, nullopt});
+                            {size, metadata_of(third).whole_hash, nullopt, {}});
     auto reader = reader_of(file);
     auto part_of_it = reader_of(file, Span{1, size});
 
@@ -439,9 +439,9 @@ TEST_F(BundleFileReaderTest, FileWithNoSizesIsCheckedAgainstItsOwn) {
 
     const auto size = first.size() + second.size();
     auto longer = reader_of(Bundle::File(paths_of({first, second}), nullopt,
-                                         {size - 1, nullopt, nullopt}));
+                                         {size - 1, nullopt, nullopt, {}}));
     auto shorter = reader_of(Bundle::File(paths_of({first, second}), nullopt,
-                                          {size + 1, nullopt, nullopt}));
+                                          {size + 1, nullopt, nullopt, {}}));
 
     EXPECT_EQ(failure_of(longer).read, first);
     EXPECT_EQ(failure_of(shorter).read, first);

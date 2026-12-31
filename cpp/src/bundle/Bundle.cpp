@@ -14,15 +14,20 @@
 #include <variant>
 
 #include "EntryPath.hpp"
+#include "crypto/Base64.hpp"
 #include "http/MediaTypes.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 using bundle::Bundle;
 using bundle::EntryPath;
+using crypto::Base64;
 using http::MediaTypes;
 using std::accumulate;
 using std::back_inserter;
+using std::domain_error;
+using std::get;
+using std::get_if;
 using std::invalid_argument;
 using std::min;
 using std::nullopt;
@@ -161,8 +166,86 @@ optional<Bundle::WholeHash> whole_hash(const Json& metadata) {
     return Bundle::WholeHash{Converter::lower_case(*algorithm), Converter::lower_case(*hash)};
 }
 
-// Only what is used of a file's metadata is read. The rest, its extended
-// attributes among it, is passed over, whatever it holds.
+// MARK: Properties
+
+// The text at key, or nothing for what is not text.
+optional<string> readable_text(const Json& object, const string& key) {
+    const auto* const value = object.find(key);
+
+    return nullptr != value && value->is_string() ? optional(value->string()) : nullopt;
+}
+
+bool is_true(const Json& object, const string& key) {
+    const auto* const value = object.find(key);
+
+    return nullptr != value && value->is_boolean() && value->boolean();
+}
+
+Bundle::ExtendedAttributes readable_xattrs(const Json& metadata) {
+    Bundle::ExtendedAttributes xattrs;
+    const auto* const recorded = metadata.find("xattrs");
+
+    if (nullptr == recorded || !recorded->is_object()) {
+        return xattrs;
+    }
+
+    for (const auto& [name, value] : recorded->object()) {
+        try {
+            if (value.is_string()) {
+                xattrs.set(name, value.string());
+            } else {
+                xattrs.set(name, cas_paths(value, "An extended attribute"));
+            }
+        } catch (const invalid_argument&) {
+            // Not an attribute that can be read: passed over, as serving a
+            // file does not use it.
+            continue;
+        }
+    }
+
+    return xattrs;
+}
+
+// What can be read of the properties object's metadata records.
+Bundle::Properties readable_properties(const Json& object) {
+    const auto* const metadata = object.find("metadata");
+
+    if (nullptr == metadata) {
+        return {};
+    }
+
+    return {
+        readable_text(*metadata, "created"),
+        readable_text(*metadata, "modified"),
+        is_true(*metadata, "writable"),
+        is_true(*metadata, "executable"),
+        readable_xattrs(*metadata),
+    };
+}
+
+// None if any of them cannot be read.
+Bundle::FileVersions readable_versions(const Json& object) {
+    const auto* const value = object.find("versions");
+
+    if (nullptr == value || !value->is_array()) {
+        return {};
+    }
+
+    Bundle::FileVersions versions;
+
+    try {
+        for (const auto& version : value->array()) {
+            versions.push_back(cas_paths(version, "Each of \"versions\""));
+        }
+    } catch (const invalid_argument&) {
+        // Not a file's versions: passed over, as serving a file does not use
+        // them.
+        return {};
+    }
+
+    return versions;
+}
+
 Bundle::Metadata file_metadata(const Json& object) {
     const auto* metadata = object.find("metadata");
 
@@ -183,6 +266,7 @@ Bundle::Metadata file_metadata(const Json& object) {
 
     recorded.whole_hash = whole_hash(*metadata);
     recorded.content_type = optional_text(*metadata, "content_type");
+    recorded.properties = readable_properties(object);
     return recorded;
 }
 
@@ -193,12 +277,12 @@ Bundle::Entry read_entry(const Json& object) {
     const auto* contents = object.find("contents");
 
     if (nullptr == contents) {
-        return Bundle::DirectoryMarker{};
+        return Bundle::DirectoryMarker{readable_properties(object)};
     }
 
     if (contents->is_array()) {
         return Bundle::File(cas_paths(*contents, "\"contents\""), part_sizes(object),
-                            file_metadata(object));
+                            file_metadata(object), readable_versions(object));
     }
 
     if (contents->is_string()) {
@@ -246,6 +330,7 @@ Bundle::Directory read_directory(const Json& object) {
 
     directory.versions = optional_cas_paths(object, "versions");
     directory.extensions = optional_cas_paths(object, "extensions");
+    directory.properties = readable_properties(object);
     return directory;
 }
 
@@ -267,6 +352,18 @@ Bundle::Contents read_contents(const Json& value) {
     return visit(
         [](auto&& entry) -> Bundle::Contents { return std::forward<decltype(entry)>(entry); },
         read_entry(value));
+}
+
+// Throws invalid_argument unless text is base64 with its padding, which decode()
+// also takes within text.
+void check_base64(const string& text) {
+    const auto padding = text.find('=');
+
+    if (padding != string::npos && text.find_first_not_of('=', padding) != string::npos) {
+        throw invalid_argument("Base64 must have padding only at its end");
+    }
+
+    (void)Base64::decode(text);
 }
 
 // Throws invalid_argument unless there is a size for each of part_count parts,
@@ -295,6 +392,8 @@ void check_sizes(const Bundle::Sizes& sizes, size_t part_count,
     }
 }
 
+// MARK: Writing
+
 // Throws invalid_argument for a size over the most size_of() reads.
 Json json_of(uint64_t size) {
     if (size > static_cast<uint64_t>(numeric_limits<int64_t>::max())) {
@@ -304,16 +403,135 @@ Json json_of(uint64_t size) {
     return static_cast<int64_t>(size);
 }
 
+Json json_of(const Bundle::CasPaths& paths) {
+    return Json::Array(paths.begin(), paths.end());
+}
+
+Json json_of(const Bundle::ExtendedAttributes& xattrs) {
+    Json::Object object;
+
+    for (const auto& [name, value] : xattrs.by_name()) {
+        const auto* const text = get_if<string>(&value);
+
+        object.emplace(name, nullptr != text ? Json(*text)
+                                             : json_of(get<Bundle::CasPaths>(value)));
+    }
+
+    return object;
+}
+
+// The members of a "metadata" object that record properties.
+Json::Object members_of(const Bundle::Properties& properties) {
+    Json::Object members;
+
+    if (properties.created) {
+        members.emplace("created", *properties.created);
+    }
+
+    if (properties.modified) {
+        members.emplace("modified", *properties.modified);
+    }
+
+    if (properties.writable) {
+        members.emplace("writable", true);
+    }
+
+    if (properties.executable) {
+        members.emplace("executable", true);
+    }
+
+    if (!properties.xattrs.by_name().empty()) {
+        members.emplace("xattrs", json_of(properties.xattrs));
+    }
+
+    return members;
+}
+
+// Adds value to object at key, unless it is empty, its default.
+template<typename Value>
+void add_unless_empty(Json::Object& object, const string& key, Value value) {
+    if (!value.empty()) {
+        object.emplace(key, std::move(value));
+    }
+}
+
+Json json_of(const Bundle::File& file) {
+    return file.to_json();
+}
+
+Json json_of(const Bundle::Symlink& link) {
+    return Json::Object{{"contents", link.target()}};
+}
+
+Json json_of(const Bundle::DirectoryMarker& marker) {
+    Json::Object object;
+
+    add_unless_empty(object, "metadata", members_of(marker.properties));
+    return object;
+}
+
+// Null for none, which hides the path.
+Json json_of(const optional<Bundle::Entry>& entry) {
+    return entry ? visit([](const auto& kind) { return json_of(kind); }, *entry) : Json();
+}
+
+Json json_of(const Bundle::Directory& directory) {
+    Json::Object contents;
+    Json::Object object;
+
+    for (const auto& [path, entry] : directory.entries) {
+        contents.emplace(path.to_string(), json_of(entry));
+    }
+
+    object.emplace("contents", std::move(contents));
+    add_unless_empty(object, "metadata", members_of(directory.properties));
+    add_unless_empty(object, "versions", json_of(directory.versions).array());
+    add_unless_empty(object, "extensions", json_of(directory.extensions).array());
+    return object;
+}
+
+Json json_of(const Bundle::Signed& /*unused*/) {
+    throw domain_error("A signed bundle cannot be written");
+}
+
+Json json_of(const Bundle::PasswordProtected& /*unused*/) {
+    throw domain_error("A password-protected bundle cannot be written");
+}
+
 } // namespace
 
 namespace bundle {
 
+// MARK: ExtendedAttributes
+
+void Bundle::ExtendedAttributes::set(const string& name, Value value) {
+    if (name.empty() || name.find('\0') != string::npos || !Converter::is_utf8(name)) {
+        throw invalid_argument("An extended attribute's name must be UTF-8, and not empty, "
+                               "with no NUL: "
+                               + name);
+    }
+
+    const auto* const text = get_if<string>(&value);
+
+    if (nullptr != text) {
+        check_base64(*text);
+    }
+
+    m_by_name.insert_or_assign(name, std::move(value));
+}
+
+const Bundle::ExtendedAttributes::ByName& Bundle::ExtendedAttributes::by_name() const noexcept {
+    return m_by_name;
+}
+
 // MARK: File
 
-Bundle::File::File(CasPaths parts, optional<Sizes> sizes, Metadata metadata)
+Bundle::File::File(CasPaths parts, optional<Sizes> sizes, Metadata metadata,
+                   FileVersions versions)
     : m_parts(std::move(parts))
     , m_sizes(std::move(sizes))
-    , m_metadata(std::move(metadata)) {
+    , m_metadata(std::move(metadata))
+    , m_versions(std::move(versions)) {
     if (m_sizes) {
         check_sizes(*m_sizes, m_parts.size(), m_metadata.size);
     }
@@ -336,6 +554,10 @@ const Bundle::Metadata& Bundle::File::metadata() const noexcept {
     return m_metadata;
 }
 
+const Bundle::FileVersions& Bundle::File::versions() const noexcept {
+    return m_versions;
+}
+
 optional<uint64_t> Bundle::File::size() const noexcept {
     if (m_sizes) {
         return accumulate(m_sizes->begin(), m_sizes->end(), uint64_t{0});
@@ -345,7 +567,7 @@ optional<uint64_t> Bundle::File::size() const noexcept {
 }
 
 Json Bundle::File::to_json() const {
-    Json::Object recorded;
+    auto recorded = members_of(m_metadata.properties);
     Json::Object object;
 
     if (m_metadata.size) {
@@ -361,16 +583,22 @@ Json Bundle::File::to_json() const {
         recorded.emplace("content_type", *m_metadata.content_type);
     }
 
-    object.emplace("contents", Json::Array(m_parts.begin(), m_parts.end()));
-    object.emplace("metadata", std::move(recorded));
+    object.emplace("contents", json_of(m_parts));
+    add_unless_empty(object, "metadata", std::move(recorded));
 
     if (m_sizes) {
         Json::Array part_sizes;
 
-        transform(m_sizes->begin(), m_sizes->end(), back_inserter(part_sizes), &json_of);
+        transform(m_sizes->begin(), m_sizes->end(), back_inserter(part_sizes),
+                  [](uint64_t size) { return json_of(size); });
         object.emplace("sizes", std::move(part_sizes));
     }
 
+    Json::Array earlier_files;
+
+    transform(m_versions.begin(), m_versions.end(), back_inserter(earlier_files),
+              [](const CasPaths& version) { return json_of(version); });
+    add_unless_empty(object, "versions", std::move(earlier_files));
     return object;
 }
 
@@ -410,6 +638,78 @@ Bundle::Bundle(Contents contents)
 
 const Bundle::Contents& Bundle::contents() const noexcept {
     return m_contents;
+}
+
+Json Bundle::to_json() const {
+    return visit([](const auto& kind) { return json_of(kind); }, m_contents);
+}
+
+// MARK: Comparison
+
+bool operator==(const Bundle::WholeHash& left, const Bundle::WholeHash& right) {
+    return left.algorithm == right.algorithm && left.hash == right.hash;
+}
+
+bool operator!=(const Bundle::WholeHash& left, const Bundle::WholeHash& right) {
+    return !(left == right);
+}
+
+bool operator==(const Bundle::ExtendedAttributes& left, const Bundle::ExtendedAttributes& right) {
+    return left.m_by_name == right.m_by_name;
+}
+
+bool operator!=(const Bundle::ExtendedAttributes& left, const Bundle::ExtendedAttributes& right) {
+    return !(left == right);
+}
+
+bool operator==(const Bundle::Properties& left, const Bundle::Properties& right) {
+    return left.created == right.created
+           && left.modified == right.modified
+           && left.writable == right.writable
+           && left.executable == right.executable
+           && left.xattrs == right.xattrs;
+}
+
+bool operator!=(const Bundle::Properties& left, const Bundle::Properties& right) {
+    return !(left == right);
+}
+
+bool operator==(const Bundle::Metadata& left, const Bundle::Metadata& right) {
+    return left.size == right.size
+           && left.whole_hash == right.whole_hash
+           && left.content_type == right.content_type
+           && left.properties == right.properties;
+}
+
+bool operator!=(const Bundle::Metadata& left, const Bundle::Metadata& right) {
+    return !(left == right);
+}
+
+bool operator==(const Bundle::File& left, const Bundle::File& right) {
+    return left.m_parts == right.m_parts
+           && left.m_sizes == right.m_sizes
+           && left.m_metadata == right.m_metadata
+           && left.m_versions == right.m_versions;
+}
+
+bool operator!=(const Bundle::File& left, const Bundle::File& right) {
+    return !(left == right);
+}
+
+bool operator==(const Bundle::Symlink& left, const Bundle::Symlink& right) noexcept {
+    return left.m_target == right.m_target;
+}
+
+bool operator!=(const Bundle::Symlink& left, const Bundle::Symlink& right) noexcept {
+    return !(left == right);
+}
+
+bool operator==(const Bundle::DirectoryMarker& left, const Bundle::DirectoryMarker& right) {
+    return left.properties == right.properties;
+}
+
+bool operator!=(const Bundle::DirectoryMarker& left, const Bundle::DirectoryMarker& right) {
+    return !(left == right);
 }
 
 } // namespace bundle

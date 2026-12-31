@@ -12,10 +12,12 @@ class LibranetConan(ConanFile):
     generators: str = "CMakeDeps"
 
     def requirements(self) -> None:
-        """OpenSSL, which the crypto library is built on; SQLite, which the
-        db library is built on; yaml-cpp, which reads the node's settings
-        file; zlib, which the storage library compresses with; and, but on
-        macOS, utf8proc, which the unicode library normalizes with."""
+        """miniz, which the storage library reads content archives with;
+        OpenSSL, which the crypto library is built on; SQLite, which the db
+        library is built on; yaml-cpp, which reads the node's settings file;
+        zlib, which the storage library compresses with; and, but on macOS,
+        utf8proc, which the unicode library normalizes with."""
+        self.requires("miniz/3.1.2")
         self.requires("openssl/3.5.9")
         self.requires("sqlite3/3.54.1")
         self.requires("yaml-cpp/0.9.0")
