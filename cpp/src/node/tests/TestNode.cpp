@@ -49,6 +49,7 @@ using eviction::Evictor;
 using fixtures::answer_to;
 using fixtures::connect_when_listening;
 using fixtures::MemorySource;
+using fixtures::own_address;
 using fixtures::read_request;
 using fixtures::write_file;
 using http::Response;
@@ -843,8 +844,14 @@ TEST_F(NodeTest, GivesUpOnSlowBodiesAsItsSettingsSay) {
 // One more connection from an address than network.max_connections_per_address
 // is closed.
 TEST_F(NodeTest, ServesAsManyConnectionsFromAnAddressAsItsSettingSays) {
+    const auto host = own_address();
     auto values = loopback(data_dir());
 
+    if (!host) {
+        GTEST_SKIP() << "This machine has no address but loopback";
+    }
+
+    values["network.listen_address"] = *host;
     values["network.max_connections_per_address"] = "1";
 
     const auto node = node_of(settings_of(values));

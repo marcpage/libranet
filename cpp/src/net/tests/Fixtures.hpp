@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -10,6 +11,7 @@
 
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
+#include "net/IpAddress.hpp"
 #include "types/Converter.hpp"
 
 // What the tests of more than one library use to talk to a server they run.
@@ -40,6 +42,21 @@ inline net::ISocket::Ptr connect_when_listening(const net::Address& address) {
 
         std::this_thread::sleep_for(retry_interval);
     }
+}
+
+// An IPv4 address of this machine that is not loopback, where a client on this
+// machine that connects to it comes from too. Nothing where it has none, as
+// with no network.
+inline std::optional<std::string> own_address() {
+    for (const auto& text : net::Address::local_addresses()) {
+        const auto address = net::IpAddress::try_parse(text);
+
+        if (address && !address->is_loopback() && std::string::npos == text.find(':')) {
+            return text;
+        }
+    }
+
+    return std::nullopt;
 }
 
 // What the server at address answers to request, sent on a connection of its

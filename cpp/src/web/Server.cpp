@@ -343,13 +343,23 @@ PacedSocket::Limits pace_of(const Server::Limits& limits) {
     return pace;
 }
 
-// What names the clients at address whose connections are limited together.
-string network_of(const Address& address) {
+// What names the clients at address whose connections are limited together, or
+// nothing for loopback: every node, browser, and proxy on this machine shares
+// it.
+optional<string> network_of(const Address& address) {
     const auto& host = address.host();
     // Without the zone of a link-local address, as in fe80::1%eth0.
     const auto ip_address = IpAddress::try_parse(host.substr(0, host.find('%')));
 
-    return ip_address ? ip_address->network().to_string() : host;
+    if (!ip_address) {
+        return host;
+    }
+
+    if (ip_address->is_loopback()) {
+        return nullopt;
+    }
+
+    return ip_address->network().to_string();
 }
 
 // The handler in handlers, by path, that has uri: the one at uri itself, or
@@ -685,7 +695,7 @@ void Server::_serve(ISocket::Ptr client) {
         return;
     }
 
-    string network;
+    optional<string> network;
 
     try {
         network = network_of(client->remote_address());
@@ -697,8 +707,8 @@ void Server::_serve(ISocket::Ptr client) {
 
     unique_lock<mutex> lock(m_mutex);
 
-    if (_connections_from(network) >= m_limits.max_connections_per_address) {
-        lDebug << "Not serving another connection from" << network;
+    if (network && _connections_from(*network) >= m_limits.max_connections_per_address) {
+        lDebug << "Not serving another connection from" << *network;
         return;
     }
 

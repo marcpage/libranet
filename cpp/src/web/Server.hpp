@@ -56,7 +56,7 @@ public:
         // next request is closed; where none waits, it waits for one to.
         std::size_t max_connections{default_max_connections};
         // At least one. Those beyond it are closed unanswered. IPv6 addresses
-        // of one /64 count as one.
+        // of one /64 count as one. Loopback is not limited.
         std::size_t max_connections_per_address{default_max_connections_per_address};
         // Without sending or taking a byte; zero for no limit.
         std::chrono::milliseconds idle_timeout_ms{default_idle_timeout_ms};
@@ -105,7 +105,8 @@ private:
     struct Client {
         net::ISocket::Ptr socket; // Null once the thread has closed it
         std::thread thread;
-        std::string network; // Whose connections are limited together
+        // Whose connections are limited together; nothing for loopback.
+        std::optional<std::string> network;
         // Since when it has waited for a request; nothing while it has one.
         std::optional<std::chrono::steady_clock::time_point> idle_since;
         bool ended{false}; // To make room, though its thread may not have closed it yet

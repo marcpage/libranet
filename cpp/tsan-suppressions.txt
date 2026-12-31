@@ -1,0 +1,13 @@
+# What ThreadSanitizer is not to report: a line for each, as TSAN_OPTIONS'
+# suppressions= takes them.
+
+# Mistaken: SQLite's readers copy and compare the header of the log's index
+# while another connection may be writing it. They find a header that changed
+# by its second copy, its checksum, and memory barriers, which
+# ThreadSanitizer does not follow (walIndexTryHdr() in SQLite's wal.c).
+race:walIndexWriteHdr
+
+# Mistaken: the last exception_ptr to an exception frees it after another
+# thread has read it and let go of its own. An atomic count orders the two,
+# but in libstdc++, which is not built for ThreadSanitizer to see it.
+race:std::__exception_ptr::exception_ptr::_M_release
