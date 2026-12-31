@@ -20,6 +20,9 @@
 #include <utility>
 #include <vector>
 
+#include <miniz.h>
+#include <miniz_zip.h>
+
 #include "app/Shipped.hpp"
 #include "eviction/Evictor.hpp"
 #include "http/Response.hpp"
@@ -296,6 +299,7 @@ constexpr array unusable_settings{
     pair{"peers.check_interval_seconds", "0"},
     pair{"peers.pipeline_depth", "0"},
     pair{"peers.seed_file", "''"},
+    pair{"storage.archives", "objects.zip"},
     pair{"storage.min_free_bytes", "-1"},
     pair{"storage.max_storage_bytes", "99999999999999999999999"},
     pair{"storage.max_hand_offs", "0"},
@@ -402,6 +406,33 @@ string refusal(const Values& values, const vector<string>& seeds = {}) {
     }
 
     return "";
+}
+
+// Writes a content archive to file, holding each of objects, a name and what is
+// read under it, which need not be what the name is the hash of.
+void write_archive(const path& file, const map<string, string>& objects) {
+    mz_zip_archive zip{};
+
+    ASSERT_TRUE(mz_zip_writer_init_file(&zip, file.c_str(), 0));
+
+    for (const auto& [name, body] : objects) {
+        EXPECT_TRUE(mz_zip_writer_add_mem(&zip, name.c_str(), body.data(), body.size(),
+                                          MZ_NO_COMPRESSION));
+    }
+
+    EXPECT_TRUE(mz_zip_writer_finalize_archive(&zip));
+    EXPECT_TRUE(mz_zip_writer_end(&zip));
+}
+
+// The files as storage.archives lists them.
+string archives_value(const vector<path>& files) {
+    string listed;
+
+    for (const auto& file : files) {
+        listed += (listed.empty() ? "'" : ", '") + file.string() + "'";
+    }
+
+    return "[" + listed + "]";
 }
 
 // The body of answer, after its head.
@@ -1310,6 +1341,140 @@ TEST_F(NodeTest, ServesWhatIncomingHolds) {
 
     EXPECT_EQ(answer.rfind("HTTP/1.1 200 OK\r\n", 0), 0U) << answer;
     EXPECT_EQ(answer.substr(answer.find("\r\n\r\n")), "\r\n\r\nhello");
+}
+
+// It is found and read as any content is, and not copied to cas/.
+TEST_F(NodeTest, ServesWhatItsArchivesHold) {
+    const auto file = data_dir() / "objects.zip";
+    const Identifier identifier("sha256", hello_hash);
+    auto values = loopback(data_dir());
+
+    write_archive(file, {{identifier.to_string(), hello}});
+    values["storage.archives"] = archives_value({file});
+
+    const auto node = node_of(settings_of(values));
+    const auto found = answer_to(node->local_address(), get(string("/data/search/") + hello_hash));
+    const auto read = answer_to(node->local_address(), get_hello());
+
+    EXPECT_EQ(body_of(found), R"({"results":[")" + identifier.to_string() + R"("]})");
+    EXPECT_EQ(read.rfind("HTTP/1.1 200 OK\r\n", 0), 0U) << read;
+    EXPECT_EQ(body_of(read), hello);
+    EXPECT_FALSE(exists(cas_file(identifier)));
+}
+
+// Each object is held in two places, and each place says which it is.
+TEST_F(NodeTest, ReadsItsArchivesInOrderBetweenWhatItKeepsAndWhatItShips) {
+    const auto first = data_dir() / "first.zip";
+    const auto second = data_dir() / "second.zip";
+    const auto in_cas = Identifier::of(Converter::bytes_of("in cas"));
+    const auto in_incoming = Identifier::of(Converter::bytes_of("in incoming"));
+    const auto in_archives = Identifier::of(Converter::bytes_of("in archives"));
+    const auto in_shipped = shipped_bundle("movie");
+    const map<Identifier, string> read_from{
+        {in_cas, "cas"},
+        {in_incoming, "incoming"},
+        {in_archives, "first"},
+        {in_shipped, "second"},
+    };
+    auto values = loopback(data_dir());
+
+    write_file(cas_file(in_cas), "cas");
+    write_file(data_dir() / "incoming" / "batch"
+                   / cas_file(in_incoming).lexically_relative(data_dir() / "cas"),
+               "incoming");
+    write_archive(first, {
+                             {in_cas.to_string(), "first"},
+                             {in_incoming.to_string(), "first"},
+                             {in_archives.to_string(), "first"},
+                         });
+    write_archive(second, {
+                              {in_archives.to_string(), "second"},
+                              {in_shipped.to_string(), "second"},
+                          });
+    values["storage.archives"] = archives_value({first, second});
+
+    const auto node = node_of(settings_of(values));
+
+    for (const auto& [identifier, place] : read_from) {
+        const auto answer =
+            answer_to(node->local_address(), get("/data/" + identifier.to_string()));
+
+        EXPECT_EQ(body_of(answer), place) << identifier.to_string();
+    }
+}
+
+// Each is logged as an error, with its name and why, and those after it are
+// still read.
+TEST_F(NodeTest, StartsWithoutAnArchiveItCannotOpen) {
+    const auto missing = data_dir() / "missing.zip";
+    const auto damaged = data_dir() / "damaged.zip";
+    const auto whole = data_dir() / "whole.zip";
+    const string refused = "Cannot open the content archive ";
+    auto values = loopback(data_dir());
+
+    write_file(damaged, "Not a zip");
+    write_archive(whole, {{Identifier("sha256", hello_hash).to_string(), hello}});
+    values["logging.level"] = "ERROR";
+    values["storage.archives"] = archives_value({missing, damaged, whole});
+
+    const auto node = node_of(settings_of(values));
+
+    EXPECT_TRUE(logged(refused + missing.string() + ": file open failed"));
+    EXPECT_TRUE(logged(refused + damaged.string() + ": "));
+    EXPECT_FALSE(logged(refused + whole.string()));
+    EXPECT_EQ(body_of(answer_to(node->local_address(), get_hello())), hello);
+}
+
+// An archive holds more than the limit here, and cas/ only its public key.
+TEST_F(NodeTest, CountsNothingItsArchivesHoldTowardItsStorageLimit) {
+    constexpr size_t archived_bytes = 5000;
+    const auto file = data_dir() / "objects.zip";
+    const string body(archived_bytes, 'a');
+    const auto archived = Identifier::of(Converter::bytes_of(body));
+    auto values = loopback(data_dir());
+
+    write_archive(file, {{archived.to_string(), body}});
+    values["logging.level"] = "DEBUG";
+    values["storage.archives"] = archives_value({file});
+    values["storage.max_storage_bytes"] = "1000";
+    values["storage.min_free_bytes"] = "0";
+
+    const auto node = node_of(settings_of(values));
+
+    EXPECT_EQ(body_of(answer_to(node->local_address(), get("/data/" + archived.to_string()))),
+              body);
+
+    // Storage is checked as content is stored.
+    Channel::post(DataStored::name,
+                  DataStored{Identifier("sha256", hello_hash), nullopt, 0});
+
+    EXPECT_TRUE(logged_eventually("Nothing more to let go of for now"));
+    EXPECT_FALSE(logged("bytes over its limits"));
+}
+
+// Only what cas/ holds may be handed off and deleted.
+TEST_F(NodeTest, LetsGoOfNothingItsArchivesHold) {
+    const auto file = data_dir() / "objects.zip";
+    const auto kept = keep("held in cas/");
+    Channel answers(Evictor::Candidates::name);
+    auto values = loopback(data_dir());
+
+    write_archive(file, {{Identifier("sha256", hello_hash).to_string(), hello}});
+    values["storage.archives"] = archives_value({file});
+    // So that only the test asks.
+    values["storage.min_free_bytes"] = "0";
+
+    const auto node = node_of(settings_of(values));
+
+    EXPECT_EQ(body_of(answer_to(node->local_address(), get_hello())), hello);
+
+    Channel::post(Evictor::CandidatesRequested{1, {}});
+
+    const auto listed =
+        answers.next<Evictor::Candidates>(seconds(5)).value_or(Evictor::Candidates()).objects;
+
+    ASSERT_EQ(listed.size(), 1U);
+    EXPECT_EQ(listed.front().identifier, kept);
 }
 
 // A client that connects and sends nothing does not keep the node from

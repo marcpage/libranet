@@ -30,7 +30,6 @@ public:
         Feature{"/config/api/connecting", "connecting only to the nodes it trusts", false},
         Feature{"/config/api/karma", "Karma", true},
         Feature{"/config/api/users", "users", false},
-        Feature{"/config/api/builds", "builds", false},
         Feature{"/config/api/exports", "exports", false},
         Feature{"/config/api/backups", "backups", true},
         Feature{"/config/api/restores", "restores", false},
