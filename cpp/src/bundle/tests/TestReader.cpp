@@ -133,6 +133,14 @@ string protected_by(string_view password, const string& text) {
     return encrypted(text, key) + '\0' + "PW-SHA256-AES256-CBC";
 }
 
+// What protected_by() gives, protected again.
+string protected_twice_by(string_view password, const string& text) {
+    const auto once = Zlib::compress(Converter::bytes_of(protected_by(password, text)),
+                                     Zlib::max_level);
+
+    return protected_by(password, Converter::text_of(once));
+}
+
 // The key path names what is encrypted with.
 string key_of(const PartPath& path) {
     const auto text = path.to_string();
@@ -208,6 +216,44 @@ string refusal(Reader& reader, const Reader::Name& name,
     }
 
     return "";
+}
+
+// Why the bundle cannot be read as it is stored, or nothing if it can.
+string stored_refusal(const Reader& reader, const Reader::Name& name,
+                      const optional<Credentials>& credentials = nullopt) {
+    try {
+        (void)reader.read_stored(name, credentials);
+    } catch (const invalid_argument& error) {
+        return error.what();
+    }
+
+    return "";
+}
+
+// What the bundle holds as it is stored. Throws invalid_argument when it is
+// missing.
+Bundle::Contents stored_contents(const Reader& reader, const Reader::Name& name,
+                                 const optional<Credentials>& credentials = nullopt) {
+    const auto bundle = reader.read_stored(name, credentials);
+
+    if (!bundle) {
+        throw invalid_argument("The bundle is missing");
+    }
+
+    return bundle->contents();
+}
+
+// Whether the bundle, as it is stored, is a directory of one file, at path,
+// that extends what extensions name.
+bool is_stored_as(const Reader& reader, const Reader::Name& name, const string& path,
+                  const vector<string>& extensions,
+                  const optional<Credentials>& credentials = nullopt) {
+    const auto contents = stored_contents(reader, name, credentials);
+    const auto* const directory = get_if<Bundle::Directory>(&contents);
+
+    return nullptr != directory && directory->extensions == extensions
+           && directory->entries.size() == 1
+           && directory->entries.begin()->first.to_string() == path;
 }
 
 // Why a bundle of text cannot be read, or nothing if it can.
@@ -486,10 +532,7 @@ TEST(ReaderTest, ProtectedBundleIsOpenedOnlyWithItsPassword) {
 TEST(ReaderTest, BundleProtectedTwiceIsRefused) {
     const auto store = make_shared<MemorySource>();
     Reader reader(store, {});
-    const auto once = Converter::text_of(
-        Zlib::compress(Converter::bytes_of(protected_by(user.password, file_json)),
-                       Zlib::max_level));
-    const auto twice = put(*store, protected_by(user.password, once));
+    const auto twice = put(*store, protected_twice_by(user.password, file_json));
 
     EXPECT_TRUE(contains(refusal(reader, twice, user), "Neither a file nor a directory bundle"));
 }
@@ -579,6 +622,87 @@ TEST(ReaderTest, BundleReadLongestAgoIsLetGo) {
     EXPECT_TRUE(missing_from(reader, first).empty());
     EXPECT_FALSE(missing_from(reader, second).empty());
     EXPECT_TRUE(missing_from(reader, third).empty());
+}
+
+TEST(ReaderTest, StoredDirectoryListsWhatItNames) {
+    const auto store = make_shared<MemorySource>();
+    const Reader reader(store, {});
+    const auto top = put(*store, R"({"contents": {"changed": {"contents": []}, "gone": null},
+                                     "versions": ["sha256/aa"],
+                                     "extensions": ["sha256/bb", "sha256/cc"]})");
+
+    const auto directory = get<Bundle::Directory>(stored_contents(reader, top));
+
+    ASSERT_EQ(directory.entries.size(), 2);
+    EXPECT_TRUE(directory.entries.begin()->second.has_value());
+    EXPECT_FALSE(directory.entries.rbegin()->second.has_value());
+    EXPECT_EQ(directory.versions, Bundle::CasPaths{"sha256/aa"});
+    EXPECT_EQ(directory.extensions, (Bundle::CasPaths{"sha256/bb", "sha256/cc"}));
+}
+
+// Though it was read with its extension overlaid, and is cached.
+TEST(ReaderTest, StoredDirectoryIsWithoutItsExtensionsEntries) {
+    const auto store = make_shared<MemorySource>();
+    Reader reader(store, {});
+    const auto extension = put(*store, directory_json("extension", {})).to_string();
+    const auto top = put(*store, directory_json("top", {extension}));
+
+    ASSERT_EQ(paths_in(reader, top), (vector<string>{"extension", "top"}));
+
+    EXPECT_TRUE(is_stored_as(reader, top, "top", {extension}));
+}
+
+TEST(ReaderTest, StoredFileBundle) {
+    const auto store = make_shared<MemorySource>();
+    const Reader reader(store, {});
+
+    const auto contents = stored_contents(reader, put_compressed(*store, file_json));
+
+    EXPECT_EQ(get<Bundle::File>(contents).parts(),
+              (Bundle::CasPaths{"sha256/aa", "sha256/bb"}));
+}
+
+TEST(ReaderTest, StoredBundleIsNoneUntilItIsHeld) {
+    const auto store = make_shared<MemorySource>();
+    const Reader reader(store, {});
+    const auto identifier = identifier_of(file_json);
+
+    EXPECT_FALSE(reader.read_stored(identifier).has_value());
+
+    put(*store, file_json);
+
+    EXPECT_TRUE(reader.read_stored(identifier).has_value());
+}
+
+TEST(ReaderTest, StoredBundleIsOpenedWithItsPassword) {
+    const auto store = make_shared<MemorySource>();
+    const Reader reader(store, {});
+    const Credentials wrong{"alice", "wrong password"};
+    const auto top =
+        put(*store, protected_by(user.password, directory_json("top", {"sha256/aa"})));
+
+    EXPECT_TRUE(is_stored_as(reader, top, "top", {"sha256/aa"}, user));
+    EXPECT_TRUE(contains(stored_refusal(reader, top, wrong), "does not open"));
+    EXPECT_TRUE(holds_alternative<Bundle::PasswordProtected>(stored_contents(reader, top)));
+}
+
+TEST(ReaderTest, StoredBundleIsReadWithItsKey) {
+    const auto store = make_shared<MemorySource>();
+    const Reader reader(store, {});
+    const auto path = put_encrypted(*store, directory_json("top", {"sha256/aa"}));
+
+    EXPECT_TRUE(is_stored_as(reader, path, "top", {"sha256/aa"}));
+}
+
+TEST(ReaderTest, StoredBundleThatIsNoFileOrDirectoryIsRefused) {
+    const auto store = make_shared<MemorySource>();
+    const Reader reader(store, {});
+    const string reason = "Neither a file nor a directory bundle: sha256/";
+    const auto link = put(*store, R"({"contents": "elsewhere"})");
+    const auto twice = put(*store, protected_twice_by(user.password, file_json));
+
+    EXPECT_TRUE(contains(stored_refusal(reader, link), reason));
+    EXPECT_TRUE(contains(stored_refusal(reader, twice, user), reason));
 }
 
 TEST(ReaderTest, NeedsAStoreAndRoom) {
