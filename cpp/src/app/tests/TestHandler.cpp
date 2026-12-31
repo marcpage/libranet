@@ -15,6 +15,7 @@
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "io/FileReader.hpp"
+#include "io/tests/Fixtures.hpp"
 #include "msg/Channel.hpp"
 #include "msg/Message.hpp"
 #include "net/Address.hpp"
@@ -23,6 +24,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/MemorySource.hpp"
+#include "storage/tests/Fixtures.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
@@ -33,6 +35,8 @@ using app::Registry;
 using app::Shipped;
 using bundle::Builder;
 using bundle::Reader;
+using fixtures::ScratchDirectory;
+using fixtures::write_file;
 using http::Request;
 using http::Response;
 using msg::Channel;
@@ -96,6 +100,10 @@ public:
 
     [[nodiscard]] string problem() const {
         return Json::parse(m_body).at("type").string();
+    }
+
+    [[nodiscard]] string detail() const {
+        return Json::parse(m_body).at("detail").string();
     }
 
 private:
@@ -175,7 +183,11 @@ protected:
     [[nodiscard]] static Answer
     answer_to(const Shipped::BundlesByName& bundles, const IDataSource::Ptr& store,
               const Request& request, Handler::Serves serves = Handler::Serves::Applications) {
-        const Registry registry(bundles);
+        return answer_with(Registry("/nosuch", bundles), store, request, serves);
+    }
+
+    [[nodiscard]] static Answer answer_with(const Registry& registry, const IDataSource::Ptr& store,
+                                            const Request& request, Handler::Serves serves) {
         Arrivals arrivals;
         bundle::FileReader::Settings parts;
 
@@ -383,6 +395,44 @@ TEST_F(HandlerTest, LinkBeneathConfigsApiServesNoneOfIt) {
     EXPECT_EQ(get_from_config(config, "/config/link").header("Location"), "/config/api/node");
     EXPECT_EQ(get_from_config(config, "/config/directory/node").header("Location"),
               "/config/api/node");
+}
+
+// MARK: The registry
+
+// Any client may ask on the main port, so only /config's names the file.
+TEST_F(HandlerTest, RegistryItCannotReadIsNamedOnlyOnConfigsPort) {
+    const ScratchDirectory directory;
+    const Registry registry(directory.path(), two_applications());
+    const auto store = make_shared<MemorySource>();
+
+    write_file(registry.file(), "not a registry");
+
+    const auto main = answer_with(registry, store, request_of("GET", "/movie/"),
+                                  Handler::Serves::Applications);
+    const auto config =
+        answer_with(registry, store, request_of("GET", "/config/"), Handler::Serves::Config);
+
+    EXPECT_EQ(main.status(), 500);
+    EXPECT_EQ(main.detail(), "The application registry cannot be read.");
+    EXPECT_EQ(config.status(), 500);
+    EXPECT_NE(config.detail().find(registry.file().string()), string::npos) << config.detail();
+}
+
+TEST_F(HandlerTest, ReservedPathIsAnsweredWithoutTheRegistry) {
+    const ScratchDirectory directory;
+    const Registry registry(directory.path(), two_applications());
+    const auto store = make_shared<MemorySource>();
+
+    write_file(registry.file(), "not a registry");
+
+    EXPECT_EQ(answer_with(registry, store, request_of("GET", "/data/nosuch"),
+                          Handler::Serves::Applications)
+                  .status(),
+              404);
+    EXPECT_EQ(answer_with(registry, store, request_of("GET", "/config/api/nosuch"),
+                          Handler::Serves::Config)
+                  .status(),
+              404);
 }
 
 // MARK: Redirects

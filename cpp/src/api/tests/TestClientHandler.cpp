@@ -45,9 +45,13 @@ constexpr string_view other_address = "192.0.2.8";
 constexpr string_view is_local = R"({"local":true})";
 constexpr string_view is_not_local = R"({"local":false})";
 
+// Where no registry is kept, so that one there holds what it is made with.
+constexpr auto no_data_dir = "/nosuch";
+
 const Registry& registry() {
     static const auto bundle = Identifier::of(Converter::bytes_of("a bundle"));
-    static const Registry applications({{"config", bundle}, {"movie", bundle}});
+    static const Registry applications(no_data_dir,
+                                       {{"config", bundle}, {"movie", bundle}});
 
     return applications;
 }

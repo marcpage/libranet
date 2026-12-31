@@ -382,7 +382,7 @@ private:
     ScratchDirectory m_directory;
     shared_ptr<MemorySource> m_store = make_shared<MemorySource>();
     NodeIdentity m_identity{m_directory.path() / "node-key.pem", *m_store};
-    Registry m_registry{Shipped::BundlesByName{{"config", put_application(m_store)}}};
+    Registry m_registry{m_directory.path(), {{"config", put_application(m_store)}}};
     shared_ptr<KeptLines> m_kept = make_shared<KeptLines>();
     unique_ptr<Service> m_service;
 };
@@ -630,7 +630,7 @@ TEST_F(ConfigServiceTest, ServesItsApiWhetherOrNotTheApplicationCanBeRead) {
              Unread{{{"config", missing}}, "503 Service Unavailable"},
              Unread{{{"config", unusable}}, "500 Internal Server Error"},
          }) {
-        const Registry applications(unread.bundles);
+        const Registry applications(data_dir(), unread.bundles);
         const Service service(identity(), applications, store(), data_dir(), main_at(main_port),
                               own_endpoints(), settings);
         const auto page_answer = answer_to(service.local_address(), get("/config/"));
@@ -706,7 +706,7 @@ TEST_F(ConfigServiceTest, StopsWithinFiveSecondsWithARequestWaitingOnADial) {
 TEST_F(ConfigServiceTest, StopsWithinFiveSecondsWithARequestWaitingForTheApplication) {
     constexpr auto most = seconds(5);
     const auto missing = Identifier::of(Converter::bytes_of("a bundle not stored"));
-    const Registry applications({{"config", missing}});
+    const Registry applications(data_dir(), {{"config", missing}});
     Channel sought(DataNotFound::name);
     auto service = make_unique<Service>(identity(), applications, store(), data_dir(),
                                         main_at(main_port), own_endpoints(),

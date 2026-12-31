@@ -33,6 +33,9 @@ namespace {
 constexpr string_view node_host = "127.0.0.1:8080";
 constexpr string_view root_page = "http://127.0.0.1:8080/";
 
+// Where no registry is kept, so that one there holds what it is made with.
+constexpr auto no_data_dir = "/nosuch";
+
 // The bundle the tests serve name from, a different one for each.
 Identifier bundle_of(string_view name) {
     return Identifier::of(Converter::bytes_of(name));
@@ -40,11 +43,11 @@ Identifier bundle_of(string_view name) {
 
 // A root application, /config's, and one more.
 const Registry& registry() {
-    static const Registry applications({
-        {"/", bundle_of("/")},
-        {"config", bundle_of("config")},
-        {"movie", bundle_of("movie")},
-    });
+    static const Registry applications(no_data_dir, {
+                                                        {"/", bundle_of("/")},
+                                                        {"config", bundle_of("config")},
+                                                        {"movie", bundle_of("movie")},
+                                                    });
 
     return applications;
 }
@@ -99,7 +102,7 @@ TEST(ApplicationsHandlerTest, ListsEachNameWithItsBundleAndThoseTrusted) {
 }
 
 TEST(ApplicationsHandlerTest, ListsNoneWhenNoneAreServed) {
-    const auto response = answer(Registry({}), "GET", string(applications_path),
+    const auto response = answer(Registry(no_data_dir, {}), "GET", string(applications_path),
                                  "http://127.0.0.1:8080/chaos/");
 
     EXPECT_EQ(response.status_code(), 200);

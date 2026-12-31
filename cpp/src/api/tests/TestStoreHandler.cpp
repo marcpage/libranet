@@ -76,10 +76,14 @@ constexpr array other_pages{
 constexpr Address::Port client_port = 50'000;
 constexpr Address::Port node_port = 8'080;
 
+// Where no registry is kept, so that one there holds what it is made with.
+constexpr auto no_data_dir = "/nosuch";
+
 // The application, movie's, and two more.
 const Registry& registry() {
     static const auto bundle = Identifier::of(Converter::bytes_of("a bundle"));
-    static const Registry applications({{"/", bundle}, {"movie", bundle}, {"tv", bundle}});
+    static const Registry applications(
+        no_data_dir, {{"/", bundle}, {"movie", bundle}, {"tv", bundle}});
 
     return applications;
 }
