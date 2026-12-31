@@ -269,6 +269,7 @@ constexpr array unusable_settings{
     pair{"peers.search_passes", "1"},
     pair{"peers.search_relays", "-1"},
     pair{"peers.failed_search_hold_seconds", "10"},
+    pair{"peers.next_peer_delay_seconds", "0"},
     pair{"peers.broadcast_hold_seconds", "0.0001"},
     pair{"peers.search_workers", "0"},
     pair{"peers.check_interval_seconds", "0"},

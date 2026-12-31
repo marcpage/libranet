@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -38,8 +40,11 @@ using http::retry_after_header;
 using peer::DataPath;
 using peer::Fetch;
 using peer::PeerSession;
+using std::any_of;
+using std::condition_variable;
 using std::exception;
 using std::function;
+using std::future_status;
 using std::get;
 using std::get_if;
 using std::invalid_argument;
@@ -47,14 +52,17 @@ using std::make_shared;
 using std::map;
 using std::max;
 using std::min;
+using std::mutex;
 using std::nullopt;
 using std::optional;
 using std::out_of_range;
 using std::scoped_lock;
 using std::set;
+using std::shared_ptr;
 using std::size_t;
 using std::string;
 using std::uint64_t;
+using std::unique_lock;
 using std::variant;
 using std::vector;
 using std::chrono::hours;
@@ -65,6 +73,7 @@ using storage::store_received;
 using types::Check;
 using types::Converter;
 using types::failed_hold_setting;
+using types::next_peer_delay_setting;
 using types::retry_after_setting;
 using types::search_passes_setting;
 
@@ -107,6 +116,8 @@ Fetch::Settings checked(const Fetch::Settings& settings) {
     (void)Check::at_least(settings.passes, size_t{2}, search_passes_setting);
     (void)Check::at_least(settings.retry_after_ms, Milliseconds::zero(),
                           retry_after_setting);
+    (void)Check::positive(settings.next_peer_delay_ms, next_peer_delay_setting);
+    (void)Check::positive(settings.max_open_requests, "The most peers a search waits for");
 
     // In floating point, so that many passes cannot overflow it.
     const auto passes_after_first = static_cast<double>(settings.passes - 1);
@@ -171,6 +182,11 @@ bool store_if_content(const IDataSource& store, const Identifier& identifier,
     return true;
 }
 
+// Whether the answer to asked has come, or failed.
+bool is_answered(const PeerSession::Asked& asked) {
+    return future_status::ready == asked.answer.wait_for(Milliseconds::zero());
+}
+
 } // namespace
 
 namespace peer {
@@ -180,7 +196,8 @@ namespace peer {
 // send the object until the Retry-After it gave has passed. One that
 // answered 404 is not looking for the object, so it is not asked again. The
 // next pass begins once each other may be asked again, but waits no longer
-// than this node's own Retry-After.
+// than this node's own Retry-After. A peer slow to answer holds up neither the
+// next nor this node's thread, only the end of the pass.
 class Fetch::Search {
 public:
     Search(Identifier identifier, IDataSource::Ptr store, const Fetch::Settings& settings,
@@ -195,8 +212,17 @@ public:
     // has asked or passed over each. One not due yet is passed over, as is
     // one that answered 404.
     [[nodiscard]] Session next_peer(const vector<Session>& peers, Clock::time_point now);
-    // Asks session's node for the object; whether it sent it, now kept.
-    [[nodiscard]] bool ask(PeerSession& session);
+    // Asks session's node for the object, without waiting for its answer.
+    void ask(const Session& session);
+    // Takes the answers that have come; whether one was the object, now kept.
+    [[nodiscard]] bool take_answers();
+    // Whether the peer asked last may yet answer before the next is asked.
+    [[nodiscard]] bool is_last_asked_in_time() const;
+    // Waits until an answer comes, or the peer asked last is out of time.
+    void wait_for_answer() const;
+    [[nodiscard]] bool has_open_requests() const noexcept;
+    // Whether it waits for as many peers as it may.
+    [[nodiscard]] bool is_full() const noexcept;
     [[nodiscard]] bool is_last_pass() const noexcept;
     // Starts the next pass over peers, and gives when it may ask its first
     // peer.
@@ -206,6 +232,18 @@ public:
     [[nodiscard]] bool has_asked() const noexcept;
 
 private:
+    struct OpenRequest {
+        Session session;
+        PeerSession::Asked asked;
+        Clock::time_point overdue_at; // By the real clock, as the wait is
+    };
+
+    // Told of each answer, even one that comes after the search has gone.
+    struct Arrivals {
+        mutex lock;
+        condition_variable came;
+    };
+
     Identifier m_identifier;
     IDataSource::Ptr m_store;
     Fetch::Settings m_settings;
@@ -215,6 +253,10 @@ private:
     set<string> m_handled_this_pass;               // This pass's, asked or passed over, by node id
     map<string, Clock::time_point> m_ask_again_at; // When each may be asked again, by node id
     set<string> m_not_looking;                     // Those that answered 404, by node id
+    vector<OpenRequest> m_open_requests;           // The last asked last
+    shared_ptr<Arrivals> m_arrivals{make_shared<Arrivals>()};
+
+    [[nodiscard]] bool _take(const PeerSession& session, const optional<Response>& answer);
 };
 
 const Identifier& Fetch::Search::identifier() const noexcept {
@@ -243,9 +285,68 @@ Session Fetch::Search::next_peer(const vector<Session>& peers, Clock::time_point
     return nullptr;
 }
 
-bool Fetch::Search::ask(PeerSession& session) {
-    const auto answer = session.try_ask(DataPath::get(m_identifier));
+void Fetch::Search::ask(const Session& session) {
+    auto asked = session->try_send(DataPath::get(m_identifier), [arrivals = m_arrivals] {
+        // Taken so that a wait beginning now does not miss it.
+        const scoped_lock lock(arrivals->lock);
 
+        arrivals->came.notify_all();
+    });
+
+    if (!asked) {
+        (void)_take(*session, nullopt);
+        return;
+    }
+
+    m_open_requests.push_back(
+        {session, std::move(*asked), Clock::now() + m_settings.next_peer_delay_ms});
+}
+
+bool Fetch::Search::take_answers() {
+    auto open = m_open_requests.begin();
+
+    while (open != m_open_requests.end()) {
+        if (!is_answered(open->asked)) {
+            ++open;
+            continue;
+        }
+
+        auto request = std::move(*open);
+
+        open = m_open_requests.erase(open);
+
+        if (_take(*request.session, request.session->try_receive(std::move(request.asked)))) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool Fetch::Search::is_last_asked_in_time() const {
+    return has_open_requests() && Clock::now() < m_open_requests.back().overdue_at;
+}
+
+void Fetch::Search::wait_for_answer() const {
+    unique_lock<mutex> lock(m_arrivals->lock);
+
+    (void)m_arrivals->came.wait_until(lock, m_open_requests.back().overdue_at, [this] {
+        return any_of(m_open_requests.begin(), m_open_requests.end(),
+                      [](const OpenRequest& open) { return is_answered(open.asked); });
+    });
+}
+
+bool Fetch::Search::has_open_requests() const noexcept {
+    return !m_open_requests.empty();
+}
+
+bool Fetch::Search::is_full() const noexcept {
+    return m_open_requests.size() >= m_settings.max_open_requests;
+}
+
+// Takes answer, session's node's, or nothing when none came; whether it was
+// the object, now kept. If not, notes when the node may be asked again.
+bool Fetch::Search::_take(const PeerSession& session, const optional<Response>& answer) {
     if (answer
         && store_if_content(*m_store, m_identifier, session, *answer,
                             m_settings.max_decompressed_content_bytes)) {
@@ -383,25 +484,33 @@ variant<Fetch::Outcome, Fetch::SearchPtr> Fetch::_start(const Identifier& identi
 }
 
 // Asks the peers for the content search seeks, pass after pass, until one
-// sends it, the node comes to hold it, the next pass is not due yet, the last
-// pass ends, or stop() is called.
+// sends it, the node comes to hold it, only slow peers are left to answer, the
+// next pass is not due yet, the last pass ends, or stop() is called.
 Fetch::Outcome Fetch::_search(const SearchPtr& search) {
     const auto& identifier = search->identifier();
 
     while (!_is_stopped()) {
-        if (m_store->has(identifier)) {
+        if (search->take_answers() || m_store->has(identifier)) {
             return Outcome::Found;
+        }
+
+        if (search->is_last_asked_in_time()) {
+            search->wait_for_answer();
+            continue;
         }
 
         const auto peers = PeerSession::open_by_best_match(m_peers(), identifier);
         const auto now = m_clock();
 
-        if (const auto session = search->next_peer(peers, now)) {
-            if (search->ask(*session)) {
-                return Outcome::Found;
-            }
-
+        if (const auto session = search->is_full() ? nullptr : search->next_peer(peers, now)) {
+            search->ask(session);
             continue;
+        }
+
+        // Due at once, so that take_due() soon has the answers looked for.
+        if (search->has_open_requests()) {
+            _wait(search, now);
+            return Outcome::Waiting;
         }
 
         if (search->is_last_pass()) {

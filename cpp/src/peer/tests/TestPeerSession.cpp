@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <exception>
 #include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -45,9 +46,11 @@ using peer::PeerConnection;
 using peer::PeerSession;
 using std::exception;
 using std::function;
+using std::future_status;
 using std::invalid_argument;
 using std::make_shared;
 using std::make_unique;
+using std::promise;
 using std::shared_ptr;
 using std::size_t;
 using std::string;
@@ -303,6 +306,40 @@ TEST_F(PeerSessionTest, TryAskGivesTheAnswerOrNothingOnceTheSessionEnds) {
     EXPECT_FALSE(ended.is_open());
     EXPECT_FALSE(ended.try_ask(request("GET", "/data/seek")).has_value());
 }
+
+// NOLINTBEGIN(bugprone-unchecked-optional-access)
+
+TEST_F(PeerSessionTest, TrySendSaysWhenTheAnswerHasCome) {
+    promise<void> came;
+    const StandInNode peer(signed_echo(peer_signer()));
+    auto session = session_with(peer.address());
+    auto asked = session.try_send(request("GET", "/data/seek"), [&came] { came.set_value(); });
+
+    ASSERT_TRUE(asked.has_value());
+    EXPECT_EQ(came.get_future().wait_for(patience), future_status::ready);
+    EXPECT_EQ(asked->answer.wait_for(seconds(0)), future_status::ready);
+
+    const auto answer = session.try_receive(std::move(*asked));
+
+    EXPECT_EQ(answer.value_or(Response()).body().substr(0, 19), "GET /data/seek HTTP");
+}
+
+// The node never answers, and closing the session fails the request.
+TEST_F(PeerSessionTest, TrySendSaysWhenNoAnswerWillCome) {
+    promise<void> came;
+    const StandInNode peer([](const string&) { return string(); });
+    auto session = session_with(peer.address());
+    auto asked = session.try_send(request("GET", "/data/seek"), [&came] { came.set_value(); });
+
+    ASSERT_TRUE(asked.has_value());
+    session.close();
+
+    EXPECT_EQ(came.get_future().wait_for(patience), future_status::ready);
+    EXPECT_FALSE(session.try_receive(std::move(*asked)).has_value());
+    EXPECT_FALSE(session.try_send(request("GET", "/data/seek")).has_value());
+}
+
+// NOLINTEND(bugprone-unchecked-optional-access)
 
 TEST_F(PeerSessionTest, UnsignedAnswerEndsTheSession) {
     const StandInNode peer(unsigned_echo);

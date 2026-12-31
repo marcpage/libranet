@@ -148,17 +148,37 @@ vector<Response> PeerSession::exchange(vector<Request> requests) {
 }
 
 optional<Response> PeerSession::try_ask(Request request) {
-    const auto asked = request.request_line();
-    vector<Request> requests;
+    auto asked = try_send(std::move(request));
 
-    requests.push_back(std::move(request));
+    return asked ? try_receive(std::move(*asked)) : nullopt;
+}
+
+optional<PeerSession::Asked> PeerSession::try_send(Request request,
+                                                   PeerConnection::Answered answered) {
+    auto request_line = request.request_line();
+
+    m_signer.sign(request);
 
     try {
-        auto answers = exchange(std::move(requests));
+        auto answer = m_connection->send(std::move(request), std::move(answered));
 
-        return std::move(answers.at(0));
+        return Asked{std::move(request_line), std::move(answer)};
+    } catch (const PeerConnection::Closed& error) {
+        lDebug << "Could not send" << request_line << "to" << description() + ":" << error.what();
+    }
+
+    return nullopt;
+}
+
+optional<Response> PeerSession::try_receive(Asked asked) {
+    try {
+        auto answer = received(asked.answer);
+
+        check_answer(m_verifier, *this, answer, asked.request_line);
+        return answer;
     } catch (const Ended& error) {
-        lDebug << "No answer to" << asked << "from" << description() + ":" << error.what();
+        lDebug << "No answer to" << asked.request_line << "from" << description() + ":"
+               << error.what();
     }
 
     return nullopt;
