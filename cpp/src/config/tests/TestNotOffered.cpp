@@ -154,7 +154,6 @@ TEST(NotOfferedTest, HasEachFeatureThePageUsesThatALaterPhaseBrings) {
             false,
         },
         {"/config/api/karma", "This node does not offer Karma yet.", true},
-        {"/config/api/applications", "This node does not offer applications yet.", true},
         {"/config/api/users", "This node does not offer users yet.", false},
         {"/config/api/builds", "This node does not offer builds yet.", false},
         {"/config/api/exports", "This node does not offer exports yet.", false},

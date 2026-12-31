@@ -6,7 +6,6 @@
 #include <string_view>
 
 #include "DialOutcomes.hpp"
-#include "http/HeaderNames.hpp"
 #include "http/MediaTypes.hpp"
 #include "http/Methods.hpp"
 #include "http/Problem.hpp"
@@ -17,14 +16,12 @@
 #include "msg/Channel.hpp"
 #include "peer/Connections.hpp"
 #include "protocol/DialRequest.hpp"
-#include "types/Converter.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
 #include "web/Refusals.hpp"
 
 using config::ConnectHandler;
 using config::DialOutcomes;
-using http::content_type_header;
 using http::json_content_type;
 using http::post_method;
 using http::Problem;
@@ -39,7 +36,6 @@ using std::nullopt;
 using std::optional;
 using std::string;
 using std::string_view;
-using types::Converter;
 using types::Json;
 using web::ConnectionInfo;
 using web::Refusals;
@@ -54,24 +50,12 @@ using Status = ResponseCode::Status;
 // Why no node was reached, when the dial does not say.
 constexpr string_view no_reason = "no reason was given";
 
-// What is wrong with the Content-Type of request, whose body does not say it
-// is JSON.
-string media_type_fault(const Request& request) {
-    const auto named = Converter::trimmed(request.headers().get(content_type_header, ""));
-    const auto instead = named.empty() ? string("and this request names none")
-                                       : "not " + string(named);
-
-    return "A request body's Content-Type must be " + string(json_content_type) + ", " + instead;
-}
-
 // The address request, on connection, asks to have dialed; or nothing, having
 // answered 415 for a body that does not say it is JSON, or 400 for one that
 // names no address the node dials, saying why.
 optional<DialRequest> asked_for(const Request& request, Response& response,
                                 const ConnectionInfo& connection) {
-    if (!request.carries_json()) {
-        Refusals::answer(Problem(Status::UnsupportedMediaType, media_type_fault(request)), request,
-                         connection, response);
+    if (!Refusals::accept_json_or_answer(request, connection, response)) {
         return nullopt;
     }
 

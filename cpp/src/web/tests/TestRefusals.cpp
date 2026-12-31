@@ -44,3 +44,31 @@ TEST(RefusalsTest, AnswerIsTheProblem) {
     EXPECT_EQ(response.status_code(), 403);
     EXPECT_EQ(Json::parse(response.body()).at("detail").string(), "Not for you.");
 }
+
+TEST(RefusalsTest, JsonIsAcceptedUnanswered) {
+    Response response;
+
+    EXPECT_TRUE(Refusals::accept_json_or_answer(
+        Request::make("POST", "/", "{}", "application/json; charset=utf-8"), connection(),
+        response));
+    EXPECT_EQ(response.status_code(), 200);
+    EXPECT_EQ(response.body(), "");
+}
+
+TEST(RefusalsTest, ABodyNotSaidToBeJsonIsRefusedSayingWhy) {
+    Response named;
+    Response unnamed;
+
+    EXPECT_FALSE(Refusals::accept_json_or_answer(Request::make("POST", "/", "{}", "text/plain"),
+                                                 connection(), named));
+    EXPECT_EQ(named.status_code(), 415);
+    EXPECT_EQ(Json::parse(named.body()).at("detail").string(),
+              "A request body's Content-Type must be application/json, not text/plain");
+
+    EXPECT_FALSE(Refusals::accept_json_or_answer(Request::make("POST", "/", "{}"), connection(),
+                                                 unnamed));
+    EXPECT_EQ(unnamed.status_code(), 415);
+    EXPECT_EQ(Json::parse(unnamed.body()).at("detail").string(),
+              "A request body's Content-Type must be application/json, and this request names "
+              "none");
+}

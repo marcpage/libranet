@@ -1120,22 +1120,28 @@ TEST_F(ServerTest, ConnectionsLeftOpenDoNotKeepOthersOut) {
 }
 
 // To make room, the server closes the connection idle longest, not the one
-// opened first.
+// opened first. It takes connections in the order they are made, so once the
+// third is answered, the second has waited since before either other was.
 TEST_F(ServerTest, ConnectionIdleLongestIsClosedForAnother) {
-    limit(limits_for_holding());
+    auto limits = limits_for_holding();
+
+    limits.max_connections = 3;
+    limit(limits);
     server().register_handler("/hello", answer_with("Hello"));
     start();
 
     const auto first = connect_when_listening(address());
     const auto second = connect_when_listening(address());
+    const auto third = connect_when_listening(address());
 
-    for (const auto* const connection : {&first, &second, &first}) {
+    for (const auto* const connection : {&third, &first}) {
         (*connection)->send_all(get("/hello"));
         ASSERT_EQ(read_answer(**connection), answer("200 OK", "/hello", "Hello"));
     }
 
     EXPECT_EQ(ask_as_another(address()), answer("200 OK", "/hello", "Hello"));
     EXPECT_EQ(read_all(*second), "");
+
     first->send_all(get("/hello"));
     EXPECT_EQ(read_answer(*first), answer("200 OK", "/hello", "Hello"));
 }

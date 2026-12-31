@@ -777,11 +777,12 @@ void Server::_answer_requests(Client& client) {
 }
 
 // Notes that the client's connection waits for a request, so that it may be
-// ended to make room for another.
+// ended to make room for another. One that has waited since it was accepted
+// has done so for longer than its thread has run.
 void Server::_set_idle(Client& client) {
     const scoped_lock lock(m_mutex);
 
-    if (!client.ended) {
+    if (!client.ended && !client.idle_since) {
         client.idle_since = steady_clock::now();
         m_changed.notify_all();
     }

@@ -11,6 +11,7 @@
 
 #include "Shipped.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Json.hpp"
 
 namespace app {
 
@@ -48,6 +49,10 @@ public:
     // The /config application (§2.3). It is registered, but its name is
     // reserved, so place_of() never gives it.
     static constexpr std::string_view config_name = "config";
+
+    // {"applications": {"<name>": "<bundle>"}, "trusted": ["<name>"]}, as the
+    // file and each list of the applications hold them (§13.4).
+    [[nodiscard]] static types::Json to_json(const Applications& applications);
 
     // Holds initial until the file is first written, each trusted but config.
     // Throws std::invalid_argument for a name in initial that is not one path

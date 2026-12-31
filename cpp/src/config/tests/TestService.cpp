@@ -206,14 +206,19 @@ string get(string_view target) {
     return request_of("GET", target);
 }
 
+// A POST of body, which is JSON, to target, carrying headers, each ending in
+// CRLF.
+string post_with(string_view target, string_view body, string_view headers) {
+    return "POST " + string(target) + " HTTP/1.1\r\n" + string(headers)
+           + "Content-Type: application/json\r\nConnection: close\r\nContent-Length: "
+           + to_string(body.size()) + "\r\n\r\n" + string(body);
+}
+
 // A POST asking for address to be dialed, carrying headers, each ending in
 // CRLF.
 string post_address_with(string_view address, string_view headers) {
-    const auto body = R"({"address": ")" + string(address) + R"("})";
-
-    return "POST /config/api/connections HTTP/1.1\r\n" + string(headers)
-           + "Content-Type: application/json\r\nConnection: close\r\nContent-Length: "
-           + to_string(body.size()) + "\r\n\r\n" + body;
+    return post_with("/config/api/connections", R"({"address": ")" + string(address) + R"("})",
+                     headers);
 }
 
 // A POST asking for address to be dialed, from a page of /config, giving the
@@ -335,7 +340,7 @@ protected:
         return m_identity;
     }
 
-    [[nodiscard]] const Registry& registry() const noexcept {
+    [[nodiscard]] Registry& registry() noexcept {
         return m_registry;
     }
 
@@ -463,6 +468,15 @@ TEST_F(ConfigServiceTest, RefusesANodeNamedAtNoEndpoint) {
 }
 
 TEST_F(ConfigServiceTest, ListsItsEndpoints) {
+    const vector<string> expected{
+        "GET /config/api",
+        "GET /config/api/node",
+        "POST /config/api/connections",
+        "GET /config/api/applications",
+        "POST /config/api/applications",
+        "PATCH /config/api/applications/{name}",
+        "DELETE /config/api/applications/{name}",
+    };
     const auto answer = answer_to(address(), get("/config/api"));
 
     ASSERT_TRUE(has_status(answer, "200 OK")) << answer;
@@ -470,17 +484,14 @@ TEST_F(ConfigServiceTest, ListsItsEndpoints) {
     EXPECT_TRUE(is_signed_by_node(answer)) << answer;
 
     const auto endpoints = Json::parse(body_of(answer)).at("endpoints");
+    vector<string> listed;
 
-    ASSERT_EQ(endpoints.size(), 3U) << answer;
-    EXPECT_EQ(endpoints.at(0).at("method").string(), "GET");
-    EXPECT_EQ(endpoints.at(0).at("path").string(), "/config/api");
-    EXPECT_FALSE(endpoints.at(0).at("description").string().empty());
-    EXPECT_EQ(endpoints.at(1).at("method").string(), "GET");
-    EXPECT_EQ(endpoints.at(1).at("path").string(), "/config/api/node");
-    EXPECT_FALSE(endpoints.at(1).at("description").string().empty());
-    EXPECT_EQ(endpoints.at(2).at("method").string(), "POST");
-    EXPECT_EQ(endpoints.at(2).at("path").string(), "/config/api/connections");
-    EXPECT_FALSE(endpoints.at(2).at("description").string().empty());
+    for (const auto& endpoint : endpoints.array()) {
+        listed.push_back(endpoint.at("method").string() + " " + endpoint.at("path").string());
+        EXPECT_FALSE(endpoint.at("description").string().empty()) << listed.back();
+    }
+
+    EXPECT_EQ(listed, expected);
 }
 
 TEST_F(ConfigServiceTest, ListsItsEndpointsWhateverTheQuery) {
@@ -630,7 +641,7 @@ TEST_F(ConfigServiceTest, ServesItsApiWhetherOrNotTheApplicationCanBeRead) {
              Unread{{{"config", missing}}, "503 Service Unavailable"},
              Unread{{{"config", unusable}}, "500 Internal Server Error"},
          }) {
-        const Registry applications(data_dir(), unread.bundles);
+        Registry applications(data_dir(), unread.bundles);
         const Service service(identity(), applications, store(), data_dir(), main_at(main_port),
                               own_endpoints(), settings);
         const auto page_answer = answer_to(service.local_address(), get("/config/"));
@@ -682,6 +693,38 @@ TEST_F(ConfigServiceTest, ConnectingIsBehindTheGuard) {
     EXPECT_TRUE(dials.empty());
 }
 
+TEST_F(ConfigServiceTest, RegistersAndRemovesAnApplication) {
+    constexpr string_view name = "wiki";
+    const auto bundle = Identifier::of(Converter::bytes_of(name)).to_string();
+    const auto body = R"({"name": "wiki", "bundle": ")" + bundle + R"("})";
+    const auto added = answer_to(address(), post_with("/config/api/applications", body,
+                                                      string(from_config_page)
+                                                          + authorization(admin)));
+
+    EXPECT_TRUE(has_status(added, "200 OK")) << added;
+    EXPECT_TRUE(is_signed_by_node(added)) << added;
+    EXPECT_EQ(registry().applications().count(string(name)), 1U);
+
+    const auto listed = answer_to(address(), get("/config/api/applications"));
+
+    ASSERT_TRUE(has_status(listed, "200 OK")) << listed;
+    EXPECT_EQ(Json::parse(body_of(listed)).at("applications").at(string(name)).string(), bundle);
+
+    const auto removed =
+        answer_to(address(), request_of("DELETE", "/config/api/applications/wiki"));
+
+    EXPECT_TRUE(has_status(removed, "204 No Content")) << removed;
+    EXPECT_TRUE(is_signed_by_node(removed)) << removed;
+    EXPECT_EQ(registry().applications().count(string(name)), 0U);
+}
+
+TEST_F(ConfigServiceTest, RegisteringAnApplicationIsBehindTheGuard) {
+    const auto answer = answer_to(address(), post_with("/config/api/applications", "{}",
+                                                       from_config_page));
+
+    EXPECT_TRUE(has_status(answer, "401 Unauthorized")) << answer;
+}
+
 // A request waits 75 seconds for what came of its dial with the Python
 // node's limits, but is let go at once.
 TEST_F(ConfigServiceTest, StopsWithinFiveSecondsWithARequestWaitingOnADial) {
@@ -706,7 +749,7 @@ TEST_F(ConfigServiceTest, StopsWithinFiveSecondsWithARequestWaitingOnADial) {
 TEST_F(ConfigServiceTest, StopsWithinFiveSecondsWithARequestWaitingForTheApplication) {
     constexpr auto most = seconds(5);
     const auto missing = Identifier::of(Converter::bytes_of("a bundle not stored"));
-    const Registry applications(data_dir(), {{"config", missing}});
+    Registry applications(data_dir(), {{"config", missing}});
     Channel sought(DataNotFound::name);
     auto service = make_unique<Service>(identity(), applications, store(), data_dir(),
                                         main_at(main_port), own_endpoints(),
@@ -748,11 +791,6 @@ TEST_F(ConfigServiceTest, SaysWhatTheNodeDoesNotOfferYet) {
                  "This node does not offer connecting only to the nodes it trusts yet.",
              },
              Asked{"POST", "/config/api/karma/payments", "This node does not offer Karma yet."},
-             Asked{
-                 "PATCH",
-                 "/config/api/applications/notes",
-                 "This node does not offer applications yet.",
-             },
              Asked{"POST", "/config/api/users", "This node does not offer users yet."},
              Asked{"POST", "/config/api/builds", "This node does not offer builds yet."},
              Asked{"POST", "/config/api/exports", "This node does not offer exports yet."},
