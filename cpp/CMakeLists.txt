@@ -119,6 +119,7 @@ endif()
 # Headers are included from src/, as in "types/BlockingQueue.hpp".
 add_subdirectory(src/api)
 add_subdirectory(src/app)
+add_subdirectory(src/backup)
 add_subdirectory(src/bundle)
 add_subdirectory(src/config)
 add_subdirectory(src/crypto)
