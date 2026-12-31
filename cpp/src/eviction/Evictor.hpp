@@ -104,8 +104,9 @@ public:
     [[nodiscard]] static FreeSpace free_space_in(std::filesystem::path directory);
 
     // departures is to include what it hands off, for as long as it may delete
-    // it. Throws std::invalid_argument for a setting it cannot use, no store
-    // or departures, or a function missing.
+    // it. Posts storage::StorageFull, and again whenever that changes. Throws
+    // std::invalid_argument for a setting it cannot use, no store or
+    // departures, or a function missing, and what free_space throws.
     Evictor(storage::Identifier own_id, storage::IDataSource::Ptr store,
             storage::Departures::Ptr departures, Peers peers, FreeSpace free_space,
             Settings settings, ClockFunction clock = &Clock::now);
@@ -136,7 +137,10 @@ private:
     // Used only by the thread.
     // Mistaken: cppcheck loses the constructor in files `using` the class.
     // cppcheck-suppress uninitMemberVarPrivate
-    std::uintmax_t m_held_bytes;                            // Counted where limited
+    std::uintmax_t m_held_bytes; // Counted where limited
+    // As above.
+    // cppcheck-suppress uninitMemberVarPrivate
+    bool m_full;                                            // As last posted
     std::map<std::string, Clock::time_point> m_stored_at;   // Within the grace
     std::map<std::string, Held> m_handing_off;              // By identifier
     std::map<std::string, Departure> m_departing;           // As m_handing_off
@@ -157,6 +161,7 @@ private:
     void _take_candidates(const Candidates& candidates);
     void _handle_handed_off(const HandedOff& handed_off);
     void _note_back_within_limits();
+    void _note_full();
     void _evict();
     void _ask_candidates(std::uintmax_t bytes, const Identifiers& kept);
     void _hand_off(const Held& held);

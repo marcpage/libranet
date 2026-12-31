@@ -45,6 +45,7 @@ if(BUILD_TESTING)
         tests/TestReceived.cpp
         tests/TestSearchAnswered.cpp
         tests/TestSearchAnswers.cpp
+        tests/TestStorageFull.cpp
         tests/TestZlib.cpp
     )
     target_link_libraries(storage_tests PRIVATE libranet::storage GTest::gtest_main)
