@@ -24,6 +24,7 @@
 #include "storage/Departures.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/StorageFull.hpp"
 #include "types/Check.hpp"
 #include "types/Constants.hpp"
 #include "types/SharedSettings.hpp"
@@ -56,8 +57,10 @@ using storage::DataStored;
 using storage::Departures;
 using storage::IDataSource;
 using storage::Identifier;
+using storage::StorageFull;
 using types::candidates_timeout_setting;
 using types::Check;
+using types::max_block_size;
 using types::max_hand_offs_setting;
 using types::Megabyte;
 using types::storage_check_interval_setting;
@@ -191,6 +194,21 @@ uintmax_t excess_bytes_of(const Settings& settings, const FreeSpace& free_space,
     return excess;
 }
 
+// Whether one more object, as large as one may be, would pass one of the
+// limits settings sets, with free_space() bytes free and held bytes held.
+bool is_full(const Settings& settings, const FreeSpace& free_space, uintmax_t held) {
+    return excess_bytes_of(settings, free_space, held, max_block_size) > 0;
+}
+
+// Posts whether storage is full, which it gives back.
+bool posted_full(bool full) {
+    const StorageFull storage_full{full};
+
+    Channel::post(storage_full);
+    lDebug << "Storage is" << string(storage_full);
+    return full;
+}
+
 } // namespace
 
 namespace eviction {
@@ -227,6 +245,7 @@ Evictor::Evictor(Identifier own_id, IDataSource::Ptr store, Departures::Ptr depa
     , m_settings(checked_settings(settings))
     , m_clock(Check::present(std::move(clock), "An evictor's clock"))
     , m_held_bytes(m_settings.max_storage_bytes ? m_store->size() : 0)
+    , m_full(posted_full(is_full(m_settings, m_free_space, m_held_bytes)))
     , m_channel({
                     Candidates::name,
                     DataAlreadyHeld::name,
@@ -244,7 +263,8 @@ Evictor::~Evictor() {
     m_jobs.stop();
 }
 
-// Handles message, once what was stored before the grace is forgotten.
+// Handles message, once what was stored before the grace is forgotten, and
+// posts whether storage is full if that changed.
 void Evictor::_handle(const IMessage::Ptr& message) {
     forget_before(m_stored_at, m_clock() - m_settings.stored_grace_ms);
 
@@ -263,6 +283,8 @@ void Evictor::_handle(const IMessage::Ptr& message) {
     } else {
         lWarn << "Not an event eviction takes:" << message->to_string();
     }
+
+    _note_full();
 }
 
 // Keeps stored for its grace, counts it, and checks storage.
@@ -337,6 +359,15 @@ void Evictor::_note_back_within_limits() {
         && 0 == excess_bytes_of(m_settings, m_free_space, m_held_bytes, 0)) {
         m_warned_over_limits = false;
         lInfo << "Storage is back within its limits";
+    }
+}
+
+// Posts whether storage is full, if it is not as last posted.
+void Evictor::_note_full() {
+    const auto full = is_full(m_settings, m_free_space, m_held_bytes);
+
+    if (full != m_full) {
+        m_full = posted_full(full);
     }
 }
 

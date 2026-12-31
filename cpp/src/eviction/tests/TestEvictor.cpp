@@ -30,6 +30,7 @@
 #include "storage/HashPrefix.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/StorageFull.hpp"
 #include "storage/tests/Fixtures.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
@@ -75,6 +76,7 @@ using storage::Departures;
 using storage::HashPrefix;
 using storage::IDataSource;
 using storage::Identifier;
+using storage::StorageFull;
 using testing::Test;
 using types::Converter;
 using types::Megabyte;
@@ -86,6 +88,7 @@ using namespace std::chrono_literals;
 template class msg::Message<DataDeleted>;
 template class msg::Message<Evictor::CandidatesRequested>;
 template class msg::Message<Evictor::HandedOff>;
+template class msg::Message<StorageFull>;
 
 namespace {
 
@@ -385,14 +388,18 @@ protected:
     void answer(const vector<Held>& objects) const;
     // Moves the clock on, which the evictor's thread reads.
     void advance(milliseconds duration) noexcept;
-    // The next request, hand-off, or deletion posted. Throws
-    // std::runtime_error if none is posted in time.
+    // The next request, hand-off, or deletion posted, or whether storage is
+    // next said to be full. Throws std::runtime_error if none is posted in
+    // time.
     [[nodiscard]] CandidatesRequested next_request();
     [[nodiscard]] HandedOff next_handed_off();
     [[nodiscard]] DataDeleted next_deleted();
-    // Whether no request, or no deletion, is posted for a while.
+    [[nodiscard]] bool next_full();
+    // Whether no request, or no deletion, is posted for a while, or nothing of
+    // storage being full.
     [[nodiscard]] bool no_request();
     [[nodiscard]] bool none_deleted();
+    [[nodiscard]] bool no_full();
     // The store, the peers, and the bytes free, that the evictor is given.
     [[nodiscard]] SharedSource& store() noexcept;
     [[nodiscard]] StandInPeers& stand_in() noexcept;
@@ -411,6 +418,7 @@ private:
     Channel m_requests{CandidatesRequested::name};
     Channel m_handed_off{HandedOff::name};
     Channel m_deleted{DataDeleted::name};
+    Channel m_full{StorageFull::name};
     atomic<int64_t> m_elapsed_milliseconds{0};
     unique_ptr<Evictor> m_evictor;
 };
@@ -489,12 +497,26 @@ DataDeleted EvictorTest::next_deleted() {
     return std::move(*posted);
 }
 
+bool EvictorTest::next_full() {
+    const auto posted = m_full.next<StorageFull>(post_timeout);
+
+    if (!posted) {
+        throw runtime_error("Storage was not said to be full or not");
+    }
+
+    return posted->full;
+}
+
 bool EvictorTest::no_request() {
     return !m_requests.next<CandidatesRequested>(quiet_time);
 }
 
 bool EvictorTest::none_deleted() {
     return !m_deleted.next<DataDeleted>(quiet_time);
+}
+
+bool EvictorTest::no_full() {
+    return !m_full.next<StorageFull>(quiet_time);
 }
 
 SharedSource& EvictorTest::store() noexcept {
@@ -982,6 +1004,81 @@ TEST_F(EvictorTest, AnEventOfAnotherKindUnderItsNamesIsLetGo) {
     store('b', mebibyte);
 
     EXPECT_EQ(next_request().bytes, Megabyte);
+}
+
+TEST_F(EvictorTest, AsItStartsItSaysThatStorageWithRoomForOneMoreIsNotFull) {
+    store().put(named('a'), IDataSource::Data(three_mebibytes));
+    start_evicting();
+
+    EXPECT_FALSE(next_full());
+    EXPECT_TRUE(no_full());
+}
+
+TEST_F(EvictorTest, AsItStartsItSaysThatStorageWithNoRoomForOneMoreIsFull) {
+    store().put(named('a'), IDataSource::Data(three_mebibytes + 1));
+    start_evicting();
+
+    EXPECT_TRUE(next_full());
+    EXPECT_TRUE(no_full());
+}
+
+TEST_F(EvictorTest, StorageWithNoLimitsIsNotFull) {
+    auto settings = test_settings();
+
+    settings.max_storage_bytes = nullopt;
+    start_evicting(settings);
+
+    EXPECT_FALSE(next_full());
+}
+
+TEST_F(EvictorTest, StorageIsSaidToBeFullOnlyOnceItIs) {
+    start_evicting();
+
+    EXPECT_FALSE(next_full());
+
+    store('a', three_mebibytes);
+
+    EXPECT_TRUE(no_full());
+
+    store('b', 1);
+
+    EXPECT_TRUE(next_full());
+
+    store('c', 1);
+
+    EXPECT_TRUE(no_full());
+}
+
+TEST_F(EvictorTest, StorageIsNoLongerFullOnceEnoughIsDeleted) {
+    stand_in().set_taker(named('9'));
+    go_over();
+
+    EXPECT_FALSE(next_full());
+    EXPECT_TRUE(next_full());
+
+    (void)next_request();
+    answer({{named('c'), mebibyte}});
+
+    EXPECT_FALSE(next_full());
+}
+
+TEST_F(EvictorTest, FreeSpaceIsCheckedForStorageBeingFullThoughNothingIsStored) {
+    auto settings = free_space_settings();
+
+    settings.check_interval_ms = short_interval;
+    set_free_bytes(min_free_bytes + mebibyte);
+    start_evicting(settings);
+
+    EXPECT_FALSE(next_full());
+
+    set_free_bytes(min_free_bytes + mebibyte - 1);
+
+    EXPECT_TRUE(next_full());
+    EXPECT_TRUE(no_full());
+
+    set_free_bytes(min_free_bytes + mebibyte);
+
+    EXPECT_FALSE(next_full());
 }
 
 TEST_F(EvictorLogTest, WarnsOnceWhileOverItsLimitsWithNothingToLetGoOf) {
