@@ -2,6 +2,7 @@ add_library(libranet_bundle STATIC
     AttributeRecorder.cpp
     Builder.cpp
     Bundle.cpp
+    DirectoryBuilder.cpp
     EntryPath.cpp
     FileReader.cpp
     Layers.cpp
@@ -32,6 +33,7 @@ if(BUILD_TESTING)
         tests/TestAttributeRecorder.cpp
         tests/TestBuilder.cpp
         tests/TestBundle.cpp
+        tests/TestDirectoryBuilder.cpp
         tests/TestEntryPath.cpp
         tests/TestFileReader.cpp
         tests/TestLayers.cpp
