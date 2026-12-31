@@ -9,10 +9,10 @@
 
 #include "bundle/Bundle.hpp"
 #include "bundle/EntryPath.hpp"
-#include "types/Json.hpp"
 
 using bundle::Bundle;
 using bundle::EntryPath;
+using std::domain_error;
 using std::get;
 using std::holds_alternative;
 using std::invalid_argument;
@@ -22,7 +22,6 @@ using std::optional;
 using std::string;
 using std::string_view;
 using std::uint64_t;
-using types::Json;
 
 namespace {
 
@@ -68,6 +67,57 @@ string refusal(const string& text) {
 // Whether Bundle::parse() turns down text, giving reason among its why.
 bool refused(const string& text, const string& reason) {
     return refusal(text).find(reason) != string::npos;
+}
+
+// Each property a file's or a directory's metadata may record.
+constexpr string_view all_properties =
+    R"("created": "2026-08-01T12:00:00Z", "modified": "2026-09-01T08:30:00Z",)"
+    R"( "writable": true, "executable": true,)"
+    R"( "xattrs": {"user.tag": "cmVk", "user.fork": ["SHA256/AB", "sha1/cd"]})";
+
+// Checks that properties are what all_properties gives.
+void expect_all_properties(const Bundle::Properties& properties) {
+    Bundle::ExtendedAttributes xattrs;
+
+    xattrs.set("user.tag", "cmVk");
+    xattrs.set("user.fork", Bundle::CasPaths{"sha256/ab", "sha1/cd"});
+
+    EXPECT_EQ(properties.created, "2026-08-01T12:00:00Z");
+    EXPECT_EQ(properties.modified, "2026-09-01T08:30:00Z");
+    EXPECT_TRUE(properties.writable);
+    EXPECT_TRUE(properties.executable);
+    EXPECT_EQ(properties.xattrs, xattrs);
+}
+
+// Whether an extended attribute of this name and value is turned down.
+bool attribute_refused(const string& name, const Bundle::ExtendedAttributes::Value& value) {
+    try {
+        Bundle::ExtendedAttributes xattrs;
+
+        xattrs.set(name, value);
+    } catch (const invalid_argument&) {
+        return true;
+    }
+
+    return false;
+}
+
+// Whether the entry each text describes is equal to the other's, which each
+// comparison must agree on.
+bool same_entry(const string& left, const string& right) {
+    const auto entry_of = [](const string& text) {
+        return read<Bundle::Directory>(R"({"contents": {"a": )" + text + "}}")
+            .entries.at(EntryPath::parse("a"));
+    };
+    const auto equal = entry_of(left) == entry_of(right);
+
+    EXPECT_NE(equal, entry_of(left) != entry_of(right));
+    return equal;
+}
+
+// What Bundle writes for what it reads from text.
+string rewritten(string_view text) {
+    return Bundle::parse(text).to_json().to_ascii_string();
 }
 
 // Whether a file given this content type, written in JSON, is turned down.
@@ -214,9 +264,84 @@ TEST(BundleTest, UnknownFieldsAreIgnored) {
     EXPECT_EQ(file.metadata().size, 0);
 }
 
-TEST(BundleTest, ExtendedAttributesArePassedOver) {
-    EXPECT_EQ(refusal(file_recording(R"("xattrs": {"user.tag": "cmVk", "user.bad": 1})")), "");
-    EXPECT_EQ(refusal(file_recording(R"("xattrs": 1)")), "");
+TEST(BundleTest, PropertiesAreAsRecorded) {
+    const auto file = read<Bundle::File>(file_recording(string(all_properties)));
+    const auto directory = read<Bundle::Directory>(
+        R"({"contents": {"docs": {"metadata": {)" + string(all_properties)
+        + R"(}}}, "metadata": {)" + string(all_properties) + "}}");
+    const auto& marker = directory.entries.at(EntryPath::parse("docs"));
+
+    ASSERT_TRUE(marker.has_value());
+    expect_all_properties(file.metadata().properties);
+    expect_all_properties(directory.properties);
+    expect_all_properties(get<Bundle::DirectoryMarker>(*marker).properties);
+}
+
+TEST(BundleTest, PropertiesAreOptional) {
+    const auto properties = read<Bundle::DirectoryMarker>("{}").properties;
+
+    EXPECT_FALSE(properties.created.has_value());
+    EXPECT_FALSE(properties.modified.has_value());
+    EXPECT_FALSE(properties.writable);
+    EXPECT_FALSE(properties.executable);
+    EXPECT_TRUE(properties.xattrs.by_name().empty());
+}
+
+// Serving a file does not use them.
+TEST(BundleTest, PropertiesThatCannotBeReadArePassedOver) {
+    const string unreadable = R"("created": 1, "modified": null, "writable": "yes",)"
+                              R"( "executable": 1, "xattrs": 1)";
+    const Bundle::Properties none;
+
+    EXPECT_EQ(read<Bundle::File>(file_recording(unreadable)).metadata().properties, none);
+    EXPECT_EQ(read<Bundle::DirectoryMarker>(R"({"metadata": {)" + unreadable + "}}").properties,
+              none);
+    EXPECT_EQ(read<Bundle::DirectoryMarker>(R"({"metadata": 1})").properties, none);
+    EXPECT_EQ(read<Bundle::Directory>(R"({"contents": {}, "metadata": 1})").properties, none);
+}
+
+TEST(BundleTest, ExtendedAttributesThatCannotBeReadArePassedOver) {
+    const auto file = read<Bundle::File>(file_recording(
+        R"("xattrs": {"user.tag": "cmVk", "number": 1, "mixed": ["sha256/ab", 1],)"
+        R"( "unpadded": "cmV", "": "cmVk", "a\u0000b": "cmVk"})"));
+    Bundle::ExtendedAttributes readable;
+
+    readable.set("user.tag", "cmVk");
+
+    EXPECT_EQ(file.metadata().properties.xattrs, readable);
+}
+
+TEST(BundleTest, ExtendedAttributesCheckTheirOwnValues) {
+    EXPECT_FALSE(attribute_refused("user.tag", ""));
+    EXPECT_FALSE(attribute_refused("user.tag", "cmVk"));
+    EXPECT_FALSE(attribute_refused("user.tag", "cg=="));
+    EXPECT_FALSE(attribute_refused("user.tag", Bundle::CasPaths()));
+    EXPECT_TRUE(attribute_refused("user.tag", "cg"));
+    EXPECT_TRUE(attribute_refused("user.tag", "cm k"));
+    EXPECT_TRUE(attribute_refused("user.tag", "cg==cg=="));
+    EXPECT_TRUE(attribute_refused("user.tag", "cg=a"));
+    EXPECT_TRUE(attribute_refused("", "cmVk"));
+    EXPECT_TRUE(attribute_refused("user" + nul(), "cmVk"));
+    EXPECT_TRUE(attribute_refused("\xFF", "cmVk"));
+}
+
+TEST(BundleTest, FileHasItsVersions) {
+    const auto file = read<Bundle::File>(
+        file_with(R"(, "versions": [["SHA256/AA", "sha1/bb"], []])"));
+
+    EXPECT_EQ(file.versions(), (Bundle::FileVersions{{"sha256/aa", "sha1/bb"}, {}}));
+    EXPECT_TRUE(read<Bundle::File>(file_with("")).versions().empty());
+}
+
+// Serving a file does not use them.
+TEST(BundleTest, FileVersionsThatCannotBeReadArePassedOver) {
+    const auto versions = [](const string& value) {
+        return read<Bundle::File>(file_with(R"(, "versions": )" + value)).versions();
+    };
+
+    EXPECT_TRUE(versions("1").empty());
+    EXPECT_TRUE(versions(R"(["sha256/aa"])").empty());
+    EXPECT_TRUE(versions(R"([["sha256/aa"], [1]])").empty());
 }
 
 TEST(BundleTest, SizesMustFitTheParts) {
@@ -309,19 +434,73 @@ TEST(BundleTest, FileChecksItsOwnValues) {
 
 // NOLINTEND(bugprone-unchecked-optional-access)
 
-TEST(BundleTest, FileWritesAsItReads) {
+// Written by encode_bundle() in the Python node's bundle/serialization.py, from
+// a directory of each kind of entry, holding every field there is.
+TEST(BundleTest, WritesWhatThePythonNodeDoes) {
     constexpr string_view text =
-        R"({"contents":["sha256/ab","sha256/cd"],)"
-        R"("metadata":{"algorithm":"sha256","content_type":"text/plain","hash":"ef","size":3},)"
-        R"("sizes":[1,2]})";
-    const auto bundle = Bundle::parse(text);
+        R"({"contents":{"a":{"contents":"b"},"b":{"metadata":{"created":"c","writable":true,)"
+        R"("xattrs":{"user.a":"YQ=="}}},"b/\ud83d\ude00":{"contents":["sha256/aa"],"metadata":)"
+        R"({"algorithm":"sha256","content_type":"text/plain","created":"2026-08-01T12:00:00Z",)"
+        R"("executable":true,"hash":"ef","modified":"2026-09-01T08:30:00.000001Z","size":3,)"
+        R"("writable":true,"xattrs":{"user.fork":["sha256/ab","sha1/cd"],"user.tag":"cmVk",)"
+        R"("user.\u00e9":""}},"sizes":[3],"versions":[["sha256/b1","sha256/b2"],[]]},"empty":{},)"
+        R"("gone":null,"plain":{"contents":[]}},"extensions":["sha256/02"],"metadata":)"
+        R"({"executable":true,"modified":"m","xattrs":{"n":[]}},"versions":["sha256/01"]})";
 
-    EXPECT_EQ(get<Bundle::File>(bundle.contents()).to_json(), Json::parse(text));
+    EXPECT_EQ(rewritten(text), text);
 }
 
-TEST(BundleTest, FileWritesOnlyWhatItRecords) {
-    EXPECT_EQ(Bundle::File({"sha256/ab"}, nullopt, {}).to_json(),
-              Json::parse(R"({"contents":["sha256/ab"],"metadata":{}})"));
+TEST(BundleTest, EachKindIsWritten) {
+    EXPECT_EQ(rewritten(R"({"contents":[]})"), R"({"contents":[]})");
+    EXPECT_EQ(rewritten(R"({"contents":{}})"), R"({"contents":{}})");
+    EXPECT_EQ(rewritten(R"({"contents":"../a"})"), R"({"contents":"../a"})");
+    EXPECT_EQ(rewritten("{}"), "{}");
+    EXPECT_EQ(rewritten(R"({"metadata":{"writable":true}})"), R"({"metadata":{"writable":true}})");
+}
+
+TEST(BundleTest, DefaultsAreNotWritten) {
+    const string defaults = R"("metadata": {"writable": false, "executable": false,)"
+                            R"( "xattrs": {}}, "versions": [])";
+
+    EXPECT_EQ(rewritten(R"({"contents": [], )" + defaults + "}"), R"({"contents":[]})");
+    EXPECT_EQ(rewritten(R"({"contents": {}, "extensions": [], )" + defaults + "}"),
+              R"({"contents":{}})");
+    EXPECT_EQ(rewritten("{" + defaults + "}"), "{}");
+}
+
+TEST(BundleTest, SignedAndProtectedAreNotWritten) {
+    EXPECT_THROW((void)Bundle(Bundle::Signed{}).to_json(), domain_error);
+    EXPECT_THROW((void)Bundle(Bundle::PasswordProtected{}).to_json(), domain_error);
+}
+
+TEST(BundleTest, EntriesAreComparedByWhatTheyRecord) {
+    const string file = file_with("");
+
+    EXPECT_TRUE(same_entry(file, file_with(R"(, "metadata": {"writable": false})")));
+    EXPECT_FALSE(same_entry(file, R"({"contents": ["sha256/aaaa"]})"));
+    EXPECT_FALSE(same_entry(file, file_with(R"(, "sizes": [1, 2])")));
+    EXPECT_FALSE(same_entry(file, file_with(R"(, "versions": [[]])")));
+    EXPECT_FALSE(same_entry(file, file_recording(R"("size": 1)")));
+    EXPECT_FALSE(same_entry(file, file_recording(R"("algorithm": "a", "hash": "b")")));
+    EXPECT_FALSE(same_entry(file_recording(R"("algorithm": "a", "hash": "c")"),
+                            file_recording(R"("algorithm": "a", "hash": "b")")));
+    EXPECT_FALSE(same_entry(file, file_recording(R"("content_type": "a/b")")));
+    EXPECT_FALSE(same_entry(file, file_recording(R"("created": "")")));
+    EXPECT_FALSE(same_entry(file, R"({"contents": "a"})"));
+    EXPECT_TRUE(same_entry(R"({"contents": "a"})", R"({"contents": "a"})"));
+    EXPECT_FALSE(same_entry(R"({"contents": "a"})", R"({"contents": "b"})"));
+}
+
+TEST(BundleTest, MarkersAreComparedByTheirProperties) {
+    EXPECT_TRUE(same_entry("{}", R"({"metadata": {}})"));
+    EXPECT_FALSE(same_entry("{}", "null"));
+    EXPECT_FALSE(same_entry("{}", R"({"metadata": {"created": ""}})"));
+    EXPECT_FALSE(same_entry("{}", R"({"metadata": {"modified": ""}})"));
+    EXPECT_FALSE(same_entry("{}", R"({"metadata": {"writable": true}})"));
+    EXPECT_FALSE(same_entry("{}", R"({"metadata": {"executable": true}})"));
+    EXPECT_FALSE(same_entry("{}", R"({"metadata": {"xattrs": {"a": ""}}})"));
+    EXPECT_FALSE(same_entry(R"({"metadata": {"xattrs": {"a": []}}})",
+                            R"({"metadata": {"xattrs": {"a": ""}}})"));
 }
 
 TEST(BundleTest, FileTooLargeForJsonIsNotWritten) {

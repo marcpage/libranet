@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
-#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -17,7 +16,6 @@
 #include "storage/Zlib.hpp"
 #include "types/Check.hpp"
 #include "types/Converter.hpp"
-#include "types/Json.hpp"
 #include "types/SharedSettings.hpp"
 
 using bundle::Builder;
@@ -25,7 +23,6 @@ using bundle::Bundle;
 using bundle::EntryPath;
 using std::invalid_argument;
 using std::logic_error;
-using std::map;
 using std::min;
 using std::next;
 using std::nullopt;
@@ -39,7 +36,6 @@ using storage::Identifier;
 using storage::Zlib;
 using types::Check;
 using types::Converter;
-using types::Json;
 using types::max_object_bytes_setting;
 
 namespace {
@@ -119,20 +115,6 @@ Bundle::File store_file(const Data& content, const IDataSource& store, size_t ma
     return {std::move(parts), std::move(sizes), std::move(metadata)};
 }
 
-// MARK: JSON
-
-Json json_of(const map<EntryPath, Bundle::File>& files) {
-    Json::Object contents;
-    Json::Object directory;
-
-    for (const auto& [path, file] : files) {
-        contents.emplace(path.to_string(), file.to_json());
-    }
-
-    directory.emplace("contents", std::move(contents));
-    return directory;
-}
-
 } // namespace
 
 namespace bundle {
@@ -158,7 +140,11 @@ const Builder::ReasonsByPath& Builder::skipped_files() const noexcept {
 }
 
 Identifier Builder::store_bundle() const {
-    const auto text = json_of(m_files).to_ascii_string();
+    Bundle::Directory directory;
+
+    directory.entries.insert(m_files.begin(), m_files.end());
+
+    const auto text = Bundle(std::move(directory)).to_json().to_ascii_string();
 
     return store_object(Converter::bytes_of(text), *m_store, m_max_object_bytes);
 }
