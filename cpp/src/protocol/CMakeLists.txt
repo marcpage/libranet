@@ -2,9 +2,11 @@ add_library(libranet_protocol STATIC
     BackupRequest.cpp
     Body.cpp
     DialRequest.cpp
+    ExportRequest.cpp
     HostName.cpp
     LocalPath.cpp
     NodeList.cpp
+    OnConflict.cpp
     SearchResults.cpp
     SeekList.cpp
 )
@@ -24,10 +26,12 @@ if(BUILD_TESTING)
         tests/TestBackupRequest.cpp
         tests/TestBody.cpp
         tests/TestDialRequest.cpp
+        tests/TestExportRequest.cpp
         tests/TestHostName.cpp
         tests/TestJobsState.cpp
         tests/TestLocalPath.cpp
         tests/TestNodeList.cpp
+        tests/TestOnConflict.cpp
         tests/TestSearchResults.cpp
         tests/TestSeekList.cpp
         tests/TestTasksState.cpp
@@ -39,6 +43,7 @@ endif()
 if(LIBRANET_FUZZERS)
     libranet_add_fuzzer(backup_request_fuzzer fuzz/FuzzBackupRequest.cpp libranet::protocol)
     libranet_add_fuzzer(dial_request_fuzzer fuzz/FuzzDialRequest.cpp libranet::protocol)
+    libranet_add_fuzzer(export_request_fuzzer fuzz/FuzzExportRequest.cpp libranet::protocol)
     libranet_add_fuzzer(local_path_fuzzer fuzz/FuzzLocalPath.cpp libranet::protocol)
     libranet_add_fuzzer(node_list_fuzzer fuzz/FuzzNodeList.cpp libranet::protocol)
     libranet_add_fuzzer(search_results_fuzzer fuzz/FuzzSearchResults.cpp libranet::protocol)
