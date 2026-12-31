@@ -31,6 +31,9 @@ public:
     // Called once an answer has come, or failed, from the thread reading, which
     // it must not hold up; nor may it throw, or close the connection.
     using Answered = std::function<void()>;
+    // Called, as Answered is, with how many bytes came each time some do while
+    // the answer is the next due, and so not while it waits behind another.
+    using Receiving = std::function<void(std::size_t bytes)>;
 
     // The connection closed before the answer came, or before it was sent.
     class Closed : public std::runtime_error {
@@ -61,7 +64,8 @@ public:
     // connection is closed, and std::invalid_argument for a request whose
     // answer could not be told from the next one's.
     [[nodiscard]] std::future<http::Response> send(http::Request request,
-                                                   Answered answered = nullptr);
+                                                   Answered answered = nullptr,
+                                                   Receiving receiving = nullptr);
 
     [[nodiscard]] const net::Address& address() const noexcept;
     [[nodiscard]] bool is_open() const;
@@ -84,6 +88,7 @@ private:
         bool is_search{false};    // Whether its answer is logged at Debug
         std::promise<http::Response> answer;
         Answered answered;
+        Receiving receiving;
     };
 
     // Mistaken: cppcheck loses the constructors in files `using` the class.
@@ -110,6 +115,7 @@ private:
     [[nodiscard]] bool _read_answer(io::MeteredReader& reader);
     [[nodiscard]] std::optional<std::size_t> _receive(std::byte* data, std::size_t size);
     [[nodiscard]] Milliseconds _time_left() const;
+    void _note_received(std::size_t bytes) const;
     void _note_sent();
     [[nodiscard]] PendingRequest _take_oldest_pending();
     void _close_for(const std::exception_ptr& failure, bool turned_away = false);

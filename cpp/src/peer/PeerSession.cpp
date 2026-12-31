@@ -41,7 +41,6 @@ using std::size_t;
 using std::stable_sort;
 using std::string;
 using std::string_view;
-using std::unique_ptr;
 using std::vector;
 using storage::HashPrefix;
 using storage::Identifier;
@@ -106,7 +105,7 @@ void check_answer(const MessageVerifier& verifier, PeerSession& session, const R
 
 namespace peer {
 
-PeerSession::PeerSession(unique_ptr<PeerConnection> connection, Identifier node_id,
+PeerSession::PeerSession(shared_ptr<PeerConnection> connection, Identifier node_id,
                          MessageSigner signer, MessageVerifier verifier)
     : m_connection(Check::present(std::move(connection), "A session's connection"))
     , m_node_id(std::move(node_id))
@@ -154,13 +153,15 @@ optional<Response> PeerSession::try_ask(Request request) {
 }
 
 optional<PeerSession::Asked> PeerSession::try_send(Request request,
-                                                   PeerConnection::Answered answered) {
+                                                   PeerConnection::Answered answered,
+                                                   PeerConnection::Receiving receiving) {
     auto request_line = request.request_line();
 
     m_signer.sign(request);
 
     try {
-        auto answer = m_connection->send(std::move(request), std::move(answered));
+        auto answer = m_connection->send(std::move(request), std::move(answered),
+                                         std::move(receiving));
 
         return Asked{std::move(request_line), std::move(answer)};
     } catch (const PeerConnection::Closed& error) {

@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <exception>
@@ -45,6 +46,7 @@ using net::ISocket;
 using peer::PeerConnection;
 using std::all_of;
 using std::any_of;
+using std::atomic;
 using std::back_inserter;
 using std::errc;
 using std::error_code;
@@ -59,8 +61,10 @@ using std::make_error_code;
 using std::make_shared;
 using std::make_unique;
 using std::mutex;
+using std::promise;
 using std::runtime_error;
 using std::scoped_lock;
+using std::shared_future;
 using std::shared_ptr;
 using std::size_t;
 using std::string;
@@ -189,6 +193,21 @@ StandInNode::Part reads_then_sends(size_t count, string answers) {
         }
 
         connection.send_all(answers);
+        wait_for_end(connection);
+    };
+}
+
+// The node's part: it reads two requests, sends the first answer, and once
+// taken is set, the second; then it waits for this node to close the
+// connection.
+StandInNode::Part reads_two_then_sends(string first, string second, shared_future<void> taken) {
+    return [first = std::move(first), second = std::move(second),
+            taken = std::move(taken)](ISocket& connection) {
+        (void)read_request(connection);
+        (void)read_request(connection);
+        connection.send_all(first);
+        EXPECT_EQ(taken.wait_for(patience), future_status::ready);
+        connection.send_all(second);
         wait_for_end(connection);
     };
 }
@@ -364,6 +383,33 @@ TEST(PeerConnectionTest, RequestsAreSentWithoutWaitingAndAnsweredInTurn) {
 
 // Each request names the node in Host, and gives the length of a body, or
 // of none where its method expects one.
+// The node sends the second answer only once the first has been taken, so that
+// no read has some of both.
+TEST(PeerConnectionTest, SaysHowMuchOfTheNextAnswerDueHasCome) {
+    promise<void> taken;
+    const auto first_text = ok("first");
+    const auto second_text = ok("the second");
+    atomic<size_t> first_bytes{0};
+    atomic<size_t> second_bytes{0};
+    const StandInNode node(
+        reads_two_then_sends(first_text, second_text, taken.get_future().share()));
+    PeerConnection connection(node.address(), {});
+    auto first = connection.send(request("GET", "/first"), nullptr,
+                                 [&first_bytes](size_t bytes) { first_bytes += bytes; });
+    auto second = connection.send(request("GET", "/second"), nullptr,
+                                  [&second_bytes](size_t bytes) { second_bytes += bytes; });
+
+    EXPECT_EQ(answer_of(first).body(), "first");
+    EXPECT_EQ(first_bytes, first_text.size());
+    EXPECT_EQ(second_bytes, 0U);
+
+    taken.set_value();
+
+    EXPECT_EQ(answer_of(second).body(), "the second");
+    EXPECT_EQ(first_bytes, first_text.size());
+    EXPECT_EQ(second_bytes, second_text.size());
+}
+
 TEST(PeerConnectionTest, RequestsAreFramed) {
     const StandInNode node(reads_then_echoes(3));
     PeerConnection connection(node.address(), {});

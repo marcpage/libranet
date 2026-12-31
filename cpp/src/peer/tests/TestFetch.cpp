@@ -112,14 +112,18 @@ constexpr string_view content_text = "Content only a peer holds";
 // What a node does as it answers each request, before its answer is sent.
 using Answering = std::function<void()>;
 
+// How a node sends an answer, given as text.
+using Sending = std::function<void(ISocket& connection, const string& answer)>;
+
 // A node on the loopback address that takes one connection, and answers each
 // request on it in turn, on a thread of its own, until the connection
 // closes. It keeps the line of each request it was sent.
 class StandInNode {
 public:
     // Answers each request with answer, the text of a response, once
-    // answering, if given, has run.
-    explicit StandInNode(string answer, Answering answering = nullptr);
+    // answering, if given, has run, sending it as sending does, if given.
+    explicit StandInNode(string answer, Answering answering = nullptr,
+                         Sending sending = nullptr);
     ~StandInNode();
 
     [[nodiscard]] Address address() const;
@@ -139,6 +143,7 @@ private:
     ISocket::Ptr m_listener;
     string m_answer;
     Answering m_answering;
+    Sending m_sending;
     mutable mutex m_mutex;
     mutable condition_variable m_asked_more;
     vector<string> m_requests; // Guarded by m_mutex
@@ -148,10 +153,11 @@ private:
     void _keep(const string& request);
 };
 
-StandInNode::StandInNode(string answer, Answering answering)
+StandInNode::StandInNode(string answer, Answering answering, Sending sending)
     : m_listener(ISocket::bind(Address("127.0.0.1", 0)))
     , m_answer(std::move(answer))
-    , m_answering(std::move(answering)) {
+    , m_answering(std::move(answering))
+    , m_sending(std::move(sending)) {
     m_listener->listen(1);
     m_thread = thread([this] { _answer_all(); });
 }
@@ -195,7 +201,11 @@ void StandInNode::_answer_all() {
                 m_answering();
             }
 
-            connection->send_all(m_answer);
+            if (m_sending) {
+                m_sending(*connection, m_answer);
+            } else {
+                connection->send_all(m_answer);
+            }
         }
         // The node asking may end the connection while answers are on their
         // way, as a session does once one fails its check.
@@ -307,6 +317,35 @@ Answering noting(atomic<bool>& answered) {
 Answering waiting_for(shared_future<void> released) {
     return [released = std::move(released)] {
         EXPECT_EQ(released.wait_for(patience), future_status::ready);
+    };
+}
+
+// Sends an answer in pieces, evenly over time.
+Sending steadily_over(Milliseconds time) {
+    return [time](ISocket& connection, const string& answer) {
+        constexpr size_t pieces = 100;
+        const auto piece_bytes = (answer.size() / pieces) + 1;
+
+        for (size_t start = 0; start < answer.size(); start += piece_bytes) {
+            sleep_for(time / pieces);
+            connection.send_all(answer.substr(start, piece_bytes));
+        }
+    };
+}
+
+// Sends an answer a byte at a time until released is set, then the rest.
+Sending dripping_until(shared_future<void> released) {
+    return [released = std::move(released)](ISocket& connection, const string& answer) {
+        constexpr Milliseconds interval{5};
+        size_t sent = 0;
+
+        while (sent < answer.size() && released.wait_for(interval) != future_status::ready) {
+            connection.send_all(answer.substr(sent, 1));
+            ++sent;
+        }
+
+        EXPECT_EQ(released.wait_for(patience), future_status::ready);
+        connection.send_all(answer.substr(sent));
     };
 }
 
@@ -715,6 +754,42 @@ TEST_F(FetchTest, SilentPeerDoesNotHoldUpTheSearch) {
     EXPECT_EQ(second_peer.asked(), 1U);
 }
 
+// The first peer takes longer to send its answer than the next peer delay,
+// which is long enough that a machine slow to run this does not fail it.
+TEST_F(FetchTest, PeerSendingSteadilyIsWaitedForAlone) {
+    constexpr Milliseconds sending_time{2'500};
+    constexpr size_t large = 200'000;
+    const string content(large, 'x');
+    const auto sought = Identifier::of(Converter::bytes_of(content));
+    const StandInNode first_peer(sending(MessageSigner(first()), content), nullptr,
+                                 steadily_over(sending_time));
+    const StandInNode second_peer(sending(MessageSigner(second()), content), nullptr,
+                                  steadily_over(sending_time));
+    Connected connected({session_with(first_peer, first()), session_with(second_peer, second())});
+    auto fetch = fetch_from(connected);
+
+    ASSERT_GT(sending_time, quick().next_peer_delay_ms);
+    EXPECT_EQ(fetch.fetch(sought), Outcome::Found);
+    EXPECT_EQ(first_peer.asked() + second_peer.asked(), 1U);
+}
+
+// The first peer, whose id the content sought names, is asked first, and
+// drips its answer until the search has ended.
+TEST_F(FetchTest, DrippingPeerDoesNotHoldUpTheSearch) {
+    const auto sought = first().id();
+    promise<void> release;
+    const StandInNode dripping_peer(sending(MessageSigner(first()), key_of(first())), nullptr,
+                                    dripping_until(release.get_future().share()));
+    const StandInNode second_peer(sending(MessageSigner(second()), key_of(first())));
+    Connected connected(
+        {session_with(dripping_peer, first()), session_with(second_peer, second())});
+    auto fetch = fetch_from(connected, eager());
+
+    EXPECT_EQ(fetch.fetch(sought), Outcome::Found);
+    EXPECT_EQ(second_peer.asked(), 1U);
+    release.set_value();
+}
+
 // The slow peer answers its next request after its late copy, so once that
 // answer is here, the copy has come too.
 TEST_F(FetchTest, LateCopyIsIgnored) {
@@ -907,6 +982,7 @@ TEST_F(FetchTest, SettingsThatCannotBeUsedAreRefused) {
     auto no_hold = quick();
     auto no_delay = quick();
     auto no_requests = quick();
+    auto no_speed = quick();
 
     one_pass.passes = 1;
     negative_retry_after.retry_after_ms = Milliseconds(-1);
@@ -915,6 +991,7 @@ TEST_F(FetchTest, SettingsThatCannotBeUsedAreRefused) {
     no_hold.failed_search_hold_ms = Milliseconds(0);
     no_delay.next_peer_delay_ms = Milliseconds(0);
     no_requests.max_open_requests = 0;
+    no_speed.min_bytes_per_second = 0;
 
     EXPECT_FALSE(refused(quick()));
     EXPECT_TRUE(refused(one_pass));
@@ -923,6 +1000,7 @@ TEST_F(FetchTest, SettingsThatCannotBeUsedAreRefused) {
     EXPECT_TRUE(refused(no_hold));
     EXPECT_TRUE(refused(no_delay));
     EXPECT_TRUE(refused(no_requests));
+    EXPECT_TRUE(refused(no_speed));
 }
 
 TEST_F(FetchTest, NeedsAStorePeersAndTheTime) {

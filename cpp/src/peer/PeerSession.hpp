@@ -45,7 +45,7 @@ public:
 
     // verifier's keys must hold the node's. Throws std::invalid_argument for
     // no connection, or a node_id with no hash.
-    PeerSession(std::unique_ptr<PeerConnection> connection, storage::Identifier node_id,
+    PeerSession(std::shared_ptr<PeerConnection> connection, storage::Identifier node_id,
                 identity::MessageSigner signer, identity::MessageVerifier verifier);
 
     // Sends the requests without waiting for each answer, and gives the
@@ -60,9 +60,11 @@ public:
     [[nodiscard]] std::optional<http::Response> try_ask(http::Request request);
 
     // try_ask() in two steps: sends request, and calls answered, if given, once
-    // try_receive() need not wait. Asked may be dropped, to ignore its answer.
+    // try_receive() need not wait, and receiving, if given, as the answer comes
+    // in, before it is shown to come from the node. Asked may be dropped, to ignore its answer.
     [[nodiscard]] std::optional<Asked> try_send(http::Request request,
-                                                PeerConnection::Answered answered = nullptr);
+                                                PeerConnection::Answered answered = nullptr,
+                                                PeerConnection::Receiving receiving = nullptr);
     [[nodiscard]] std::optional<http::Response> try_receive(Asked asked);
 
     [[nodiscard]] const storage::Identifier& node_id() const noexcept;
@@ -88,7 +90,7 @@ public:
     void close();
 
 private:
-    std::unique_ptr<PeerConnection> m_connection;
+    std::shared_ptr<PeerConnection> m_connection;
     storage::Identifier m_node_id;
     identity::MessageSigner m_signer;
     identity::MessageVerifier m_verifier;

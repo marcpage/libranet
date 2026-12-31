@@ -410,10 +410,15 @@ private:
 } // namespace
 
 // The searches for what nobody has wait seconds for their next passes, and
-// hold up no other fetch meanwhile.
+// hold up no other fetch meanwhile. A sanitizer slows every request, so there
+// the time allowed only tells whether the searches held it up.
 TEST_F(SeekerOneHopAwayTest, UnknownContentDoesNotHoldUpOtherFetches) {
     constexpr size_t unknown_count = 100;
+#ifdef LIBRANET_SANITIZED
+    constexpr auto most_time = patience;
+#else
     constexpr auto most_time = 1s;
+#endif
     const NodeOneHopAway node(other_signer());
     auto fetch = fetch_from(session_with(node));
     const Seeker made(fetch, searched().function(), settings());

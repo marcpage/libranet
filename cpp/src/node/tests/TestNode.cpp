@@ -22,6 +22,10 @@
 
 #include "app/Shipped.hpp"
 #include "eviction/Evictor.hpp"
+#include "http/Response.hpp"
+#include "http/ResponseCode.hpp"
+#include "identity/MessageSigner.hpp"
+#include "identity/NodeIdentity.hpp"
 #include "io/tests/Fixtures.hpp"
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
@@ -32,23 +36,34 @@
 #include "net/tests/Fixtures.hpp"
 #include "node/Node.hpp"
 #include "node/SettingsFile.hpp"
+#include "peer/Connections.hpp"
+#include "peer/tests/Fixtures.hpp"
 #include "storage/DataNotFound.hpp"
 #include "storage/DataStored.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
 using app::Shipped;
 using eviction::Evictor;
 using fixtures::answer_to;
 using fixtures::connect_when_listening;
+using fixtures::MemorySource;
 using fixtures::own_address;
+using fixtures::read_request;
 using fixtures::write_file;
+using http::Response;
+using http::ResponseCode;
+using identity::MessageSigner;
+using identity::NodeIdentity;
 using logger::ILogOutput;
 using logger::Logger;
 using msg::Channel;
 using net::Address;
+using net::ISocket;
 using node::Node;
 using node::SettingsFile;
+using peer::Connections;
 using std::any_of;
 using std::array;
 using std::async;
@@ -103,6 +118,7 @@ using types::Converter;
 // casts to.
 template class msg::Message<DataNotFound>;
 template class msg::Message<Evictor::Candidates>;
+template class msg::Message<Connections::PeersConnected>;
 
 namespace {
 
@@ -449,6 +465,45 @@ string store_put(const string& host, const string& body) {
            + "/movie/\r\nContent-Type: application/json\r\nConnection: close\r\n"
              "Content-Length: "
            + to_string(body.size()) + "\r\n\r\n" + body;
+}
+
+// The next request on connection, its line and headers and body, once one
+// comes that starts with start.
+string next_request(ISocket& connection, const string& start) {
+    while (const auto request = read_request(connection)) {
+        if (0 == request->rfind(start, 0)) {
+            return *request;
+        }
+    }
+
+    throw runtime_error("The node closed the connection before it sent " + start);
+}
+
+// Answers what a node sends on connection at first contact as the node peer
+// is: it takes the node's key and node list, sends its own key, and has no
+// list to send.
+void make_first_contact(ISocket& connection, const NodeIdentity& peer) {
+    using Status = ResponseCode::Status;
+
+    const auto key_target = "/data/" + peer.id().to_string();
+    const vector<pair<string, pair<Status, string>>> exchange{
+        {"PUT /data/", {Status::Created, ""}},
+        {"GET " + key_target, {Status::Ok, peer.public_pem()}},
+        {"POST /data/nodes", {Status::Accepted, ""}},
+        {"GET /data/seek", {Status::NotFound, ""}},
+        {"GET /data/nodes", {Status::NotFound, ""}},
+    };
+
+    for (const auto& [asked, answered] : exchange) {
+        Response response;
+
+        (void)next_request(connection, asked);
+        response.set_status_code(answered.first);
+        response.headers().set("Content-Length", to_string(answered.second.size()));
+        response.set_body(answered.second);
+        MessageSigner(peer).sign(response);
+        connection.send_all(response.to_string());
+    }
 }
 
 // Runs a node with values until it is sent signal, which is sent before it
@@ -1223,6 +1278,43 @@ TEST_F(NodeTest, StopsWithinFiveSecondsWithAClientConnected) {
     const auto client = connect_when_listening(node->local_address());
 
     client->send_all("GET /data/sha256/");
+
+    const auto stopping = steady_clock::now();
+
+    node.reset();
+
+    EXPECT_LT(steady_clock::now() - stopping, most);
+}
+
+// A peer that takes what the node pushes to it, and never answers, does not
+// keep the node from stopping: the request timeout, 30 s, is not waited for.
+TEST_F(NodeTest, StopsPromptlyWhileAPeerLeavesAPushUnanswered) {
+#ifdef LIBRANET_SANITIZED
+    constexpr auto most = seconds(10);
+#else
+    constexpr auto most = seconds(2);
+#endif
+    const ScratchDirectory peer_directory;
+    const MemorySource peer_store;
+    const NodeIdentity peer(peer_directory.directory() / "peer.pem", peer_store);
+    const auto identifier = keep(hello);
+    const auto listener = ISocket::bind(Address("127.0.0.1", 0));
+    Channel connected(Connections::PeersConnected::name);
+
+    listener->listen(1);
+
+    const vector<string> seeds{"http://" + listener->local_address().to_string()};
+    auto node = make_unique<Node>(settings_of(loopback(data_dir())), seeds);
+    const auto connection = listener->accept();
+
+    connection->set_receive_timeout(log_timeout);
+    make_first_contact(*connection, peer);
+
+    // None yet, and then the peer.
+    ASSERT_TRUE(connected.next<Connections::PeersConnected>(log_timeout).has_value());
+    ASSERT_TRUE(connected.next<Connections::PeersConnected>(log_timeout).has_value());
+    Channel::post(DataStored{identifier, nullopt, string_view(hello).size()});
+    (void)next_request(*connection, "PUT /data/" + identifier.to_string());
 
     const auto stopping = steady_clock::now();
 

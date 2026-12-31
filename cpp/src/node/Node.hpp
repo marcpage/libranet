@@ -43,7 +43,9 @@ public:
     // With the port the system picked when the settings left that to it.
     [[nodiscard]] const net::Address& local_address() const noexcept;
 
-    ~Node() = default;
+    // Closes the connections to the peers first, so that no part waits for a
+    // peer's answer as it stops.
+    ~Node();
 
     Node(const Node&) = delete;
     Node& operator=(const Node&) = delete;

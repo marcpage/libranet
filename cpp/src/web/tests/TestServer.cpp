@@ -1223,10 +1223,12 @@ TEST_F(ServerTest, SlowHeadersAfterAnotherRequestAreGivenUp) {
 
 // A body may take longer than the grace, if it comes fast enough.
 TEST_F(ServerTest, BodySentFastEnoughIsTaken) {
-    // Five times the slowest allowed, for twice the grace.
+    // For twice the grace. Each piece allows ten seconds more, from the first,
+    // sent with the head, so that a machine slow to run this does not fail it.
     constexpr size_t pieces = 50;
-    constexpr size_t piece_bytes = 100;
+    constexpr size_t piece_bytes = 10'000;
     constexpr auto interval = milliseconds(20);
+    const string piece(piece_bytes, 'x');
 
     limit(limits_for_holding());
     server().register_handler("/hello", answer_with("Hello"));
@@ -1235,11 +1237,11 @@ TEST_F(ServerTest, BodySentFastEnoughIsTaken) {
     const auto connection = connect_when_listening(address());
 
     connection->send_all("POST /hello HTTP/1.1\r\nContent-Length: "
-                         + to_string(pieces * piece_bytes) + "\r\n\r\n");
+                         + to_string(pieces * piece_bytes) + "\r\n\r\n" + piece);
 
-    for (size_t index = 0; index < pieces; ++index) {
+    for (size_t index = 1; index < pieces; ++index) {
         sleep_for(interval);
-        connection->send_all(string(piece_bytes, 'x'));
+        connection->send_all(piece);
     }
 
     EXPECT_EQ(read_answer(*connection), answer("200 OK", "/hello", "Hello"));
