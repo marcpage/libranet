@@ -2,6 +2,8 @@
 #include <cstddef>
 #include <map>
 #include <memory>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -43,6 +45,8 @@ using msg::Channel;
 using net::Address;
 using std::make_shared;
 using std::map;
+using std::optional;
+using std::runtime_error;
 using std::size_t;
 using std::string;
 using std::string_view;
@@ -142,6 +146,26 @@ Answer answer_from(Handler& handler, const Request& request) {
     return {response, std::move(body), sent->length};
 }
 
+// A store that cannot be read.
+class FailingSource : public MemorySource {
+public:
+    [[nodiscard]] optional<Data> get(const Identifier& /*identifier*/) const override {
+        throw runtime_error("The store failed");
+    }
+};
+
+// As an untrusted application is served (HttpApi §13.5).
+void expect_sandboxed(const Answer& answer) {
+    EXPECT_EQ(answer.header("Content-Security-Policy"),
+              "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads");
+    EXPECT_EQ(answer.header("X-Content-Type-Options"), "nosniff");
+}
+
+void expect_not_sandboxed(const Answer& answer) {
+    EXPECT_EQ(answer.header("Content-Security-Policy"), "");
+    EXPECT_EQ(answer.header("X-Content-Type-Options"), "");
+}
+
 // Each test has a store of its own, and waits for nothing it lacks.
 class HandlerTest : public Test {
 protected:
@@ -220,6 +244,29 @@ protected:
 
         bundles.emplace("config", bundle);
         return answer_to(bundles, m_store, request_of("GET", path), Handler::Serves::Config);
+    }
+
+    // What answers request when bundle is served at /wiki, untrusted.
+    [[nodiscard]] Answer answer_untrusted(const Identifier& bundle,
+                                          const Request& request) const {
+        return answer_untrusted(bundle, m_store, request);
+    }
+
+    [[nodiscard]] static Answer answer_untrusted(const Identifier& bundle,
+                                                 const IDataSource::Ptr& store,
+                                                 const Request& request) {
+        const ScratchDirectory directory;
+        Registry registry(directory.path(), {});
+
+        registry.add("wiki", bundle);
+        return answer_with(registry, store, request, Handler::Serves::Applications);
+    }
+
+    // What answers a GET of path from registry.
+    [[nodiscard]] Answer
+    get_with(const Registry& registry, const string& path,
+             Handler::Serves serves = Handler::Serves::Applications) const {
+        return answer_with(registry, m_store, request_of("GET", path), serves);
     }
 
     // Where a GET of path is redirected to when bundle is served at name, or
@@ -433,6 +480,121 @@ TEST_F(HandlerTest, ReservedPathIsAnsweredWithoutTheRegistry) {
                           Handler::Serves::Config)
                   .status(),
               404);
+}
+
+// MARK: Trust
+
+TEST_F(HandlerTest, UntrustedApplicationIsSandboxedWhateverTheStatus) {
+    const auto bundle = put(linked);
+    const map<string, int> statuses{
+        {"/wiki", found},
+        {"/WIKI/docs/", 200},
+        {"/wiki/docs", found},
+        {"/wiki/page.html", found},
+        {"/wiki/nosuch", 404},
+        {"/wiki//docs", 404},
+    };
+
+    for (const auto& [path, status] : statuses) {
+        const auto answer = answer_untrusted(bundle, request_of("GET", path));
+
+        SCOPED_TRACE(path);
+        EXPECT_EQ(answer.status(), status);
+        expect_sandboxed(answer);
+    }
+}
+
+TEST_F(HandlerTest, UntrustedApplicationsRangesAreSandboxed) {
+    const auto bundle = put_files({{"index.html", "the wiki"}});
+    auto request = request_of("GET", "/wiki/");
+
+    for (const auto& [range, status] :
+         map<string, int>{{"bytes=4-7", 206}, {"bytes=8-", 416}}) {
+        request.headers().set("Range", range);
+
+        const auto answer = answer_untrusted(bundle, request);
+
+        SCOPED_TRACE(range);
+        EXPECT_EQ(answer.status(), status);
+        expect_sandboxed(answer);
+    }
+}
+
+TEST_F(HandlerTest, UntrustedApplicationIsSandboxedWhateverTheMethod) {
+    const auto bundle = put_files({{"index.html", "the wiki"}});
+    const auto head = answer_untrusted(bundle, request_of("HEAD", "/wiki/"));
+    const auto put_there = answer_untrusted(bundle, request_of("PUT", "/wiki/"));
+
+    EXPECT_EQ(head.status(), 200);
+    expect_sandboxed(head);
+    EXPECT_EQ(put_there.status(), 405);
+    expect_sandboxed(put_there);
+}
+
+TEST_F(HandlerTest, UntrustedApplicationThatCannotBeServedIsSandboxed) {
+    const auto unusable = answer_untrusted(put("not a bundle"), request_of("GET", "/wiki/"));
+    const auto lacked = answer_untrusted(id_of("a bundle"), request_of("GET", "/wiki/"));
+
+    EXPECT_EQ(unusable.status(), 500);
+    expect_sandboxed(unusable);
+    EXPECT_EQ(lacked.status(), 503);
+    expect_sandboxed(lacked);
+}
+
+TEST_F(HandlerTest, UntrustedApplicationIsSandboxedWhenTheStoreFails) {
+    const auto answer = answer_untrusted(id_of("a bundle"), make_shared<FailingSource>(),
+                                         request_of("GET", "/wiki/"));
+
+    EXPECT_EQ(answer.status(), 500);
+    EXPECT_EQ(answer.detail(), "The request could not be answered.");
+    expect_sandboxed(answer);
+}
+
+TEST_F(HandlerTest, TrustedApplicationIsNotSandboxed) {
+    for (const string path : {"/", "/movie", "/movie/", "/movie/nosuch"}) {
+        SCOPED_TRACE(path);
+        expect_not_sandboxed(get(path));
+    }
+}
+
+TEST_F(HandlerTest, ApplicationIsSandboxedOnlyUntilItIsTrusted) {
+    const ScratchDirectory directory;
+    Registry registry(directory.path(), {});
+
+    registry.add("wiki", put_files({{"index.html", "the wiki"}}));
+    expect_sandboxed(get_with(registry, "/wiki/"));
+
+    ASSERT_TRUE(registry.set_trusted("wiki", true));
+    expect_not_sandboxed(get_with(registry, "/wiki/"));
+
+    registry.add("wiki", put_files({{"index.html", "another wiki"}}));
+    expect_sandboxed(get_with(registry, "/wiki/"));
+}
+
+// It has each path that names no other application.
+TEST_F(HandlerTest, UntrustedRootApplicationSandboxesOnlyItsOwnPaths) {
+    const ScratchDirectory directory;
+    Registry registry(directory.path(), two_applications());
+
+    ASSERT_TRUE(registry.set_trusted("/", false));
+
+    expect_sandboxed(get_with(registry, "/"));
+    expect_sandboxed(get_with(registry, "/nosuch/"));
+    expect_not_sandboxed(get_with(registry, "/movie/"));
+    expect_not_sandboxed(get_with(registry, "/data/nosuch"));
+}
+
+TEST_F(HandlerTest, ConfigIsNeverSandboxed) {
+    const ScratchDirectory directory;
+    Registry registry(directory.path(), two_applications());
+
+    registry.add("config", put_files({{"index.html", "the /config page"}}));
+
+    const auto page = get_with(registry, "/config/", Handler::Serves::Config);
+
+    EXPECT_EQ(page.status(), 200);
+    expect_not_sandboxed(page);
+    expect_not_sandboxed(get_with(registry, "/config/nosuch", Handler::Serves::Config));
 }
 
 // MARK: Redirects
