@@ -1,9 +1,7 @@
 #include <gtest/gtest.h>
-#include <cerrno>
 #include <filesystem>
 #include <random>
 #include <string>
-#include <sys/stat.h>
 #include <system_error>
 
 #include "io/IgnoredPaths.hpp"
@@ -13,7 +11,6 @@ using fixtures::write_file;
 using io::IgnoredPaths;
 using std::errc;
 using std::error_code;
-using std::generic_category;
 using std::random_device;
 using std::string;
 using std::system_error;
@@ -70,17 +67,6 @@ private:
     std::filesystem::path m_path;
 };
 
-// What is at file, a symlink not followed, as a walk looks at it.
-struct stat status_of(const path& file) {
-    struct stat status{};
-
-    if (0 != ::lstat(file.c_str(), &status)) {
-        throw system_error(errno, generic_category(), "lstat");
-    }
-
-    return status;
-}
-
 // Whether ignored refuses folder, as though it were not there.
 bool refused(const IgnoredPaths& ignored, const path& folder) {
     try {
@@ -103,8 +89,8 @@ TEST(IgnoredPathsTest, IncludesEachPath) {
 
     const IgnoredPaths ignored({data, file});
 
-    EXPECT_TRUE(ignored.includes(status_of(data)));
-    EXPECT_TRUE(ignored.includes(status_of(file)));
+    EXPECT_TRUE(ignored.includes(data));
+    EXPECT_TRUE(ignored.includes(file));
 }
 
 TEST(IgnoredPathsTest, IncludesNothingElse) {
@@ -114,9 +100,9 @@ TEST(IgnoredPathsTest, IncludesNothingElse) {
     const auto beside = scratch.make("site");
     const IgnoredPaths ignored({data});
 
-    EXPECT_FALSE(ignored.includes(status_of(scratch.path())));
-    EXPECT_FALSE(ignored.includes(status_of(within)));
-    EXPECT_FALSE(ignored.includes(status_of(beside)));
+    EXPECT_FALSE(ignored.includes(scratch.path()));
+    EXPECT_FALSE(ignored.includes(within));
+    EXPECT_FALSE(ignored.includes(beside));
 }
 
 TEST(IgnoredPathsTest, PathGivenThroughSymlink) {
@@ -128,9 +114,9 @@ TEST(IgnoredPathsTest, PathGivenThroughSymlink) {
 
     const IgnoredPaths ignored({link});
 
-    EXPECT_TRUE(ignored.includes(status_of(data)));
+    EXPECT_TRUE(ignored.includes(data));
     // The symlink itself is not what it names.
-    EXPECT_FALSE(ignored.includes(status_of(link)));
+    EXPECT_FALSE(ignored.includes(link));
 }
 
 TEST(IgnoredPathsTest, IncludesPathUnderAnotherName) {
@@ -141,7 +127,7 @@ TEST(IgnoredPathsTest, IncludesPathUnderAnotherName) {
     write_file(file, "text");
     create_hard_link(file, linked);
 
-    EXPECT_TRUE(IgnoredPaths({file}).includes(status_of(linked)));
+    EXPECT_TRUE(IgnoredPaths({file}).includes(linked));
 }
 
 TEST(IgnoredPathsTest, IncludesPathRenamedSince) {
@@ -152,7 +138,7 @@ TEST(IgnoredPathsTest, IncludesPathRenamedSince) {
 
     std::filesystem::rename(data, moved);
 
-    EXPECT_TRUE(ignored.includes(status_of(moved)));
+    EXPECT_TRUE(ignored.includes(moved));
     EXPECT_TRUE(refused(ignored, moved));
 }
 
@@ -166,7 +152,7 @@ TEST(IgnoredPathsTest, PathThatNamesNothingIsLeftOut) {
 
     const IgnoredPaths ignored({scratch.path() / "missing", file / "beneath", data});
 
-    EXPECT_TRUE(ignored.includes(status_of(data)));
+    EXPECT_TRUE(ignored.includes(data));
     EXPECT_FALSE(refused(ignored, site));
 }
 
@@ -179,11 +165,18 @@ TEST(IgnoredPathsTest, PathThatCannotBeLookedAtThrows) {
     EXPECT_THROW(IgnoredPaths({loop}), system_error);
 }
 
+TEST(IgnoredPathsTest, DoesNotIncludeWhatIsNotThere) {
+    const ScratchDirectory scratch;
+    const IgnoredPaths ignored({scratch.make("data")});
+
+    EXPECT_FALSE(ignored.includes(scratch.path() / "missing"));
+}
+
 TEST(IgnoredPathsTest, NoPathsIgnoreNothing) {
     const ScratchDirectory scratch;
     const IgnoredPaths ignored({});
 
-    EXPECT_FALSE(ignored.includes(status_of(scratch.path())));
+    EXPECT_FALSE(ignored.includes(scratch.path()));
     EXPECT_FALSE(refused(ignored, scratch.path()));
 }
 
