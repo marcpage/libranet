@@ -2,6 +2,7 @@ find_package(miniz REQUIRED)
 find_package(ZLIB REQUIRED)
 
 add_library(libranet_storage STATIC
+    AnnouncingStore.cpp
     ArchiveSource.cpp
     Arrivals.cpp
     CombinedSource.cpp
@@ -33,6 +34,7 @@ target_compile_definitions(libranet_storage PRIVATE ZLIB_CONST)
 
 if(BUILD_TESTING)
     add_executable(storage_tests
+        tests/TestAnnouncingStore.cpp
         tests/TestArchiveSource.cpp
         tests/TestArrivals.cpp
         tests/TestCombinedSource.cpp
