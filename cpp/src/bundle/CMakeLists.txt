@@ -1,4 +1,5 @@
 add_library(libranet_bundle STATIC
+    AttributeRecorder.cpp
     Builder.cpp
     Bundle.cpp
     EntryPath.cpp
@@ -18,6 +19,7 @@ target_link_libraries(libranet_bundle PUBLIC
     libranet::crypto
     libranet::http
     libranet::io
+    libranet::logger
     libranet::msg
     libranet::storage
     libranet::types
@@ -27,6 +29,7 @@ target_link_libraries(libranet_bundle PUBLIC
 
 if(BUILD_TESTING)
     add_executable(bundle_tests
+        tests/TestAttributeRecorder.cpp
         tests/TestBuilder.cpp
         tests/TestBundle.cpp
         tests/TestEntryPath.cpp
