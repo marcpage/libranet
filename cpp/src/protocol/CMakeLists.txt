@@ -23,10 +23,12 @@ if(BUILD_TESTING)
         tests/TestBody.cpp
         tests/TestDialRequest.cpp
         tests/TestHostName.cpp
+        tests/TestJobsState.cpp
         tests/TestLocalPath.cpp
         tests/TestNodeList.cpp
         tests/TestSearchResults.cpp
         tests/TestSeekList.cpp
+        tests/TestTasksState.cpp
     )
     target_link_libraries(protocol_tests PRIVATE libranet::protocol GTest::gtest_main)
     gtest_discover_tests(protocol_tests)

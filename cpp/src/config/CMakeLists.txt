@@ -1,4 +1,5 @@
 add_library(libranet_config STATIC
+    BackupReports.cpp
     ConnectHandler.cpp
     Credential.cpp
     DialOutcomes.cpp
@@ -29,6 +30,7 @@ target_link_libraries(libranet_config PUBLIC
 
 if(BUILD_TESTING)
     add_executable(config_tests
+        tests/TestBackupReports.cpp
         tests/TestConnectHandler.cpp
         tests/TestCredential.cpp
         tests/TestDialOutcomes.cpp
