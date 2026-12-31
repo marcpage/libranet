@@ -7,10 +7,15 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 
 #include "Bundle.hpp"
+#include "PartPath.hpp"
+#include "Reader.hpp"
+#include "crypto/IEncryptKey.hpp"
 #include "crypto/IHasher.hpp"
 #include "io/IReader.hpp"
+#include "logger/Logger.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Zlib.hpp"
@@ -18,11 +23,17 @@
 #include "types/SharedSettings.hpp"
 
 using bundle::Bundle;
+using bundle::PartPath;
 using bundle::PartWriter;
+using bundle::Reader;
+using crypto::IEncryptKey;
 using crypto::IHasher;
 using io::IReader;
+using std::all_of;
 using std::byte;
 using std::copy_n;
+using std::holds_alternative;
+using std::invalid_argument;
 using std::logic_error;
 using std::min;
 using std::nullopt;
@@ -65,13 +76,21 @@ private:
     Data::const_iterator m_end;
 };
 
+// How much longer than a part what it is stored as may be: padded, by up to a
+// block.
+constexpr size_t added_bytes(PartWriter::Parts parts) {
+    return PartWriter::Parts::Encrypted == parts ? IEncryptKey::aes_block_size : 0;
+}
+
 } // namespace
 
 namespace bundle {
 
-PartWriter::PartWriter(IDataSource::Ptr store, size_t max_object_bytes)
+PartWriter::PartWriter(IDataSource::Ptr store, size_t max_object_bytes, Parts parts)
     : m_store(Check::present(std::move(store), "A part writer's store"))
-    , m_max_object_bytes(Check::positive(max_object_bytes, max_object_bytes_setting)) {}
+    , m_max_object_bytes(Check::at_least(max_object_bytes, added_bytes(parts) + 1,
+                                         max_object_bytes_setting))
+    , m_parts(parts) {}
 
 size_t PartWriter::max_object_bytes() const noexcept {
     return m_max_object_bytes;
@@ -112,10 +131,10 @@ Bundle::File PartWriter::store_file(IReader& reader) const {
     Bundle::Sizes sizes;
     uint64_t size = 0;
 
-    for (auto part = reader.read_exact(m_max_object_bytes); !part.empty();
-         part = reader.read_exact(m_max_object_bytes)) {
+    for (auto part = reader.read_exact(_max_part_bytes()); !part.empty();
+         part = reader.read_exact(_max_part_bytes())) {
         hasher->update(part);
-        parts.push_back(store(part).to_string());
+        parts.push_back(_store_part(part));
         sizes.push_back(part.size());
         size += part.size();
     }
@@ -131,6 +150,38 @@ Bundle::File PartWriter::store_file(const Data& content) const {
     DataReader reader(content);
 
     return store_file(reader);
+}
+
+bool PartWriter::keeps(const Bundle::CasPaths& parts) const {
+    const auto is_encrypting = Parts::Encrypted == m_parts;
+
+    try {
+        return all_of(parts.begin(), parts.end(), [is_encrypting](const string& part) {
+            return holds_alternative<PartPath>(Reader::parse_name(part)) == is_encrypting;
+        });
+    } catch (const invalid_argument& error) {
+        lWarn << "Not keeping the parts an earlier bundle names:" << error.what();
+        return false;
+    }
+}
+
+size_t PartWriter::_max_part_bytes() const noexcept {
+    return m_max_object_bytes - added_bytes(m_parts);
+}
+
+string PartWriter::_store_part(const Data& part) const {
+    if (Parts::Plain == m_parts) {
+        return store(part).to_string();
+    }
+
+    const auto encrypted = PartPath::encrypt(part);
+
+    // Ciphertext does not compress, so it is stored as it is.
+    if (!m_store->has(encrypted.path.identifier())) {
+        m_store->put(encrypted.path.identifier(), encrypted.ciphertext);
+    }
+
+    return encrypted.path.to_string();
 }
 
 } // namespace bundle
