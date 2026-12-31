@@ -60,9 +60,11 @@ public:
     [[nodiscard]] std::optional<http::Response> try_ask(http::Request request);
 
     // try_ask() in two steps: sends request, and calls answered, if given, once
-    // try_receive() need not wait. Asked may be dropped, to ignore its answer.
+    // try_receive() need not wait, and receiving, if given, as the answer comes
+    // in, before it is shown to come from the node. Asked may be dropped, to ignore its answer.
     [[nodiscard]] std::optional<Asked> try_send(http::Request request,
-                                                PeerConnection::Answered answered = nullptr);
+                                                PeerConnection::Answered answered = nullptr,
+                                                PeerConnection::Receiving receiving = nullptr);
     [[nodiscard]] std::optional<http::Response> try_receive(Asked asked);
 
     [[nodiscard]] const storage::Identifier& node_id() const noexcept;

@@ -154,13 +154,15 @@ optional<Response> PeerSession::try_ask(Request request) {
 }
 
 optional<PeerSession::Asked> PeerSession::try_send(Request request,
-                                                   PeerConnection::Answered answered) {
+                                                   PeerConnection::Answered answered,
+                                                   PeerConnection::Receiving receiving) {
     auto request_line = request.request_line();
 
     m_signer.sign(request);
 
     try {
-        auto answer = m_connection->send(std::move(request), std::move(answered));
+        auto answer = m_connection->send(std::move(request), std::move(answered),
+                                         std::move(receiving));
 
         return Asked{std::move(request_line), std::move(answer)};
     } catch (const PeerConnection::Closed& error) {
