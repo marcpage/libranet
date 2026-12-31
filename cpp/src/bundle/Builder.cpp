@@ -1,7 +1,6 @@
 #include "Builder.hpp"
 
 #include <cstddef>
-#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -13,13 +12,11 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Converter.hpp"
-#include "types/Json.hpp"
 
 using bundle::Builder;
 using bundle::Bundle;
 using bundle::EntryPath;
 using std::invalid_argument;
-using std::map;
 using std::nullopt;
 using std::optional;
 using std::size_t;
@@ -28,7 +25,6 @@ using std::string_view;
 using storage::IDataSource;
 using storage::Identifier;
 using types::Converter;
-using types::Json;
 
 namespace {
 
@@ -60,20 +56,6 @@ optional<string> reason_to_skip(const string& path) {
     return nullopt;
 }
 
-// MARK: JSON
-
-Json json_of(const map<EntryPath, Bundle::File>& files) {
-    Json::Object contents;
-    Json::Object directory;
-
-    for (const auto& [path, file] : files) {
-        contents.emplace(path.to_string(), file.to_json());
-    }
-
-    directory.emplace("contents", std::move(contents));
-    return directory;
-}
-
 } // namespace
 
 namespace bundle {
@@ -97,7 +79,11 @@ const Builder::ReasonsByPath& Builder::skipped_files() const noexcept {
 }
 
 Identifier Builder::store_bundle() const {
-    const auto text = json_of(m_files).to_ascii_string();
+    Bundle::Directory directory;
+
+    directory.entries.insert(m_files.begin(), m_files.end());
+
+    const auto text = Bundle(std::move(directory)).to_json().to_ascii_string();
 
     return m_writer.store(Converter::bytes_of(text));
 }
