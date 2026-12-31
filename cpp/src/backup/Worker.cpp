@@ -1,0 +1,117 @@
+#include "Worker.hpp"
+
+#include <exception>
+#include <mutex>
+#include <thread>
+#include <utility>
+#include <variant>
+
+#include "logger/Logger.hpp"
+#include "types/Check.hpp"
+
+using backup::Worker;
+using std::exception;
+using std::get_if;
+using std::scoped_lock;
+using std::thread;
+using std::unique_lock;
+using types::Check;
+
+namespace {
+
+// Does work, and logs what it throws.
+void run(const Worker::Work& work) {
+    try {
+        work();
+    } catch (const exception& error) {
+        lErr << "A backup worker could not finish its work:" << error.what();
+    }
+}
+
+} // namespace
+
+namespace backup {
+
+Worker::Worker(Owner owner)
+    : m_owner(Check::present(std::move(owner), "A worker's owner")) {
+    m_thread = thread([this] { _run(); });
+}
+
+Worker::~Worker() {
+    // A thread that cannot be stopped would outlive this object, so then
+    // nothing is safe but to end the program, as thread's destructor would.
+    try {
+        stop();
+    } catch (const exception& error) {
+        lFatal << "Could not stop a backup worker's thread:" << error.what();
+    }
+}
+
+void Worker::wake() {
+    {
+        const scoped_lock lock(m_mutex);
+        m_woken = true;
+    }
+
+    m_wake.notify_one();
+}
+
+void Worker::stop() {
+    {
+        const scoped_lock lock(m_mutex);
+        m_stopping = true;
+    }
+
+    m_wake.notify_one();
+
+    if (m_thread.joinable()) {
+        m_thread.join();
+    }
+}
+
+void Worker::_run() {
+    while (_may_ask()) {
+        const auto next = _ask();
+
+        if (const auto* work = get_if<Work>(&next)) {
+            run(*work);
+        }
+
+        if (const auto* due = get_if<Due>(&next)) {
+            _wait(*due);
+        }
+    }
+}
+
+bool Worker::_may_ask() {
+    const scoped_lock lock(m_mutex);
+
+    // Forgotten before the owner is asked, not after: a wake that comes while
+    // it answers may be for what the answer leaves out.
+    m_woken = false;
+    return !m_stopping;
+}
+
+Worker::Next Worker::_ask() const {
+    try {
+        return m_owner();
+    } catch (const exception& error) {
+        lErr << "A backup worker could not find its next work:" << error.what();
+    }
+
+    return Due();
+}
+
+void Worker::_wait(const Due& due) {
+    const auto is_wanted = [this] { return m_woken || m_stopping; };
+    unique_lock lock(m_mutex);
+
+    if (due.has_value()) {
+        (void)m_wake.wait_until(lock, *due, is_wanted);
+        return;
+    }
+
+    m_wake.wait(lock, is_wanted);
+}
+
+} // namespace backup
