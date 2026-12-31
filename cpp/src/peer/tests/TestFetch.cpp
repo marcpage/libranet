@@ -334,33 +334,32 @@ Sending steadily_over(Milliseconds time) {
     };
 }
 
-// Sends an answer piece_bytes at a time until released is set, then the rest.
-// The answer must be too long to be all sent before.
-Sending trickling_until(shared_future<void> released, size_t piece_bytes) {
-    return [released = std::move(released), piece_bytes](ISocket& connection,
-                                                         const string& answer) {
-        constexpr Milliseconds interval{5};
-        const auto deadline = Clock::now() + patience;
-        size_t sent = 0;
+// Sends text, an answer, piece_bytes at a time until released is set, then the rest.
+// It must be too long to be all sent before.
+void trickle(ISocket& connection, const string& text, const shared_future<void>& released,
+             size_t piece_bytes) {
+    constexpr Milliseconds interval{5};
+    const auto deadline = Clock::now() + patience;
+    size_t sent = 0;
 
-        while (released.wait_for(interval) != future_status::ready) {
-            ASSERT_LT(Clock::now(), deadline);
-            ASSERT_LT(sent + piece_bytes, answer.size());
-            connection.send_all(answer.substr(sent, piece_bytes));
-            sent += piece_bytes;
-        }
+    while (released.wait_for(interval) != future_status::ready) {
+        ASSERT_LT(Clock::now(), deadline);
+        ASSERT_LT(sent + piece_bytes, text.size());
+        connection.send_all(text.substr(sent, piece_bytes));
+        sent += piece_bytes;
+    }
 
-        connection.send_all(answer.substr(sent));
-    };
+    connection.send_all(text.substr(sent));
 }
 
-// Sends as slowly does from the first count nodes asked, of those counting in
-// asked, and at once from the others.
-Sending from_the_first(size_t count, atomic<size_t>& asked, Sending slowly) {
-    return [count, &asked, slowly = std::move(slowly)](ISocket& connection,
-                                                       const string& answer) {
+// Trickles an answer from the first count nodes asked, of those counting in
+// asked, and sends it at once from the others.
+Sending trickling_from_the_first(size_t count, atomic<size_t>& asked,
+                                 shared_future<void> released, size_t piece_bytes) {
+    return [count, &asked, released = std::move(released),
+            piece_bytes](ISocket& connection, const string& answer) {
         if (asked++ < count) {
-            slowly(connection, answer);
+            trickle(connection, answer, released, piece_bytes);
         } else {
             connection.send_all(answer);
         }
@@ -462,8 +461,8 @@ protected:
                                      const Fetch::Settings& settings) const {
         promise<void> release;
         atomic<size_t> asked{0};
-        const auto sending_slowly = from_the_first(
-            1, asked, trickling_until(release.get_future().share(), piece_bytes));
+        const auto sending_slowly = trickling_from_the_first(
+            1, asked, release.get_future().share(), piece_bytes);
         const StandInNode first_peer(sending(MessageSigner(first()), content), nullptr,
                                      sending_slowly);
         const StandInNode second_peer(sending(MessageSigner(second()), content), nullptr,
@@ -807,11 +806,13 @@ TEST_F(FetchTest, SilentPeerDoesNotHoldUpTheSearch) {
     EXPECT_EQ(second_peer.asked(), 1U);
 }
 
-// The first peer takes longer to send its answer than the next peer delay,
-// which is long enough that a machine slow to run this does not fail it.
+// The first peer takes longer to send its answer than the next peer delay. It
+// sends ten times as fast as it must, and no longest wait ends the test, so
+// that a machine slow to run this does not fail it.
 TEST_F(FetchTest, PeerSendingSteadilyIsWaitedForAlone) {
     constexpr Milliseconds sending_time{2'500};
-    constexpr size_t large = 200'000;
+    constexpr size_t large = 1'000'000;
+    auto settings = quick();
     const string content(large, 'x');
     const auto sought = Identifier::of(Converter::bytes_of(content));
     const StandInNode first_peer(sending(MessageSigner(first()), content), nullptr,
@@ -819,9 +820,12 @@ TEST_F(FetchTest, PeerSendingSteadilyIsWaitedForAlone) {
     const StandInNode second_peer(sending(MessageSigner(second()), content), nullptr,
                                   steadily_over(sending_time));
     Connected connected({session_with(first_peer, first()), session_with(second_peer, second())});
-    auto fetch = fetch_from(connected);
 
-    ASSERT_GT(sending_time, quick().next_peer_delay_ms);
+    settings.longest_wait_ms = minutes(1);
+
+    auto fetch = fetch_from(connected, settings);
+
+    ASSERT_GT(sending_time, settings.next_peer_delay_ms);
     EXPECT_EQ(fetch.fetch(sought), Outcome::Found);
     EXPECT_EQ(first_peer.asked() + second_peer.asked(), 1U);
 }
@@ -831,8 +835,12 @@ TEST_F(FetchTest, PeerSendingSteadilyIsWaitedForAlone) {
 TEST_F(FetchTest, DrippingPeerDoesNotHoldUpTheSearch) {
     const auto sought = first().id();
     promise<void> release;
+    const auto dripping = [released = release.get_future().share()](ISocket& connection,
+                                                                    const string& answer) {
+        trickle(connection, answer, released, 1);
+    };
     const StandInNode dripping_peer(sending(MessageSigner(first()), key_of(first())), nullptr,
-                                    trickling_until(release.get_future().share(), 1));
+                                    dripping);
     const StandInNode second_peer(sending(MessageSigner(second()), key_of(first())));
     Connected connected(
         {session_with(dripping_peer, first()), session_with(second_peer, second())});
@@ -870,7 +878,7 @@ TEST_F(FetchTest, SilentPeersDoNotKeepAHealthyOneFromBeingAsked) {
     const auto fourth = another("fourth");
     const auto fifth = another("fifth");
     const auto silently =
-        from_the_first(silent_count, asked, trickling_until(release.get_future().share(), 0));
+        trickling_from_the_first(silent_count, asked, release.get_future().share(), 0);
     vector<unique_ptr<StandInNode>> nodes;
     vector<Session> sessions;
     const vector<const NodeIdentity*> peers{
