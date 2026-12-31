@@ -53,6 +53,10 @@ public:
         http::Response::Limits answer;
     };
 
+    // The fewest bytes a second, on average, at which the largest answer limits
+    // allow comes within their request timeout, which must be positive.
+    [[nodiscard]] static std::size_t slowest_in_time(const Limits& limits);
+
     // Throws std::invalid_argument for a timeout that is not positive;
     // std::system_error when no connection is made in time, or is refused; and
     // std::runtime_error when the host cannot be resolved.
