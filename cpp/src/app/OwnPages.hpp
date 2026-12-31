@@ -24,7 +24,8 @@ public:
     // trusted application's.
     static constexpr std::string_view chaos_name = "chaos";
 
-    // registry must outlive this.
+    // registry must outlive this. Each method below throws what it throws when
+    // its file cannot be read.
     explicit OwnPages(const Registry& registry);
 
     // Throws std::invalid_argument when request names no application's page,

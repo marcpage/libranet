@@ -26,6 +26,7 @@
 #include "types/Converter.hpp"
 #include "web/BundlePaths.hpp"
 #include "web/ConnectionInfo.hpp"
+#include "web/Refusals.hpp"
 
 using app::Handler;
 using app::Registry;
@@ -54,6 +55,7 @@ using storage::Identifier;
 using types::Converter;
 using web::BundlePaths;
 using web::ConnectionInfo;
+using web::Refusals;
 
 namespace {
 
@@ -96,6 +98,18 @@ void answer_no_file(Response& response) {
 void answer_unusable(const Request& request, const string& why, Response& response) {
     lWarn << "Cannot serve" << request.path() << "from its application's bundle:" << why;
     Problem(Problem::Type::UnusableBundle, Status::InternalServerError, why).answer(response);
+}
+
+// Answers 500 when the registry cannot be read. Any client may ask on the main
+// port, so only on /config's does the answer say why, which names the file.
+void answer_unreadable(Handler::Serves serves, const Registry::Unreadable& error,
+                       const Request& request, const ConnectionInfo& connection,
+                       Response& response) {
+    lErr << "Could not answer" << Refusals::description_of(request, connection) << error.what();
+    Problem(Status::InternalServerError, Handler::Serves::Config == serves
+                                             ? error.what()
+                                             : "The application registry cannot be read.")
+        .answer(response);
 }
 
 // Where path, percent-decoded, leads among the applications of registry that
@@ -215,7 +229,14 @@ Handler::Handler(const Registry& registry, IDataSource::Ptr store, Arrivals& arr
     , m_serves(serves) {}
 
 void Handler::operator()(const Request& request, Response& response, ConnectionInfo& connection) {
-    const auto target = target_of(*m_registry, m_serves, m_paths, request, response);
+    optional<Target> target;
+
+    try {
+        target = target_of(*m_registry, m_serves, m_paths, request, response);
+    } catch (const Registry::Unreadable& error) {
+        answer_unreadable(m_serves, error, request, connection, response);
+        return;
+    }
 
     if (!target) {
         return;

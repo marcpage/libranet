@@ -127,9 +127,10 @@ Identifier unheld_id() {
     return {"sha256", string(hash_digits, 'f')};
 }
 
-// The applications whose pages the service answers.
+// The applications whose pages the service answers, with no file there to
+// say otherwise.
 const Registry& registry() {
-    static const Registry applications({{"movie", hello_id()}});
+    static const Registry applications("/nosuch", {{"movie", hello_id()}});
 
     return applications;
 }
@@ -807,10 +808,11 @@ TEST_F(ServiceTest, ServesApplicationsAtTheirPaths) {
     const ScratchDirectory directory;
     const auto store = make_shared<MemorySource>();
     const NodeIdentity identity(directory.path() / "node-key.pem", *store);
-    const Registry applications({
-        {"/", put_file(*store, "index.html", "the root")},
-        {"movie", put_file(*store, "index.html", "the movies")},
-    });
+    const Registry applications(
+        directory.path(), {
+                              {"/", put_file(*store, "index.html", "the root")},
+                              {"movie", put_file(*store, "index.html", "the movies")},
+                          });
     const Service service(identity, applications, store, directory.path(), loopback(),
                           Settings{});
     const auto& service_address = service.local_address();
@@ -848,7 +850,8 @@ TEST_F(ServiceTest, ServesNoApplicationBeneathAReservedName) {
              "CONFIG/index.html",
          }) {
         const auto file = Url::decode(path, Url::EncodeContext::UriComponent);
-        const Registry applications({{"/", put_file(*store, file, "the root's")}});
+        const Registry applications(directory.path(),
+                                    {{"/", put_file(*store, file, "the root's")}});
         const Service service(identity, applications, store, directory.path(), loopback(),
                               Settings{});
         const auto answer = answer_to(service.local_address(), get("/" + string(path)));
@@ -871,7 +874,7 @@ TEST_F(ServiceTest, ReadsBundlesAsItsSettingsSay) {
     const auto bundle = put_text(*store, R"({"contents": {"index.html": {"contents": [")" + first
                                              + R"(", ")" + second + R"(", ")" + third
                                              + R"("], "sizes": [1, 1, 1]}}})");
-    const Registry applications({{"movie", bundle}});
+    const Registry applications(directory.path(), {{"movie", bundle}});
     Settings settings;
 
     settings.app_wait_ms = Service::Milliseconds::zero();

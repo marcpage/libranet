@@ -968,6 +968,48 @@ TEST_F(NodeTest, KeepsApplicationsValuesAsItsSettingsSay) {
     EXPECT_TRUE(logged("storage.max_application_store_bytes = 43"));
 }
 
+// Registered before the node starts, or while it runs.
+TEST_F(NodeTest, ServesTheApplicationsItsRegistryNames) {
+    const auto registry = data_dir() / "applications.json";
+    const auto movie = shipped_bundle("movie").to_string();
+
+    write_file(registry, R"({"applications":{"wiki":")" + movie + R"("}})");
+
+    const auto node = node_of(settings_of(loopback(data_dir())));
+    const auto wiki = answer_to(node->local_address(), get("/wiki/"));
+    const auto root = answer_to(node->local_address(), get("/"));
+
+    write_file(registry, R"({"applications":{"notes":")" + movie + R"("}})");
+
+    const auto notes = answer_to(node->local_address(), get("/notes/"));
+
+    EXPECT_EQ(wiki.rfind("HTTP/1.1 200 OK\r\n", 0), 0U) << wiki;
+    EXPECT_EQ(root.rfind("HTTP/1.1 404 Not Found\r\n", 0), 0U) << root;
+    EXPECT_EQ(notes.rfind("HTTP/1.1 200 OK\r\n", 0), 0U) << notes;
+}
+
+// Any client may ask, so no answer names the file.
+TEST_F(NodeTest, AnswersAnErrorWhereItNeedsARegistryItCannotRead) {
+    write_file(data_dir() / "applications.json", "not a registry");
+
+    const auto node = node_of(settings_of(loopback(data_dir())));
+    const string from_page = " HTTP/1.1\r\nConnection: close\r\nHost: localhost:8080\r\n"
+                             "Referer: http://localhost:8080/movie/\r\n\r\n";
+
+    for (const auto* const target :
+         {"/movie/", "/data/applications", "/data/client", "/data/store/movie"}) {
+        const auto answer =
+            answer_to(node->local_address(), "GET " + string(target) + from_page);
+
+        EXPECT_EQ(answer.rfind("HTTP/1.1 500 Internal Server Error\r\n", 0), 0U) << answer;
+        EXPECT_EQ(answer.find("applications.json"), string::npos) << answer;
+    }
+
+    const auto nodes = answer_to(node->local_address(), get("/data/nodes"));
+
+    EXPECT_EQ(nodes.rfind("HTTP/1.1 200 OK\r\n", 0), 0U) << nodes;
+}
+
 // Each at its name, from its bundle, which is read at /data too (HttpApi §13).
 TEST_F(NodeTest, ServesTheApplicationsItShips) {
     const auto node = node_of(settings_of(loopback(data_dir())));

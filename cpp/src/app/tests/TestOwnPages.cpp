@@ -26,10 +26,14 @@ namespace {
 // The host and port the node is reached at.
 constexpr string_view node_host = "127.0.0.1:8080";
 
+// Where no registry is kept, so that one there holds what it is made with.
+constexpr auto no_data_dir = "/nosuch";
+
 // A root application, /config's, and two more.
 const Registry& registry() {
     static const auto bundle = Identifier::of(Converter::bytes_of("a bundle"));
     static const Registry applications(
+        no_data_dir,
         {{"/", bundle}, {"config", bundle}, {"movie", bundle}, {"tv", bundle}});
 
     return applications;
