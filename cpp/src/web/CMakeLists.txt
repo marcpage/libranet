@@ -1,6 +1,7 @@
 add_library(libranet_web STATIC
     BundlePaths.cpp
     ConnectionInfo.cpp
+    PacedSocket.cpp
     RefererPage.cpp
     Refusals.cpp
     Server.cpp

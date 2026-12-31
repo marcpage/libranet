@@ -87,6 +87,15 @@ public:
         std::size_t max_connections = web::Server::default_max_connections;
         // network.idle_timeout_seconds
         Milliseconds idle_timeout_ms = web::Server::default_idle_timeout_ms;
+        // network.max_connections_per_address
+        std::size_t max_connections_per_address =
+            web::Server::default_max_connections_per_address;
+        // network.header_timeout_seconds
+        Milliseconds head_timeout_ms = web::Server::default_head_timeout_ms;
+        // network.min_bytes_per_second
+        std::size_t min_bytes_per_second = web::Server::default_min_bytes_per_second;
+        // network.slow_grace_seconds
+        Milliseconds slow_grace_ms = web::Server::default_slow_grace_ms;
         // network.max_header_bytes
         std::size_t max_head_bytes = web::Server::default_max_head_bytes;
         // network.listen_backlog

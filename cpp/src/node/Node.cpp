@@ -397,6 +397,14 @@ Service::Settings service_settings(SettingsReader& settings) {
         settings.whole_number("network.max_incoming_connections", service.max_connections, 1);
     service.idle_timeout_ms =
         settings.seconds("network.idle_timeout_seconds", service.idle_timeout_ms);
+    service.max_connections_per_address = settings.whole_number(
+        "network.max_connections_per_address", service.max_connections_per_address, 1);
+    service.head_timeout_ms =
+        settings.seconds("network.header_timeout_seconds", service.head_timeout_ms);
+    service.min_bytes_per_second =
+        settings.whole_number("network.min_bytes_per_second", service.min_bytes_per_second, 1);
+    service.slow_grace_ms =
+        settings.seconds("network.slow_grace_seconds", service.slow_grace_ms);
     service.max_head_bytes =
         settings.whole_number("network.max_header_bytes", service.max_head_bytes, 1);
     service.backlog = settings.whole_number("network.listen_backlog", service.backlog, 1);

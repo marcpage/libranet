@@ -146,6 +146,10 @@ Server::Limits limits_of(const Service::Settings& settings) {
 
     limits.max_connections = settings.max_connections;
     limits.idle_timeout_ms = settings.idle_timeout_ms;
+    limits.max_connections_per_address = settings.max_connections_per_address;
+    limits.head_timeout_ms = settings.head_timeout_ms;
+    limits.min_bytes_per_second = settings.min_bytes_per_second;
+    limits.slow_grace_ms = settings.slow_grace_ms;
     limits.max_head_bytes = settings.max_head_bytes;
     limits.max_body_bytes = settings.max_object_bytes;
     return limits;

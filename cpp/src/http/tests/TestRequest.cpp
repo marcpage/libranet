@@ -219,6 +219,22 @@ TEST(RequestTest, ReadTakesOneRequestAtATime) {
     EXPECT_FALSE(Request::read(reader, limits).has_value());
 }
 
+// Whoever times the body apart from the head is told when it starts.
+TEST(RequestTest, ReadCallsOnHeadBeforeTheBody) {
+    auto reader = connection_of("POST /x HTTP/1.1\r\nContent-Length: 4\r\n\r\nbody");
+    size_t calls = 0;
+    size_t head_bytes = 0;
+
+    const auto request = Request::read(reader, Request::Limits{}, [&] {
+        ++calls;
+        head_bytes = reader.bytes_read();
+    });
+
+    ASSERT_TRUE(request.has_value());
+    EXPECT_EQ(calls, 1U);
+    EXPECT_EQ(head_bytes, string("POST /x HTTP/1.1\r\nContent-Length: 4\r\n\r\n").size());
+}
+
 TEST(RequestTest, ReadOfABodyLongerThanOnePiece) {
     constexpr size_t max_body_bytes = 100'000;
     const string body(max_body_bytes, 'x');

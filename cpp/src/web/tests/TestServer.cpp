@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -46,6 +47,7 @@ using net::Address;
 using net::ISocket;
 using std::all_of;
 using std::async;
+using std::atomic;
 using std::byte;
 using std::copy;
 using std::count_if;
@@ -287,6 +289,19 @@ private:
     size_t m_position{0};
 };
 
+// A reader of one byte at a time, each later than limits_for_holding() lets a
+// client be.
+class LateReader final : public IReader {
+public:
+    [[nodiscard]] optional<size_t> read_some(byte* data, size_t /*size*/) override {
+        constexpr auto late = milliseconds(700);
+
+        sleep_for(late);
+        *data = byte{'x'};
+        return 1;
+    }
+};
+
 // A handler that answers with length bytes of text, read as they are sent.
 Server::RequestHandler answer_reading(string text, size_t length,
                                       ChunkReader::AtEnd at_end = ChunkReader::AtEnd::Ends) {
@@ -351,6 +366,77 @@ Server::RequestHandler stopping(Server& server) {
                      ConnectionInfo& /*connection*/) {
         server.stop();
     };
+}
+
+// The server's limits in the tests of clients that hold connections: room for
+// two, and little time to be slow in. All come from one address.
+Server::Limits limits_for_holding() {
+    constexpr auto slowest = milliseconds(500);
+    constexpr size_t min_speed = 1'000;
+    Server::Limits limits;
+
+    limits.max_connections = 2;
+    limits.head_timeout_ms = slowest;
+    limits.min_bytes_per_second = min_speed;
+    limits.slow_grace_ms = slowest;
+    return limits;
+}
+
+// A client that holds each of count connections, on which it sends start and
+// then a byte at a time, slowly, until the server closes it or this goes.
+class SlowSender {
+public:
+    SlowSender(const Address& address, size_t count, string_view start) {
+        for (size_t index = 0; index < count; ++index) {
+            m_connections.push_back(connect_when_listening(address));
+            m_connections.back()->send_all(start);
+        }
+
+        m_thread = thread([this] {
+            while (!m_stopping) {
+                _send_a_byte_on_each();
+                sleep_for(interval);
+            }
+        });
+    }
+
+    ~SlowSender() {
+        m_stopping = true;
+        m_thread.join();
+    }
+
+    SlowSender(const SlowSender&) = delete;
+    SlowSender& operator=(const SlowSender&) = delete;
+    SlowSender(SlowSender&&) = delete;
+    SlowSender& operator=(SlowSender&&) = delete;
+
+private:
+    static constexpr auto interval = milliseconds(20);
+
+    vector<ISocket::Ptr> m_connections;
+    atomic<bool> m_stopping{false};
+    thread m_thread;
+
+    void _send_a_byte_on_each() const {
+        for (const auto& connection : m_connections) {
+            try {
+                connection->send_all("x");
+                // The server has closed this one, as it is to.
+                // NOLINTNEXTLINE(bugprone-empty-catch)
+            } catch (const system_error&) {
+            }
+        }
+    }
+};
+
+// What the server at address answers another client that asks for /hello,
+// which fails the test where it waits for longer than answer_timeout.
+string ask_as_another(const Address& address) {
+    const auto connection = connect_when_listening(address);
+
+    connection->set_receive_timeout(answer_timeout);
+    connection->send_all(get("/hello"));
+    return read_answer(*connection);
 }
 
 // Keeps the process from opening another descriptor, until it goes.
@@ -530,6 +616,23 @@ TEST_F(ServerTest, LimitsAllowingNoConnectionAreRefused) {
     limits.max_connections = 0;
 
     EXPECT_THROW(const Server refused(Address("127.0.0.1", 0), limits), invalid_argument);
+}
+
+TEST_F(ServerTest, LimitsAllowingAClientNothingAreRefused) {
+    Server::Limits no_connection;
+    Server::Limits no_head_time;
+    Server::Limits no_speed;
+    Server::Limits no_grace;
+
+    no_connection.max_connections_per_address = 0;
+    no_head_time.head_timeout_ms = milliseconds::zero();
+    no_speed.min_bytes_per_second = 0;
+    no_grace.slow_grace_ms = milliseconds::zero();
+
+    EXPECT_THROW(limit(no_connection), invalid_argument);
+    EXPECT_THROW(limit(no_head_time), invalid_argument);
+    EXPECT_THROW(limit(no_speed), invalid_argument);
+    EXPECT_THROW(limit(no_grace), invalid_argument);
 }
 
 TEST_F(ServerTest, HandlerForThePathAnswers) {
@@ -945,7 +1048,186 @@ TEST_F(ServerTest, ClientsAreServedAtOnce) {
     EXPECT_EQ(ask(address(), get("/hello")), answer("200 OK", "/hello", "Hello"));
 }
 
-// A client past the limit on connections is served once one closes.
+// A client that takes every connection does not keep others out, by sending
+// its headers a byte at a time.
+TEST_F(ServerTest, SlowHeadersDoNotKeepOthersOut) {
+    const auto limits = limits_for_holding();
+
+    limit(limits);
+    server().register_handler("/hello", answer_with("Hello"));
+    start();
+
+    const SlowSender slow(address(), limits.max_connections, "GET /hello HTTP/1.1\r\nX-A: ");
+
+    EXPECT_EQ(ask_as_another(address()), answer("200 OK", "/hello", "Hello"));
+}
+
+// Nor by sending a body a byte at a time.
+TEST_F(ServerTest, SlowBodiesDoNotKeepOthersOut) {
+    const auto limits = limits_for_holding();
+
+    limit(limits);
+    server().register_handler("/hello", answer_with("Hello"));
+    start();
+
+    const SlowSender slow(address(), limits.max_connections,
+                          "POST /hello HTTP/1.1\r\nContent-Length: 1000000\r\n\r\n");
+
+    EXPECT_EQ(ask_as_another(address()), answer("200 OK", "/hello", "Hello"));
+}
+
+// Nor by never reading the answers it asks for.
+TEST_F(ServerTest, AnswersNotReadDoNotKeepOthersOut) {
+    // More than the system takes to send, which counts as sent.
+    constexpr size_t answer_bytes = 32 * Megabyte;
+    auto limits = limits_for_holding();
+    vector<ISocket::Ptr> holding;
+
+    // What the system takes earns little time.
+    limits.min_bytes_per_second = answer_bytes;
+    limit(limits);
+    server().register_handler("/hello", answer_with("Hello"));
+    server().register_handler("/large", answer_with(string(answer_bytes, 'x')));
+    start();
+
+    for (size_t index = 0; index < limits.max_connections; ++index) {
+        holding.push_back(connect_when_listening(address()));
+        holding.back()->send_all(get("/large"));
+    }
+
+    EXPECT_EQ(ask_as_another(address()), answer("200 OK", "/hello", "Hello"));
+}
+
+// Nor by leaving each open once it is answered.
+TEST_F(ServerTest, ConnectionsLeftOpenDoNotKeepOthersOut) {
+    const auto limits = limits_for_holding();
+    vector<ISocket::Ptr> holding;
+
+    limit(limits);
+    server().register_handler("/hello", answer_with("Hello"));
+    start();
+
+    for (size_t index = 0; index < limits.max_connections; ++index) {
+        holding.push_back(connect_when_listening(address()));
+        holding.back()->send_all(get("/hello"));
+        ASSERT_EQ(read_answer(*holding.back()), answer("200 OK", "/hello", "Hello"));
+    }
+
+    EXPECT_EQ(ask_as_another(address()), answer("200 OK", "/hello", "Hello"));
+}
+
+// To make room, the server closes the connection idle longest, not the one
+// opened first.
+TEST_F(ServerTest, ConnectionIdleLongestIsClosedForAnother) {
+    limit(limits_for_holding());
+    server().register_handler("/hello", answer_with("Hello"));
+    start();
+
+    const auto first = connect_when_listening(address());
+    const auto second = connect_when_listening(address());
+
+    for (const auto* const connection : {&first, &second, &first}) {
+        (*connection)->send_all(get("/hello"));
+        ASSERT_EQ(read_answer(**connection), answer("200 OK", "/hello", "Hello"));
+    }
+
+    EXPECT_EQ(ask_as_another(address()), answer("200 OK", "/hello", "Hello"));
+    EXPECT_EQ(read_all(*second), "");
+    first->send_all(get("/hello"));
+    EXPECT_EQ(read_answer(*first), answer("200 OK", "/hello", "Hello"));
+}
+
+// An address is served no more connections at once than its limit.
+TEST_F(ServerTest, ConnectionsPastTheLimitForAnAddressAreClosed) {
+    Server::Limits limits;
+
+    limits.max_connections_per_address = 1;
+    limit(limits);
+    server().register_handler("/hello", answer_with("Hello"));
+    start();
+
+    const auto first = connect_when_listening(address());
+
+    first->send_all(get("/hello"));
+    ASSERT_EQ(read_answer(*first), answer("200 OK", "/hello", "Hello"));
+    EXPECT_EQ(read_all(*connect_when_listening(address())), "");
+
+    first->send_all("GET /hello HTTP/1.1\r\nConnection: close\r\n\r\n");
+    ASSERT_NE(read_all(*first), "");
+    EXPECT_EQ(ask(address(), get("/hello")), answer("200 OK", "/hello", "Hello"));
+}
+
+// A peer keeps its connection open and quiet between requests, for longer
+// than the headers of one may take.
+TEST_F(ServerTest, QuietConnectionIsKeptOpen) {
+    constexpr auto quiet = milliseconds(1'200);
+
+    limit(limits_for_holding());
+    server().register_handler("/hello", answer_with("Hello"));
+    start();
+
+    const auto connection = connect_when_listening(address());
+
+    sleep_for(quiet);
+    connection->send_all(get("/hello"));
+    ASSERT_EQ(read_answer(*connection), answer("200 OK", "/hello", "Hello"));
+    sleep_for(quiet);
+    connection->send_all(get("/hello"));
+    EXPECT_EQ(read_answer(*connection), answer("200 OK", "/hello", "Hello"));
+}
+
+// Headers that start to come with the request before them have no longer
+// than any others.
+TEST_F(ServerTest, SlowHeadersAfterAnotherRequestAreGivenUp) {
+    limit(limits_for_holding());
+    server().register_handler("/hello", answer_with("Hello"));
+    start();
+
+    const auto connection = connect_when_listening(address());
+
+    connection->send_all(get("/hello") + "GET /hello HTTP/1.1\r\n");
+    ASSERT_EQ(read_answer(*connection), answer("200 OK", "/hello", "Hello"));
+    EXPECT_EQ(read_all(*connection), "");
+}
+
+// A body may take longer than the grace, if it comes fast enough.
+TEST_F(ServerTest, BodySentFastEnoughIsTaken) {
+    // Five times the slowest allowed, for twice the grace.
+    constexpr size_t pieces = 50;
+    constexpr size_t piece_bytes = 100;
+    constexpr auto interval = milliseconds(20);
+
+    limit(limits_for_holding());
+    server().register_handler("/hello", answer_with("Hello"));
+    start();
+
+    const auto connection = connect_when_listening(address());
+
+    connection->send_all("POST /hello HTTP/1.1\r\nContent-Length: "
+                         + to_string(pieces * piece_bytes) + "\r\n\r\n");
+
+    for (size_t index = 0; index < pieces; ++index) {
+        sleep_for(interval);
+        connection->send_all(string(piece_bytes, 'x'));
+    }
+
+    EXPECT_EQ(read_answer(*connection), answer("200 OK", "/hello", "Hello"));
+}
+
+// The time the server takes to read a body it sends is not the client's.
+TEST_F(ServerTest, SlowReaderOfAnAnswerIsNotTheClients) {
+    limit(limits_for_holding());
+    server().register_handler("/late", [](const Request& /*request*/, Response& /*response*/,
+                                          ConnectionInfo& connection) {
+        connection.send_body(make_unique<LateReader>(), 2);
+    });
+    start();
+
+    EXPECT_EQ(ask(address(), get("/late")), answer("200 OK", "/late", "xx"));
+}
+
+// A client past the limit on connections is served once one closes, where
+// none is idle.
 TEST_F(ServerTest, ConnectionsPastTheLimitWaitForOneToClose) {
     constexpr auto waiting = milliseconds(200);
     Server::Limits limits;
@@ -957,7 +1239,8 @@ TEST_F(ServerTest, ConnectionsPastTheLimitWaitForOneToClose) {
 
     auto first = connect_when_listening(address());
 
-    first->send_all(get("/hello"));
+    // Halfway through its next request, so that it is not idle.
+    first->send_all(get("/hello") + "GET /hello HTTP/1.1\r\n");
     ASSERT_EQ(read_answer(*first), answer("200 OK", "/hello", "Hello"));
 
     const auto second = connect_when_listening(address());
@@ -1316,10 +1599,13 @@ TEST_F(LoggedServerTest, EachRequestOnAConnectionIsLogged) {
 TEST_F(LoggedServerTest, ServesAgainAfterRunningOutOfDescriptors) {
     // Longer than the server waits before it tries again.
     constexpr auto several_tries = milliseconds(1'500);
+    // Time for the server to take the second client.
+    constexpr auto taking = milliseconds(100);
     Server::Limits limits;
 
-    // The server takes the second client, connected while there are
-    // descriptors, only once the first has gone and there are none.
+    // The server takes the second client, which waits for room, and then the
+    // third, connected while there are descriptors, only once the first has
+    // gone and there are none.
     limits.max_connections = 1;
     limit(limits);
     server().register_handler("/hello", answer_with("Hello"));
@@ -1327,10 +1613,15 @@ TEST_F(LoggedServerTest, ServesAgainAfterRunningOutOfDescriptors) {
 
     auto first = connect_when_listening(address());
 
-    first->send_all(get("/hello"));
+    // Halfway through its next request, so that it is not idle.
+    first->send_all(get("/hello") + "GET /hello HTTP/1.1\r\n");
     ASSERT_EQ(read_answer(*first), answer("200 OK", "/hello", "Hello"));
 
     auto second = connect_when_listening(address());
+    auto third = connect_when_listening(address());
+
+    sleep_for(taking);
+
     auto none = make_unique<NoDescriptors>();
 
     first.reset();
@@ -1339,5 +1630,6 @@ TEST_F(LoggedServerTest, ServesAgainAfterRunningOutOfDescriptors) {
 
     none.reset();
     second.reset();
+    third.reset();
     EXPECT_EQ(ask(address(), get("/hello")), answer("200 OK", "/hello", "Hello"));
 }

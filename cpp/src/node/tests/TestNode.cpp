@@ -253,6 +253,10 @@ constexpr array unusable_settings{
     pair{"network.read_ahead_parts", "-1"},
     pair{"network.max_incoming_connections", "0"},
     pair{"network.idle_timeout_seconds", "0"},
+    pair{"network.max_connections_per_address", "0"},
+    pair{"network.header_timeout_seconds", "0"},
+    pair{"network.min_bytes_per_second", "0"},
+    pair{"network.slow_grace_seconds", "0"},
     pair{"network.max_header_bytes", "0"},
     pair{"network.listen_backlog", "0"},
     pair{"network.listen_backlog", "2147483648"},
@@ -747,8 +751,57 @@ TEST_F(NodeTest, ClosesIdleConnectionsAsItsSettingSays) {
     EXPECT_LT(steady_clock::now() - connected, most);
 }
 
+// A client that takes longer over its headers than
+// network.header_timeout_seconds is given up on.
+TEST_F(NodeTest, GivesUpOnSlowHeadersAsItsSettingSays) {
+    constexpr auto most = seconds(20);
+    auto values = loopback(data_dir());
+
+    values["network.header_timeout_seconds"] = "0.05";
+
+    const auto node = node_of(settings_of(values));
+    const auto connected = steady_clock::now();
+
+    EXPECT_EQ(answer_to(node->local_address(), "GET /data/sha256/"), "");
+    EXPECT_LT(steady_clock::now() - connected, most);
+}
+
+// A client that sends its body slower than network.min_bytes_per_second, for
+// longer than network.slow_grace_seconds, is given up on.
+TEST_F(NodeTest, GivesUpOnSlowBodiesAsItsSettingsSay) {
+    constexpr auto most = seconds(20);
+    auto values = loopback(data_dir());
+
+    values["network.min_bytes_per_second"] = "1000000";
+    values["network.slow_grace_seconds"] = "0.05";
+
+    const auto node = node_of(settings_of(values));
+    const auto connected = steady_clock::now();
+
+    EXPECT_EQ(answer_to(node->local_address(), string("PUT /data/sha256/") + hello_hash
+                                                   + " HTTP/1.1\r\nContent-Length: 5\r\n\r\nh"),
+              "");
+    EXPECT_LT(steady_clock::now() - connected, most);
+}
+
+// One more connection from an address than network.max_connections_per_address
+// is closed.
+TEST_F(NodeTest, ServesAsManyConnectionsFromAnAddressAsItsSettingSays) {
+    auto values = loopback(data_dir());
+
+    values["network.max_connections_per_address"] = "1";
+
+    const auto node = node_of(settings_of(values));
+    const auto first = connect_when_listening(node->local_address());
+    vector<byte> start_of_answer(1);
+
+    first->send_all("GET /data/nodes HTTP/1.1\r\n\r\n");
+    ASSERT_TRUE(first->receive(start_of_answer));
+    EXPECT_EQ(answer_to(node->local_address(), ""), "");
+}
+
 // One more connection than network.max_incoming_connections waits until
-// another closes.
+// another closes, where none is idle.
 TEST_F(NodeTest, ServesAsManyConnectionsAtOnceAsItsSettingSays) {
     constexpr auto unanswered = milliseconds(200);
     auto values = loopback(data_dir());
@@ -759,7 +812,8 @@ TEST_F(NodeTest, ServesAsManyConnectionsAtOnceAsItsSettingSays) {
     auto first = connect_when_listening(node->local_address());
     vector<byte> start_of_answer(1);
 
-    first->send_all("GET /data/nodes HTTP/1.1\r\n\r\n");
+    // Halfway through its next request, so that it is not idle.
+    first->send_all("GET /data/nodes HTTP/1.1\r\n\r\nGET /data/nodes");
     ASSERT_TRUE(first->receive(start_of_answer));
 
     auto second = async(launch::async, [&node] {
