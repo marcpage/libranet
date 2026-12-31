@@ -1,9 +1,12 @@
 add_library(libranet_backup STATIC
+    BuildRecord.cpp
     Worker.cpp
 )
 add_library(libranet::backup ALIAS libranet_backup)
 target_include_directories(libranet_backup PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(libranet_backup PUBLIC
+    libranet::bundle
+    libranet::io
     libranet::logger
     libranet::types
     Threads::Threads
@@ -11,8 +14,13 @@ target_link_libraries(libranet_backup PUBLIC
 
 if(BUILD_TESTING)
     add_executable(backup_tests
+        tests/TestBuildRecord.cpp
         tests/TestWorker.cpp
     )
     target_link_libraries(backup_tests PRIVATE libranet::backup GTest::gtest_main)
     gtest_discover_tests(backup_tests)
+endif()
+
+if(LIBRANET_FUZZERS)
+    libranet_add_fuzzer(build_record_fuzzer fuzz/FuzzBuildRecord.cpp libranet::backup)
 endif()
