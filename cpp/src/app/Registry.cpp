@@ -208,6 +208,25 @@ Registry::Applications parse_registry(string_view text) {
     return applications;
 }
 
+string registry_text(const Registry::Applications& applications) {
+    Json::Object bundles;
+    Json::Array trusted;
+
+    for (const auto& [name, application] : applications) {
+        bundles.emplace(name, application.bundle.to_string());
+
+        if (application.is_trusted) {
+            trusted.emplace_back(name);
+        }
+    }
+
+    Json::Object registry;
+
+    registry.emplace(applications_member, std::move(bundles));
+    registry.emplace(trusted_member, std::move(trusted));
+    return Json(std::move(registry)).to_file_text();
+}
+
 // Throws Registry::Unreadable, saying why.
 Registry::Applications read_registry(const path& file) {
     try {

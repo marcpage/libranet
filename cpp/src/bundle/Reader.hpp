@@ -61,6 +61,14 @@ public:
     read(const Name& name,
          const std::optional<Protection::Credentials>& credentials = std::nullopt);
 
+    // The bundle itself, opened as read() opens it, or none when the store
+    // lacks it. A directory lists the versions and extensions it names, which
+    // are not read, and a null for each path it hides. It is not kept, so each
+    // call reads the store. Throws as read() does.
+    [[nodiscard]] std::optional<Bundle>
+    read_stored(const Name& name,
+                const std::optional<Protection::Credentials>& credentials = std::nullopt) const;
+
     ~Reader() = default;
 
     Reader(const Reader&) = delete;

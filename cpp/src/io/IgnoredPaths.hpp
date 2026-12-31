@@ -1,10 +1,9 @@
 #pragma once
 
-#include <cstdint>
 #include <filesystem>
-#include <set>
-#include <utility>
 #include <vector>
+
+#include "PathInfo.hpp"
 
 namespace io {
 
@@ -20,7 +19,7 @@ public:
     // Whether item is one of the paths, but not whether it lies within one. A
     // symlink is not followed. Throws std::system_error when item cannot be
     // looked at.
-    [[nodiscard]] bool includes(const std::filesystem::path& item) const;
+    [[nodiscard]] bool includes(const PathInfo& item) const;
 
     // Throws std::system_error when folder is one of the paths or lies within
     // one, symlinks followed and whether or not it exists, or when that
@@ -28,9 +27,7 @@ public:
     void check(const std::filesystem::path& folder) const;
 
 private:
-    using Identity = std::pair<std::uintmax_t, std::uintmax_t>;
-
-    std::set<Identity> m_identities;
+    std::vector<PathInfo> m_paths;
 };
 
 } // namespace io

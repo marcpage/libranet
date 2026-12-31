@@ -1,9 +1,14 @@
 add_library(libranet_protocol STATIC
+    BackupRequest.cpp
     Body.cpp
+    BuildRequest.cpp
     DialRequest.cpp
+    ExportRequest.cpp
     HostName.cpp
     LocalPath.cpp
     NodeList.cpp
+    OnConflict.cpp
+    RestoreRequest.cpp
     SearchResults.cpp
     SeekList.cpp
 )
@@ -20,12 +25,17 @@ target_link_libraries(libranet_protocol PUBLIC
 
 if(BUILD_TESTING)
     add_executable(protocol_tests
+        tests/TestBackupRequest.cpp
         tests/TestBody.cpp
+        tests/TestBuildRequest.cpp
         tests/TestDialRequest.cpp
+        tests/TestExportRequest.cpp
         tests/TestHostName.cpp
         tests/TestJobsState.cpp
         tests/TestLocalPath.cpp
         tests/TestNodeList.cpp
+        tests/TestOnConflict.cpp
+        tests/TestRestoreRequest.cpp
         tests/TestSearchResults.cpp
         tests/TestSeekList.cpp
         tests/TestTasksState.cpp
@@ -35,9 +45,13 @@ if(BUILD_TESTING)
 endif()
 
 if(LIBRANET_FUZZERS)
+    libranet_add_fuzzer(build_request_fuzzer fuzz/FuzzBuildRequest.cpp libranet::protocol)
+    libranet_add_fuzzer(backup_request_fuzzer fuzz/FuzzBackupRequest.cpp libranet::protocol)
     libranet_add_fuzzer(dial_request_fuzzer fuzz/FuzzDialRequest.cpp libranet::protocol)
+    libranet_add_fuzzer(export_request_fuzzer fuzz/FuzzExportRequest.cpp libranet::protocol)
     libranet_add_fuzzer(local_path_fuzzer fuzz/FuzzLocalPath.cpp libranet::protocol)
     libranet_add_fuzzer(node_list_fuzzer fuzz/FuzzNodeList.cpp libranet::protocol)
+    libranet_add_fuzzer(restore_request_fuzzer fuzz/FuzzRestoreRequest.cpp libranet::protocol)
     libranet_add_fuzzer(search_results_fuzzer fuzz/FuzzSearchResults.cpp libranet::protocol)
     libranet_add_fuzzer(seek_list_fuzzer fuzz/FuzzSeekList.cpp libranet::protocol)
 endif()

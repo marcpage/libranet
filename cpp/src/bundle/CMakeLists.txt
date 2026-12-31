@@ -1,4 +1,5 @@
 add_library(libranet_bundle STATIC
+    AttributeRecorder.cpp
     Builder.cpp
     Bundle.cpp
     EntryPath.cpp
@@ -6,9 +7,11 @@ add_library(libranet_bundle STATIC
     Layers.cpp
     PartPath.cpp
     PartWriter.cpp
+    PathWalk.cpp
     Protection.cpp
     Reader.cpp
     SignedBundle.cpp
+    StoredDirectory.cpp
 )
 add_library(libranet::bundle ALIAS libranet_bundle)
 target_include_directories(libranet_bundle PUBLIC ${PROJECT_SOURCE_DIR}/src)
@@ -16,6 +19,7 @@ target_link_libraries(libranet_bundle PUBLIC
     libranet::crypto
     libranet::http
     libranet::io
+    libranet::logger
     libranet::msg
     libranet::storage
     libranet::types
@@ -25,6 +29,7 @@ target_link_libraries(libranet_bundle PUBLIC
 
 if(BUILD_TESTING)
     add_executable(bundle_tests
+        tests/TestAttributeRecorder.cpp
         tests/TestBuilder.cpp
         tests/TestBundle.cpp
         tests/TestEntryPath.cpp
@@ -32,9 +37,11 @@ if(BUILD_TESTING)
         tests/TestLayers.cpp
         tests/TestPartPath.cpp
         tests/TestPartWriter.cpp
+        tests/TestPathWalk.cpp
         tests/TestProtection.cpp
         tests/TestReader.cpp
         tests/TestSignedBundle.cpp
+        tests/TestStoredDirectory.cpp
     )
     target_link_libraries(bundle_tests PRIVATE libranet::bundle GTest::gtest_main)
     gtest_discover_tests(bundle_tests)

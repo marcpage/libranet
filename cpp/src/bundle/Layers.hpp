@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <map>
 #include <optional>
@@ -18,8 +19,13 @@ public:
     // is not held. What it throws, resolve() lets through.
     using Load = std::function<std::optional<Bundle>(const std::string& path)>;
 
+    // As many as the Python node follows. A directory may reach more, as one
+    // updated for years does if each version extends the last, and is refused
+    // too, since the work a bundle can ask for must have a bound.
+    static constexpr std::size_t max_extensions = 1024;
+
     // Throws std::invalid_argument for an extension that is not a directory
-    // bundle, and for more than 1024 extensions, counting each once.
+    // bundle, and for more than max_extensions, counting each once.
     [[nodiscard]] static Layers resolve(const Bundle::Directory& top, const Load& load);
 
     // Empty while any extension is missing.

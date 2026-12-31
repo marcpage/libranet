@@ -1,5 +1,6 @@
 #include "Handler.hpp"
 
+#include <exception>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -13,6 +14,7 @@
 #include "bundle/FileReader.hpp"
 #include "bundle/Layers.hpp"
 #include "bundle/Reader.hpp"
+#include "http/HeaderNames.hpp"
 #include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
@@ -35,6 +37,7 @@ using bundle::EntryPath;
 using bundle::FileReader;
 using bundle::Layers;
 using bundle::Reader;
+using http::content_security_policy_header;
 using http::get_method;
 using http::head_method;
 using http::Problem;
@@ -42,6 +45,8 @@ using http::Request;
 using http::Response;
 using http::ResponseCode;
 using http::Url;
+using http::x_content_type_options_header;
+using std::exception;
 using std::get_if;
 using std::holds_alternative;
 using std::logic_error;
@@ -74,6 +79,11 @@ constexpr char separator = '/';
 
 // HttpApi §13: a bundle has no field yet to name another.
 constexpr string_view default_file = "index.html";
+
+// An untrusted application's page gets an origin of its own, which can read
+// nothing the node answers (HttpApi §13.5).
+constexpr string_view untrusted_policy =
+    "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads";
 
 // The path in a bundle of the file at rest, what follows an application's name
 // in a path, or none when no bundle can hold it.
@@ -125,33 +135,26 @@ optional<Registry::Place> place_of(const Registry& registry, Handler::Serves ser
                                              : registry.place_of(path);
 }
 
-// The file request asks for, or none when it names none there can be, or may
-// not be asked, having answered why.
-optional<Target> target_of(const Registry& registry, Handler::Serves serves,
+// The file request asks for at place, where path, percent-decoded, leads, or
+// none when it names none there can be, or may not be asked, having answered
+// why.
+optional<Target> target_of(const Registry::Place& place, const string& path,
                            const BundlePaths& paths, const Request& request,
                            Response& response) {
-    const auto path = Url::decode(request.path(), Url::EncodeContext::UriComponent);
-    const auto place = place_of(registry, serves, path);
-
-    if (!place) {
-        answer_no_file(response);
-        return nullopt;
-    }
-
     if (get_method != request.method() && head_method != request.method()) {
         Problem::answer_method_not_allowed(request, {get_method, head_method}, response);
         return nullopt;
     }
 
     // The application's name as request spells it, and nothing for the root's.
-    auto root = path.substr(0, path.size() - place->path.size()) + separator;
+    auto root = path.substr(0, path.size() - place.path.size()) + separator;
 
-    if (place->path.empty()) {
+    if (place.path.empty()) {
         BundlePaths::answer_moved(root, response);
         return nullopt;
     }
 
-    auto entry = entry_path(place->path);
+    auto entry = entry_path(place.path);
 
     if (!entry) {
         answer_no_file(response);
@@ -159,7 +162,7 @@ optional<Target> target_of(const Registry& registry, Handler::Serves serves,
     }
 
     return Target{
-        place->application.bundle,
+        place.application.bundle,
         std::move(root),
         *std::move(entry),
         paths.deadline_from_now(),
@@ -218,6 +221,27 @@ void answer_target(BundlePaths& paths, const Target& target, const Request& requ
     throw logic_error("A bundle of no known kind cannot be served: " + target.bundle.to_string());
 }
 
+// Answers request, whose path, percent-decoded, leads to place. What the store
+// throws is answered here, as the web server's answer to it would lack what
+// each of an untrusted application's carries.
+void answer_place(BundlePaths& paths, const Registry::Place& place, const string& path,
+                  const Request& request, Response& response, ConnectionInfo& connection) {
+    try {
+        const auto target = target_of(place, path, paths, request, response);
+
+        if (target) {
+            answer_target(paths, *target, request, response, connection);
+        }
+    } catch (const BundlePaths::Unusable& error) {
+        answer_unusable(request, error.what(), response);
+    } catch (const exception& error) {
+        lErr << "Could not answer" << Refusals::description_of(request, connection)
+             << error.what();
+        Problem(Status::InternalServerError, "The request could not be answered.")
+            .answer(response);
+    }
+}
+
 } // namespace
 
 namespace app {
@@ -229,23 +253,27 @@ Handler::Handler(const Registry& registry, IDataSource::Ptr store, Arrivals& arr
     , m_serves(serves) {}
 
 void Handler::operator()(const Request& request, Response& response, ConnectionInfo& connection) {
-    optional<Target> target;
+    const auto path = Url::decode(request.path(), Url::EncodeContext::UriComponent);
+    optional<Registry::Place> place;
 
     try {
-        target = target_of(*m_registry, m_serves, m_paths, request, response);
+        place = place_of(*m_registry, m_serves, path);
     } catch (const Registry::Unreadable& error) {
         answer_unreadable(m_serves, error, request, connection, response);
         return;
     }
 
-    if (!target) {
+    if (!place) {
+        answer_no_file(response);
         return;
     }
 
-    try {
-        answer_target(m_paths, *target, request, response, connection);
-    } catch (const BundlePaths::Unusable& error) {
-        answer_unusable(request, error.what(), response);
+    answer_place(m_paths, *place, path, request, response, connection);
+
+    // The /config application is never trusted, nor sandboxed.
+    if (Serves::Applications == m_serves && !place->application.is_trusted) {
+        response.headers().set(content_security_policy_header, untrusted_policy);
+        response.headers().set(x_content_type_options_header, "nosniff");
     }
 }
 

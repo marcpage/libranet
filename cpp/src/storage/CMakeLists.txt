@@ -1,6 +1,8 @@
+find_package(miniz REQUIRED)
 find_package(ZLIB REQUIRED)
 
 add_library(libranet_storage STATIC
+    ArchiveSource.cpp
     Arrivals.cpp
     CombinedSource.cpp
     DataDir.cpp
@@ -9,6 +11,7 @@ add_library(libranet_storage STATIC
     Identifier.cpp
     MemorySource.cpp
     Received.cpp
+    Room.cpp
     SearchAnswers.cpp
     Zlib.cpp
 )
@@ -23,12 +26,14 @@ target_link_libraries(libranet_storage
         libranet::types
         Threads::Threads
     PRIVATE
+        miniz::miniz
         ZLIB::ZLIB
 )
 target_compile_definitions(libranet_storage PRIVATE ZLIB_CONST)
 
 if(BUILD_TESTING)
     add_executable(storage_tests
+        tests/TestArchiveSource.cpp
         tests/TestArrivals.cpp
         tests/TestCombinedSource.cpp
         tests/TestDataAlreadyHeld.cpp
@@ -43,15 +48,21 @@ if(BUILD_TESTING)
         tests/TestIdentifier.cpp
         tests/TestMemorySource.cpp
         tests/TestReceived.cpp
+        tests/TestRoom.cpp
         tests/TestSearchAnswered.cpp
         tests/TestSearchAnswers.cpp
         tests/TestStorageFull.cpp
         tests/TestZlib.cpp
     )
-    target_link_libraries(storage_tests PRIVATE libranet::storage GTest::gtest_main)
+    target_link_libraries(storage_tests PRIVATE
+        libranet::storage
+        miniz::miniz
+        GTest::gtest_main
+    )
     gtest_discover_tests(storage_tests)
 endif()
 
 if(LIBRANET_FUZZERS)
+    libranet_add_fuzzer(archive_source_fuzzer fuzz/FuzzArchiveSource.cpp libranet::storage)
     libranet_add_fuzzer(zlib_fuzzer fuzz/FuzzZlib.cpp libranet::storage)
 endif()

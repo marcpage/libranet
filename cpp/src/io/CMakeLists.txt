@@ -1,6 +1,7 @@
 add_library(libranet_io STATIC
     BufferedReader.cpp
     Directories.cpp
+    DirectoryWalk.cpp
     ExtendedAttributes.cpp
     FileReader.cpp
     IgnoredPaths.cpp
@@ -18,6 +19,7 @@ if(BUILD_TESTING)
     add_executable(io_tests
         tests/TestBufferedReader.cpp
         tests/TestDirectories.cpp
+        tests/TestDirectoryWalk.cpp
         tests/TestExtendedAttributes.cpp
         tests/TestFileReader.cpp
         tests/TestIgnoredPaths.cpp

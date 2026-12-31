@@ -1,7 +1,10 @@
 #pragma once
 
+#include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 
 namespace io {
 
@@ -10,6 +13,29 @@ namespace io {
 // where it is const.
 class PathInfo {
 public:
+    // To the microsecond, as a bundle records it.
+    using Time = std::chrono::time_point<std::chrono::system_clock, std::chrono::microseconds>;
+
+    enum class Kind : std::uint8_t {
+        File,
+        Directory,
+        Symlink,
+        Other, // As a socket, a FIFO, or a device
+    };
+
+    struct Details {
+        Kind kind = Kind::Other;
+        std::uint64_t size = 0;
+        // Cut to the microsecond. None when outside the years 1 to 9999.
+        std::optional<Time> modified;
+        // Rounded to the microsecond. None when outside the years 1 to 9999,
+        // or on Linux.
+        std::optional<Time> created;
+        // Whether its owner may, whoever is asking.
+        bool writable = false;
+        bool executable = false;
+    };
+
     explicit PathInfo(std::filesystem::path file);
     ~PathInfo();
 
@@ -25,6 +51,10 @@ public:
     // is the same as none. Throws std::system_error when either cannot be
     // looked at.
     [[nodiscard]] bool same_as(const PathInfo& other) const;
+
+    // Those of a symlink are its own. None when the path names nothing.
+    // Throws std::system_error when it cannot be looked at.
+    [[nodiscard]] std::optional<Details> details() const;
 
 private:
     class Data;
