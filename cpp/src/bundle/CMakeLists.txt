@@ -5,6 +5,7 @@ add_library(libranet_bundle STATIC
     FileReader.cpp
     Layers.cpp
     PartPath.cpp
+    PartWriter.cpp
     Protection.cpp
     Reader.cpp
     SignedBundle.cpp
@@ -30,6 +31,7 @@ if(BUILD_TESTING)
         tests/TestFileReader.cpp
         tests/TestLayers.cpp
         tests/TestPartPath.cpp
+        tests/TestPartWriter.cpp
         tests/TestProtection.cpp
         tests/TestReader.cpp
         tests/TestSignedBundle.cpp

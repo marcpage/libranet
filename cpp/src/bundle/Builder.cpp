@@ -1,8 +1,6 @@
 #include "Builder.hpp"
 
-#include <algorithm>
 #include <cstddef>
-#include <iterator>
 #include <map>
 #include <optional>
 #include <stdexcept>
@@ -14,37 +12,25 @@
 #include "EntryPath.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
-#include "storage/Zlib.hpp"
-#include "types/Check.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
-#include "types/SharedSettings.hpp"
 
 using bundle::Builder;
 using bundle::Bundle;
 using bundle::EntryPath;
 using std::invalid_argument;
-using std::logic_error;
 using std::map;
-using std::min;
-using std::next;
 using std::nullopt;
 using std::optional;
 using std::size_t;
 using std::string;
 using std::string_view;
-using std::to_string;
 using storage::IDataSource;
 using storage::Identifier;
-using storage::Zlib;
-using types::Check;
 using types::Converter;
 using types::Json;
-using types::max_object_bytes_setting;
 
 namespace {
-
-using Data = Builder::Data;
 
 // MARK: Paths
 
@@ -74,51 +60,6 @@ optional<string> reason_to_skip(const string& path) {
     return nullopt;
 }
 
-// MARK: Storing
-
-// Stores content, compressed unless that is no smaller, if store lacks it.
-// Throws logic_error if it is over max_object_bytes even so.
-Identifier store_object(const Data& content, const IDataSource& store, size_t max_object_bytes) {
-    auto identifier = Identifier::of(content);
-
-    if (store.has(identifier)) {
-        return identifier;
-    }
-
-    const auto compressed = Zlib::compress(content, Zlib::max_level);
-    const auto& body = compressed.size() < content.size() ? compressed : content;
-
-    if (body.size() > max_object_bytes) {
-        throw logic_error(to_string(content.size()) + " bytes do not fit in "
-                          + to_string(max_object_bytes) + ", even compressed");
-    }
-
-    store.put(identifier, body);
-    return identifier;
-}
-
-// The file content is, each of its parts stored. An empty one has no parts.
-Bundle::File store_file(const Data& content, const IDataSource& store, size_t max_object_bytes) {
-    Bundle::CasPaths parts;
-    Bundle::Sizes sizes;
-
-    for (size_t offset = 0; offset < content.size(); offset += max_object_bytes) {
-        const auto size = min(content.size() - offset, max_object_bytes);
-        const auto begin = next(content.begin(), static_cast<Data::difference_type>(offset));
-        const auto end = next(begin, static_cast<Data::difference_type>(size));
-
-        parts.push_back(store_object(Data(begin, end), store, max_object_bytes).to_string());
-        sizes.push_back(size);
-    }
-
-    const auto whole = Identifier::of(content);
-    Bundle::Metadata metadata;
-
-    metadata.size = content.size();
-    metadata.whole_hash = Bundle::WholeHash{whole.algorithm(), whole.hash()};
-    return {std::move(parts), std::move(sizes), std::move(metadata)};
-}
-
 // MARK: JSON
 
 Json json_of(const map<EntryPath, Bundle::File>& files) {
@@ -138,8 +79,7 @@ Json json_of(const map<EntryPath, Bundle::File>& files) {
 namespace bundle {
 
 Builder::Builder(IDataSource::Ptr store, size_t max_object_bytes)
-    : m_store(Check::present(std::move(store), "A bundle builder's store"))
-    , m_max_object_bytes(Check::positive(max_object_bytes, max_object_bytes_setting)) {}
+    : m_writer(std::move(store), max_object_bytes) {}
 
 void Builder::add(const string& path, const Data& content) {
     const auto reason = reason_to_skip(path);
@@ -149,8 +89,7 @@ void Builder::add(const string& path, const Data& content) {
         return;
     }
 
-    m_files.insert_or_assign(EntryPath::parse(path),
-                             store_file(content, *m_store, m_max_object_bytes));
+    m_files.insert_or_assign(EntryPath::parse(path), m_writer.store_file(content));
 }
 
 const Builder::ReasonsByPath& Builder::skipped_files() const noexcept {
@@ -160,7 +99,7 @@ const Builder::ReasonsByPath& Builder::skipped_files() const noexcept {
 Identifier Builder::store_bundle() const {
     const auto text = json_of(m_files).to_ascii_string();
 
-    return store_object(Converter::bytes_of(text), *m_store, m_max_object_bytes);
+    return m_writer.store(Converter::bytes_of(text));
 }
 
 } // namespace bundle

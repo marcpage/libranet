@@ -6,6 +6,7 @@
 
 #include "Bundle.hpp"
 #include "EntryPath.hpp"
+#include "PartWriter.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 
@@ -37,10 +38,7 @@ public:
     [[nodiscard]] storage::Identifier store_bundle() const;
 
 private:
-    storage::IDataSource::Ptr m_store;
-    // Mistaken: cppcheck loses the constructors in files `using` the class.
-    // cppcheck-suppress uninitMemberVarNoCtor
-    std::size_t m_max_object_bytes;
+    PartWriter m_writer;
     std::map<EntryPath, Bundle::File> m_files;
     ReasonsByPath m_skipped_files;
 };
