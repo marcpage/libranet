@@ -15,7 +15,8 @@
 namespace app {
 
 // GET and HEAD of the applications' files, at the paths registry serves them
-// at (HttpApi §13, §14). Called from several threads at once.
+// at (HttpApi §13, §14), an untrusted one's in a sandbox (§13.5). Called from
+// several threads at once.
 // cppcheck-suppress noConstructor
 class Handler {
 public:
@@ -30,8 +31,7 @@ public:
             bundle::Reader::Limits limits, const bundle::FileReader::Settings& parts,
             Serves serves = Serves::Applications);
 
-    // Throws what the store throws, and std::bad_alloc if zlib runs out of
-    // memory.
+    // Answers 500 when the store throws, or zlib runs out of memory.
     void operator()(const http::Request& request, http::Response& response,
                     web::ConnectionInfo& connection);
 

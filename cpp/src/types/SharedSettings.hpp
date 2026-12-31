@@ -7,6 +7,7 @@ namespace types {
 
 // The settings that more than one file names, as the Python node names them.
 // Each other is named where it is read.
+constexpr auto storage_stall_setting = "backup.storage_stall_seconds";
 constexpr auto provisional_trust_attempts_setting = "identity.provisional_trust_attempts";
 constexpr auto signature_clock_skew_setting = "identity.signature_clock_skew_seconds";
 constexpr auto signature_max_age_setting = "identity.signature_max_age_seconds";

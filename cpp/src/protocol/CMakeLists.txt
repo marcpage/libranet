@@ -1,4 +1,5 @@
 add_library(libranet_protocol STATIC
+    BackupRequest.cpp
     Body.cpp
     DialRequest.cpp
     ExportRequest.cpp
@@ -23,22 +24,26 @@ target_link_libraries(libranet_protocol PUBLIC
 
 if(BUILD_TESTING)
     add_executable(protocol_tests
+        tests/TestBackupRequest.cpp
         tests/TestBody.cpp
         tests/TestDialRequest.cpp
         tests/TestExportRequest.cpp
         tests/TestHostName.cpp
+        tests/TestJobsState.cpp
         tests/TestLocalPath.cpp
         tests/TestNodeList.cpp
         tests/TestOnConflict.cpp
         tests/TestRestoreRequest.cpp
         tests/TestSearchResults.cpp
         tests/TestSeekList.cpp
+        tests/TestTasksState.cpp
     )
     target_link_libraries(protocol_tests PRIVATE libranet::protocol GTest::gtest_main)
     gtest_discover_tests(protocol_tests)
 endif()
 
 if(LIBRANET_FUZZERS)
+    libranet_add_fuzzer(backup_request_fuzzer fuzz/FuzzBackupRequest.cpp libranet::protocol)
     libranet_add_fuzzer(dial_request_fuzzer fuzz/FuzzDialRequest.cpp libranet::protocol)
     libranet_add_fuzzer(export_request_fuzzer fuzz/FuzzExportRequest.cpp libranet::protocol)
     libranet_add_fuzzer(local_path_fuzzer fuzz/FuzzLocalPath.cpp libranet::protocol)

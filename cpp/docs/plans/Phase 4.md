@@ -177,7 +177,7 @@ checked, and not after. Registered from another bundle, it is untrusted
 again. Restarted, the node still serves it. Removed, `/wiki/` is the root
 application's `404`.
 
-### 1.1 `app::Registry` is kept in a file
+### 1.1 `app::Registry` is kept in a file ✅
 
 **Class modification.** It holds only the names the node starts with. It is
 also kept in `applications.json` in the data directory
@@ -196,17 +196,17 @@ are served, and answers `500` when it cannot be read, naming the file only on
 **Issue:** not yet created. **Depends on:** nothing. **Python:** Phase 1
 Step 35, Phase 3 Step 74; `webserver/app_registry.py`.
 
-### 1.2 `app::Handler` serves an untrusted application in a sandbox
+### 1.2 `app::Handler` serves an untrusted application in a sandbox ⚡
 
 **Class modification.** Every answer at an untrusted application's path,
 whatever its status, carries the `Content-Security-Policy` that
 [§13.5](../../../docs/specs/HttpApi.md#135-trusted-applications) gives, and
 `X-Content-Type-Options: nosniff`. `config` is never sandboxed.
 
-**Issue:** not yet created. **Depends on:** 1.1. **Python:** Phase 3 Step 74;
+**Issue:** not yet created. **Depends on:** 1.1 ✅. **Python:** Phase 3 Step 74;
 `webserver/app_handler.py`.
 
-### 1.3 `config::ApplicationsHandler`
+### 1.3 `config::ApplicationsHandler` ⚡
 
 **Class implementation.** `GET /config/api/applications` is what the registry
 holds. `POST` of `{"name", "bundle"}` registers an application, and answers
@@ -216,7 +216,7 @@ name not registered. The name is percent-decoded, so that the root application
 is `%2F`. A name or bundle that cannot be used is `400`, saying why.
 `config::Service` serves it, and takes a registry it may change.
 
-**Issue:** not yet created. **Depends on:** 1.1. **Python:** Phase 1 Step 35,
+**Issue:** not yet created. **Depends on:** 1.1 ✅. **Python:** Phase 1 Step 35,
 Phase 3 Step 74; `webserver/config_handlers.py`.
 
 ## Step 2 — Building a Folder
@@ -237,7 +237,7 @@ at a name. A Python node on the same machine, building the same folder, names
 the same bundle. A Python node elsewhere, connected to the C++ node, reads
 the page out of it.
 
-### 2.1 `bundle::Bundle` keeps all that a bundle records
+### 2.1 `bundle::Bundle` keeps all that a bundle records ✅
 
 **Class modification.** It keeps only what serving a file needs. It also keeps
 a file's and a directory's `created`, `modified`, `writable`, `executable`,
@@ -253,7 +253,7 @@ to refuse to serve it.
 **Issue:** not yet created. **Depends on:** nothing. **Python:**
 `bundle/shapes.py`, `bundle/parsing.py`, `bundle/serialization.py`.
 
-### 2.2 `bundle::PartWriter`
+### 2.2 `bundle::PartWriter` ✅
 
 **Class implementation.** Cuts what an `io::IReader` gives into parts, and
 stores each that is not held, zlib-compressed at level 9 unless that is no
@@ -264,7 +264,7 @@ smaller. It gives the file's parts, their sizes, its size, and its SHA-256.
 Step 17; `PartWriter` in `bundle/parts.py`, `store_object` in
 `bundle/storing.py`.
 
-### 2.3 `io::ExtendedAttributes`
+### 2.3 `io::ExtendedAttributes` ✅
 
 **Class implementation.** The extended attributes of a file or folder: their
 names, the value of one, and setting one, on macOS and on Linux, whose calls
@@ -273,7 +273,7 @@ differ. A symlink is not followed. A filesystem that keeps none has none.
 **Issue:** not yet created. **Depends on:** nothing. **Python:** Phase 2
 Step 52; the `xattr` package.
 
-### 2.4 `bundle::AttributeRecorder`
+### 2.4 `bundle::AttributeRecorder` ⚡
 
 **Class implementation.** Extended attributes as a bundle records them
 ([§2.4](../../../docs/specs/BundleSpecification.md#24-extended-attributes)): every one but
@@ -283,10 +283,10 @@ bundle, and a larger one is stored as parts (2.2). It also sets those a bundle
 records on an open file or folder, and names each the platform refused. A file
 with an attribute whose name is not UTF-8 has none recorded, which is logged.
 
-**Issue:** not yet created. **Depends on:** 2.1, 2.2, 2.3. **Python:** Phase 2
-Step 52; `bundle/xattrs.py`.
+**Issue:** not yet created. **Depends on:** 2.1 ✅, 2.2 ✅, 2.3 ✅. **Python:**
+Phase 2 Step 52; `bundle/xattrs.py`.
 
-### 2.5 `io::IgnoredPaths`
+### 2.5 `io::IgnoredPaths` ✅
 
 **Class implementation.** Paths treated as though they were not there, known
 by device and inode, so that no symlink or other spelling reaches them. The
@@ -297,7 +297,7 @@ refused.
 **Issue:** not yet created. **Depends on:** nothing. **Python:** Phase 1
 Step 19; `IgnoredPaths` in `bundle/building.py`.
 
-### 2.6 `io::DirectoryWalk`
+### 2.6 `io::DirectoryWalk` ⚡
 
 **Class implementation.** Every path beneath a folder, with its kind, its
 size, its times, its owner's permissions, and a symlink's target. It follows
@@ -307,7 +307,7 @@ list the folder itself ends it. A file is opened without following a symlink,
 and without waiting on a FIFO, in case one has replaced it since it was
 listed.
 
-**Issue:** not yet created. **Depends on:** 2.5. **Python:** Phase 1 Step 17;
+**Issue:** not yet created. **Depends on:** 2.5 ✅. **Python:** Phase 1 Step 17;
 `build_directory` in `bundle/building.py`.
 
 ### 2.7 `bundle::DirectoryBuilder`
@@ -322,10 +322,10 @@ being superseded, it keeps a file whose size, modification time, and
 permissions are as recorded without reading it, and one whose bytes are as
 recorded without storing it. Either way, the creation time recorded is kept.
 
-**Issue:** not yet created. **Depends on:** 2.4, 2.6. **Python:** Phase 1
+**Issue:** not yet created. **Depends on:** 2.4 ⚡, 2.6 ⚡. **Python:** Phase 1
 Step 17, Phase 2 Step 47; `bundle/building.py`.
 
-### 2.8 `bundle::StoredDirectory`
+### 2.8 `bundle::StoredDirectory` ⚡
 
 **Class implementation.** A directory bundle stored, whole if it fits in one
 object, and otherwise with its entries split into chunks, each a directory
@@ -335,10 +335,10 @@ the limit, so that a changed folder changes few chunks. A directory needing
 more than the 1024 extensions a reader follows is refused.
 `bundle::Builder` stores its bundle through it.
 
-**Issue:** not yet created. **Depends on:** 2.1. **Python:** Phase 1 Step 17;
+**Issue:** not yet created. **Depends on:** 2.1 ✅. **Python:** Phase 1 Step 17;
 `bundle/storing.py`, `bundle/splitting.py`.
 
-### 2.9 `eviction::Evictor` says whether storage is full
+### 2.9 `eviction::Evictor` says whether storage is full ✅
 
 **Class modification.** It posts `storage.full`, whether one more object as
 large as one may be would pass a limit, as it starts and whenever that
@@ -348,7 +348,7 @@ does now.
 **Issue:** not yet created. **Depends on:** nothing. **Python:** Phase 2
 Step 63; `eviction/module.py`.
 
-### 2.10 `storage::Room`
+### 2.10 `storage::Room` ⚡
 
 **Class implementation.** Hears `storage.full` on a channel of its own, and
 has each caller wait while storage is full, or until it is first said whether
@@ -356,7 +356,7 @@ it is. It gives up after `backup.storage_stall_seconds`, and lets each caller
 go at once as the node stops. `node::Node` makes it before
 `eviction::Evictor`, so that the first is not missed.
 
-**Issue:** not yet created. **Depends on:** 2.9. **Python:** Phase 2 Step 63;
+**Issue:** not yet created. **Depends on:** 2.9 ✅. **Python:** Phase 2 Step 63;
 `_make_room` in `backup/module.py`.
 
 ### 2.11 `storage::AnnouncingStore`
@@ -366,10 +366,10 @@ makes itself. It waits for room (2.10) before each object it is put, and posts
 `data.stored` after, naming this node. Once told to stop, it refuses the next
 object asked about or put, so that a build or a backup ends there.
 
-**Issue:** not yet created. **Depends on:** 2.10. **Python:** Phase 1 Step 19,
+**Issue:** not yet created. **Depends on:** 2.10 ⚡. **Python:** Phase 1 Step 19,
 Phase 2 Step 63; `AnnouncingStore` in `backup/runs.py`.
 
-### 2.12 `protocol::LocalPath`
+### 2.12 `protocol::LocalPath` ✅
 
 **Class implementation.** A path on this machine as a request to `/config`
 names it: absolute, free of `..`, with no null character, and normalized, so
@@ -380,7 +380,7 @@ Python node derives it.
 **Issue:** not yet created. **Depends on:** nothing. **Python:** Phase 1
 Step 18; `identifier` and `check_path` in `protocol/backup_requests.py`.
 
-### 2.13 `protocol::BuildRequest`
+### 2.13 `protocol::BuildRequest` ⚡
 
 **Class implementation.** `{"directory", "password"}`, read from JSON, with
 its `build_id`. The password may be left out, and is refused if empty. The
@@ -388,7 +388,7 @@ root is refused, since nothing is beside it to record the build in. Posted as
 `backup.build_requested`, its text says only whether there is a password. It
 comes with a fuzzer.
 
-**Issue:** not yet created. **Depends on:** 2.12. **Python:** Phase 1 Step 38;
+**Issue:** not yet created. **Depends on:** 2.12 ✅. **Python:** Phase 1 Step 38;
 `BuildRequest` in `protocol/backup_requests.py`.
 
 ### 2.14 `backup::Build`
@@ -400,10 +400,10 @@ reported as `GET /config/api/builds` serves it: `build_id`, `directory`,
 left out is logged. Until 3.8, a build with a password fails, saying that it
 is not offered yet.
 
-**Issue:** not yet created. **Depends on:** 2.7, 2.8, 2.11, 2.13. **Python:**
-Phase 1 Step 38; `backup/builds.py`, `backup/tasks.py`.
+**Issue:** not yet created. **Depends on:** 2.7, 2.8 ⚡, 2.11, 2.13 ⚡.
+**Python:** Phase 1 Step 38; `backup/builds.py`, `backup/tasks.py`.
 
-### 2.15 `backup::Worker`
+### 2.15 `backup::Worker` ✅
 
 **Class implementation.** A thread that does the next piece of work its owner
 gives it, waits until the time its owner says the next is due, or until it is
@@ -419,10 +419,10 @@ does each build (2.14) in the order asked for, on a worker (2.15). Asking for
 one again starts it over. It posts `backup.tasks_state`, every task it knows
 of, as it starts and whenever one changes. Tasks are kept in memory only.
 
-**Issue:** not yet created. **Depends on:** 2.14, 2.15. **Python:** Phase 1
+**Issue:** not yet created. **Depends on:** 2.14, 2.15 ✅. **Python:** Phase 1
 Step 38; `backup/module.py`.
 
-### 2.17 `config::BackupReports`
+### 2.17 `config::BackupReports` ✅
 
 **Class implementation.** Hears `backup.tasks_state` and `backup.jobs_state`
 on a channel of its own, and keeps the last of each for the endpoints. Before
@@ -441,7 +441,7 @@ cannot be used is `400`, saying why. While the report is an error, either is
 `500`, giving it. It looks at nothing on disk: whether a folder is there is for
 the task to report. `config::Service` serves it for builds.
 
-**Issue:** not yet created. **Depends on:** 2.13, 2.17. **Python:** Phase 1
+**Issue:** not yet created. **Depends on:** 2.13 ⚡, 2.17 ✅. **Python:** Phase 1
 Step 18; `webserver/config_handlers.py`.
 
 ### 2.19 `node::Node` builds folders
@@ -465,16 +465,16 @@ the folder's next version from the C++ node's `site.bundle`, and the C++ node
 the one after that. Built with a password, nothing stored holds any file's
 bytes, and a Python node exports it with that password.
 
-### 3.1 `types::Json` writes indented text
+### 3.1 `types::Json` writes indented text ⚡
 
 **Class modification.** It writes compact text. It also writes text indented
 by two spaces a level and ending in a newline, for the files an operator may
 read. `applications.json` (1.1) is written so.
 
-**Issue:** not yet created. **Depends on:** 1.1. **Python:** `pretty_json` in
+**Issue:** not yet created. **Depends on:** 1.1 ✅. **Python:** `pretty_json` in
 `json_format.py`.
 
-### 3.2 `bundle::Reader` gives a bundle as it is stored
+### 3.2 `bundle::Reader` gives a bundle as it is stored ⚡
 
 **Class modification.** It gives a directory only with its extensions
 overlaid. It also gives one as it is stored, with the `versions` and
@@ -494,7 +494,7 @@ own, with a `null` for each path gone
 differ in more than metadata. It is read from the JSON a record keeps and
 written as it, or worked out from a stored bundle (3.2) that no record names.
 
-**Issue:** not yet created. **Depends on:** 2.1, 3.2. **Python:** Phase 2
+**Issue:** not yet created. **Depends on:** 2.1 ✅, 3.2 ⚡. **Python:** Phase 2
 Steps 31 and 48; `Superseded` and `Layering` in `bundle/layering.py`.
 
 ### 3.4 `bundle::StoredVersion`
@@ -505,7 +505,7 @@ newest first. It is stored whole instead when `backup.max_update_layers` lie
 above the last whole one, when a reader would follow more than 1024
 extensions, or when where the last one sits is not known.
 
-**Issue:** not yet created. **Depends on:** 2.8, 3.3. **Python:** Phase 2
+**Issue:** not yet created. **Depends on:** 2.8 ⚡, 3.3. **Python:** Phase 2
 Step 31; `StoredVersion` in `bundle/layering.py`.
 
 ### 3.5 `bundle::Protection` protects
@@ -540,7 +540,7 @@ never replaced. A record an earlier Python node wrote, without the entries, is
 read too. It comes with a fuzzer, since a folder copied from elsewhere may
 bring one.
 
-**Issue:** not yet created. **Depends on:** 3.1, 3.3. **Python:** Phase 1
+**Issue:** not yet created. **Depends on:** 3.1 ⚡, 3.3. **Python:** Phase 1
 Step 38, Phase 2 Step 48; `BuildRecord` in `backup/builds.py`.
 
 ### 3.8 `backup::Build` makes the next version
@@ -561,10 +561,11 @@ With a password, the bundle is protected (3.5), and its parts are encrypted
 `/home/alice/site.zip`. A Python node and a C++ node that have never met the
 first, each started with that file among its `storage.archives`, serve the
 site once it is registered there, with no peers. Exporting to the same path
-again is refused, unless the export may overwrite it. The C++ node also starts
-with an archive the Python node exported.
+again is refused, unless the export may overwrite it. The C++ node also reads
+an archive the Python node exported. With a damaged archive named too, it logs
+an error, and serves from the others.
 
-### 4.1 `storage::ArchiveSource`
+### 4.1 `storage::ArchiveSource` ⚡
 
 **Class implementation.** An `IDataSource` over a content archive, read with
 miniz. Its members are indexed as it opens, so that a lookup scans nothing. A
@@ -584,16 +585,17 @@ as they are held and with no further compression, and all with one fixed time,
 so that the same objects make the same archive. It is moved into place once
 whole (`io::SafeWriteFile`).
 
-**Issue:** not yet created. **Depends on:** 4.1. **Python:** Phase 1 Step 34;
+**Issue:** not yet created. **Depends on:** 4.1 ⚡. **Python:** Phase 1 Step 34;
 `ArchiveSink` in `cas/archive.py`.
 
 ### 4.3 `node::Node` reads content archives
 
 **Using classes.** It opens each archive `storage.archives` names, in order,
 and reads them after `cas/` and `incoming/`, and before what it ships. One
-that cannot be opened stops it from starting, naming the file.
+that cannot be opened is logged as an error, naming the file and why, and the
+node starts without it. The Python node does not start.
 
-**Issue:** not yet created. **Depends on:** 4.1. **Python:** Phase 1 Step 34;
+**Issue:** not yet created. **Depends on:** 4.1 ⚡. **Python:** Phase 1 Step 34;
 `cas/layered.py`.
 
 ### 4.4 `bundle::NeededObjects`
@@ -603,17 +605,17 @@ where nothing else is held: the bundle, each extension, and each part of every
 file and extended attribute left once they are overlaid. It names what the
 store lacks instead, when it lacks any.
 
-**Issue:** not yet created. **Depends on:** 2.1, 3.2. **Python:**
+**Issue:** not yet created. **Depends on:** 2.1 ✅, 3.2 ⚡. **Python:**
 `bundle/needed.py`.
 
-### 4.5 `protocol::ExportRequest`
+### 4.5 `protocol::ExportRequest` ⚡
 
 **Class implementation.** `{"bundle", "archive", "on_conflict", "password"}`,
 read from JSON, with its `export_id`. `on_conflict` is `refuse`, the default,
 or `overwrite`. Its text, posted as `backup.export_requested`, does not show
 the password. It comes with a fuzzer.
 
-**Issue:** not yet created. **Depends on:** 2.12. **Python:** Phase 1 Step 38;
+**Issue:** not yet created. **Depends on:** 2.12 ✅. **Python:** Phase 1 Step 38;
 `ExportRequest` in `protocol/backup_requests.py`.
 
 ### 4.6 `backup::Export`
@@ -626,7 +628,7 @@ Content the node lacks fails the export, and posts `data.not_found`, so that
 asking again once it has arrived can succeed. An archive is never written
 within the node's own directories.
 
-**Issue:** not yet created. **Depends on:** 2.5, 4.2, 4.4, 4.5. **Python:**
+**Issue:** not yet created. **Depends on:** 2.5 ✅, 4.2, 4.4, 4.5 ⚡. **Python:**
 Phase 1 Step 38; `backup/exports.py`.
 
 ### 4.7 `backup::Tasks` exports
@@ -651,7 +653,7 @@ is. Started with a damaged `backup_jobs.json`, the node still serves, builds,
 and restores. Its page says, in place of the jobs, that the file cannot be
 read, and the file is left as it was.
 
-### 5.1 `identity::BackupSecret`
+### 5.1 `identity::BackupSecret` ⚡
 
 **Class implementation.** The secret every backup is protected with
 ([Backup Specification §4.2](../../../docs/specs/BackupSpecification.md#42-backup-secret-generation)):
@@ -662,14 +664,14 @@ is never replaced. Both parts may ask for it.
 **Issue:** not yet created. **Depends on:** nothing. **Python:** Phase 1
 Step 19; `load_or_create_backup_secret` in `identity/keys.py`.
 
-### 5.2 `protocol::BackupRequest`
+### 5.2 `protocol::BackupRequest` ⚡
 
 **Class implementation.** `{"directory", "interval_seconds"}`, read from JSON,
 with its `job_id`, which the folder alone decides, so that adding a folder
 again changes its job rather than making another. The interval may be left
 out, for `backup.interval_seconds`. It comes with a fuzzer.
 
-**Issue:** not yet created. **Depends on:** 2.12. **Python:** Phase 1 Step 18;
+**Issue:** not yet created. **Depends on:** 2.12 ✅. **Python:** Phase 1 Step 18;
 `BackupJobRequest` in `protocol/backup_requests.py`.
 
 ### 5.3 `backup::JobsFile`
@@ -680,8 +682,8 @@ entries, how many paths it left out, and where it sits among layers. It is
 replaced whole. One that cannot be read is an error, and is never saved over,
 since it is the only record of which bundle holds each folder.
 
-**Issue:** not yet created. **Depends on:** 3.1, 3.3, 5.2. **Python:** Phase 1
-Step 19; `BackupJob` in `backup/jobs.py`.
+**Issue:** not yet created. **Depends on:** 3.1 ⚡, 3.3, 5.2 ⚡. **Python:**
+Phase 1 Step 19; `BackupJob` in `backup/jobs.py`.
 
 ### 5.4 `backup::ExpandedBackups`
 
@@ -690,7 +692,7 @@ Step 19; `BackupJob` in `backup/jobs.py`.
 secret, as it holds the names the bundle hides. One that cannot be opened, or
 that keeps another bundle, is logged and not used.
 
-**Issue:** not yet created. **Depends on:** 3.3, 3.5, 5.1. **Python:** Phase 2
+**Issue:** not yet created. **Depends on:** 3.3, 3.5, 5.1 ⚡. **Python:** Phase 2
 Step 48; `ExpandedBackups` in `backup/jobs.py`.
 
 ### 5.5 `backup::Backup`
@@ -722,7 +724,7 @@ runs. That is logged as an error, no folder is looked at, every request is
 refused, and `backup.jobs_state` says why in place of the jobs, until the node
 is restarted with the file put right, or removed.
 
-**Issue:** not yet created. **Depends on:** 2.15, 5.3, 5.5. **Python:**
+**Issue:** not yet created. **Depends on:** 2.15 ✅, 5.3, 5.5. **Python:**
 Phase 1 Step 19; `backup/module.py`.
 
 ### 5.7 `config::BackupJobHandler`
@@ -732,7 +734,7 @@ Phase 1 Step 19; `backup/module.py`.
 `500`, naming the file, while the jobs cannot be read. `config::Service` serves
 it, and `GET` and `POST` of `/config/api/backups` with `config::BackupHandler`.
 
-**Issue:** not yet created. **Depends on:** 2.18, 5.2. **Python:** Phase 1
+**Issue:** not yet created. **Depends on:** 2.18, 5.2 ⚡. **Python:** Phase 1
 Step 18; `BackupJobEventHandler` in `webserver/config_handlers.py`.
 
 ### 5.8 `node::Node` backs folders up
@@ -754,7 +756,7 @@ on no node, everything else is restored, and the page shows 1 object missing.
 Once a node with that part connects, the restore finishes. A restore asked for
 while a large folder is backed up does not wait for the backup.
 
-### 6.1 `bundle::PathWalk`
+### 6.1 `bundle::PathWalk` ⚡
 
 **Refactoring.** `web::BundlePaths` follows a path through a bundle's symlinks
 in helpers of its own, and says only whether it leads anywhere. They become a
@@ -775,17 +777,17 @@ restore may overwrite, and a folder never is. What 2.5 ignores is never
 written in. Each gets its recorded modification time, permissions, and
 extended attributes (2.4).
 
-**Issue:** not yet created. **Depends on:** 2.4, 2.5. **Python:** Phase 1
+**Issue:** not yet created. **Depends on:** 2.4 ⚡, 2.5 ✅. **Python:** Phase 1
 Step 20; `backup/writing.py`.
 
-### 6.3 `protocol::RestoreRequest`
+### 6.3 `protocol::RestoreRequest` ⚡
 
 **Class implementation.** `{"bundle", "directory", "on_conflict"}`, read from
 JSON, with its `restore_id`. `on_conflict` is `refuse`, the default, or
 `overwrite`. It is posted as `backup.restore_requested`. It comes with a
 fuzzer.
 
-**Issue:** not yet created. **Depends on:** 2.12. **Python:** Phase 1 Step 18;
+**Issue:** not yet created. **Depends on:** 2.12 ✅. **Python:** Phase 1 Step 18;
 `RestoreRequest` in `protocol/backup_requests.py`.
 
 ### 6.4 `backup::Restore`
@@ -801,7 +803,7 @@ nothing it lacks arriving, it gives up, naming each entry not restored. A
 plain bundle restored is recorded beside the folder (3.7), so that a build
 makes its next version, and a backup never is.
 
-**Issue:** not yet created. **Depends on:** 3.7, 5.1, 6.1, 6.2, 6.3.
+**Issue:** not yet created. **Depends on:** 3.7, 5.1 ⚡, 6.1 ⚡, 6.2, 6.3 ⚡.
 **Python:** Phase 1 Step 20, Phase 2 Steps 48, 51, 52, and 59;
 `backup/restores.py`.
 

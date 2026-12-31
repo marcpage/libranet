@@ -3,8 +3,10 @@ add_library(libranet_io STATIC
     Directories.cpp
     ExtendedAttributes.cpp
     FileReader.cpp
+    IgnoredPaths.cpp
     IReader.cpp
     MeteredReader.cpp
+    PathInfo.cpp
     SafeWriteFile.cpp
     SocketReader.cpp
 )
@@ -18,7 +20,9 @@ if(BUILD_TESTING)
         tests/TestDirectories.cpp
         tests/TestExtendedAttributes.cpp
         tests/TestFileReader.cpp
+        tests/TestIgnoredPaths.cpp
         tests/TestMeteredReader.cpp
+        tests/TestPathInfo.cpp
         tests/TestSafeWriteFile.cpp
         tests/TestSocketReader.cpp
     )
