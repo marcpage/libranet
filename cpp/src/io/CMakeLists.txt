@@ -1,6 +1,7 @@
 add_library(libranet_io STATIC
     BufferedReader.cpp
     Directories.cpp
+    ExtendedAttributes.cpp
     FileReader.cpp
     IReader.cpp
     MeteredReader.cpp
@@ -15,6 +16,7 @@ if(BUILD_TESTING)
     add_executable(io_tests
         tests/TestBufferedReader.cpp
         tests/TestDirectories.cpp
+        tests/TestExtendedAttributes.cpp
         tests/TestFileReader.cpp
         tests/TestMeteredReader.cpp
         tests/TestSafeWriteFile.cpp
