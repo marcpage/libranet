@@ -208,7 +208,7 @@ Reader::Result read_bundle(const IDataSource& store, const Reader::Name& name,
 
 namespace bundle {
 
-Reader::Name Reader::parse_name(const string& path) {
+Reader::Name Reader::parse_name(string_view path) {
     const auto is_encrypted = count(path.begin(), path.end(), '/') > 1;
 
     try {
@@ -224,16 +224,6 @@ const Identifier& Reader::identifier_of(const Name& name) {
     }
 
     return get<Identifier>(name);
-}
-
-Reader::Name Reader::parse_name(string_view path) {
-    const auto is_encrypted = count(path.begin(), path.end(), '/') > 1;
-
-    try {
-        return is_encrypted ? Name(PartPath::parse(path)) : Identifier::parse(path);
-    } catch (const invalid_argument& error) {
-        throw invalid_argument(string("Cannot tell what a bundle's path names: ") + error.what());
-    }
 }
 
 Reader::Reader(IDataSource::Ptr store, Limits limits)
