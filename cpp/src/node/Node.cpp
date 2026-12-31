@@ -616,6 +616,10 @@ void Node::run(const SettingsFile& settings, const vector<string>& seeds) {
 Node::Node(const SettingsFile& settings, const vector<string>& seeds)
     : Node(SettingsReader(settings), seeds) {}
 
+Node::~Node() {
+    m_connections.close();
+}
+
 const Address& Node::local_address() const noexcept {
     return m_service.local_address();
 }

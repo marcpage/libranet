@@ -55,15 +55,17 @@ using std::exception;
 using std::find_if;
 using std::invalid_argument;
 using std::make_shared;
-using std::make_unique;
 using std::nullopt;
 using std::optional;
+using std::remove_if;
+using std::runtime_error;
 using std::scoped_lock;
 using std::shared_ptr;
 using std::string;
 using std::string_view;
 using std::to_string;
 using std::vector;
+using std::weak_ptr;
 using storage::IDataSource;
 using storage::Identifier;
 using types::Check;
@@ -178,24 +180,28 @@ Connections::Connections(const NodeIdentity& identity, const vector<string>& own
 }
 
 Connections::~Connections() {
-    {
-        const scoped_lock lock(m_mutex);
-        m_stopping = true;
-    }
-
+    // First, so that a job waiting on a connection ends.
+    close();
     m_timer.stop();
     m_channel.stop();
+    m_jobs.stop();
+}
 
-    // Each connection is closed first, so that a job waiting on one ends.
+void Connections::close() {
+    vector<weak_ptr<PeerConnection>> made;
+
     {
         const scoped_lock lock(m_mutex);
 
-        for (const auto& [node, peer] : m_peers) {
-            peer.session->close();
-        }
+        m_stopping = true;
+        made.swap(m_made);
     }
 
-    m_jobs.stop();
+    for (const auto& kept : made) {
+        if (const auto connection = kept.lock()) {
+            connection->close();
+        }
+    }
 }
 
 vector<shared_ptr<PeerSession>> Connections::open_sessions() const {
@@ -215,6 +221,27 @@ vector<Identifier> Connections::connected_ids() const {
     }
 
     return node_ids;
+}
+
+bool Connections::_is_stopping() const {
+    const scoped_lock lock(m_mutex);
+
+    return m_stopping;
+}
+
+// Keeps connection for close() to close, even while first contact is made on
+// it. Throws runtime_error once this is stopping.
+void Connections::_keep_to_close(const shared_ptr<PeerConnection>& connection) {
+    const scoped_lock lock(m_mutex);
+
+    if (m_stopping) {
+        throw runtime_error(stopping_detail);
+    }
+
+    m_made.erase(remove_if(m_made.begin(), m_made.end(),
+                           [](const auto& made) { return made.expired(); }),
+                 m_made.end());
+    m_made.push_back(connection);
 }
 
 void Connections::_handle(const IMessage::Ptr& message) {
@@ -264,10 +291,15 @@ void Connections::_publish_nodes(const NodeList& nodes, const NodeList& added) {
     });
 }
 
-// Lets go of each node whose connection has closed, resting it.
+// Lets go of each node whose connection has closed, resting it, unless this
+// is stopping, and closed it.
 void Connections::_check_closed() {
     const scoped_lock lock(m_mutex);
     bool changed = false;
+
+    if (m_stopping) {
+        return;
+    }
 
     for (auto peer = m_peers.begin(); peer != m_peers.end();) {
         const auto& session = *peer->second.session;
@@ -380,9 +412,7 @@ void Connections::_dial(const Candidate& candidate) {
             break;
         }
 
-        const scoped_lock lock(m_mutex);
-
-        if (m_stopping) {
+        if (_is_stopping()) {
             break;
         }
     }
@@ -476,8 +506,11 @@ void Connections::_dial_requested(const DialRequested& request) {
 // Dials endpoint and makes first contact with whichever node proves its
 // identity there. Throws, saying why, when none does.
 FirstContact::Contact Connections::_make_first_contact(const string& endpoint) {
+    const auto connection = make_shared<PeerConnection>(address_of(endpoint), m_limits);
     NodeList own_list;
     SeekList own_seek_list;
+
+    _keep_to_close(connection);
 
     {
         const scoped_lock lock(m_mutex);
@@ -485,8 +518,7 @@ FirstContact::Contact Connections::_make_first_contact(const string& endpoint) {
         own_seek_list = m_own_seek_list;
     }
 
-    return m_first_contact.make(make_unique<PeerConnection>(address_of(endpoint), m_limits),
-                                own_list, own_seek_list);
+    return m_first_contact.make(connection, own_list, own_seek_list);
 }
 
 // Dials endpoint, expecting the node expected there, or any node where it
@@ -507,7 +539,8 @@ bool Connections::_try_endpoint(const string& endpoint, const optional<Identifie
     } catch (const exception& error) {
         lInfo << "Could not reach" << endpoint + ":" << error.what();
 
-        if (expected) {
+        // One this closed as it stops says nothing of the node.
+        if (expected && !_is_stopping()) {
             Channel::post(ConnectionFailed{*expected, endpoint});
         }
 

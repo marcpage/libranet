@@ -825,6 +825,51 @@ TEST_F(ConnectionsTest, StoppingClosesTheConnections) {
     EXPECT_FALSE(sessions.front()->is_open());
 }
 
+// A node that takes the connection and never answers does not hold up
+// closing, and is not posted as failing.
+TEST_F(ConnectionsTest, ClosingEndsAFirstContactLeftUnanswered) {
+    const auto silent = ISocket::bind(Address("127.0.0.1", 0));
+    Channel failed(ConnectionFailed::name);
+    auto unhurried = settings();
+
+    silent->listen(1);
+    unhurried.limits.request_timeout_ms = 2 * patience;
+
+    auto made = connections_with(unhurried);
+
+    post_candidates({{peer().id(), {endpoint_of(silent->local_address())}}});
+
+    const auto connection = silent->accept();
+
+    connection->set_receive_timeout(patience);
+    ASSERT_TRUE(read_request(*connection).has_value());
+
+    const auto closing = steady_clock::now();
+
+    made->close();
+    made.reset();
+
+    EXPECT_LT(steady_clock::now() - closing, patience);
+    EXPECT_FALSE(failed.next<ConnectionFailed>(quiet).has_value());
+}
+
+// Between closing and being destroyed, as while the node's other parts stop.
+TEST_F(ConnectionsTest, AddressAskedForOnceClosedIsUnreachedAtOnce) {
+    const StandInNode node(peer());
+    Channel dialed(AddressDialed::name);
+    const auto made = connections();
+
+    made->close();
+    request_dial("late", node.endpoint());
+
+    const auto outcome = dialed.next<AddressDialed>(patience);
+
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_EQ(outcome->outcome, Outcome::Unreached);
+    EXPECT_EQ(outcome->detail, "connections are stopping");
+    EXPECT_EQ(node.accepted(), 0U);
+}
+
 // The page asks for it before the plan would dial anything.
 TEST_F(ConnectionsTest, AddressAskedForIsDialedBeforeTheCandidatesCome) {
     const StandInNode node(peer());

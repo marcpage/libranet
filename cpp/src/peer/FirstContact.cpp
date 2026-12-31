@@ -77,7 +77,6 @@ using std::size_t;
 using std::string;
 using std::string_view;
 using std::transform;
-using std::unique_ptr;
 using std::vector;
 using storage::DataStored;
 using storage::IDataSource;
@@ -357,7 +356,7 @@ FirstContact::FirstContact(const NodeIdentity& identity, IDataSource::Ptr store,
     , m_fulfiller(Check::present(std::move(fulfiller), "First contact's seek fulfiller"))
     , m_max_decompressed_content_bytes(max_decompressed_content_bytes) {}
 
-FirstContact::Contact FirstContact::make(unique_ptr<PeerConnection> connection,
+FirstContact::Contact FirstContact::make(shared_ptr<PeerConnection> connection,
                                          const NodeList& own_list,
                                          const SeekList& own_seek_list) const {
     connection = Check::present(std::move(connection), "First contact's connection");
