@@ -36,7 +36,7 @@ public:
     enum class Outcome : std::uint8_t {
         Found,     // A peer sent the content, or the node came to hold it
         NotFound,  // The last pass ended without it
-        Waiting,   // The search waits for its next pass; take_due() says when
+        Waiting,   // For its next pass, or slow peers; take_due() says when to go on
         Searching, // A search for it was under way already, and goes on
         HeldOff,   // A search for it found nothing lately
         Stopped,   // stop() ended it, or was called before it began
@@ -47,12 +47,19 @@ public:
         static constexpr std::size_t default_passes = types::default_search_passes;
         static constexpr Milliseconds default_failed_search_hold_ms = std::chrono::minutes(5);
         static constexpr Milliseconds default_retry_after_ms = types::default_retry_after_ms;
+        // The Python node has neither.
+        static constexpr Milliseconds default_next_peer_delay_ms = std::chrono::seconds(2);
+        static constexpr std::size_t default_max_open_requests = 4;
 
         std::size_t passes = default_passes;
         Milliseconds failed_search_hold_ms = default_failed_search_hold_ms;
         // How long a peer that gave no Retry-After is left, and the longest a
         // pass waits to begin.
         Milliseconds retry_after_ms = default_retry_after_ms;
+        // How long the peer asked last may take before the next is asked too.
+        Milliseconds next_peer_delay_ms = default_next_peer_delay_ms;
+        // The most peers one search waits for at once.
+        std::size_t max_open_requests = default_max_open_requests;
         std::size_t max_decompressed_content_bytes = types::max_decompressed_content_size;
     };
 
@@ -63,12 +70,13 @@ public:
 
     // Searches for it, unless the node holds it, a search for it is under
     // way, or a new one is held off; or carries on the search take_due() gave
-    // it for. Takes no thread while the search waits for its next pass.
+    // it for. Takes no thread while the search waits for its next pass, or for
+    // peers that have all taken longer than the next peer delay.
     // Throws what the store throws, and std::bad_alloc if zlib runs out of
     // memory.
     Outcome fetch(const storage::Identifier& identifier);
 
-    // What each search whose next pass has come due seeks, the soonest first.
+    // What each search that may go on seeks, the soonest due first.
     // Each is given once, and waits until fetch() is called for it.
     [[nodiscard]] std::vector<storage::Identifier> take_due();
 
@@ -97,7 +105,7 @@ private:
     mutable std::mutex m_mutex;
     bool m_stopped{false};                                 // Guarded by m_mutex
     std::set<std::string> m_searches_under_way;            // Guarded by m_mutex
-    std::multimap<Clock::time_point, SearchPtr> m_waiting; // By next pass; guarded by m_mutex
+    std::multimap<Clock::time_point, SearchPtr> m_waiting; // By when due; guarded by m_mutex
     std::map<std::string, SearchPtr> m_due;                // Guarded: take_due() gave them
     types::ExpiringSet<std::string> m_held_off;            // Guarded by m_mutex
 

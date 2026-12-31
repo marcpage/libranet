@@ -27,6 +27,7 @@
 #include "msg/Message.hpp"
 #include "net/Address.hpp"
 #include "net/ISocket.hpp"
+#include "peer/DataPath.hpp"
 #include "peer/Fetch.hpp"
 #include "peer/PeerConnection.hpp"
 #include "peer/PeerSession.hpp"
@@ -51,6 +52,7 @@ using identity::NodeIdentity;
 using msg::Channel;
 using net::Address;
 using net::ISocket;
+using peer::DataPath;
 using peer::Fetch;
 using peer::PeerConnection;
 using peer::PeerSession;
@@ -80,6 +82,7 @@ using std::unique_lock;
 using std::vector;
 using std::chrono::minutes;
 using std::chrono::seconds;
+using std::this_thread::sleep_for;
 using storage::DataStored;
 using storage::Identifier;
 using storage::Zlib;
@@ -330,6 +333,15 @@ Fetch::Settings patient() {
     return settings;
 }
 
+// Settings that ask the next peer soon after one that does not answer.
+Fetch::Settings eager() {
+    constexpr Milliseconds soon{20};
+    auto settings = quick();
+
+    settings.next_peer_delay_ms = soon;
+    return settings;
+}
+
 // Each test has this node and three peers, each with a key of its own, a
 // store that holds their public keys, and a store of what this node holds,
 // which holds nothing to start with.
@@ -417,6 +429,23 @@ bool refused(const Fetch::Settings& settings) {
     }
 
     return false;
+}
+
+// Fetches the content again each time it is due, while the search for it
+// waits, for at most patience, and gives what came of it.
+Outcome carried_on(Fetch& fetch) {
+    const auto deadline = Clock::now() + patience;
+    auto outcome = Outcome::Waiting;
+
+    while (Outcome::Waiting == outcome && Clock::now() < deadline) {
+        if (fetch.take_due().empty()) {
+            sleep_for(Milliseconds(1));
+        } else {
+            outcome = fetch.fetch(content_id());
+        }
+    }
+
+    return outcome;
 }
 
 } // namespace
@@ -667,6 +696,96 @@ TEST_F(FetchTest, PeerThatCannotBeAskedIsPassedOver) {
     EXPECT_EQ(second_peer.asked(), 1U);
 }
 
+// The first peer, whose id the content sought names, is asked first, and
+// says nothing until the search has ended.
+TEST_F(FetchTest, SilentPeerDoesNotHoldUpTheSearch) {
+    const auto sought = first().id();
+    promise<void> release;
+    const StandInNode silent_peer(lacking(MessageSigner(first())),
+                                  waiting_for(release.get_future().share()));
+    const StandInNode second_peer(sending(MessageSigner(second()), key_of(first())));
+    Connected connected({session_with(silent_peer, first()), session_with(second_peer, second())});
+    auto fetch = fetch_from(connected, eager());
+
+    EXPECT_EQ(fetch.fetch(sought), Outcome::Found);
+    release.set_value();
+
+    EXPECT_EQ(held(sought), key_of(first()));
+    EXPECT_EQ(silent_peer.asked(), 1U);
+    EXPECT_EQ(second_peer.asked(), 1U);
+}
+
+// The slow peer answers its next request after its late copy, so once that
+// answer is here, the copy has come too.
+TEST_F(FetchTest, LateCopyIsIgnored) {
+    const auto sought = first().id();
+    const Channel stored(DataStored::name);
+    promise<void> release;
+    const StandInNode slow_peer(sending(MessageSigner(first()), key_of(first())),
+                                waiting_for(release.get_future().share()));
+    const StandInNode second_peer(sending(MessageSigner(second()), key_of(first())));
+    const auto slow_session = session_with(slow_peer, first());
+    Connected connected({slow_session, session_with(second_peer, second())});
+    auto fetch = fetch_from(connected, eager());
+
+    EXPECT_EQ(fetch.fetch(sought), Outcome::Found);
+    release.set_value();
+
+    EXPECT_TRUE(slow_session->try_ask(DataPath::get(sought)).has_value());
+    EXPECT_EQ(stored.size(), 1U);
+}
+
+// The peers say nothing until released, so a third would be asked but for
+// the limit. Waiting for them, the search takes no thread.
+TEST_F(FetchTest, NoMorePeersAreWaitedForAtOnceThanMayBe) {
+    promise<void> release;
+    const auto released = release.get_future().share();
+    auto settings = eager();
+    const StandInNode first_peer(sending(MessageSigner(first()), content_text),
+                                 waiting_for(released));
+    const StandInNode second_peer(sending(MessageSigner(second()), content_text),
+                                  waiting_for(released));
+    const StandInNode third_peer(sending(MessageSigner(third()), content_text),
+                                 waiting_for(released));
+    Connected connected({
+        session_with(first_peer, first()),
+        session_with(second_peer, second()),
+        session_with(third_peer, third()),
+    });
+
+    settings.max_open_requests = 2;
+
+    auto fetch = fetch_from(connected, settings);
+
+    EXPECT_EQ(fetch.fetch(content_id()), Outcome::Waiting);
+    EXPECT_EQ(fetch.take_due().size(), 1U);
+    EXPECT_EQ(fetch.fetch(content_id()), Outcome::Waiting);
+    EXPECT_EQ(first_peer.asked() + second_peer.asked() + third_peer.asked(), 2U);
+
+    release.set_value();
+
+    EXPECT_EQ(carried_on(fetch), Outcome::Found);
+    EXPECT_EQ(held(content_id()), content_text);
+}
+
+// A search in its last pass has not failed while a peer may yet answer.
+TEST_F(FetchTest, SearchEndsOnlyOnceEachPeerHasAnswered) {
+    promise<void> release;
+    const StandInNode slow_peer(lacking(MessageSigner(first())),
+                                waiting_for(release.get_future().share()));
+    Connected connected({session_with(slow_peer, first())});
+    auto fetch = fetch_from(connected, eager());
+
+    EXPECT_EQ(fetch.fetch(content_id()), Outcome::Waiting);
+    EXPECT_FALSE(fetch.is_held_off(content_id()));
+
+    release.set_value();
+
+    EXPECT_EQ(carried_on(fetch), Outcome::NotFound);
+    EXPECT_TRUE(fetch.is_held_off(content_id()));
+    EXPECT_EQ(slow_peer.asked(), 1U);
+}
+
 TEST_F(FetchTest, SearchUnderWayIsNotStartedAgain) {
     promise<void> release;
     const StandInNode peer(sending(MessageSigner(first()), content_text),
@@ -786,18 +905,24 @@ TEST_F(FetchTest, SettingsThatCannotBeUsedAreRefused) {
     auto negative_retry_after = quick();
     auto short_hold = quick();
     auto no_hold = quick();
+    auto no_delay = quick();
+    auto no_requests = quick();
 
     one_pass.passes = 1;
     negative_retry_after.retry_after_ms = Milliseconds(-1);
     short_hold.retry_after_ms = minutes(1);
     short_hold.failed_search_hold_ms = minutes(2);
     no_hold.failed_search_hold_ms = Milliseconds(0);
+    no_delay.next_peer_delay_ms = Milliseconds(0);
+    no_requests.max_open_requests = 0;
 
     EXPECT_FALSE(refused(quick()));
     EXPECT_TRUE(refused(one_pass));
     EXPECT_TRUE(refused(negative_retry_after));
     EXPECT_TRUE(refused(short_hold));
     EXPECT_TRUE(refused(no_hold));
+    EXPECT_TRUE(refused(no_delay));
+    EXPECT_TRUE(refused(no_requests));
 }
 
 TEST_F(FetchTest, NeedsAStorePeersAndTheTime) {

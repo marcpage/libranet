@@ -1,5 +1,6 @@
 #pragma once
 
+#include <future>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -36,6 +37,12 @@ public:
         using Ended::Ended;
     };
 
+    // A request sent, whose answer has yet to be checked.
+    struct Asked {
+        std::string request_line;
+        std::future<http::Response> answer;
+    };
+
     // verifier's keys must hold the node's. Throws std::invalid_argument for
     // no connection, or a node_id with no hash.
     PeerSession(std::unique_ptr<PeerConnection> connection, storage::Identifier node_id,
@@ -51,6 +58,12 @@ public:
     // The answer to request. Nothing once the session is over, as exchange()
     // says, having logged why. Throws std::invalid_argument as it does.
     [[nodiscard]] std::optional<http::Response> try_ask(http::Request request);
+
+    // try_ask() in two steps: sends request, and calls answered, if given, once
+    // try_receive() need not wait. Asked may be dropped, to ignore its answer.
+    [[nodiscard]] std::optional<Asked> try_send(http::Request request,
+                                                PeerConnection::Answered answered = nullptr);
+    [[nodiscard]] std::optional<http::Response> try_receive(Asked asked);
 
     [[nodiscard]] const storage::Identifier& node_id() const noexcept;
     [[nodiscard]] const net::Address& address() const noexcept;

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <deque>
 #include <exception>
+#include <functional>
 #include <future>
 #include <mutex>
 #include <optional>
@@ -27,6 +28,9 @@ namespace peer {
 class PeerConnection {
 public:
     using Milliseconds = std::chrono::milliseconds;
+    // Called once an answer has come, or failed, from the thread reading, which
+    // it must not hold up; nor may it throw, or close the connection.
+    using Answered = std::function<void()>;
 
     // The connection closed before the answer came, or before it was sent.
     class Closed : public std::runtime_error {
@@ -56,7 +60,8 @@ public:
     // waiting, and with Closed for the others. Throws Closed once the
     // connection is closed, and std::invalid_argument for a request whose
     // answer could not be told from the next one's.
-    [[nodiscard]] std::future<http::Response> send(http::Request request);
+    [[nodiscard]] std::future<http::Response> send(http::Request request,
+                                                   Answered answered = nullptr);
 
     [[nodiscard]] const net::Address& address() const noexcept;
     [[nodiscard]] bool is_open() const;
@@ -78,6 +83,7 @@ private:
         std::string request_line; // Its method and target, as logged
         bool is_search{false};    // Whether its answer is logged at Debug
         std::promise<http::Response> answer;
+        Answered answered;
     };
 
     // Mistaken: cppcheck loses the constructors in files `using` the class.
@@ -108,6 +114,8 @@ private:
     [[nodiscard]] PendingRequest _take_oldest_pending();
     void _close_for(const std::exception_ptr& failure, bool turned_away = false);
     void _fail_pending();
+    static void _give(PendingRequest& request, http::Response response);
+    static void _fail(PendingRequest& request, const std::exception_ptr& failure);
 };
 
 } // namespace peer

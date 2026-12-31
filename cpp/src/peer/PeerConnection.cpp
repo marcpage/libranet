@@ -248,12 +248,12 @@ PeerConnection::~PeerConnection() {
     }
 }
 
-future<Response> PeerConnection::send(Request request) {
+future<Response> PeerConnection::send(Request request, Answered answered) {
     auto request_line = request.request_line();
     const auto is_search = request.path_after(search_path_prefix).has_value();
     auto text = framed(std::move(request), m_address);
     promise<Response> answer;
-    auto answered = answer.get_future();
+    auto promised = answer.get_future();
 
     {
         const scoped_lock lock(m_mutex);
@@ -267,12 +267,13 @@ future<Response> PeerConnection::send(Request request) {
             m_oldest_due_since = Clock::now();
         }
 
-        m_pending_requests.push_back({std::move(request_line), is_search, std::move(answer)});
+        m_pending_requests.push_back(
+            {std::move(request_line), is_search, std::move(answer), std::move(answered)});
         m_unsent_requests.push_back(std::move(text));
     }
 
     m_send_ready.notify_one();
-    return answered;
+    return promised;
 }
 
 const Address& PeerConnection::address() const noexcept {
@@ -397,7 +398,7 @@ bool PeerConnection::_read_answer(MeteredReader& reader) {
                    turned_away);
     }
 
-    waiting.answer.set_value(std::move(*answer));
+    _give(waiting, std::move(*answer));
     return !closing;
 }
 
@@ -519,11 +520,29 @@ void PeerConnection::_fail_pending() {
         lInfo << m_address.to_string() << "did not answer" << request.request_line + ":" << why;
     }
 
-    waiting.front().answer.set_exception(failure);
+    _fail(waiting.front(), failure);
     waiting.pop_front();
 
     for (auto& request : waiting) {
-        request.answer.set_exception(make_exception_ptr(Closed(because)));
+        _fail(request, make_exception_ptr(Closed(because)));
+    }
+}
+
+// Gives request its answer, and says so.
+void PeerConnection::_give(PendingRequest& request, Response response) {
+    request.answer.set_value(std::move(response));
+
+    if (request.answered) {
+        request.answered();
+    }
+}
+
+// Fails request with failure, and says so.
+void PeerConnection::_fail(PendingRequest& request, const exception_ptr& failure) {
+    request.answer.set_exception(failure);
+
+    if (request.answered) {
+        request.answered();
     }
 }
 

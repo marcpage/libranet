@@ -105,6 +105,7 @@ using types::max_object_bytes_setting;
 using types::min_neighborhood_setting;
 using types::min_outgoing_setting;
 using types::neighborhood_prefix_bits_setting;
+using types::next_peer_delay_setting;
 using types::pipeline_depth_setting;
 using types::provisional_trust_attempts_setting;
 using types::request_timeout_setting;
@@ -420,6 +421,7 @@ Fetch::Settings fetch_settings(SettingsReader& settings, const Service::Settings
     fetch.passes = settings.whole_number(search_passes_setting, fetch.passes, 2);
     fetch.failed_search_hold_ms =
         settings.seconds(failed_hold_setting, fetch.failed_search_hold_ms);
+    fetch.next_peer_delay_ms = settings.seconds(next_peer_delay_setting, fetch.next_peer_delay_ms);
     fetch.max_decompressed_content_bytes = service.max_decompressed_content_bytes;
     check_outlasts_searches(failed_hold_setting, fetch.failed_search_hold_ms, fetch.passes,
                             fetch.retry_after_ms);

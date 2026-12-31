@@ -20,6 +20,7 @@ constexpr auto failed_hold_setting = "peers.failed_search_hold_seconds";
 constexpr auto min_neighborhood_setting = "peers.min_neighborhood_connections";
 constexpr auto min_outgoing_setting = "peers.min_outgoing_connections";
 constexpr auto neighborhood_prefix_bits_setting = "peers.neighborhood_prefix_bits";
+constexpr auto next_peer_delay_setting = "peers.next_peer_delay_seconds";
 constexpr auto pipeline_depth_setting = "peers.pipeline_depth";
 constexpr auto request_timeout_setting = "peers.request_timeout_seconds";
 constexpr auto retry_delay_setting = "peers.retry_delay_seconds";
