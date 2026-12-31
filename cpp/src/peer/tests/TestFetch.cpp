@@ -79,6 +79,7 @@ using std::system_error;
 using std::thread;
 using std::to_string;
 using std::unique_lock;
+using std::unique_ptr;
 using std::vector;
 using std::chrono::minutes;
 using std::chrono::seconds;
@@ -333,19 +334,36 @@ Sending steadily_over(Milliseconds time) {
     };
 }
 
-// Sends an answer a byte at a time until released is set, then the rest.
-Sending dripping_until(shared_future<void> released) {
-    return [released = std::move(released)](ISocket& connection, const string& answer) {
+// Sends an answer piece_bytes at a time until released is set, then the rest.
+// The answer must be too long to be all sent before.
+Sending trickling_until(shared_future<void> released, size_t piece_bytes) {
+    return [released = std::move(released), piece_bytes](ISocket& connection,
+                                                         const string& answer) {
         constexpr Milliseconds interval{5};
+        const auto deadline = Clock::now() + patience;
         size_t sent = 0;
 
-        while (sent < answer.size() && released.wait_for(interval) != future_status::ready) {
-            connection.send_all(answer.substr(sent, 1));
-            ++sent;
+        while (released.wait_for(interval) != future_status::ready) {
+            ASSERT_LT(Clock::now(), deadline);
+            ASSERT_LT(sent + piece_bytes, answer.size());
+            connection.send_all(answer.substr(sent, piece_bytes));
+            sent += piece_bytes;
         }
 
-        EXPECT_EQ(released.wait_for(patience), future_status::ready);
         connection.send_all(answer.substr(sent));
+    };
+}
+
+// Sends as slowly does from the first count nodes asked, of those counting in
+// asked, and at once from the others.
+Sending from_the_first(size_t count, atomic<size_t>& asked, Sending slowly) {
+    return [count, &asked, slowly = std::move(slowly)](ISocket& connection,
+                                                       const string& answer) {
+        if (asked++ < count) {
+            slowly(connection, answer);
+        } else {
+            connection.send_all(answer);
+        }
     };
 }
 
@@ -381,6 +399,31 @@ Fetch::Settings eager() {
     return settings;
 }
 
+// Fetches identifier's content again each time it is due, while the search for it
+// waits, for at most patience, and gives what came of it.
+Outcome carried_on(Fetch& fetch, const Identifier& identifier) {
+    const auto deadline = Clock::now() + patience;
+    auto outcome = Outcome::Waiting;
+
+    while (Outcome::Waiting == outcome && Clock::now() < deadline) {
+        if (fetch.take_due().empty()) {
+            sleep_for(Milliseconds(1));
+        } else {
+            outcome = fetch.fetch(identifier);
+        }
+    }
+
+    return outcome;
+}
+
+// What comes of fetching identifier's content, carried on while it waits, as it
+// may on a machine so slow that even a healthy peer is out of time.
+Outcome outcome_of(Fetch& fetch, const Identifier& identifier) {
+    const auto outcome = fetch.fetch(identifier);
+
+    return Outcome::Waiting == outcome ? carried_on(fetch, identifier) : outcome;
+}
+
 // Each test has this node and three peers, each with a key of its own, a
 // store that holds their public keys, and a store of what this node holds,
 // which holds nothing to start with.
@@ -406,6 +449,33 @@ protected:
     [[nodiscard]] Fetch fetch_from(Connected& connected, const Fetch::Settings& settings = quick(),
                                    Fetch::ClockFunction clock = &Clock::now) const {
         return {m_store, connected.peers(), settings, std::move(clock)};
+    }
+
+    // One more peer, with a key of its own.
+    [[nodiscard]] unique_ptr<NodeIdentity> another(const string& name) const {
+        return make_unique<NodeIdentity>(m_directory.path() / (name + ".pem"), *m_keys);
+    }
+
+    // Expects a fetch with settings to find content at the second peer asked
+    // while the first still sends it, piece_bytes at a time.
+    void expect_found_past_the_first(const string& content, size_t piece_bytes,
+                                     const Fetch::Settings& settings) const {
+        promise<void> release;
+        atomic<size_t> asked{0};
+        const auto sending_slowly = from_the_first(
+            1, asked, trickling_until(release.get_future().share(), piece_bytes));
+        const StandInNode first_peer(sending(MessageSigner(first()), content), nullptr,
+                                     sending_slowly);
+        const StandInNode second_peer(sending(MessageSigner(second()), content), nullptr,
+                                      sending_slowly);
+        Connected connected(
+            {session_with(first_peer, first()), session_with(second_peer, second())});
+        auto fetch = fetch_from(connected, settings);
+
+        EXPECT_EQ(outcome_of(fetch, Identifier::of(Converter::bytes_of(content))),
+                  Outcome::Found);
+        EXPECT_EQ(asked, 2U);
+        release.set_value();
     }
 
     // peer's public key, as the content its id names.
@@ -468,23 +538,6 @@ bool refused(const Fetch::Settings& settings) {
     }
 
     return false;
-}
-
-// Fetches the content again each time it is due, while the search for it
-// waits, for at most patience, and gives what came of it.
-Outcome carried_on(Fetch& fetch) {
-    const auto deadline = Clock::now() + patience;
-    auto outcome = Outcome::Waiting;
-
-    while (Outcome::Waiting == outcome && Clock::now() < deadline) {
-        if (fetch.take_due().empty()) {
-            sleep_for(Milliseconds(1));
-        } else {
-            outcome = fetch.fetch(content_id());
-        }
-    }
-
-    return outcome;
 }
 
 } // namespace
@@ -746,7 +799,7 @@ TEST_F(FetchTest, SilentPeerDoesNotHoldUpTheSearch) {
     Connected connected({session_with(silent_peer, first()), session_with(second_peer, second())});
     auto fetch = fetch_from(connected, eager());
 
-    EXPECT_EQ(fetch.fetch(sought), Outcome::Found);
+    EXPECT_EQ(outcome_of(fetch, sought), Outcome::Found);
     release.set_value();
 
     EXPECT_EQ(held(sought), key_of(first()));
@@ -779,14 +832,66 @@ TEST_F(FetchTest, DrippingPeerDoesNotHoldUpTheSearch) {
     const auto sought = first().id();
     promise<void> release;
     const StandInNode dripping_peer(sending(MessageSigner(first()), key_of(first())), nullptr,
-                                    dripping_until(release.get_future().share()));
+                                    trickling_until(release.get_future().share(), 1));
     const StandInNode second_peer(sending(MessageSigner(second()), key_of(first())));
     Connected connected(
         {session_with(dripping_peer, first()), session_with(second_peer, second())});
     auto fetch = fetch_from(connected, eager());
 
-    EXPECT_EQ(fetch.fetch(sought), Outcome::Found);
+    EXPECT_EQ(outcome_of(fetch, sought), Outcome::Found);
     EXPECT_EQ(second_peer.asked(), 1U);
+    release.set_value();
+}
+
+// At the speed the first peer asked sends, at most 20 KB/s, the largest object
+// would not arrive before its request timed out.
+TEST_F(FetchTest, PeerSendingTooSlowlyToFinishDoesNotHoldUpTheSearch) {
+    constexpr size_t large = 200'000;
+    constexpr size_t slow_piece_bytes = 100;
+
+    expect_found_past_the_first(string(large, 'x'), slow_piece_bytes, eager());
+}
+
+TEST_F(FetchTest, PeerSendingFastHoldsUpTheSearchOnlySoLong) {
+    constexpr size_t large = 1'000'000;
+    constexpr size_t fast_piece_bytes = 1'000;
+    constexpr Milliseconds longest_wait{100};
+    auto settings = eager();
+
+    settings.longest_wait_ms = longest_wait;
+    expect_found_past_the_first(string(large, 'x'), fast_piece_bytes, settings);
+}
+
+// Four peers say nothing until the search has ended, whichever are asked first.
+TEST_F(FetchTest, SilentPeersDoNotKeepAHealthyOneFromBeingAsked) {
+    constexpr size_t silent_count = 4;
+    promise<void> release;
+    atomic<size_t> asked{0};
+    const auto fourth = another("fourth");
+    const auto fifth = another("fifth");
+    const auto silently =
+        from_the_first(silent_count, asked, trickling_until(release.get_future().share(), 0));
+    vector<unique_ptr<StandInNode>> nodes;
+    vector<Session> sessions;
+    const vector<const NodeIdentity*> peers{
+        &first(),
+        &second(),
+        &third(),
+        fourth.get(),
+        fifth.get(),
+    };
+
+    for (const auto* const peer : peers) {
+        nodes.push_back(make_unique<StandInNode>(sending(MessageSigner(*peer), content_text),
+                                                 nullptr, silently));
+        sessions.push_back(session_with(*nodes.back(), *peer));
+    }
+
+    Connected connected(std::move(sessions));
+    auto fetch = fetch_from(connected, eager());
+
+    EXPECT_EQ(outcome_of(fetch, content_id()), Outcome::Found);
+    EXPECT_EQ(asked, silent_count + 1);
     release.set_value();
 }
 
@@ -803,44 +908,11 @@ TEST_F(FetchTest, LateCopyIsIgnored) {
     Connected connected({slow_session, session_with(second_peer, second())});
     auto fetch = fetch_from(connected, eager());
 
-    EXPECT_EQ(fetch.fetch(sought), Outcome::Found);
+    EXPECT_EQ(outcome_of(fetch, sought), Outcome::Found);
     release.set_value();
 
     EXPECT_TRUE(slow_session->try_ask(DataPath::get(sought)).has_value());
     EXPECT_EQ(stored.size(), 1U);
-}
-
-// The peers say nothing until released, so a third would be asked but for
-// the limit. Waiting for them, the search takes no thread.
-TEST_F(FetchTest, NoMorePeersAreWaitedForAtOnceThanMayBe) {
-    promise<void> release;
-    const auto released = release.get_future().share();
-    auto settings = eager();
-    const StandInNode first_peer(sending(MessageSigner(first()), content_text),
-                                 waiting_for(released));
-    const StandInNode second_peer(sending(MessageSigner(second()), content_text),
-                                  waiting_for(released));
-    const StandInNode third_peer(sending(MessageSigner(third()), content_text),
-                                 waiting_for(released));
-    Connected connected({
-        session_with(first_peer, first()),
-        session_with(second_peer, second()),
-        session_with(third_peer, third()),
-    });
-
-    settings.max_open_requests = 2;
-
-    auto fetch = fetch_from(connected, settings);
-
-    EXPECT_EQ(fetch.fetch(content_id()), Outcome::Waiting);
-    EXPECT_EQ(fetch.take_due().size(), 1U);
-    EXPECT_EQ(fetch.fetch(content_id()), Outcome::Waiting);
-    EXPECT_EQ(first_peer.asked() + second_peer.asked() + third_peer.asked(), 2U);
-
-    release.set_value();
-
-    EXPECT_EQ(carried_on(fetch), Outcome::Found);
-    EXPECT_EQ(held(content_id()), content_text);
 }
 
 // A search in its last pass has not failed while a peer may yet answer.
@@ -856,7 +928,7 @@ TEST_F(FetchTest, SearchEndsOnlyOnceEachPeerHasAnswered) {
 
     release.set_value();
 
-    EXPECT_EQ(carried_on(fetch), Outcome::NotFound);
+    EXPECT_EQ(carried_on(fetch, content_id()), Outcome::NotFound);
     EXPECT_TRUE(fetch.is_held_off(content_id()));
     EXPECT_EQ(slow_peer.asked(), 1U);
 }
@@ -981,7 +1053,7 @@ TEST_F(FetchTest, SettingsThatCannotBeUsedAreRefused) {
     auto short_hold = quick();
     auto no_hold = quick();
     auto no_delay = quick();
-    auto no_requests = quick();
+    auto no_wait = quick();
     auto no_speed = quick();
 
     one_pass.passes = 1;
@@ -990,7 +1062,7 @@ TEST_F(FetchTest, SettingsThatCannotBeUsedAreRefused) {
     short_hold.failed_search_hold_ms = minutes(2);
     no_hold.failed_search_hold_ms = Milliseconds(0);
     no_delay.next_peer_delay_ms = Milliseconds(0);
-    no_requests.max_open_requests = 0;
+    no_wait.longest_wait_ms = Milliseconds(0);
     no_speed.min_bytes_per_second = 0;
 
     EXPECT_FALSE(refused(quick()));
@@ -999,7 +1071,7 @@ TEST_F(FetchTest, SettingsThatCannotBeUsedAreRefused) {
     EXPECT_TRUE(refused(short_hold));
     EXPECT_TRUE(refused(no_hold));
     EXPECT_TRUE(refused(no_delay));
-    EXPECT_TRUE(refused(no_requests));
+    EXPECT_TRUE(refused(no_wait));
     EXPECT_TRUE(refused(no_speed));
 }
 

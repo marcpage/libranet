@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <deque>
 #include <exception>
@@ -60,6 +61,7 @@ using net::ISocket;
 using peer::PeerConnection;
 using std::all_of;
 using std::byte;
+using std::ceil;
 using std::current_exception;
 using std::deque;
 using std::errc;
@@ -246,6 +248,13 @@ PeerConnection::~PeerConnection() {
     } catch (const exception& error) {
         lFatal << "Could not close a connection to a peer:" << error.what();
     }
+}
+
+size_t PeerConnection::slowest_in_time(const Limits& limits) {
+    const std::chrono::duration<double> time = limits.request_timeout_ms;
+
+    return static_cast<size_t>(
+        ceil(static_cast<double>(limits.answer.max_body_bytes) / time.count()));
 }
 
 future<Response> PeerConnection::send(Request request, Answered answered,

@@ -33,6 +33,7 @@
 #include "peer/Connections.hpp"
 #include "peer/Fetch.hpp"
 #include "peer/HandOff.hpp"
+#include "peer/PeerConnection.hpp"
 #include "peer/Pusher.hpp"
 #include "peer/SeekFulfiller.hpp"
 #include "peer/Seeker.hpp"
@@ -62,6 +63,7 @@ using node::StopSignals;
 using peer::Buckets;
 using peer::Connections;
 using peer::Fetch;
+using peer::PeerConnection;
 using peer::Seeker;
 using peer::SeekFulfiller;
 using protocol::Body;
@@ -679,6 +681,8 @@ Node::PartSettings Node::_settings_of(SettingsReader& settings, const vector<str
     parts.fetch = fetch_settings(settings, parts.service);
     parts.seeker = seeker_settings(settings, parts.service, parts.fetch);
     parts.connections = connections_settings(settings, parts.service, seeds);
+    parts.fetch.min_bytes_per_second =
+        PeerConnection::slowest_in_time(parts.connections.limits);
     parts.evictor = evictor_settings(settings);
     parts.recorder = recorder_settings(settings);
     return parts;

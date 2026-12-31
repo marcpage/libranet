@@ -121,7 +121,7 @@ Fetch::Settings checked(const Fetch::Settings& settings) {
     (void)Check::at_least(settings.retry_after_ms, Milliseconds::zero(),
                           retry_after_setting);
     (void)Check::positive(settings.next_peer_delay_ms, next_peer_delay_setting);
-    (void)Check::positive(settings.max_open_requests, "The most peers a search waits for");
+    (void)Check::positive(settings.longest_wait_ms, "The longest a peer keeps the next waiting");
     (void)Check::positive(settings.min_bytes_per_second, "The slowest a peer may answer");
 
     // In floating point, so that many passes cannot overflow it.
@@ -193,14 +193,15 @@ bool is_answered(const PeerSession::Asked& asked) {
 }
 
 // When an answer due by overdue_at is due now that bytes of it have come: later
-// by the time they may take, but no later than the next peer delay from now.
-Clock::time_point due_after(Clock::time_point overdue_at, size_t bytes,
+// by the time they may take, but no later than the next peer delay from now,
+// nor than latest.
+Clock::time_point due_after(Clock::time_point overdue_at, Clock::time_point latest, size_t bytes,
                             const Fetch::Settings& settings) {
     const auto now = Clock::now();
     const auto earned = duration_cast<Clock::duration>(duration<double>(
         static_cast<double>(bytes) / static_cast<double>(settings.min_bytes_per_second)));
 
-    return min(max(overdue_at, now) + earned, now + settings.next_peer_delay_ms);
+    return min({max(overdue_at, now) + earned, now + settings.next_peer_delay_ms, latest});
 }
 
 } // namespace
@@ -237,8 +238,6 @@ public:
     // Waits until an answer comes, or the peers asked may be out of time.
     void wait_for_answer() const;
     [[nodiscard]] bool has_open_requests() const noexcept;
-    // Whether it waits for as many peers as it may.
-    [[nodiscard]] bool is_full() const noexcept;
     [[nodiscard]] bool is_last_pass() const noexcept;
     // Starts the next pass over peers, and gives when it may ask its first
     // peer.
@@ -304,18 +303,20 @@ Session Fetch::Search::next_peer(const vector<Session>& peers, Clock::time_point
 }
 
 void Fetch::Search::ask(const Session& session) {
-    auto overdue_at = make_shared<Clock::time_point>(Clock::now() + m_settings.next_peer_delay_ms);
+    const auto now = Clock::now();
+    const auto latest = now + max(m_settings.next_peer_delay_ms, m_settings.longest_wait_ms);
+    auto overdue_at = make_shared<Clock::time_point>(now + m_settings.next_peer_delay_ms);
     const auto answered = [arrivals = m_arrivals] {
         // Taken so that a wait beginning now does not miss it.
         const scoped_lock lock(arrivals->lock);
 
         arrivals->came.notify_all();
     };
-    const auto receiving = [arrivals = m_arrivals, overdue_at,
+    const auto receiving = [arrivals = m_arrivals, overdue_at, latest,
                             settings = m_settings](size_t bytes) {
         const scoped_lock lock(arrivals->lock);
 
-        *overdue_at = due_after(*overdue_at, bytes, settings);
+        *overdue_at = due_after(*overdue_at, latest, bytes, settings);
     };
     auto asked = session->try_send(DataPath::get(m_identifier), answered, receiving);
 
@@ -365,10 +366,6 @@ void Fetch::Search::wait_for_answer() const {
 
 bool Fetch::Search::has_open_requests() const noexcept {
     return !m_open_requests.empty();
-}
-
-bool Fetch::Search::is_full() const noexcept {
-    return m_open_requests.size() >= m_settings.max_open_requests;
 }
 
 // When the last of the peers asked is out of time, or a time long past when
@@ -538,7 +535,7 @@ Fetch::Outcome Fetch::_search(const SearchPtr& search) {
         const auto peers = PeerSession::open_by_best_match(m_peers(), identifier);
         const auto now = m_clock();
 
-        if (const auto session = search->is_full() ? nullptr : search->next_peer(peers, now)) {
+        if (const auto session = search->next_peer(peers, now)) {
             search->ask(session);
             continue;
         }

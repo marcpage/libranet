@@ -12,6 +12,7 @@
 #include <variant>
 #include <vector>
 
+#include "PeerConnection.hpp"
 #include "PeerSession.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
@@ -49,8 +50,7 @@ public:
         static constexpr Milliseconds default_retry_after_ms = types::default_retry_after_ms;
         // The Python node has none of these.
         static constexpr Milliseconds default_next_peer_delay_ms = std::chrono::seconds(2);
-        static constexpr std::size_t default_max_open_requests = 4;
-        static constexpr std::size_t default_min_bytes_per_second = 8 * types::Kilobyte;
+        static constexpr Milliseconds default_longest_wait_ms = std::chrono::seconds(10);
 
         std::size_t passes = default_passes;
         Milliseconds failed_search_hold_ms = default_failed_search_hold_ms;
@@ -60,10 +60,12 @@ public:
         // How long the peers asked may send nothing useful before the next is
         // asked too.
         Milliseconds next_peer_delay_ms = default_next_peer_delay_ms;
-        // The most peers one search waits for at once.
-        std::size_t max_open_requests = default_max_open_requests;
+        // The longest, from when it is asked, a peer may keep the next from being
+        // asked, however fast it sends.
+        Milliseconds longest_wait_ms = default_longest_wait_ms;
         // The slowest, on average, a peer may send its answer and be waited for.
-        std::size_t min_bytes_per_second = default_min_bytes_per_second;
+        std::size_t min_bytes_per_second =
+            PeerConnection::slowest_in_time(PeerConnection::Limits{});
         std::size_t max_decompressed_content_bytes = types::max_decompressed_content_size;
     };
 

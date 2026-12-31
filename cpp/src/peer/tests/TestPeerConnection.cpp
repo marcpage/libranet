@@ -410,6 +410,18 @@ TEST(PeerConnectionTest, SaysHowMuchOfTheNextAnswerDueHasCome) {
     EXPECT_EQ(second_bytes, second_text.size());
 }
 
+TEST(PeerConnectionTest, SlowestInTimeBringsTheLargestAnswerWithinTheTimeout) {
+    constexpr size_t largest = 1'001;
+    constexpr size_t slowest = 101;
+    constexpr auto timeout = seconds(10);
+    PeerConnection::Limits limits;
+
+    limits.answer.max_body_bytes = largest;
+    limits.request_timeout_ms = timeout;
+
+    EXPECT_EQ(PeerConnection::slowest_in_time(limits), slowest);
+}
+
 TEST(PeerConnectionTest, RequestsAreFramed) {
     const StandInNode node(reads_then_echoes(3));
     PeerConnection connection(node.address(), {});
