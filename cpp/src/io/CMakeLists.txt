@@ -2,6 +2,7 @@ add_library(libranet_io STATIC
     BufferedReader.cpp
     Directories.cpp
     FileReader.cpp
+    IgnoredPaths.cpp
     IReader.cpp
     MeteredReader.cpp
     SafeWriteFile.cpp
@@ -16,6 +17,7 @@ if(BUILD_TESTING)
         tests/TestBufferedReader.cpp
         tests/TestDirectories.cpp
         tests/TestFileReader.cpp
+        tests/TestIgnoredPaths.cpp
         tests/TestMeteredReader.cpp
         tests/TestSafeWriteFile.cpp
         tests/TestSocketReader.cpp
