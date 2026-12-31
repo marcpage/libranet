@@ -1,5 +1,6 @@
 add_library(libranet_protocol STATIC
     Body.cpp
+    BuildRequest.cpp
     DialRequest.cpp
     HostName.cpp
     LocalPath.cpp
@@ -21,6 +22,7 @@ target_link_libraries(libranet_protocol PUBLIC
 if(BUILD_TESTING)
     add_executable(protocol_tests
         tests/TestBody.cpp
+        tests/TestBuildRequest.cpp
         tests/TestDialRequest.cpp
         tests/TestHostName.cpp
         tests/TestLocalPath.cpp
@@ -33,6 +35,7 @@ if(BUILD_TESTING)
 endif()
 
 if(LIBRANET_FUZZERS)
+    libranet_add_fuzzer(build_request_fuzzer fuzz/FuzzBuildRequest.cpp libranet::protocol)
     libranet_add_fuzzer(dial_request_fuzzer fuzz/FuzzDialRequest.cpp libranet::protocol)
     libranet_add_fuzzer(local_path_fuzzer fuzz/FuzzLocalPath.cpp libranet::protocol)
     libranet_add_fuzzer(node_list_fuzzer fuzz/FuzzNodeList.cpp libranet::protocol)
