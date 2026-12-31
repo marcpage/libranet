@@ -43,12 +43,18 @@ constexpr string_view password = "password";
 
 // The one scheme opened, since the other takes too long to try many inputs.
 constexpr string_view scheme = "PW-SHA256-AES256-CBC";
+constexpr string_view slow_scheme = "PW-ARGON2ID-AES256-CBC";
 
 // Far more than the fuzzer's inputs, of a few KiB, hold.
 constexpr size_t limit = 1 * Megabyte;
 
-// Nothing when what is stored as data is turned down.
+// Nothing when what is stored as data is turned down, or when a descriptor
+// the fuzzer made up in it may name slow_scheme.
 optional<string> opened(const string& data) {
+    if (string::npos != data.find('\0' + string(slow_scheme))) {
+        return nullopt;
+    }
+
     try {
         return Protection::parse(data).open({"", password}, limit);
     } catch (const invalid_argument&) {

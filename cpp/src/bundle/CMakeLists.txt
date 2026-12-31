@@ -2,9 +2,11 @@ add_library(libranet_bundle STATIC
     AttributeRecorder.cpp
     Builder.cpp
     Bundle.cpp
+    DirectoryBuilder.cpp
     EntryPath.cpp
     FileReader.cpp
     Layers.cpp
+    NeededObjects.cpp
     PartPath.cpp
     PartWriter.cpp
     PathWalk.cpp
@@ -12,6 +14,7 @@ add_library(libranet_bundle STATIC
     Reader.cpp
     SignedBundle.cpp
     StoredDirectory.cpp
+    Superseded.cpp
 )
 add_library(libranet::bundle ALIAS libranet_bundle)
 target_include_directories(libranet_bundle PUBLIC ${PROJECT_SOURCE_DIR}/src)
@@ -32,9 +35,11 @@ if(BUILD_TESTING)
         tests/TestAttributeRecorder.cpp
         tests/TestBuilder.cpp
         tests/TestBundle.cpp
+        tests/TestDirectoryBuilder.cpp
         tests/TestEntryPath.cpp
         tests/TestFileReader.cpp
         tests/TestLayers.cpp
+        tests/TestNeededObjects.cpp
         tests/TestPartPath.cpp
         tests/TestPartWriter.cpp
         tests/TestPathWalk.cpp
@@ -42,6 +47,7 @@ if(BUILD_TESTING)
         tests/TestReader.cpp
         tests/TestSignedBundle.cpp
         tests/TestStoredDirectory.cpp
+        tests/TestSuperseded.cpp
     )
     target_link_libraries(bundle_tests PRIVATE libranet::bundle GTest::gtest_main)
     gtest_discover_tests(bundle_tests)

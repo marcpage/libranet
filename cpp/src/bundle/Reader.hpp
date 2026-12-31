@@ -6,6 +6,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 
 #include "Bundle.hpp"
@@ -44,6 +45,10 @@ public:
         std::size_t max_cached_bundles = default_max_cached_bundles;
     };
 
+    // What a path a bundle holds, of an extension or a part, names. Throws
+    // std::invalid_argument for one that names nothing the node can read,
+    // without showing it, since that of what is stored encrypted has its key.
+    [[nodiscard]] static Name parse_name(std::string_view path);
     // Of what is stored, which for a bundle stored encrypted is its
     // ciphertext. name must outlive what comes back.
     [[nodiscard]] static const storage::Identifier& identifier_of(const Name& name);

@@ -9,6 +9,7 @@
 
 #include "bundle/Bundle.hpp"
 #include "bundle/EntryPath.hpp"
+#include "types/Json.hpp"
 
 using bundle::Bundle;
 using bundle::EntryPath;
@@ -22,6 +23,7 @@ using std::optional;
 using std::string;
 using std::string_view;
 using std::uint64_t;
+using types::Json;
 
 namespace {
 
@@ -511,4 +513,11 @@ TEST(BundleTest, FileTooLargeForJsonIsNotWritten) {
     const Bundle::File file({}, nullopt, metadata);
 
     EXPECT_THROW((void)file.to_json(), invalid_argument);
+}
+
+TEST(BundleTest, JsonIsReadAsItsTextIs) {
+    const auto json = Json::parse(R"({"contents": {"about": {"contents": "about.html"}}})");
+
+    EXPECT_EQ(Bundle::from_json(json).to_json(), json);
+    EXPECT_THROW((void)Bundle::from_json(Json::Array()), invalid_argument);
 }
