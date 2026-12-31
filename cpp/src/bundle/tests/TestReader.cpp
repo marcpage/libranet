@@ -416,6 +416,18 @@ TEST(ReaderTest, ExtensionUnderACipherTheNodeLacksIsRefusedWithoutItsKey) {
     EXPECT_FALSE(contains(reason, key));
 }
 
+TEST(ReaderTest, PathNamesWhatItIsStoredAs) {
+    const MemorySource store;
+    const auto plain = identifier_of(file_json).to_string();
+    const auto encrypted = put_encrypted(store, file_json);
+
+    EXPECT_TRUE(holds_alternative<Identifier>(Reader::parse_name(plain)));
+    EXPECT_EQ(Reader::identifier_of(Reader::parse_name(plain)).to_string(), plain);
+    EXPECT_EQ(get<PartPath>(Reader::parse_name(encrypted.to_string())).to_string(),
+              encrypted.to_string());
+    EXPECT_THROW((void)Reader::parse_name("sha256"), invalid_argument);
+}
+
 TEST(ReaderTest, BundleIsStoredAsItsIdentifierWhetherOrNotItIsEncrypted) {
     const MemorySource store;
     const auto plain = put(store, file_json);

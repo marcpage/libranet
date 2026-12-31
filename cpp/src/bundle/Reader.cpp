@@ -208,6 +208,16 @@ Reader::Result read_bundle(const IDataSource& store, const Reader::Name& name,
 
 namespace bundle {
 
+Reader::Name Reader::parse_name(const string& path) {
+    const auto is_encrypted = count(path.begin(), path.end(), '/') > 1;
+
+    try {
+        return is_encrypted ? Name(PartPath::parse(path)) : Identifier::parse(path);
+    } catch (const invalid_argument& error) {
+        throw invalid_argument(string("Cannot tell what a path names: ") + error.what());
+    }
+}
+
 const Identifier& Reader::identifier_of(const Name& name) {
     if (const auto* encrypted = get_if<PartPath>(&name)) {
         return encrypted->identifier();
