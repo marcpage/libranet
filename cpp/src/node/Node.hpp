@@ -69,6 +69,7 @@ private:
     // Unset, /config takes the first port free above the main port.
     std::optional<net::Address::Port> m_config_port;
     std::vector<std::string> m_config_hosts;
+    std::vector<std::string> m_archives; // The files of the content archives to read, in order
     PartSettings m_settings;
 
     app::Shipped m_shipped;
@@ -79,7 +80,7 @@ private:
     // What the parts share. The fetch asks the connections for the peers,
     // though they are made after it, as only the seeker, made after them and
     // gone before them, uses it.
-    storage::CombinedSource::Ptr m_store; // m_data_store, then what the node ships
+    storage::CombinedSource::Ptr m_store; // m_data_store, the archives, then what the node ships
     identity::NodeIdentity m_identity;
     peer::Fetch m_fetch;
     storage::Departures::Ptr m_departures; // What m_evictor hands off, which m_service refuses

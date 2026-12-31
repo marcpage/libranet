@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "ApplicationsHandler.hpp"
+#include "BackupHandler.hpp"
 #include "ConnectHandler.hpp"
 #include "Credential.hpp"
 #include "Guard.hpp"
@@ -40,6 +41,7 @@
 using app::Handler;
 using app::Registry;
 using config::ApplicationsHandler;
+using config::BackupHandler;
 using config::ConnectHandler;
 using config::Credential;
 using config::Guard;
@@ -108,6 +110,8 @@ constexpr array endpoints{
     Endpoint{post_method, ApplicationsHandler::path, "Register an application"},
     Endpoint{patch_method, ApplicationsHandler::application_path, "Trust an application, or not"},
     Endpoint{delete_method, ApplicationsHandler::application_path, "Remove an application"},
+    Endpoint{get_method, BackupHandler::builds_path, "Requested builds"},
+    Endpoint{post_method, BackupHandler::builds_path, "Build a directory into a bundle"},
 };
 
 // The ports /config may listen on, in the order they are tried: port alone
@@ -243,6 +247,10 @@ Service::Service(const NodeIdentity& identity, Registry& registry,
                               guarded(guard, signer, ConnectHandler(m_dial_outcomes)));
     m_server.register_handler(ApplicationsHandler::path,
                               guarded(guard, signer, ApplicationsHandler(registry)));
+    m_server.register_handler(
+        BackupHandler::builds_path,
+        guarded(guard, signer,
+                BackupHandler::for_builds(m_backup_reports, settings.parts.retry_after_ms)));
 
     for (const auto& feature : NotOffered::features) {
         m_server.register_handler(feature.path, guarded(guard, signer, NotOffered(feature)));

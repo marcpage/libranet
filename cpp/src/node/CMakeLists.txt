@@ -1,3 +1,4 @@
+find_package(miniz REQUIRED)
 find_package(yaml-cpp REQUIRED)
 
 add_library(libranet_node STATIC
@@ -38,7 +39,11 @@ if(BUILD_TESTING)
         tests/TestSettingsReader.cpp
         tests/TestStopSignals.cpp
     )
-    target_link_libraries(node_tests PRIVATE libranet::node GTest::gtest_main)
+    target_link_libraries(node_tests PRIVATE
+        libranet::node
+        miniz::miniz
+        GTest::gtest_main
+    )
     gtest_discover_tests(node_tests)
 endif()
 

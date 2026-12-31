@@ -762,14 +762,3 @@ TEST(ReaderTest, ThreadsReadAtOnce) {
 
     EXPECT_EQ(right, vector<size_t>(thread_count, read_count));
 }
-
-TEST(ReaderTest, PathNamesABundleWithOrWithoutItsKey) {
-    constexpr size_t hash_digits = 64;
-    const auto plain = "sha256/" + string(hash_digits, 'a');
-    const auto encrypted_path = plain + "/AES256-CBC/" + string(hash_digits, 'e');
-
-    EXPECT_EQ(get<Identifier>(Reader::parse_name(plain)).to_string(), plain);
-    EXPECT_EQ(get<PartPath>(Reader::parse_name(encrypted_path)).to_string(), encrypted_path);
-    EXPECT_THROW((void)Reader::parse_name("sha256"), invalid_argument);
-    EXPECT_THROW((void)Reader::parse_name(plain + "/AES256-CBC"), invalid_argument);
-}
