@@ -67,13 +67,6 @@ private:
 
     BackupHandler(Work work, Milliseconds retry_after_ms);
 
-    // With what report lists, or 503 when there is none yet.
-    void _answer_list(std::optional<Report> report, http::Response& response) const;
-    // With 202 once what request asks for is posted, or 400 when it cannot be
-    // used.
-    void _answer_post(const http::Request& request, http::Response& response,
-                      const web::ConnectionInfo& connection) const;
-
     Work m_work;
     Milliseconds m_retry_after_ms;
 };

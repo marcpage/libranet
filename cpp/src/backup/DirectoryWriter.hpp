@@ -87,7 +87,6 @@ private:
     [[nodiscard]] int _folder_at(const std::string& path);
     [[nodiscard]] std::unique_ptr<io::Descriptor> _subfolder(int parent, const std::string& name,
                                                              const std::string& path) const;
-    void _make_way(int folder, const std::string& name, const std::string& path) const;
     [[nodiscard]] Missing _set_properties(int descriptor, const std::string& path,
                                           const bundle::Bundle::Properties& properties);
 };

@@ -245,6 +245,38 @@ Evictor::Candidates candidates_for(const ContentUses& content_uses, const Identi
     return candidates;
 }
 
+// Records in content_uses what store holds that it lacks, or give another size,
+// as stored now, and what they say is held that it does not hold as deleted.
+// What is stored or deleted while it is read is posted too, and so is put
+// right by the events that wait behind this.
+void compare(const IDataSource& store, ContentUses& content_uses) {
+    auto unseen = sizes_by_name(content_uses.held());
+    size_t added = 0;
+
+    for (const auto& object : store.held()) {
+        const auto size = static_cast<size_t>(object.size);
+        const auto recorded = unseen.find(object.identifier.to_string());
+
+        if (unseen.end() == recorded || recorded->second != size) {
+            content_uses.record_stored(object.identifier, size);
+            ++added;
+        }
+
+        if (unseen.end() != recorded) {
+            unseen.erase(recorded);
+        }
+    }
+
+    for (const auto& [name, size] : unseen) {
+        content_uses.record_deleted(Identifier::parse(name));
+    }
+
+    if (added > 0 || !unseen.empty()) {
+        lInfo << "The records lacked" << added << "objects the store holds, and named"
+              << unseen.size() << "it does not";
+    }
+}
+
 } // namespace
 
 namespace stats {
@@ -331,7 +363,7 @@ void Recorder::_receive(const IMessage::Ptr& message) {
     // that fails, or whose own changes are lost, is tried again at the next
     // tick.
     if (is_tick && m_compared_losses != m_batch.losses()) {
-        m_batch.record([this] { _compare_store(); });
+        m_batch.record([this] { compare(*m_store, m_content_uses); });
         m_compared_losses = m_batch.losses();
     }
 }
@@ -368,38 +400,6 @@ void Recorder::_handle(const IMessage::Ptr& message) {
         _derive();
     } else {
         lWarn << "Not an event stats records:" << message->to_string();
-    }
-}
-
-// Records what the store holds that the records lack, or give another size,
-// as stored now, and what they say is held that it does not hold as deleted.
-// What is stored or deleted while it is read is posted too, and so is put
-// right by the events that wait behind this.
-void Recorder::_compare_store() {
-    auto unseen = sizes_by_name(m_content_uses.held());
-    size_t added = 0;
-
-    for (const auto& object : m_store->held()) {
-        const auto size = static_cast<size_t>(object.size);
-        const auto recorded = unseen.find(object.identifier.to_string());
-
-        if (unseen.end() == recorded || recorded->second != size) {
-            m_content_uses.record_stored(object.identifier, size);
-            ++added;
-        }
-
-        if (unseen.end() != recorded) {
-            unseen.erase(recorded);
-        }
-    }
-
-    for (const auto& [name, size] : unseen) {
-        m_content_uses.record_deleted(Identifier::parse(name));
-    }
-
-    if (added > 0 || !unseen.empty()) {
-        lInfo << "The records lacked" << added << "objects the store holds, and named"
-              << unseen.size() << "it does not";
     }
 }
 

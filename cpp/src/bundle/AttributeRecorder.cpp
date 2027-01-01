@@ -119,6 +119,15 @@ optional<string> why_not_set(int descriptor, const string& name, const Data& val
     return nullopt;
 }
 
+// Whether name matches any of excluded, as AttributeRecorder matches them.
+// As Python's fnmatchcase() does, a backslash in a pattern matches itself
+// rather than escaping what follows it.
+bool is_excluded(const AttributeRecorder::Patterns& excluded, const string& name) {
+    return any_of(excluded.begin(), excluded.end(), [&name](const string& pattern) {
+        return 0 == ::fnmatch(pattern.c_str(), name.c_str(), FNM_NOESCAPE);
+    });
+}
+
 } // namespace
 
 namespace bundle {
@@ -139,7 +148,7 @@ Bundle::ExtendedAttributes AttributeRecorder::record(const path& item,
     Bundle::ExtendedAttributes xattrs;
 
     for (const auto& name : names) {
-        if (_is_excluded(name)) {
+        if (is_excluded(m_excluded, name)) {
             continue;
         }
 
@@ -163,7 +172,7 @@ AttributeRecorder::missing_parts(const Bundle::ExtendedAttributes& xattrs,
     for (const auto& [name, value] : xattrs.by_name()) {
         const auto* const parts = get_if<Bundle::CasPaths>(&value);
 
-        if (nullptr == parts || _is_excluded(name)) {
+        if (nullptr == parts || is_excluded(m_excluded, name)) {
             continue;
         }
 
@@ -192,7 +201,7 @@ AttributeRecorder::Result AttributeRecorder::set(int descriptor,
     ReasonsByName reasons;
 
     for (const auto& [name, value] : xattrs.by_name()) {
-        if (_is_excluded(name)) {
+        if (is_excluded(m_excluded, name)) {
             continue;
         }
 
@@ -211,14 +220,6 @@ AttributeRecorder::Result AttributeRecorder::set(int descriptor,
     }
 
     return reasons;
-}
-
-// As Python's fnmatchcase() does, a backslash in a pattern matches itself
-// rather than escaping what follows it.
-bool AttributeRecorder::_is_excluded(const string& name) const {
-    return any_of(m_excluded.begin(), m_excluded.end(), [&name](const string& pattern) {
-        return 0 == ::fnmatch(pattern.c_str(), name.c_str(), FNM_NOESCAPE);
-    });
 }
 
 } // namespace bundle

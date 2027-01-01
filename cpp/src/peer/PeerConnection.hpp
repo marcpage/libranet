@@ -124,8 +124,6 @@ private:
     [[nodiscard]] PendingRequest _take_oldest_pending();
     void _close_for(const std::exception_ptr& failure, bool turned_away = false);
     void _fail_pending();
-    static void _give(PendingRequest& request, http::Response response);
-    static void _fail(PendingRequest& request, const std::exception_ptr& failure);
 };
 
 } // namespace peer

@@ -64,7 +64,6 @@ using std::min;
 using std::nullopt;
 using std::optional;
 using std::ostringstream;
-using std::pair;
 using std::random_device;
 using std::regex;
 using std::regex_match;
@@ -177,18 +176,6 @@ private:
     string m_name = temporary_name();
     bool m_is_renamed = false;
 };
-
-// The path of the folder path is in, which is empty for the top, and path's
-// name there.
-pair<string, string> split(const string& path) {
-    const auto slash = path.rfind('/');
-
-    if (string::npos == slash) {
-        return {"", path};
-    }
-
-    return {path.substr(0, slash), path.substr(slash + 1)};
-}
 
 // Those of first, then those only second has.
 Missing combined(const Missing& first, const Missing& second) {
@@ -393,6 +380,29 @@ void set_mode_and_time(int descriptor, const string& path, const Bundle::Propert
     }
 }
 
+// Throws std::system_error unless name in folder, at path beneath the top, is
+// free, or may_overwrite and it is something other than a folder.
+void make_way(int folder, const string& name, const string& path, bool may_overwrite) {
+    struct stat status{};
+
+    if (0 != ::fstatat(folder, name.c_str(), &status, AT_SYMLINK_NOFOLLOW)) {
+        if (ENOENT == errno) {
+            return;
+        }
+
+        fail("Cannot look at", path);
+    }
+
+    if (!may_overwrite) {
+        throw system_error(make_error_code(errc::file_exists), "May not be replaced: " + path);
+    }
+
+    if (S_ISDIR(status.st_mode)) {
+        throw system_error(make_error_code(errc::is_a_directory),
+                           "A folder is never replaced: " + path);
+    }
+}
+
 } // namespace
 
 namespace backup {
@@ -429,10 +439,10 @@ DirectoryWriter::Missing DirectoryWriter::place_file(const EntryPath& path,
         return missing;
     }
 
-    const auto [parent, name] = split(shown);
-    const auto folder = _folder_at(parent);
+    const auto name = path.name();
+    const auto folder = _folder_at(path.folder());
 
-    _make_way(folder, name, shown);
+    make_way(folder, name, shown, m_may_overwrite);
 
     int opened = -1;
     Temporary temporary(folder, shown, [&opened, folder](const string& candidate) {
@@ -454,17 +464,17 @@ DirectoryWriter::Missing DirectoryWriter::place_file(const EntryPath& path,
     output.close(shown);
     // Again, since a large file takes long enough to write for something to
     // have been put there meanwhile.
-    _make_way(folder, name, shown);
+    make_way(folder, name, shown, m_may_overwrite);
     temporary.rename_to(name, shown);
     return {};
 }
 
 void DirectoryWriter::place_symlink(const EntryPath& path, const Bundle::Symlink& symlink) {
     const auto& shown = path.to_string();
-    const auto [parent, name] = split(shown);
-    const auto folder = _folder_at(parent);
+    const auto name = path.name();
+    const auto folder = _folder_at(path.folder());
 
-    _make_way(folder, name, shown);
+    make_way(folder, name, shown, m_may_overwrite);
 
     // Renamed into place, so that what it replaces is there until it is.
     Temporary temporary(folder, shown, [&symlink, folder](const string& candidate) {
@@ -532,7 +542,7 @@ unique_ptr<Descriptor> DirectoryWriter::_subfolder(int parent, const string& nam
         }
 
         if (is_other) {
-            _make_way(parent, name, path);
+            make_way(parent, name, path, m_may_overwrite);
 
             if (0 != ::unlinkat(parent, name.c_str(), 0)) {
                 fail("Cannot replace", path);
@@ -556,29 +566,6 @@ unique_ptr<Descriptor> DirectoryWriter::_subfolder(int parent, const string& nam
     }
 
     return folder;
-}
-
-// Throws std::system_error unless name in folder, at path beneath the top, is
-// free, or is something other than a folder that may be replaced.
-void DirectoryWriter::_make_way(int folder, const string& name, const string& path) const {
-    struct stat status{};
-
-    if (0 != ::fstatat(folder, name.c_str(), &status, AT_SYMLINK_NOFOLLOW)) {
-        if (ENOENT == errno) {
-            return;
-        }
-
-        fail("Cannot look at", path);
-    }
-
-    if (!m_may_overwrite) {
-        throw system_error(make_error_code(errc::file_exists), "May not be replaced: " + path);
-    }
-
-    if (S_ISDIR(status.st_mode)) {
-        throw system_error(make_error_code(errc::is_a_directory),
-                           "A folder is never replaced: " + path);
-    }
 }
 
 // Gives what descriptor has open, at path beneath the top, all of properties.

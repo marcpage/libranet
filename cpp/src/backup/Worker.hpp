@@ -48,7 +48,6 @@ private:
 
     void _run();
     [[nodiscard]] bool _may_ask();
-    [[nodiscard]] Next _ask() const;
     // Until due, or until woken or told to stop.
     void _wait(const Due& due);
 };

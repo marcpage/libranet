@@ -1,6 +1,7 @@
 #include "BackupHandler.hpp"
 
 #include <chrono>
+#include <functional>
 #include <initializer_list>
 #include <optional>
 #include <stdexcept>
@@ -45,6 +46,7 @@ using protocol::ExportRequest;
 using protocol::JobsState;
 using protocol::RestoreRequest;
 using protocol::TasksState;
+using std::function;
 using std::initializer_list;
 using std::invalid_argument;
 using std::nullopt;
@@ -83,6 +85,39 @@ string post_parsed(string_view body, string (Asked::*id_of)() const) {
     lInfo << "Asked for" << string(asked);
     Channel::post(asked);
     return (asked.*id_of)();
+}
+
+// With entries, listed as list_key, or 503 when there are none yet, to ask
+// again after retry_after_ms.
+void answer_list(string_view list_key, optional<Json::Array> entries,
+                 BackupHandler::Milliseconds retry_after_ms, Response& response) {
+    if (!entries) {
+        Problem(Status::ServiceUnavailable, "The node has not reported its "
+                                                + string(list_key) + " yet.")
+            .answer(response);
+        response.headers().set(retry_after_header,
+                               to_string(std::chrono::ceil<seconds>(retry_after_ms).count()));
+        return;
+    }
+
+    const Json listed(Json::Object{{string(list_key), Json(std::move(*entries))}});
+
+    response.answer(Status::Ok, json_content_type, listed.to_string());
+}
+
+// With 202 once post has posted what request asks for, and its id as id_key, or
+// 400 when it cannot be used.
+void answer_post(string_view id_key, const function<string(string_view)>& post,
+                 const Request& request, Response& response, const ConnectionInfo& connection) {
+    try {
+        const Json accepted(
+            Json::Object{{string(id_key), Json(post(request.body()))}});
+
+        response.answer(Status::Accepted, json_content_type, accepted.to_string());
+    } catch (const invalid_argument& error) {
+        Refusals::answer_invalid(Problem::Type::InvalidRequest, error, request, connection,
+                                 response);
+    }
 }
 
 } // namespace
@@ -176,37 +211,11 @@ void BackupHandler::operator()(const Request& request, Response& response,
         Refusals::answer(Problem(Status::InternalServerError, *report->error), request, connection,
                          response);
     } else if (is_get) {
-        _answer_list(std::move(report), response);
+        answer_list(m_work.list_key,
+                    report ? optional(std::move(report->entries)) : nullopt, m_retry_after_ms,
+                    response);
     } else if (Refusals::accept_json_or_answer(request, connection, response)) {
-        _answer_post(request, response, connection);
-    }
-}
-
-void BackupHandler::_answer_list(optional<Report> report, Response& response) const {
-    if (!report) {
-        Problem(Status::ServiceUnavailable, "The node has not reported its "
-                                                + string(m_work.list_key) + " yet.")
-            .answer(response);
-        response.headers().set(retry_after_header,
-                               to_string(std::chrono::ceil<seconds>(m_retry_after_ms).count()));
-        return;
-    }
-
-    const Json listed(Json::Object{{string(m_work.list_key), Json(std::move(report->entries))}});
-
-    response.answer(Status::Ok, json_content_type, listed.to_string());
-}
-
-void BackupHandler::_answer_post(const Request& request, Response& response,
-                                 const ConnectionInfo& connection) const {
-    try {
-        const Json accepted(
-            Json::Object{{string(m_work.id_key), Json(m_work.post(request.body()))}});
-
-        response.answer(Status::Accepted, json_content_type, accepted.to_string());
-    } catch (const invalid_argument& error) {
-        Refusals::answer_invalid(Problem::Type::InvalidRequest, error, request, connection,
-                                 response);
+        answer_post(m_work.id_key, m_work.post, request, response, connection);
     }
 }
 

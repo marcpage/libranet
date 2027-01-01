@@ -56,12 +56,6 @@ private:
         Failed,
     };
 
-    // How many objects were written, or else what the store lacks.
-    struct Outcome {
-        std::size_t objects = 0;
-        storage::IDataSource::Identifiers missing;
-    };
-
     // Mistaken: cppcheck loses the constructor in files `using` the class.
     // cppcheck-suppress uninitMemberVarPrivate
     protocol::ExportRequest m_request;
@@ -75,8 +69,6 @@ private:
     std::size_t m_objects = 0;          // Guarded by m_mutex
 
     [[nodiscard]] static std::string_view _text(Status status);
-    [[nodiscard]] Outcome _write(const storage::IDataSource::Ptr& store,
-                                 const std::vector<std::filesystem::path>& ignored) const;
     void _finish(std::size_t objects);
     void _fail(const std::string& why);
 };
