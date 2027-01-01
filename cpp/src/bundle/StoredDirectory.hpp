@@ -3,6 +3,7 @@
 #include <cstddef>
 
 #include "Bundle.hpp"
+#include "Layers.hpp"
 #include "PartWriter.hpp"
 #include "storage/Identifier.hpp"
 
@@ -16,12 +17,13 @@ namespace bundle {
 // cppcheck-suppress noConstructor
 class StoredDirectory {
 public:
-    // Throws std::logic_error for a directory needing more extensions than a
-    // reader follows, before anything is stored, and for one with an entry
-    // that does not fit in an object even alone, which leaves the chunks
+    // Throws std::logic_error for a directory needing more than max_extensions,
+    // its chunks and its own, before anything is stored, and for one with an
+    // entry that does not fit in an object even alone, which leaves the chunks
     // before it stored.
-    [[nodiscard]] static StoredDirectory store(Bundle::Directory directory,
-                                               const PartWriter& writer);
+    [[nodiscard]] static StoredDirectory
+    store(Bundle::Directory directory, const PartWriter& writer,
+          std::size_t max_extensions = Layers::max_extensions);
 
     // Of the bundle it is read back by.
     [[nodiscard]] const storage::Identifier& identifier() const noexcept;

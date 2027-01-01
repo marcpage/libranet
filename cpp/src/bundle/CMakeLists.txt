@@ -14,6 +14,7 @@ add_library(libranet_bundle STATIC
     Reader.cpp
     SignedBundle.cpp
     StoredDirectory.cpp
+    StoredVersion.cpp
     Superseded.cpp
 )
 add_library(libranet::bundle ALIAS libranet_bundle)
@@ -47,6 +48,7 @@ if(BUILD_TESTING)
         tests/TestReader.cpp
         tests/TestSignedBundle.cpp
         tests/TestStoredDirectory.cpp
+        tests/TestStoredVersion.cpp
         tests/TestSuperseded.cpp
     )
     target_link_libraries(bundle_tests PRIVATE libranet::bundle GTest::gtest_main)
