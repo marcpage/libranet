@@ -123,9 +123,8 @@ UTC, ending `Z`. There are two precisions:
   [Karma Ledger §4.1](KarmaLedger.md#41-contents) and
   [§6.2](KarmaLedger.md#62-stakes) (a transaction's and a stake's
   `created`);
-  [Bundle Specification §2](BundleSpecification.md#2-raw-file-bundle) and
-  [§3](BundleSpecification.md#3-raw-directory-bundle) show `created` and
-  `modified` in this form.
+  [Bundle Specification §2.1](BundleSpecification.md#21-fields) requires
+  `created` and `modified` in this form.
 - Implementation:
   [`json_format.py`](../../python/src/libranet/json_format.py) (`MOMENT_FORMAT`,
   `%Y-%m-%dT%H:%M:%SZ`),
@@ -960,6 +959,8 @@ does a `POST` or `PUT`.
 
 **Where.**
 
+- Specifications:
+  [HTTP API §2.3.6](HttpApi.md#236-registering-applications).
 - Guides:
   [Operator Guide](../../python/docs/Operator%20Guide.md) (the `/config/api`
   endpoints).

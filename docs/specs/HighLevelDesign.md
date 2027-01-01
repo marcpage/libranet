@@ -330,6 +330,13 @@ When storage pressure requires eviction:
   binary prefix with the object’s hash. A peer that does not accept it is
   passed over for the next best.
 - Only after a peer has accepted the object may it be deleted locally.
+- It MUST NOT accept an object it is itself handing off, nor answer that it
+  holds it already, from before it offers the object until it has deleted it
+  or decided to keep it (HTTP API §7.1). Otherwise two nodes, each handing the
+  same object to the other, would each be told that the other holds it, and
+  both would delete it.
+- An object pushed to it that it holds already SHOULD count as just stored,
+  since the peer that pushed it may now delete its own copy.
 
 ```mermaid
 flowchart TD
@@ -345,6 +352,11 @@ flowchart TD
     nextpeer --> accepted
     more -->|no| keep["Keep it"]
 ```
+
+A node SHOULD look at its storage from time to time, and when it fails to write
+to it, rather than only as it stores an object, since other programs fill the
+same disk. The C++ node looks every 30 seconds by default
+(`storage.check_interval_seconds`).
 
 Content that is part of the node's own software, as the applications it ships
 are (§5.2), is not in its storage. The node serves it to peers and finds it in
@@ -367,7 +379,9 @@ hand content off. So that this slows creation as little as it can, eviction
 starts a little short of each limit, by as much as the node hands off at once,
 while creation waits only at the limit itself. Creation that eviction makes no
 room for, as when no peer will accept what it hands off, gives up rather than
-wait for ever. Content received from other nodes is not held back this way.
+wait for ever: by default, the reference node gives up after an hour
+(`backup.storage_stall_seconds`). Content received from other nodes is not held
+back this way.
 
 Node match, and handing off toward the best match, naturally segment the data
 space into **directions** defined by the binary prefixes of node identifiers,
@@ -414,11 +428,15 @@ to (§4.6), in two passes or more:
 1. Sort the connected peers by the length of the common binary prefix with the
    requested hash, with the best match first. A peer that connects during the
    search takes its place in the order.
-2. Query each peer in turn. If one returns the data, finish.
+2. Query each peer in turn. If one returns the data, finish. A node MAY query
+   the next peer before the last has answered, so that a slow or silent one
+   does not hold up the search, and then takes whichever answer comes first.
 3. Once every connected peer has been queried, start the next pass: query each
    again in the same order, as it may have fetched the data in the meantime. A
    peer that answered with a temporary "not available" status is not queried
-   again until the `Retry-After` it gave has passed (HTTP API §5.2).
+   again until the `Retry-After` it gave has passed (HTTP API §5.2), and one
+   that answered that it will not look for the data (HTTP API §5.3) need not be
+   queried again at all.
 4. After the last pass, stop.
 
 ```mermaid
@@ -435,6 +453,12 @@ flowchart TD
     pass --> query
     last -->|yes| pause["Stop, and start no new search<br/>for the object for a while"]
 ```
+
+The C++ node queries the next peer as well once a peer has gone 2 seconds
+without answering, by default (`peers.next_peer_delay_seconds`). It waits
+longer, up to 10 seconds, for one whose answer is arriving fast enough for an
+object of the largest size to arrive within its request timeout, so that it
+does not fetch the same object twice over a slow connection.
 
 A large network may need more than two passes, since a peer's own search takes
 longer to reach the data there, but each pass adds a query of every peer.

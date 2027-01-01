@@ -178,6 +178,9 @@ flowchart TD
 - Nodes SHOULD hand content off to one other Node, the best-matching connected
   peer that accepts it (High-Level Design §4.5), and verify the transfer was
   complete before discarding the content.
+- Nodes MUST NOT accept content they are themselves handing off, so that two
+  Nodes handing the same content to each other do not both discard it
+  (High-Level Design §4.5).
 - Nodes SHOULD prioritize discarding Content whose hash has the least prefix
   bits match with its ID.
 - Nodes MAY prioritize smaller Content as it is less expensive to acquire the
