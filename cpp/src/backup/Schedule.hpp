@@ -70,6 +70,8 @@ private:
         // At once, until it is first looked at.
         Worker::Clock::time_point due = Worker::Clock::time_point::min();
         bool requested = false;
+        // Mistaken: cppcheck loses the initializer in files `using` the class.
+        // cppcheck-suppress uninitMemberVarNoCtor
         Status status = Status::Waiting;
         std::optional<std::string> error;
         std::optional<JobsFile::Time> checked_at;
