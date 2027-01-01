@@ -20,6 +20,13 @@ public:
     // §7.1).
     static constexpr std::string_view initialization_vector_prefix = "-IV:";
 
+    struct Encrypted;
+
+    // content under its own SHA-256, compressed first when that is smaller, so
+    // that the same content always has the same path (BundleSpecification
+    // §7.2, §7.3). The ciphertext is up to an AES block longer than content.
+    [[nodiscard]] static Encrypted encrypt(const Data& content);
+
     // Throws std::invalid_argument, saying why, for text that is not one, as
     // a part named without a key is not.
     [[nodiscard]] static PartPath parse(std::string_view text);
@@ -48,6 +55,12 @@ private:
     Data m_key;
 
     PartPath(storage::Identifier identifier, Data initialization_vector, Data key);
+};
+
+// What to store under the identifier of path.
+struct PartPath::Encrypted {
+    PartPath path;
+    Data ciphertext;
 };
 
 } // namespace bundle

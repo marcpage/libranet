@@ -42,6 +42,11 @@ public:
     // they cannot be read, and what writer does.
     [[nodiscard]] Bundle::ExtendedAttributes record(const std::filesystem::path& item,
                                                     const PartWriter& writer) const;
+    // Each part of those of xattrs that are to be set that store lacks, once.
+    // Throws std::invalid_argument, showing no key, for one the node cannot
+    // read.
+    [[nodiscard]] Missing missing_parts(const Bundle::ExtendedAttributes& xattrs,
+                                        const storage::IDataSource& store) const;
     // Sets xattrs on what descriptor has open, or none of them when store
     // lacks any of their parts. Others may be left set when store lets go of
     // a part meanwhile, or this throws. Throws std::invalid_argument, showing
@@ -54,8 +59,6 @@ private:
     Patterns m_excluded;
 
     [[nodiscard]] bool _is_excluded(const std::string& name) const;
-    [[nodiscard]] Missing _missing_parts(const Bundle::ExtendedAttributes& xattrs,
-                                         const storage::IDataSource& store) const;
 };
 
 } // namespace bundle

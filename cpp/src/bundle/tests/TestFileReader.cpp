@@ -541,3 +541,17 @@ TEST_F(BundleFileReaderTest, StoppingTheArrivalsEndsTheWait) {
     EXPECT_FALSE(reader.await_first_part(start + patience));
     EXPECT_LT(Clock::now() - start, patience);
 }
+
+TEST_F(BundleFileReaderTest, NamesEachPartStillToBeReadThatTheStoreLacksOnce) {
+    store(first);
+
+    auto reader = reader_of(file_of({first, second, third, second}));
+
+    EXPECT_EQ(reader.missing_parts(), (IDataSource::Identifiers{id_of(second), id_of(third)}));
+    EXPECT_TRUE(reader.await_first_part(Clock::now()));
+    EXPECT_TRUE(source()->remove(id_of(first)));
+    store(third);
+    EXPECT_EQ(reader.missing_parts(), IDataSource::Identifiers{id_of(second)});
+    store(second);
+    EXPECT_EQ(reader.missing_parts(), IDataSource::Identifiers{});
+}
