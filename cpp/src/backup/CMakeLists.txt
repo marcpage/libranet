@@ -3,6 +3,7 @@ add_library(libranet_backup STATIC
     BuildRecord.cpp
     JobsFile.cpp
     DirectoryWriter.cpp
+    ExpandedBackups.cpp
     Export.cpp
     Tasks.cpp
     Worker.cpp
@@ -12,6 +13,7 @@ target_include_directories(libranet_backup PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(libranet_backup PUBLIC
     libranet::logger
     libranet::bundle
+    libranet::identity
     libranet::io
     libranet::logger
     libranet::msg
@@ -27,6 +29,7 @@ if(BUILD_TESTING)
         tests/TestBuildRecord.cpp
         tests/TestJobsFile.cpp
         tests/TestDirectoryWriter.cpp
+        tests/TestExpandedBackups.cpp
         tests/TestExport.cpp
         tests/TestTasks.cpp
         tests/TestWorker.cpp
