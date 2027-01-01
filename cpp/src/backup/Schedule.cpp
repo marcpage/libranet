@@ -25,6 +25,7 @@
 #include "msg/Channel.hpp"
 #include "msg/Handler.hpp"
 #include "msg/Message.hpp"
+#include "protocol/BackupMembers.hpp"
 #include "protocol/BackupRequest.hpp"
 #include "protocol/JobRemoved.hpp"
 #include "protocol/JobsState.hpp"
@@ -33,6 +34,7 @@
 #include "types/Check.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
+#include "types/SharedSettings.hpp"
 
 using backup::Backup;
 using backup::JobsFile;
@@ -42,9 +44,19 @@ using identity::BackupSecret;
 using msg::Channel;
 using msg::Handler;
 using protocol::BackupRequest;
+using protocol::bundle_member;
+using protocol::directory_member;
+using protocol::error_member;
+using protocol::failed_status;
+using protocol::interval_member;
+using protocol::job_id_member;
 using protocol::JobRemoved;
 using protocol::JobsState;
+using protocol::running_status;
 using protocol::RunRequested;
+using protocol::skipped_member;
+using protocol::status_member;
+using protocol::waiting_status;
 using std::exception;
 using std::int64_t;
 using std::logic_error;
@@ -66,6 +78,7 @@ using std::chrono::microseconds;
 using std::chrono::system_clock;
 using std::filesystem::path;
 using storage::AnnouncingStore;
+using types::backup_interval_setting;
 using types::Check;
 using types::Converter;
 using types::Json;
@@ -131,7 +144,7 @@ Schedule::Schedule(shared_ptr<AnnouncingStore> store, const path& data_dir,
           Handler::of<JobRemoved>([this](const JobRemoved& removed) { _remove(removed); }),
           Handler::of<RunRequested>([this](const RunRequested& run) { _request_run(run); }),
       }) {
-    (void)Check::positive(m_settings.interval_ms, "backup.interval_seconds");
+    (void)Check::positive(m_settings.interval_ms, backup_interval_setting);
 
     {
         const scoped_lock lock(m_mutex);
@@ -401,23 +414,23 @@ Json Schedule::_report_on(const string& job_id, const JobsFile::Job& job) const 
     const auto& latest = job.latest;
 
     return Json::Object{
-        {"job_id", job_id},
-        {"directory", job.request.directory().to_string()},
-        {"interval_seconds", Seconds(_interval_of(job)).count()},
-        {"status", Json(_name_of(progress.status))},
-        {"error", progress.error ? Json(*progress.error) : Json()},
+        {job_id_member, job_id},
+        {directory_member, job.request.directory().to_string()},
+        {interval_member, Seconds(_interval_of(job)).count()},
+        {status_member, Json(_name_of(progress.status))},
+        {error_member, progress.error ? Json(*progress.error) : Json()},
         {"checked_at", checked_at ? Converter::unix_seconds(*checked_at) : Json()},
-        {"bundle", latest ? Json(latest->bundle.to_string()) : Json()},
+        {bundle_member, latest ? Json(latest->bundle.to_string()) : Json()},
         {"backed_up_at", latest ? Converter::unix_seconds(latest->made_at) : Json()},
-        {"skipped", latest ? static_cast<int64_t>(latest->skipped_count) : 0},
+        {skipped_member, latest ? static_cast<int64_t>(latest->skipped_count) : 0},
     };
 }
 
 string_view Schedule::_name_of(Status status) {
     switch (status) {
-        case Status::Waiting: return "waiting";
-        case Status::Running: return "running";
-        case Status::Failed: return "failed";
+        case Status::Waiting: return waiting_status;
+        case Status::Running: return running_status;
+        case Status::Failed: return failed_status;
     }
 
     throw logic_error("A backup job has a status with no name");

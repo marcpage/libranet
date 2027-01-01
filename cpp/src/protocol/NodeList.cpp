@@ -15,12 +15,14 @@
 #include "HostName.hpp"
 #include "http/Url.hpp"
 #include "logger/Logger.hpp"
+#include "net/Address.hpp"
 #include "net/IpAddress.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 using http::Url;
+using net::Address;
 using net::IpAddress;
 using protocol::Body;
 using protocol::HostName;
@@ -43,10 +45,6 @@ using types::Json;
 namespace {
 
 using Entries = NodeList::Entries;
-
-// The host a node names itself by when it does not know the address it is
-// reached at (HttpApi §10).
-constexpr string_view localhost = "localhost";
 
 // Whether url names only a scheme, http or https, a host, and a port if any
 // (HttpApi §10.6). Url gives a URL with no path the path "/".
@@ -85,7 +83,7 @@ optional<Url> endpoint_url(string_view endpoint) {
 // unless source is one too, when the sender is on this machine, whose
 // loopback address it is too.
 bool names_sender(string_view host, const optional<IpAddress>& source) {
-    if (localhost == Converter::lower_case(host)) {
+    if (Address::localhost == Converter::lower_case(host)) {
         return true;
     }
 
@@ -172,7 +170,7 @@ void read_entry(NodeList& list, const string& endpoint, const Json& node_id,
 // The node list json holds. Throws invalid_argument when it is not an
 // object holding a "nodes" object.
 NodeList from_json(const Json& json) {
-    const auto* const nodes = json.find("nodes");
+    const auto* const nodes = json.find(NodeList::nodes_member);
 
     if (nullptr == nodes || !nodes->is_object()) {
         throw invalid_argument("A node list must be an object holding a \"nodes\" object");

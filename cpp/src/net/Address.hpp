@@ -16,6 +16,8 @@ public:
     static constexpr auto ipv4_loopback = "127.0.0.1";
     static constexpr auto ipv6_loopback = "::1";
     static constexpr auto every_address = "::";
+    // The name of this machine's own.
+    static constexpr auto localhost = "localhost";
 
     [[nodiscard]] static Address parse(std::string_view endpoint);
 

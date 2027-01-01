@@ -24,6 +24,7 @@
 #include "bundle/Superseded.hpp"
 #include "io/IgnoredPaths.hpp"
 #include "logger/Logger.hpp"
+#include "protocol/BackupMembers.hpp"
 #include "protocol/BuildRequest.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
@@ -41,7 +42,19 @@ using bundle::Reader;
 using bundle::StoredVersion;
 using bundle::Superseded;
 using io::IgnoredPaths;
+using protocol::build_id_member;
 using protocol::BuildRequest;
+using protocol::bundle_member;
+using protocol::directory_member;
+using protocol::done_status;
+using protocol::error_member;
+using protocol::failed_status;
+using protocol::finished_at_member;
+using protocol::requested_at_member;
+using protocol::running_status;
+using protocol::skipped_member;
+using protocol::status_member;
+using protocol::waiting_status;
 using std::exception;
 using std::holds_alternative;
 using std::int64_t;
@@ -257,25 +270,25 @@ Json Build::report() const {
     const auto& [status, error, finished_at, bundle, previous, skipped] = m_progress;
 
     return Json::Object{
-        {"build_id", m_request.build_id()},
-        {"directory", m_request.directory().to_string()},
+        {build_id_member, m_request.build_id()},
+        {directory_member, m_request.directory().to_string()},
         {"protected", m_request.password().has_value()},
-        {"status", Json(_name_of(status))},
-        {"error", error ? Json(*error) : Json()},
-        {"requested_at", Converter::unix_seconds(m_requested_at)},
-        {"finished_at", finished_at ? Converter::unix_seconds(*finished_at) : Json()},
-        {"bundle", bundle ? Json(bundle->to_string()) : Json()},
+        {status_member, Json(_name_of(status))},
+        {error_member, error ? Json(*error) : Json()},
+        {requested_at_member, Converter::unix_seconds(m_requested_at)},
+        {finished_at_member, finished_at ? Converter::unix_seconds(*finished_at) : Json()},
+        {bundle_member, bundle ? Json(bundle->to_string()) : Json()},
         {"previous", previous ? Json(previous->to_string()) : Json()},
-        {"skipped", static_cast<int64_t>(skipped)},
+        {skipped_member, static_cast<int64_t>(skipped)},
     };
 }
 
 string_view Build::_name_of(Status status) {
     switch (status) {
-        case Status::Waiting: return "waiting";
-        case Status::Running: return "running";
-        case Status::Done: return "done";
-        case Status::Failed: return "failed";
+        case Status::Waiting: return waiting_status;
+        case Status::Running: return running_status;
+        case Status::Done: return done_status;
+        case Status::Failed: return failed_status;
     }
 
     throw logic_error("A build has a status with no name");

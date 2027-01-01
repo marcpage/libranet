@@ -19,6 +19,7 @@
 #include "http/ResponseCode.hpp"
 #include "logger/Logger.hpp"
 #include "msg/Channel.hpp"
+#include "protocol/BackupMembers.hpp"
 #include "protocol/BackupRequest.hpp"
 #include "protocol/BuildRequest.hpp"
 #include "protocol/ExportRequest.hpp"
@@ -41,9 +42,13 @@ using http::ResponseCode;
 using http::retry_after_header;
 using msg::Channel;
 using protocol::BackupRequest;
+using protocol::build_id_member;
 using protocol::BuildRequest;
+using protocol::export_id_member;
 using protocol::ExportRequest;
+using protocol::job_id_member;
 using protocol::JobsState;
+using protocol::restore_id_member;
 using protocol::RestoreRequest;
 using protocol::TasksState;
 using std::function;
@@ -130,7 +135,7 @@ BackupHandler BackupHandler::for_builds(const BackupReports& reports,
 
     work.path = builds_path;
     work.list_key = "builds";
-    work.id_key = "build_id";
+    work.id_key = build_id_member;
     work.last_report = [&reports] {
         return entries_of<Report>(reports.tasks(), &TasksState::builds);
     };
@@ -146,7 +151,7 @@ BackupHandler BackupHandler::for_exports(const BackupReports& reports,
 
     work.path = exports_path;
     work.list_key = "exports";
-    work.id_key = "export_id";
+    work.id_key = export_id_member;
     work.last_report = [&reports] {
         return entries_of<Report>(reports.tasks(), &TasksState::exports);
     };
@@ -162,7 +167,7 @@ BackupHandler BackupHandler::for_restores(const BackupReports& reports,
 
     work.path = restores_path;
     work.list_key = "restores";
-    work.id_key = "restore_id";
+    work.id_key = restore_id_member;
     work.last_report = [&reports] {
         return entries_of<Report>(reports.tasks(), &TasksState::restores);
     };
@@ -177,7 +182,7 @@ BackupHandler BackupHandler::for_jobs(const BackupReports& reports, Milliseconds
 
     work.path = jobs_path;
     work.list_key = "jobs";
-    work.id_key = "job_id";
+    work.id_key = job_id_member;
     work.last_report = [&reports] {
         return entries_of<Report>(reports.jobs(), &JobsState::jobs);
     };

@@ -10,6 +10,7 @@
 
 #include <openssl/evp.h>
 
+#include "Bundle.hpp"
 #include "crypto/Base64.hpp"
 #include "crypto/ISignKey.hpp"
 #include "crypto/OpenSsl.hpp"
@@ -20,6 +21,7 @@
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 
+using bundle::Bundle;
 using bundle::SignedBundle;
 using crypto::Base64;
 using crypto::ISignKey;
@@ -73,7 +75,7 @@ Identifier signer_of(const Json& object) {
 }
 
 vector<byte> signature_of(const Json& object) {
-    const auto encoded = text_field(object, "signature");
+    const auto encoded = text_field(object, Bundle::signature_member);
 
     try {
         return Base64::decode(encoded);
@@ -140,7 +142,7 @@ namespace bundle {
 SignedBundle SignedBundle::parse(string_view data) {
     const auto object = Json::parse_utf8(data, "A signed bundle");
 
-    if (!object.is_object() || !object.has("signature")) {
+    if (!object.is_object() || !object.has(Bundle::signature_member)) {
         throw invalid_argument("A signed bundle must be a JSON object with a \"signature\"");
     }
 
@@ -149,7 +151,7 @@ SignedBundle SignedBundle::parse(string_view data) {
                                + text_field(object, "algorithm"));
     }
 
-    return SignedBundle(signer_of(object), text_field(object, "contents"),
+    return SignedBundle(signer_of(object), text_field(object, Bundle::contents_member),
                         text_field(object, "hash"), signature_of(object));
 }
 

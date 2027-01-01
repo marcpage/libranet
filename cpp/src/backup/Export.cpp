@@ -18,6 +18,7 @@
 #include "io/IgnoredPaths.hpp"
 #include "logger/Logger.hpp"
 #include "msg/Channel.hpp"
+#include "protocol/BackupMembers.hpp"
 #include "protocol/ExportRequest.hpp"
 #include "protocol/OnConflict.hpp"
 #include "storage/ArchiveWriter.hpp"
@@ -32,8 +33,20 @@ using bundle::NeededObjects;
 using bundle::Protection;
 using io::IgnoredPaths;
 using msg::Channel;
+using protocol::archive_member;
+using protocol::bundle_member;
+using protocol::done_status;
+using protocol::error_member;
+using protocol::export_id_member;
 using protocol::ExportRequest;
+using protocol::failed_status;
+using protocol::finished_at_member;
+using protocol::on_conflict_member;
 using protocol::OnConflict;
+using protocol::requested_at_member;
+using protocol::running_status;
+using protocol::status_member;
+using protocol::waiting_status;
 using std::exception;
 using std::int64_t;
 using std::logic_error;
@@ -164,24 +177,24 @@ Json Export::report() const {
     const auto& [status, error, finished_at, objects] = m_progress;
 
     return Json::Object{
-        {"export_id", m_request.export_id()},
-        {"bundle", m_request.bundle().to_string()},
-        {"archive", m_request.archive().to_string()},
-        {"on_conflict", OnConflict::to_string(m_request.on_conflict())},
-        {"status", Json(_name_of(status))},
-        {"error", error ? Json(*error) : Json()},
-        {"requested_at", Converter::unix_seconds(m_requested_at)},
-        {"finished_at", finished_at ? Converter::unix_seconds(*finished_at) : Json()},
+        {export_id_member, m_request.export_id()},
+        {bundle_member, m_request.bundle().to_string()},
+        {archive_member, m_request.archive().to_string()},
+        {on_conflict_member, OnConflict::to_string(m_request.on_conflict())},
+        {status_member, Json(_name_of(status))},
+        {error_member, error ? Json(*error) : Json()},
+        {requested_at_member, Converter::unix_seconds(m_requested_at)},
+        {finished_at_member, finished_at ? Converter::unix_seconds(*finished_at) : Json()},
         {"objects", static_cast<int64_t>(objects)},
     };
 }
 
 string_view Export::_name_of(Status status) {
     switch (status) {
-        case Status::Waiting: return "waiting";
-        case Status::Running: return "running";
-        case Status::Done: return "done";
-        case Status::Failed: return "failed";
+        case Status::Waiting: return waiting_status;
+        case Status::Running: return running_status;
+        case Status::Done: return done_status;
+        case Status::Failed: return failed_status;
     }
 
     throw logic_error("An export has a status with no name");

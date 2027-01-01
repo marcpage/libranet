@@ -14,6 +14,9 @@ class SeedReader {
 public:
     using Seed = peer::Connections::Seed;
 
+    // The option of the command line that names one.
+    static constexpr auto option = "--seed";
+
     // Those given, each as --seed gives it, URL[=ID], then those of the file
     // peers.seed_file names, if it is set, which is laid out as a node list
     // is. Throws std::invalid_argument, naming the option or the setting, for

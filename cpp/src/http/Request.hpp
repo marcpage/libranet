@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "Headers.hpp"
+#include "Version.hpp"
 #include "io/MeteredReader.hpp"
 
 namespace http {
@@ -90,7 +91,7 @@ public:
 private:
     std::string m_method;
     std::string m_uri;
-    std::string m_version = "HTTP/1.1";
+    std::string m_version = http_version;
     Headers m_headers;
     std::string m_body;
 };

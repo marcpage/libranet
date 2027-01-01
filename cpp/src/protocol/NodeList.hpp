@@ -19,6 +19,8 @@ class NodeList {
 public:
     // What it is called in what is thrown and logged.
     static constexpr auto kind = "node list";
+    // What holds the nodes, in it and in a list of seeds.
+    static constexpr auto nodes_member = "nodes";
 
     struct Entry {
         std::string endpoint;

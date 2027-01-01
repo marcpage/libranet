@@ -24,16 +24,11 @@ using std::size_t;
 using std::string;
 using storage::Zlib;
 using types::Check;
-using types::Kilobyte;
+using types::read_chunk_size;
 
 namespace {
 
 using Data = Zlib::Data;
-
-// How much more room is made at a time for what a stream holds, as it is
-// decompressed: 64 KiB, as the Python node decompresses a piece at a time,
-// so that a stream that holds little makes little room.
-constexpr size_t room_step = 64 * Kilobyte;
 
 // Where zlib is to read or write data, from offset, which may be its end.
 // zlib takes bytes as Bytef, an unsigned char, which a byte may be read
@@ -59,15 +54,16 @@ auto per_call(size_t count) {
     return static_cast<uInt>(min(count, static_cast<size_t>(numeric_limits<uInt>::max())));
 }
 
-// The size to make what a stream holds once it has filled size: a step
-// more, but no more than one byte past limit, which only a stream holding
-// more than limit fills.
+// The size to make what a stream holds once it has filled size: a chunk
+// more, as the Python node decompresses a piece at a time, so that a stream
+// that holds little makes little room, but no more than one byte past limit,
+// which only a stream holding more than limit fills.
 size_t next_size(size_t size, size_t limit) {
     if (size >= limit) {
         return size + 1;
     }
 
-    return size + min(room_step, limit - size);
+    return size + min(read_chunk_size, limit - size);
 }
 
 // Throws for a result of zlib's that the data is not to blame for:

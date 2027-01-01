@@ -62,7 +62,6 @@ using types::candidates_timeout_setting;
 using types::Check;
 using types::max_block_size;
 using types::max_hand_offs_setting;
-using types::Megabyte;
 using types::storage_check_interval_setting;
 using types::stored_grace_setting;
 
@@ -107,7 +106,7 @@ Settings checked_settings(const Settings& settings) {
 // How far short of each limit settings have eviction aim: as many objects as
 // large as one may be (HighLevelDesign §4.3) as may be handed off at once.
 uintmax_t headroom_bytes_of(const Settings& settings) {
-    return static_cast<uintmax_t>(settings.max_hand_offs) * Megabyte;
+    return static_cast<uintmax_t>(settings.max_hand_offs) * max_block_size;
 }
 
 // How far amount is beyond limit; 0 when it is within it.

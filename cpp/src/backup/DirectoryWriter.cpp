@@ -32,21 +32,25 @@
 #include "bundle/FileReader.hpp"
 #include "io/Descriptor.hpp"
 #include "io/IgnoredPaths.hpp"
+#include "io/OpenFlags.hpp"
 #include "io/PathInfo.hpp"
 #include "logger/Logger.hpp"
 #include "protocol/OnConflict.hpp"
 #include "storage/Arrivals.hpp"
 #include "storage/IDataSource.hpp"
 #include "types/Check.hpp"
+#include "types/Constants.hpp"
 
 using backup::DirectoryWriter;
 using bundle::AttributeRecorder;
 using bundle::Bundle;
 using bundle::EntryPath;
 using bundle::FileReader;
+using io::beneath_folder_flags;
 using io::Descriptor;
 using io::IgnoredPaths;
 using io::PathInfo;
+using io::top_folder_flags;
 using protocol::OnConflict;
 using std::array;
 using std::back_inserter;
@@ -83,14 +87,13 @@ using std::filesystem::create_directories;
 using storage::Arrivals;
 using storage::IDataSource;
 using types::Check;
+using types::read_chunk_size;
+using types::tm_first_year;
 
 namespace {
 
 using Missing = DirectoryWriter::Missing;
 
-// Only the folder written into may be given through a symlink.
-constexpr int top_flags = O_RDONLY | O_CLOEXEC | O_DIRECTORY;
-constexpr int beneath_flags = O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW;
 constexpr int new_file_flags = O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW;
 
 // For its owner alone, since a bundle does not record whether anyone else
@@ -233,8 +236,7 @@ variant<optional<size_t>, Missing> read_into(vector<byte>& buffer, FileReader& r
 // All that reader reads, to the file path that output has open, or as much of
 // it as comes before a part that the store has let go of.
 Missing copy_all(FileReader& reader, int output, const string& path) {
-    constexpr size_t buffer_size = 65'536;
-    vector<byte> buffer(buffer_size);
+    vector<byte> buffer(read_chunk_size);
 
     while (true) {
         const auto result = read_into(buffer, reader);
@@ -301,7 +303,6 @@ optional<timespec> parse_time(const string& text) {
     // More than any time worth the name, so that no text from a bundle can
     // take long to match.
     constexpr size_t most_characters = 64;
-    constexpr auto first_year = 1900;
     static const regex pattern(R"((\d{4})-(\d\d)-(\d\d)[Tt](\d\d):(\d\d):(\d\d)(?:\.(\d+))?)"
                                R"(([Zz]|[+-](?:[01]\d|2[0-3]):[0-5]\d)?)");
     smatch match;
@@ -325,7 +326,7 @@ optional<timespec> parse_time(const string& text) {
         *part = stoi(match.str(static_cast<size_t>(field)));
     }
 
-    date.tm_year -= first_year;
+    date.tm_year -= tm_first_year;
     --date.tm_mon;
 
     // timegm() makes a date that there is of one that there is not, as March
@@ -418,7 +419,7 @@ DirectoryWriter::DirectoryWriter(const std::filesystem::path& folder,
     , m_arrivals(&arrivals) {
     m_ignored.check(folder);
     create_directories(folder);
-    m_top = make_unique<Descriptor>(open_at(AT_FDCWD, folder.string(), top_flags));
+    m_top = make_unique<Descriptor>(open_at(AT_FDCWD, folder.string(), top_folder_flags));
 
     if (!m_top->is_open()) {
         fail("Cannot open", folder.string());
@@ -531,7 +532,7 @@ int DirectoryWriter::_folder_at(const string& path) {
 // made if missing, in place of a file or symlink that may be replaced.
 unique_ptr<Descriptor> DirectoryWriter::_subfolder(int parent, const string& name,
                                                    const string& path) const {
-    auto folder = make_unique<Descriptor>(open_at(parent, name, beneath_flags));
+    auto folder = make_unique<Descriptor>(open_at(parent, name, beneath_folder_flags));
 
     if (!folder->is_open()) {
         // Linux says the one of a symlink, and macOS the other.
@@ -553,7 +554,7 @@ unique_ptr<Descriptor> DirectoryWriter::_subfolder(int parent, const string& nam
             fail("Cannot make the folder", path);
         }
 
-        folder = make_unique<Descriptor>(open_at(parent, name, beneath_flags));
+        folder = make_unique<Descriptor>(open_at(parent, name, beneath_folder_flags));
 
         if (!folder->is_open()) {
             fail("Cannot open", path);

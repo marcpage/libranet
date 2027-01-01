@@ -9,10 +9,12 @@
 #include <string_view>
 #include <utility>
 
+#include "BackupMembers.hpp"
 #include "LocalPath.hpp"
 #include "types/Json.hpp"
 
 using protocol::BackupRequest;
+using protocol::interval_member;
 using protocol::LocalPath;
 using std::clamp;
 using std::invalid_argument;
@@ -30,22 +32,18 @@ using Milliseconds = BackupRequest::Milliseconds;
 using Seconds = duration<double>;
 using RealMilliseconds = duration<double, Milliseconds::period>;
 
-constexpr string_view directory_key = "directory";
-constexpr string_view interval_key = "interval_seconds";
-constexpr string_view job_id_key = "job_id";
-
 // The interval json gives, to the millisecond, or nothing when it gives none.
 // One out of range is given as one still out of range, which the constructor
 // refuses. Throws invalid_argument for one that is not a number.
 optional<Milliseconds> interval_of(const Json& json) {
-    const auto* const interval = json.find(interval_key);
+    const auto* const interval = json.find(interval_member);
 
     if (nullptr == interval || interval->is_null()) {
         return nullopt;
     }
 
     if (!interval->is_number()) {
-        throw invalid_argument("A backup's \"" + string(interval_key) + "\" must be a number");
+        throw invalid_argument("A backup's \"" + string(interval_member) + "\" must be a number");
     }
 
     constexpr RealMilliseconds beyond_ms = BackupRequest::max_interval_ms + Milliseconds(1);
@@ -63,10 +61,10 @@ BackupRequest BackupRequest::parse(string_view text) {
 }
 
 BackupRequest BackupRequest::from_json(const Json& json) {
-    const auto* const directory = json.find(directory_key);
+    const auto* const directory = json.find(directory_member);
 
     if (nullptr == directory || !directory->is_string()) {
-        throw invalid_argument("A backup must be a JSON object whose \"" + string(directory_key)
+        throw invalid_argument("A backup must be a JSON object whose \"" + string(directory_member)
                                + "\" is a string");
     }
 
@@ -78,7 +76,7 @@ BackupRequest::BackupRequest(LocalPath directory, optional<Milliseconds> interva
     , m_interval_ms(interval_ms) {
     if (m_interval_ms
         && (*m_interval_ms <= Milliseconds::zero() || *m_interval_ms > max_interval_ms)) {
-        throw invalid_argument("A backup's \"" + string(interval_key)
+        throw invalid_argument("A backup's \"" + string(interval_member)
                                + "\" must be from 0.001 to 1000000000");
     }
 }
@@ -99,9 +97,9 @@ Json BackupRequest::to_json() const {
     const auto interval = m_interval_ms ? Json(Seconds(*m_interval_ms).count()) : Json();
 
     return Json::Object{
-        {string(directory_key), m_directory.to_string()},
-        {string(interval_key), interval},
-        {string(job_id_key), job_id()},
+        {directory_member, m_directory.to_string()},
+        {interval_member, interval},
+        {job_id_member, job_id()},
     };
 }
 

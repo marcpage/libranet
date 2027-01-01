@@ -20,6 +20,7 @@
 #include "Descriptor.hpp"
 #include "IReader.hpp"
 #include "IgnoredPaths.hpp"
+#include "OpenFlags.hpp"
 #include "PathInfo.hpp"
 
 using io::Descriptor;
@@ -44,11 +45,8 @@ using std::filesystem::read_symlink;
 
 namespace {
 
-// How each is opened. Only the folder walked may be given through a symlink:
-// elsewhere, one has taken the place of what was listed. A FIFO is not waited
-// on.
-constexpr int folder_walked = O_RDONLY | O_CLOEXEC | O_DIRECTORY;
-constexpr int folder_beneath = O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW;
+// How a file is opened: not through a symlink, which has taken the place of what
+// was listed. A FIFO is not waited on.
 constexpr int file_beneath = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
 
 // Throws std::system_error for what errno says went wrong with file.
@@ -183,7 +181,7 @@ IReader::Ptr DirectoryWalk::open(const PathInfo& file) {
 DirectoryWalk::DirectoryWalk(const path& folder, IgnoredPaths ignored)
     : m_ignored(std::move(ignored)) {
     m_ignored.check(folder);
-    m_listings.push_back({folder, "", names_in(folder, folder_walked)});
+    m_listings.push_back({folder, "", names_in(folder, top_folder_flags)});
 }
 
 optional<DirectoryWalk::Item> DirectoryWalk::next() {
@@ -231,7 +229,7 @@ void DirectoryWalk::_look_at(Item& item) {
     }
 
     if (PathInfo::Kind::Directory == details->kind) {
-        m_listings.push_back({file, item.path + "/", names_in(file, folder_beneath)});
+        m_listings.push_back({file, item.path + "/", names_in(file, beneath_folder_flags)});
     }
 }
 

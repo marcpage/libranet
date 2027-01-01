@@ -11,12 +11,14 @@
 #include "http/Url.hpp"
 #include "io/FileReader.hpp"
 #include "logger/Logger.hpp"
+#include "protocol/NodeList.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Json.hpp"
 
 using http::Url;
 using io::FileReader;
 using node::SeedReader;
+using protocol::NodeList;
 using std::back_inserter;
 using std::invalid_argument;
 using std::runtime_error;
@@ -30,9 +32,6 @@ using types::Json;
 namespace {
 
 using Seed = SeedReader::Seed;
-
-// The option of the command line that names seeds.
-constexpr auto seed_option = "--seed";
 
 // The setting that names a file of them.
 constexpr auto seed_file_setting = "peers.seed_file";
@@ -64,10 +63,10 @@ Seed seed_of(const string& given) {
     const auto equals = given.rfind('=');
     Seed seed{given.substr(0, equals)};
 
-    check_endpoint(seed.endpoint, seed_option);
+    check_endpoint(seed.endpoint, SeedReader::option);
 
     if (string::npos != equals) {
-        seed.node_id = node_id_of(given.substr(equals + 1), seed_option);
+        seed.node_id = node_id_of(given.substr(equals + 1), SeedReader::option);
     }
 
     return seed;
@@ -115,7 +114,7 @@ Seed listed_seed(const string& endpoint, const Json& node_id) {
 // The seeds the seed list at file names, laid out as the node list is.
 vector<Seed> seeds_in(const path& file) {
     const auto document = seed_list_at(file);
-    const auto* const nodes = document.find("nodes");
+    const auto* const nodes = document.find(NodeList::nodes_member);
 
     if (nullptr == nodes || !nodes->is_object()) {
         throw invalid_argument(string(seed_file_setting) + ": " + file.string()

@@ -13,6 +13,7 @@
 #include "bundle/Superseded.hpp"
 #include "storage/IDataSource.hpp"
 #include "types/Constants.hpp"
+#include "types/SharedSettings.hpp"
 
 namespace backup {
 
@@ -29,8 +30,7 @@ public:
     };
 
     struct Settings {
-        // As the Python node's is.
-        static constexpr std::size_t default_max_layers = 32;
+        static constexpr std::size_t default_max_layers = types::default_max_update_layers;
 
         std::size_t max_object_bytes = types::max_block_size;
         // The most update layers above the last bundle stored whole.

@@ -42,13 +42,9 @@ using std::unique_ptr;
 using std::vector;
 using std::filesystem::path;
 using storage::Identifier;
-using types::Kilobyte;
+using types::read_chunk_size;
 
 namespace {
-
-// How much more room is made at a time for a member as it is read, rather than
-// room at first for the length the archive says it has.
-constexpr size_t room_step = 64 * Kilobyte;
 
 struct MemberReaderCloser {
     void operator()(mz_zip_reader_extract_iter_state* reader) const noexcept {
@@ -199,13 +195,14 @@ optional<IDataSource::Data> ArchiveSource::Zip::read(uint32_t index) {
     size_t length = 0;
     size_t added = 0;
 
-    // Past the length the member should have, as miniz sees that a deflated
-    // one has ended only when it is asked for more.
+    // Room is made a chunk at a time, rather than at first for the length the
+    // archive says it has. It goes past the length the member should have, as
+    // miniz sees that a deflated one has ended only when it is asked for more.
     do {
-        body.resize(length + room_step);
-        added = mz_zip_reader_extract_iter_read(reader.get(), &body.at(length), room_step);
+        body.resize(length + read_chunk_size);
+        added = mz_zip_reader_extract_iter_read(reader.get(), &body.at(length), read_chunk_size);
         length += added;
-    } while (added >= room_step);
+    } while (added >= read_chunk_size);
 
     body.resize(length);
 

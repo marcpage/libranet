@@ -9,6 +9,7 @@
 #include <utility>
 #include <variant>
 
+#include "bundle/Bundle.hpp"
 #include "bundle/Reader.hpp"
 #include "bundle/Superseded.hpp"
 #include "io/FileReader.hpp"
@@ -16,6 +17,7 @@
 #include "types/Json.hpp"
 
 using backup::BuildRecord;
+using bundle::Bundle;
 using bundle::Reader;
 using bundle::Superseded;
 using io::FileReader;
@@ -40,16 +42,13 @@ namespace {
 // After the folder's own name.
 constexpr string_view record_suffix = ".bundle";
 
-constexpr auto bundle_member = "bundle";
-constexpr auto contents_member = "contents";
-constexpr auto layering_member = "layering";
 constexpr auto protected_member = "protected";
 
 // Whether layering, of a record without entries, counts layers and at least as
 // many extensions.
 bool is_layering(const Json& layering) {
-    const auto* const layers = layering.find("layers");
-    const auto* const extensions = layering.find("extensions");
+    const auto* const layers = layering.find(Superseded::layers_member);
+    const auto* const extensions = layering.find(Superseded::extension_count_member);
 
     return nullptr != layers && layers->is_integer() && layers->integer() >= 0
            && nullptr != extensions && extensions->is_integer()
@@ -60,8 +59,8 @@ bool is_layering(const Json& layering) {
 // since Superseded::read() works it out again. Throws invalid_argument for
 // what is not such a record.
 Reader::Name name_in(const Json& record) {
-    const auto* const bundle = record.find(bundle_member);
-    const auto* const layering = record.find(layering_member);
+    const auto* const bundle = record.find(Superseded::bundle_member);
+    const auto* const layering = record.find(Superseded::layering_member);
 
     if (nullptr == bundle || !bundle->is_string()) {
         throw invalid_argument("A build record must be an object with a string \"bundle\"");
@@ -105,7 +104,7 @@ optional<path> BuildRecord::beside(const path& directory) {
 BuildRecord BuildRecord::parse(string_view text) {
     const auto record = Json::parse_utf8(text, "A build record");
 
-    if (nullptr == record.find(contents_member)) {
+    if (nullptr == record.find(Bundle::contents_member)) {
         return BuildRecord(name_in(record));
     }
 
@@ -161,9 +160,9 @@ bool BuildRecord::is_protected() const noexcept {
 
 Json BuildRecord::to_json() const {
     if (!m_expanded) {
-        return Json::Object{
-            {bundle_member, visit([](const auto& named) { return named.to_string(); }, m_name)},
-        };
+        auto name = visit([](const auto& named) { return named.to_string(); }, m_name);
+
+        return Json::Object{{Superseded::bundle_member, std::move(name)}};
     }
 
     auto json = m_expanded->to_json();

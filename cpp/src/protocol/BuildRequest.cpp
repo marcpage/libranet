@@ -6,10 +6,12 @@
 #include <string_view>
 #include <utility>
 
+#include "BackupMembers.hpp"
 #include "LocalPath.hpp"
 #include "RequestPassword.hpp"
 #include "types/Json.hpp"
 
+using protocol::directory_member;
 using protocol::LocalPath;
 using protocol::RequestPassword;
 using std::invalid_argument;
@@ -20,16 +22,15 @@ using types::Json;
 
 namespace {
 
-constexpr string_view directory_key = "directory";
 constexpr string_view root = "/";
 
 // The directory request names. Throws invalid_argument for one that names
 // none, or not as a local path.
 LocalPath directory_of(const Json& request) {
-    const auto* const directory = request.find(directory_key);
+    const auto* const directory = request.find(directory_member);
 
     if (nullptr == directory || !directory->is_string()) {
-        throw invalid_argument("A build must be a JSON object whose \"" + string(directory_key)
+        throw invalid_argument("A build must be a JSON object whose \"" + string(directory_member)
                                + "\" is a string");
     }
 

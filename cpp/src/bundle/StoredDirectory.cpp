@@ -149,7 +149,7 @@ StoredDirectory StoredDirectory::store(Bundle::Directory directory, const PartWr
     }
 
     const auto& split_up = get<Bundle::Directory>(whole.contents());
-    auto chunks = split(split_up.entries, encoded.at("contents").object(),
+    auto chunks = split(split_up.entries, encoded.at(Bundle::contents_member).object(),
                         max_chunk_bytes(writer.max_object_bytes()));
     const auto chunk_count = chunks.size();
 

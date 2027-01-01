@@ -27,6 +27,7 @@
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
 #include "http/Tokens.hpp"
+#include "http/Version.hpp"
 #include "io/BufferedReader.hpp"
 #include "io/IReader.hpp"
 #include "io/MeteredReader.hpp"
@@ -42,6 +43,7 @@ using http::connection_header;
 using http::content_length_header;
 using http::head_method;
 using http::host_header;
+using http::http_version;
 using http::patch_method;
 using http::post_method;
 using http::put_method;
@@ -148,7 +150,7 @@ string framed(Request request, const Address& address) {
         throw invalid_argument("A header of the request is not a line of its own");
     }
 
-    request.set_version("HTTP/1.1");
+    request.set_version(http_version);
     return request.to_string();
 }
 
