@@ -236,7 +236,11 @@ protected:
         const auto body = m_store->get(identifier);
 
         EXPECT_TRUE(body && m_store->remove(identifier));
-        return [store = m_store, identifier, body] { store->put(identifier, body.value()); };
+        // Named anew, as what is captured from a const is const, and so is copied
+        // where it could be moved.
+        return [store = m_store, identifier = identifier, body = body] {
+            store->put(identifier, body.value());
+        };
     }
 
     // As another node has another.
