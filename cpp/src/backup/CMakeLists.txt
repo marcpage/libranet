@@ -1,16 +1,23 @@
 add_library(libranet_backup STATIC
+    Export.cpp
     Worker.cpp
 )
 add_library(libranet::backup ALIAS libranet_backup)
 target_include_directories(libranet_backup PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(libranet_backup PUBLIC
+    libranet::bundle
+    libranet::io
     libranet::logger
+    libranet::msg
+    libranet::protocol
+    libranet::storage
     libranet::types
     Threads::Threads
 )
 
 if(BUILD_TESTING)
     add_executable(backup_tests
+        tests/TestExport.cpp
         tests/TestWorker.cpp
     )
     target_link_libraries(backup_tests PRIVATE libranet::backup GTest::gtest_main)
