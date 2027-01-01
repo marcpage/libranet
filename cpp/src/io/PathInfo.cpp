@@ -120,6 +120,11 @@ namespace io {
 // What has been found out about a path.
 class PathInfo::Data {
 public:
+    Data() = default;
+
+    explicit Data(const struct stat& status)
+        : m_status(status) {}
+
     // Looked for when first asked for, and until there is one.
     [[nodiscard]] const optional<struct stat>& status(const std::filesystem::path& file) {
         if (!m_status) {
@@ -132,6 +137,19 @@ public:
 private:
     optional<struct stat> m_status;
 };
+
+PathInfo PathInfo::of_open(std::filesystem::path file, int descriptor) {
+    struct stat status{};
+
+    if (0 != ::fstat(descriptor, &status)) {
+        throw system_error(errno, generic_category(), "Cannot look at " + file.string());
+    }
+
+    PathInfo info(std::move(file));
+
+    info.m_data = make_unique<Data>(status);
+    return info;
+}
 
 PathInfo::PathInfo(std::filesystem::path file)
     : m_path(std::move(file)) {}

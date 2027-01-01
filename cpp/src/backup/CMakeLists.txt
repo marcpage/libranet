@@ -1,4 +1,5 @@
 add_library(libranet_backup STATIC
+    DirectoryWriter.cpp
     Export.cpp
     Worker.cpp
 )
@@ -17,6 +18,7 @@ target_link_libraries(libranet_backup PUBLIC
 
 if(BUILD_TESTING)
     add_executable(backup_tests
+        tests/TestDirectoryWriter.cpp
         tests/TestExport.cpp
         tests/TestWorker.cpp
     )

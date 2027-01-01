@@ -362,6 +362,14 @@ TEST_F(AttributeRecorderTest, NamesEachPartTheStoreLacksOnceAndSetsNone) {
     EXPECT_EQ(value_on(file(), "user.a"), nullopt);
 }
 
+TEST_F(AttributeRecorderTest, PartsOfThoseExcludedAreNotMissing) {
+    const auto lacked = Identifier::of(Converter::bytes_of("lacked"));
+    const auto xattrs = attributes({{first_name, Bundle::CasPaths{lacked.to_string()}}});
+
+    EXPECT_EQ(recorder().missing_parts(xattrs, store()), Missing{lacked});
+    EXPECT_EQ(recorder({first_name}).missing_parts(xattrs, store()), Missing{});
+}
+
 TEST_F(AttributeRecorderTest, NamesAPartTheStoreLetsGoOfMeanwhile) {
     const auto lacked = Identifier::of(Converter::bytes_of("lacked"));
     const OpenPath opened(file());

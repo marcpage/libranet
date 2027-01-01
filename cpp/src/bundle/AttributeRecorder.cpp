@@ -185,10 +185,36 @@ Bundle::ExtendedAttributes AttributeRecorder::record(const path& item,
     return xattrs;
 }
 
+AttributeRecorder::Missing
+AttributeRecorder::missing_parts(const Bundle::ExtendedAttributes& xattrs,
+                                 const IDataSource& store) const {
+    std::set<Identifier> seen;
+    Missing missing;
+
+    for (const auto& [name, value] : xattrs.by_name()) {
+        const auto* const parts = get_if<Bundle::CasPaths>(&value);
+
+        if (nullptr == parts || _is_excluded(name)) {
+            continue;
+        }
+
+        for (const auto& part : *parts) {
+            const auto part_name = name_of(part);
+            const auto& identifier = Reader::identifier_of(part_name);
+
+            if (seen.insert(identifier).second && !store.has(identifier)) {
+                missing.push_back(identifier);
+            }
+        }
+    }
+
+    return missing;
+}
+
 AttributeRecorder::Result AttributeRecorder::set(int descriptor,
                                                  const Bundle::ExtendedAttributes& xattrs,
                                                  const IDataSource& store) const {
-    auto missing = _missing_parts(xattrs, store);
+    auto missing = missing_parts(xattrs, store);
 
     if (!missing.empty()) {
         return missing;
@@ -224,33 +250,6 @@ bool AttributeRecorder::_is_excluded(const string& name) const {
     return any_of(m_excluded.begin(), m_excluded.end(), [&name](const string& pattern) {
         return 0 == ::fnmatch(pattern.c_str(), name.c_str(), FNM_NOESCAPE);
     });
-}
-
-// Each part of those to be set that store lacks, once.
-AttributeRecorder::Missing
-AttributeRecorder::_missing_parts(const Bundle::ExtendedAttributes& xattrs,
-                                  const IDataSource& store) const {
-    std::set<Identifier> seen;
-    Missing missing;
-
-    for (const auto& [name, value] : xattrs.by_name()) {
-        const auto* const parts = get_if<Bundle::CasPaths>(&value);
-
-        if (nullptr == parts || _is_excluded(name)) {
-            continue;
-        }
-
-        for (const auto& part : *parts) {
-            const auto part_name = name_of(part);
-            const auto& identifier = Reader::identifier_of(part_name);
-
-            if (seen.insert(identifier).second && !store.has(identifier)) {
-                missing.push_back(identifier);
-            }
-        }
-    }
-
-    return missing;
 }
 
 } // namespace bundle

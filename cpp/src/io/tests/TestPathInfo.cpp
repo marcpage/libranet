@@ -11,6 +11,7 @@
 
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "io/PathInfo.hpp"
 #include "io/tests/Fixtures.hpp"
@@ -300,4 +301,28 @@ TEST(PathInfoTest, DetailsOfPathThatCannotBeLookedAtThrow) {
     create_directory_symlink(loop, loop);
 
     EXPECT_THROW((void)PathInfo(loop / "file").details(), system_error);
+}
+
+TEST(PathInfoTest, OfOpenIsWhatIsOpenWhateverItsNameIsGivenTo) {
+    const ScratchDirectory scratch;
+    const auto file = file_in(scratch, "file");
+    // open() takes the mode of a file it makes as C's variable arguments.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+    const auto descriptor = ::open(file.path().c_str(), O_RDONLY | O_CLOEXEC);
+
+    ASSERT_GE(descriptor, 0);
+    std::filesystem::rename(file.path(), scratch.path() / "moved");
+
+    const auto other = file_in(scratch, "file");
+    const auto opened = PathInfo::of_open(file.path(), descriptor);
+
+    (void)::close(descriptor);
+
+    EXPECT_EQ(opened.path(), file.path());
+    EXPECT_TRUE(opened.same_as(PathInfo(scratch.path() / "moved")));
+    EXPECT_FALSE(opened.same_as(other));
+}
+
+TEST(PathInfoTest, OfOpenThrowsForWhatIsNotOpen) {
+    EXPECT_THROW((void)PathInfo::of_open("file", -1), system_error);
 }
