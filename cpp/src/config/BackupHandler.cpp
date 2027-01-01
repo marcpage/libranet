@@ -21,7 +21,9 @@
 #include "protocol/BackupRequest.hpp"
 #include "protocol/BuildRequest.hpp"
 #include "protocol/ExportRequest.hpp"
+#include "protocol/JobsState.hpp"
 #include "protocol/RestoreRequest.hpp"
+#include "protocol/TasksState.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
 #include "web/Refusals.hpp"
@@ -40,7 +42,9 @@ using msg::Channel;
 using protocol::BackupRequest;
 using protocol::BuildRequest;
 using protocol::ExportRequest;
+using protocol::JobsState;
 using protocol::RestoreRequest;
+using protocol::TasksState;
 using std::initializer_list;
 using std::invalid_argument;
 using std::nullopt;
@@ -60,6 +64,27 @@ using Status = ResponseCode::Status;
 // Those each path takes, as Allow names them.
 constexpr initializer_list<string_view> methods{get_method, post_method};
 
+// What state, the last there was of the node's backup work, reports as entries,
+// or none when there was none.
+template<typename Report, typename State>
+optional<Report> entries_of(optional<State> state, Json::Array State::* entries) {
+    if (!state) {
+        return nullopt;
+    }
+
+    return Report{std::move((*state).*entries), std::move(state->error)};
+}
+
+// Posts the Asked that body holds, and gives its id.
+template<typename Asked>
+string post_parsed(string_view body, string (Asked::*id_of)() const) {
+    const auto asked = Asked::parse(body);
+
+    lInfo << "Asked for" << string(asked);
+    Channel::post(asked);
+    return (asked.*id_of)();
+}
+
 } // namespace
 
 namespace config {
@@ -71,21 +96,11 @@ BackupHandler BackupHandler::for_builds(const BackupReports& reports,
     work.path = builds_path;
     work.list_key = "builds";
     work.id_key = "build_id";
-    work.last_report = [&reports]() -> optional<Report> {
-        auto tasks = reports.tasks();
-
-        if (!tasks) {
-            return nullopt;
-        }
-
-        return Report{std::move(tasks->builds), std::move(tasks->error)};
+    work.last_report = [&reports] {
+        return entries_of<Report>(reports.tasks(), &TasksState::builds);
     };
     work.post = [](string_view body) {
-        const auto asked = BuildRequest::parse(body);
-
-        lInfo << "Asked for" << string(asked);
-        Channel::post(asked);
-        return asked.build_id();
+        return post_parsed<BuildRequest>(body, &BuildRequest::build_id);
     };
     return {std::move(work), retry_after_ms};
 }
@@ -97,21 +112,11 @@ BackupHandler BackupHandler::for_exports(const BackupReports& reports,
     work.path = exports_path;
     work.list_key = "exports";
     work.id_key = "export_id";
-    work.last_report = [&reports]() -> optional<Report> {
-        auto tasks = reports.tasks();
-
-        if (!tasks) {
-            return nullopt;
-        }
-
-        return Report{std::move(tasks->exports), std::move(tasks->error)};
+    work.last_report = [&reports] {
+        return entries_of<Report>(reports.tasks(), &TasksState::exports);
     };
     work.post = [](string_view body) {
-        const auto asked = ExportRequest::parse(body);
-
-        lInfo << "Asked for" << string(asked);
-        Channel::post(asked);
-        return asked.export_id();
+        return post_parsed<ExportRequest>(body, &ExportRequest::export_id);
     };
     return {std::move(work), retry_after_ms};
 }
@@ -123,21 +128,11 @@ BackupHandler BackupHandler::for_restores(const BackupReports& reports,
     work.path = restores_path;
     work.list_key = "restores";
     work.id_key = "restore_id";
-    work.last_report = [&reports]() -> optional<Report> {
-        auto tasks = reports.tasks();
-
-        if (!tasks) {
-            return nullopt;
-        }
-
-        return Report{std::move(tasks->restores), std::move(tasks->error)};
+    work.last_report = [&reports] {
+        return entries_of<Report>(reports.tasks(), &TasksState::restores);
     };
     work.post = [](string_view body) {
-        const auto asked = RestoreRequest::parse(body);
-
-        lInfo << "Asked for" << string(asked);
-        Channel::post(asked);
-        return asked.restore_id();
+        return post_parsed<RestoreRequest>(body, &RestoreRequest::restore_id);
     };
     return {std::move(work), retry_after_ms};
 }
@@ -148,21 +143,11 @@ BackupHandler BackupHandler::for_jobs(const BackupReports& reports, Milliseconds
     work.path = jobs_path;
     work.list_key = "jobs";
     work.id_key = "job_id";
-    work.last_report = [&reports]() -> optional<Report> {
-        auto jobs = reports.jobs();
-
-        if (!jobs) {
-            return nullopt;
-        }
-
-        return Report{std::move(jobs->jobs), std::move(jobs->error)};
+    work.last_report = [&reports] {
+        return entries_of<Report>(reports.jobs(), &JobsState::jobs);
     };
     work.post = [](string_view body) {
-        const auto asked = BackupRequest::parse(body);
-
-        lInfo << "Asked for" << string(asked);
-        Channel::post(asked);
-        return asked.job_id();
+        return post_parsed<BackupRequest>(body, &BackupRequest::job_id);
     };
     return {std::move(work), retry_after_ms};
 }
