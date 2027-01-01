@@ -439,6 +439,134 @@ covered is put up all the same, and is pending until it is (Karma Ledger
 type `invalid-request` (§17.2), and one made while the node follows no
 chain `409 Conflict`.
 
+#### 2.3.6 Registering Applications
+
+Which applications a node serves, and which of them it trusts (§13.5), is the
+operator's to change while the node runs. The reference node and the C++ node
+take:
+
+```http
+GET    /config/api/applications
+POST   /config/api/applications
+PATCH  /config/api/applications/{name}
+DELETE /config/api/applications/{name}
+```
+
+`GET` answers as `/data/applications` does (§13.4). `POST` registers an
+application, or gives one already of that name another bundle:
+
+```json
+{"name": "movie", "bundle": "sha256/…"}
+```
+
+It is answered `200 OK` with the same two fields, the name as the node keeps
+it, in lower case. Whether the node holds the bundle is not checked. `PATCH`,
+with `{"trusted": true}` or `{"trusted": false}`, trusts an application or
+stops trusting it, and `DELETE` removes one. Each is answered
+`204 No Content`, or `404 Not Found` if none of that name is registered. In the
+path the name is percent-encoded, so the root application is `%2F`.
+
+A name no application may have (§13), or a bundle that is not an identifier,
+is `400 Bad Request`, with the problem type `invalid-request` (§17.2). So is
+trusting `config`, or ceasing to: it may be given another bundle, but is
+neither trusted nor untrusted.
+
+If the node cannot read what it has registered, as when its file is damaged,
+each of these is `500 Internal Server Error`, and nothing is written over it.
+The answer may name the file here, but not in §13.4, where any client may ask.
+
+#### 2.3.7 Building and Exporting Bundles
+
+The operator may have the node make a bundle of a directory on its machine,
+such as an application's, and write a bundle with everything it needs to a
+content archive (§12.6), for another node to be given. The reference node and
+the C++ node take these, and the backup jobs and restores of
+[Backup Specification §3.4](BackupSpecification.md#34-configuring-jobs) and
+[§5.3](BackupSpecification.md#53-asking-for-a-restore), alike:
+
+- A `POST` is answered `202 Accepted` at once, with an id, and the work is done
+  after. The id is decided by what is asked for, and so is the same when the
+  same is asked for again.
+- `GET` of the same path lists every backup job, or every other request made
+  since the node started, and how each is doing. Before the node can say, it is `503 Service Unavailable`
+  with `Retry-After`. If it cannot say, as when it cannot read its file of
+  backup jobs, it is `500 Internal Server Error`, saying why.
+- `status` is `waiting`, `running`, `done`, or `failed`, and `error` says why
+  one failed, and is otherwise `null`. Times are seconds since the Unix epoch,
+  and `null` for what has not happened yet.
+- A path is absolute, on the node's machine, without a `..` segment or a null
+  character. A request that is not as described is `400 Bad Request`, with the
+  problem type `invalid-request` (§17.2). Whether there is anything at the path
+  is found out by the work, which then fails.
+- A password is never logged, and never in an answer.
+
+**Building.**
+
+```http
+POST /config/api/builds
+```
+
+```json
+{"directory": "/home/alice/movie", "password": "…"}
+```
+
+makes a bundle of the directory, as
+[Bundle Specification §3.3](BundleSpecification.md#33-building-from-a-local-directory)
+describes, protected with the password (Bundle Specification §6) if one is
+given. An empty password, or the root directory, is `400 Bad Request`. The
+answer is `{"build_id": "…"}`, and `GET` gives:
+
+```json
+{"builds": [{"build_id": "…", "directory": "/home/alice/movie",
+             "protected": true, "status": "done", "error": null,
+             "requested_at": 1791892800.25, "finished_at": 1791892861.5,
+             "bundle": "sha256/…", "previous": "sha256/…", "skipped": 0}]}
+```
+
+`bundle` is the bundle made, `previous` the one the directory was last built
+as, and `skipped` how many paths were left out. Building does not register the
+bundle (§2.3.6).
+
+The node records the bundle a directory was last built as in a file beside the
+directory, named after it with `.bundle` added, such as `movie.bundle`, which
+only its owner may read, as it may hold a key. The next build of the
+directory names that bundle in its `versions`, and may be stored as a layer
+over it (Bundle Specification §4.4). A directory that has not changed keeps its
+bundle. If a file of that name is not such a record, the build fails, and the
+file is left as it is. A restore of a bundle that is not protected leaves the
+same record, so that the directory can be edited and built again as the
+bundle's next version. A restore of a backup leaves none.
+
+**Exporting.**
+
+```http
+POST /config/api/exports
+```
+
+```json
+{"bundle": "sha256/…", "archive": "/home/alice/movie.zip",
+ "on_conflict": "refuse", "password": "…"}
+```
+
+writes a content archive of the bundle, every extension of it, and every part
+of every file and extended attribute it records, each checked against its
+identifier. `on_conflict` is `refuse`, which it is when left out, or
+`overwrite`, to replace a file already there. `password` opens a protected
+bundle, which is exported still protected. The answer is
+`{"export_id": "…"}`, and `GET` gives:
+
+```json
+{"exports": [{"export_id": "…", "bundle": "sha256/…",
+              "archive": "/home/alice/movie.zip", "on_conflict": "refuse",
+              "status": "done", "error": null,
+              "requested_at": 1791892800.25, "finished_at": 1791892861.5,
+              "objects": 4100}]}
+```
+
+`objects` is how many the archive holds. An export that lacks content fails,
+and the node asks for what was lacking (§5.2), so that asking for the export
+again later can succeed. Nothing is written in the node's own directories.
+
 ### 2.4 Local Clients
 
 A local client is one whose connecting (source) address is a loopback
@@ -659,7 +787,9 @@ connection open after each answer.
 A node that answers with `Connection: close` turns its client away
 (HandshakeProtocol §5.2), and the reference node, as a client, rests a node
 that does so longer than after any other close (HandshakeProtocol §5.1). So a
-node closes a connection that way only when it means to.
+node closes a connection that way only when it means to. A `401 Unauthorized`
+that refuses a signature closes the connection too, but turns no one away
+(HandshakeProtocol §5.3).
 
 A node MAY close a connection that carries no request for a while. It SHOULD
 wait longer than a client waits between reads of its seek list
@@ -807,6 +937,9 @@ Configurable limits:
 
 If the maximum total attempt time has been exceeded, a node MAY return `404`.
 
+A node that asked a peer for content and was answered `404` (§5.3) need not ask
+that peer again in the same search.
+
 This gives a blend of asynchronous (through retries) as well as synchronous (if
 we can get the data in time) behavior.
 
@@ -845,7 +978,8 @@ algorithm is introduced. When new algorithms support is added, new data SHOULD
 generally not be generated with the algorithm for a period of time to allow for
 support to be generally available.
 
-Hashes SHOULD be lower-case, but nodes SHOULD accept upper-case and mixed-case.
+Hashes, and the names of hash algorithms, SHOULD be lower-case, but nodes
+SHOULD accept upper-case and mixed-case.
 Hashes MUST be stored as hexadecimal.
 
 ---
@@ -1040,7 +1174,9 @@ A node answers an upload it takes with a `2xx` status: `201 Created` once it
 has stored the content, `202 Accepted` when it checks the content later
 (§7.2), and `200 OK` or `204 No Content` for content it holds already. The node
 that uploaded it takes any `2xx` as the content taken, as a hand-off does
-(HighLevelDesign §4.5).
+(HighLevelDesign §4.5). So a node answers an upload of content it is itself
+handing off `503 Service Unavailable`, rather than say that it holds what it
+may be about to delete.
 
 ### 7.2 Content Storage
 
@@ -2471,10 +2607,11 @@ under the public key its `signer` names, a person's or a node's, it answers
 of the person or node that signed it. The answer does not say which, since a
 page knows from where it found the drop whose signer it expects. An object,
 or a signer's public key, that the node does not hold is asked for, as for
-any miss, and is `503 Service Unavailable` with `Retry-After` (§5.2). Either
-one that the node has shunned is `404 Not Found` (§5.5). Content that is not
-a signed bundle is `400 Bad Request` with the problem type
-`unusable-bundle`, and one whose `hash` or `signature` does not check, or
+any miss, and is `503 Service Unavailable` with `Retry-After` (§5.2). A node
+MAY first wait a while for the object, and then for the key, as it does for an
+application's files (§13.2). Either one that the node has shunned is
+`404 Not Found` (§5.5). Content that is not a signed bundle is
+`400 Bad Request` with the problem type `unusable-bundle`, and one whose `hash` or `signature` does not check, or
 whose `signer` names neither an RSA public key of at least 2048 bits nor an
 Ed25519 public key that is not of small order (§11.2), is `400 Bad Request`
 with `invalid-bundle-signature`. An answer never changes for an identifier,
@@ -3312,6 +3449,33 @@ nothing `404 Not Found`, content that is not a directory bundle `400`, a
 password-protected bundle `403 Forbidden`, and a bundle this node has
 shunned `404 Not Found` (§5.5).
 
+### 12.6 Content Archives
+
+A content archive carries objects from one node to another as a file, and lets
+a node hold objects its store does not. It is what an export writes (§2.3.7),
+and what the reference node keeps content offline in (§12.4). It is a zip,
+each of whose files is one object:
+
+- It is named `{hash-algorithm}/{hash}`, as the object's identifier is
+  written.
+- It holds the object as a node stores it, either as it is or zlib-compressed
+  (§8).
+- It is stored in the zip uncompressed or deflated. An archive is written with
+  each object once, uncompressed, and dated 1980-01-01, so that one node
+  writing the same objects in the same order writes the same bytes.
+
+A reader passes over entries for directories, and over objects of a hash
+algorithm it does not know. An archive with a file named any other way, or
+one encrypted or compressed otherwise, is not a content archive, and the node
+opens none of it.
+
+An operator gives a node archives to read in its configuration
+(`storage.archives`). The node looks in them for what its store does not
+hold, and serves, searches, and unbundles from them as from its store. What
+they hold is never evicted, and does not count toward the storage limits. A
+node MAY trust an archive its operator gave it, and not check each object as it
+opens the archive, since whoever receives an object checks it (§7.1).
+
 ## 13. Web Application Routing
 
 Directory-bundle applications are exposed outside the programmatic `/data`
@@ -3457,7 +3621,7 @@ key.
 - Exact configuration format. The reference node keeps the bundle each name
   serves, and which applications are trusted (§13.5), in a file of its own
   in its data directory, apart from its configuration file. The operator
-  changes it through `/config` while the node runs (HighLevelDesign §5.2).
+  changes it through `/config` while the node runs (§2.3.6).
 - Default root application. The reference node ships a root application of
   its own, the `/config` application (§2.3), and a few others, and serves
   each until the operator registers another bundle under its name, or
@@ -3548,6 +3712,8 @@ each other's changes. `If-Match: *` matches any value held, and so fails
 for a key not held. A `PUT` is answered `201 Created` for a key not held
 before and `204 No Content` otherwise, and a `DELETE` `204 No Content`.
 
+A `PUT` whose body is not JSON in UTF-8 is `400 Bad Request`.
+
 A node MAY keep a value in a form of its own rather than as it was sent,
 such as with its keys sorted. A `PUT`'s answer then carries no `ETag`
 ([RFC 9110 §9.3.4](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.4)),
@@ -3594,7 +3760,7 @@ an application linking to it does so only for a local one.
 ### 13.5. Trusted Applications
 
 An application is trusted or not, as the node's operator chooses through
-`/config` (§2.3). It is untrusted when it is registered, and again when it
+`/config` (§2.3.6). It is untrusted when it is registered, and again when it
 is registered from a bundle other than the one it is served from. Being
 registered again from the same bundle leaves it as it was. A node MAY
 trust the applications shipped with it from the start.
@@ -4504,9 +4670,29 @@ the node reads is refused with `414 URI Too Long`, and headers longer than it
 reads with `431 Request Header Fields Too Large`. Either closes the
 connection, since where the request ends is not known.
 
+A node limits how many connections it serves at once, so it SHOULD keep one
+client, or a few slow ones, from using them all:
+
+- It limits the connections from one address, counting the addresses of an IPv6
+  /64 as one. Many nodes may share the address of one home router, so the limit
+  needs to be generous. Connections from the node's own machine are not
+  counted.
+- It limits how long a request's headers may take to arrive, and closes a
+  connection on which a body arrives, or an answer is taken, too slowly for too
+  long.
+- Out of connections, it closes the one that has been idle the longest to make
+  room for another.
+
+A peer's connection is often quiet between requests (§3.2), so it is held to
+none of these times while it waits for the next, only to the idle timeout.
+
 **TBD:**
 
-- Default limits. By default, the reference node takes a body of at most
+- Default limits. By default, the C++ node serves 128 connections at once, and
+  32 from one address, and allows a request's headers 20 seconds from their
+  first byte. A body or an answer that has taken more than 20 seconds must have
+  averaged at least 1 KiB a second. The reference node does not limit these
+  yet. By default, the reference node takes a body of at most
   1 MiB with a signed request, as it takes an object (HighLevelDesign
   §4.3), and a node or seek list, or a peer's search answer, of at most
   4 MiB once decompressed. A page's request to make bundles takes at most

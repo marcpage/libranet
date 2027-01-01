@@ -22,6 +22,7 @@
 #include <yaml-cpp/node/parse.h>
 
 #include "io/FileReader.hpp"
+#include "logger/Logger.hpp"
 #include "types/Converter.hpp"
 
 using io::FileReader;
@@ -65,7 +66,8 @@ string text_of(const YAML::Node& scalar) {
 string read_file(const path& file) {
     try {
         return FileReader(file).read_all();
-    } catch (const runtime_error&) {
+    } catch (const runtime_error& error) {
+        lDebug << "Could not read the settings file:" << error.what();
         throw runtime_error("Cannot read the settings file: " + file.string());
     }
 }

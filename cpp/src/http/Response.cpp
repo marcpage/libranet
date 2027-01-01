@@ -12,6 +12,7 @@
 #include "Headers.hpp"
 #include "ResponseCode.hpp"
 #include "io/MeteredReader.hpp"
+#include "logger/Logger.hpp"
 #include "types/Converter.hpp"
 
 using http::Response;
@@ -141,9 +142,11 @@ bool Response::try_parse_status_line(string_view line) {
 
     try {
         code_value = Converter::parse_decimal<uint16_t>(fields.at(1));
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& error) {
+        lDebug << "Could not read a status code:" << error.what();
         return false;
-    } catch (const out_of_range&) {
+    } catch (const out_of_range& error) {
+        lDebug << "Could not read a status code:" << error.what();
         return false;
     }
 

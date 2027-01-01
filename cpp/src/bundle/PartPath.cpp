@@ -10,6 +10,7 @@
 
 #include "crypto/IEncryptKey.hpp"
 #include "crypto/IHasher.hpp"
+#include "logger/Logger.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Zlib.hpp"
 #include "types/Converter.hpp"
@@ -172,9 +173,10 @@ PartPath::Data PartPath::open(const Data& ciphertext, size_t limit) const {
     try {
         decrypted = Converter::bytes_of(
             cipher_under(m_key)->decrypt(ciphertext, m_initialization_vector));
-    } catch (const runtime_error&) {
+    } catch (const runtime_error& error) {
         // Not whole blocks, or not padded once decrypted, as under another
         // key.
+        lDebug << "Could not decrypt" << m_identifier.to_string() + ":" << error.what();
         throw invalid_argument("An encrypted part does not decrypt under its key: "
                                + m_identifier.to_string());
     }

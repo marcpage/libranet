@@ -4,6 +4,7 @@
 #include <string>
 #include <string_view>
 
+#include "logger/Logger.hpp"
 #include "types/Converter.hpp"
 
 using std::invalid_argument;
@@ -38,9 +39,11 @@ Address Address::parse(string_view endpoint) {
 
     try {
         return {host, Converter::parse_decimal<Port>(port_text)};
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& error) {
+        lDebug << "Could not read an address's port:" << error.what();
         throw invalid_argument("Invalid address format, port is not a number");
-    } catch (const out_of_range&) {
+    } catch (const out_of_range& error) {
+        lDebug << "Could not read an address's port:" << error.what();
         throw invalid_argument("Invalid address format, port out of range");
     }
 }

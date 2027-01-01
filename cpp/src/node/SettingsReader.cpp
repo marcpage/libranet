@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "SettingsFile.hpp"
+#include "logger/Logger.hpp"
 #include "types/Converter.hpp"
 
 using node::SettingsFile;
@@ -33,15 +34,17 @@ using types::Converter;
 
 namespace {
 
-// The number text is, or nothing when it is not all one finite number.
-optional<double> finite_number(const string& text) {
+// The number text, what the setting name is given as, is, or nothing when it is
+// not all one finite number.
+optional<double> finite_number(const string& name, const string& text) {
     size_t used = 0;
 
     try {
         const auto number = stod(text, &used);
 
         return used == text.size() && isfinite(number) ? optional(number) : nullopt;
-    } catch (const exception&) {
+    } catch (const exception& error) {
+        lDebug << "Could not read the setting" << name + ":" << error.what();
         return nullopt;
     }
 }
@@ -65,7 +68,8 @@ string SettingsReader::text(const string& name, const string& fallback) {
 
     try {
         return m_settings.value(name);
-    } catch (const domain_error&) {
+    } catch (const domain_error& error) {
+        lDebug << "Could not read the setting" << name + ":" << error.what();
         throw invalid_argument(name + ": must be one value, not a list");
     }
 }
@@ -77,7 +81,8 @@ SettingsFile::List SettingsReader::list(const string& name, SettingsFile::List f
 
     try {
         return m_settings.list(name);
-    } catch (const domain_error&) {
+    } catch (const domain_error& error) {
+        lDebug << "Could not read the setting" << name + ":" << error.what();
         throw invalid_argument(name + ": must be a list, not one value");
     }
 }
@@ -96,7 +101,7 @@ SettingsReader::Milliseconds SettingsReader::seconds(const string& name, Millise
         return invalid_argument(name + ": must be a number of seconds, " + least + ", not '"
                                 + value + "'");
     };
-    const auto number = finite_number(value);
+    const auto number = finite_number(name, value);
 
     if (!number || *number < 0.0 || *number > static_cast<double>(max_seconds)
         || (Zero::Refused == zero && *number <= 0.0)) {
@@ -119,7 +124,7 @@ double SettingsReader::fraction(const string& name, double fallback) {
     }
 
     const auto value = text(name, "");
-    const auto number = finite_number(value);
+    const auto number = finite_number(name, value);
 
     if (!number || *number < 0.0 || *number > 1.0) {
         throw invalid_argument(name + ": must be a number from 0 to 1, not '" + value + "'");
@@ -144,9 +149,11 @@ optional<uintmax_t> SettingsReader::optional_whole_number(const string& name, ui
 
     try {
         number = Converter::parse_decimal<uintmax_t>(value);
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& error) {
+        lDebug << "Could not read the setting" << name + ":" << error.what();
         throw refused();
-    } catch (const out_of_range&) {
+    } catch (const out_of_range& error) {
+        lDebug << "Could not read the setting" << name + ":" << error.what();
         throw refused();
     }
 
@@ -168,7 +175,9 @@ bool SettingsReader::is_used(const string& name) const {
 string SettingsReader::given_text(const string& name) const {
     try {
         return m_settings.value(name);
-    } catch (const domain_error&) {
+    } catch (const domain_error& error) {
+        lDebug << "Showing the setting" << name << "as a list:" << error.what();
+
         string listed;
 
         for (const auto& value : m_settings.list(name)) {

@@ -14,6 +14,7 @@
 #include "crypto/IEncryptKey.hpp"
 #include "crypto/IHasher.hpp"
 #include "crypto/IPasswordHasher.hpp"
+#include "logger/Logger.hpp"
 #include "storage/Zlib.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
@@ -169,7 +170,8 @@ IEncryptKey::Ptr cipher_under(const Data& key) {
 string decrypted(const Data& ciphertext, const Data& key, const Data& initialization_vector) {
     try {
         return cipher_under(key)->decrypt(ciphertext, initialization_vector);
-    } catch (const runtime_error&) {
+    } catch (const runtime_error& error) {
+        lDebug << "Could not decrypt a protected bundle:" << error.what();
         throw invalid_argument("The username or password does not open the bundle");
     }
 }
@@ -181,8 +183,9 @@ bool is_json(string_view text) {
 
     try {
         (void)Json::parse(text);
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& error) {
         // Not JSON, as a zlib stream is not.
+        lDebug << "A protected bundle's content is not JSON:" << error.what();
         return false;
     }
 

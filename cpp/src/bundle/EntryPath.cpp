@@ -6,6 +6,8 @@
 #include <string_view>
 #include <utility>
 
+#include "logger/Logger.hpp"
+
 using std::invalid_argument;
 using std::nullopt;
 using std::optional;
@@ -61,8 +63,9 @@ EntryPath EntryPath::parse(string_view text) {
 optional<EntryPath> EntryPath::try_parse(string_view text) {
     try {
         return parse(text);
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& error) {
         // Not a path an entry may have: nothing.
+        lDebug << "Not an entry path:" << error.what();
         return nullopt;
     }
 }

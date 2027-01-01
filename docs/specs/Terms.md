@@ -181,6 +181,7 @@ node.
 
 - **Sources:**
   [High-Level Design §5.2](HighLevelDesign.md#52-application-registration),
+  [HTTP API §2.3.6](HttpApi.md#236-registering-applications),
   [Protocol Specification §7.2](ProtocolSpecification.md#72-hosting-and-resolution),
   [§9](ProtocolSpecification.md#9-iana--namespace-considerations).
 - **See also:** [Application](#application),
@@ -611,12 +612,15 @@ change. Abbreviated CAS.
 
 ### Content Archive
 
-Content a node keeps for a local client in an archive of its own, so that it is
-still held, to be used offline, once the node's store has let it go. An archive
-holds the bundles named, with everything they need, and objects kept as they
-are, until it is removed or expires, and is never evicted.
+A zip of objects, each named by its content identifier, which a node reads
+beside its store and never evicts from. A node keeps one for a local client, so
+that content is still held, to be used offline, once the node's store has let
+it go, until it is removed or expires. An operator exports a bundle, with
+everything it needs, as one, to give to another node.
 
-- **Sources:** [HTTP API §12.4](HttpApi.md#124-keeping-content-offline).
+- **Sources:** [HTTP API §12.4](HttpApi.md#124-keeping-content-offline),
+  [§12.6](HttpApi.md#126-content-archives),
+  [§2.3.7](HttpApi.md#237-building-and-exporting-bundles).
 - **See also:** [Bundle](#bundle), [Eviction](#eviction),
   [Local Client](#local-client).
 
@@ -1209,7 +1213,7 @@ paid transactions than free ones.
 
 Before evicting an object, pushing it to a single peer, along the best outgoing
 connection that accepts it, and deleting the local copy only once a peer has
-accepted it.
+accepted it. Until then the node does not accept the same object from a peer.
 
 - **Sources:**
   [High-Level Design §4.5](HighLevelDesign.md#45-storage-priority-and-eviction),
@@ -2985,11 +2989,13 @@ be rejected. A signature that is present and fails ends the connection instead.
 
 ### Update Layer
 
-A backup bundle stored over the one before it as a directory extension, holding
-only the entries that changed, with `null` for each path removed. The reference
-node stores a whole bundle again after 32 layers.
+A new version of a directory bundle, such as a backup, stored over the one
+before it as a directory extension, holding only the entries that changed, with
+`null` for each path removed. The reference node stores a whole bundle again
+after 32 layers.
 
 - **Sources:**
+  [Bundle Specification §4.4](BundleSpecification.md#44-storing-a-new-version-as-a-layer),
   [Backup Specification §3.3](BackupSpecification.md#33-update-detection-and-re-backup).
 - **See also:** [Backup](#backup), [Directory Extension](#directory-extension),
   [Overlay](#overlay).
