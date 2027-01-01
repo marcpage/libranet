@@ -9,11 +9,10 @@
 #include <set>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <utility>
 
 #include "Bundle.hpp"
-#include "PartPath.hpp"
+#include "Reader.hpp"
 #include "crypto/IHasher.hpp"
 #include "msg/Channel.hpp"
 #include "storage/Arrivals.hpp"
@@ -26,7 +25,7 @@
 
 using bundle::Bundle;
 using bundle::FileReader;
-using bundle::PartPath;
+using bundle::Reader;
 using crypto::IHasher;
 using msg::Channel;
 using std::back_inserter;
@@ -42,7 +41,6 @@ using std::ptrdiff_t;
 using std::runtime_error;
 using std::size_t;
 using std::string;
-using std::string_view;
 using std::to_string;
 using std::transform;
 using std::uint64_t;
@@ -70,21 +68,6 @@ FileReader::Settings usable(FileReader::Settings settings) {
     return settings;
 }
 
-// The part path names, when it is one stored encrypted, and otherwise none.
-optional<PartPath> encrypted_part(const string& path) {
-    if (std::count(path.begin(), path.end(), '/') <= 1) {
-        return nullopt;
-    }
-
-    return PartPath::parse(path);
-}
-
-// What the part path names is stored under, given what encrypted_part() makes
-// of path.
-Identifier identifier_of(const string& path, const optional<PartPath>& encrypted) {
-    return encrypted ? encrypted->identifier() : Identifier::parse(path);
-}
-
 // Throws invalid_argument unless span is within the file, and its parts can be
 // found.
 void check_span(const Bundle::File& file, const FileReader::Span& span) {
@@ -110,21 +93,6 @@ IHasher::Ptr hasher_of(const string& algorithm) {
 
     throw invalid_argument("A file's hash is under an algorithm the node cannot check: "
                            + algorithm);
-}
-
-// What the part body is stored as holds, decrypted if it is encrypted. Throws
-// invalid_argument when body is not what identifier names, or the part is not
-// what its key names, or holds more than limit bytes.
-Data content_of(const Identifier& identifier, const optional<PartPath>& encrypted,
-                const Data& body, size_t limit) {
-    auto content = identifier.content_of(body, limit);
-
-    if (!content) {
-        throw invalid_argument("A part's stored bytes do not match its address, or hold over "
-                               + to_string(limit) + " bytes: " + identifier.to_string());
-    }
-
-    return encrypted ? encrypted->open(*content, limit) : *std::move(content);
 }
 
 } // namespace
@@ -172,7 +140,7 @@ IDataSource::Identifiers FileReader::missing_parts() const {
     IDataSource::Identifiers missing;
 
     for (auto index = m_next_piece; index < m_pieces.size(); ++index) {
-        const auto& identifier = m_pieces.at(index).identifier;
+        const auto& identifier = Reader::identifier_of(m_pieces.at(index).name);
 
         if (seen.insert(identifier).second && !m_store->has(identifier)) {
             missing.push_back(identifier);
@@ -199,8 +167,9 @@ optional<size_t> FileReader::read_some(byte* data, size_t size) {
         }
 
         if (!_load_next_part(Clock::now() + m_settings.part_wait_ms)) {
-            throw runtime_error("A part did not come in time: "
-                                + m_pieces.at(m_next_piece).identifier.to_string());
+            const auto& late = Reader::identifier_of(m_pieces.at(m_next_piece).name);
+
+            throw runtime_error("A part did not come in time: " + late.to_string());
         }
     }
 
@@ -217,10 +186,7 @@ void FileReader::_add_pieces(const Bundle::File& file) {
 
     transform(paths.begin(), paths.end(), back_inserter(m_pieces),
               [](const string& path) {
-        auto encrypted = encrypted_part(path);
-        auto identifier = identifier_of(path, encrypted);
-
-        return Piece{std::move(identifier), std::move(encrypted), nullopt, nullopt};
+        return Piece{Reader::parse_name(path), nullopt, nullopt};
     });
 }
 
@@ -239,10 +205,7 @@ void FileReader::_add_pieces(const Bundle::File& file, const Bundle::Sizes& size
             const auto held_stop = min(span.stop, part_stop) - part_start;
             const Span held{held_start, held_stop};
 
-            auto encrypted = encrypted_part(path);
-            auto identifier = identifier_of(path, encrypted);
-
-            m_pieces.push_back({std::move(identifier), std::move(encrypted), part_size, held});
+            m_pieces.push_back({Reader::parse_name(path), part_size, held});
         }
 
         part_start = part_stop;
@@ -254,7 +217,7 @@ void FileReader::_add_pieces(const Bundle::File& file, const Bundle::Sizes& size
 // then still the next, so that a reader that failed never seems to end.
 bool FileReader::_load_next_part(Clock::time_point deadline) {
     const auto& piece = m_pieces.at(m_next_piece);
-    const auto body = _fetch(piece.identifier, deadline);
+    const auto body = _fetch(Reader::identifier_of(piece.name), deadline);
 
     if (!body) {
         return false;
@@ -263,12 +226,12 @@ bool FileReader::_load_next_part(Clock::time_point deadline) {
     Data part;
 
     try {
-        part = content_of(piece.identifier, piece.encrypted, *body, m_settings.max_part_bytes);
+        part = Reader::content_of(piece.name, *body, m_settings.max_part_bytes);
 
         if (piece.size && part.size() != *piece.size) {
             throw invalid_argument("A part is " + to_string(part.size())
                                    + " bytes, not its size, " + to_string(*piece.size) + ": "
-                                   + piece.identifier.to_string());
+                                   + Reader::identifier_of(piece.name).to_string());
         }
 
         if (m_is_whole) {
@@ -327,7 +290,7 @@ void FileReader::_request_ahead() {
     const auto stop = m_next_piece + 1 + min(m_settings.read_ahead_parts, after_next);
 
     for (auto index = m_next_piece; index < stop; ++index) {
-        const auto& identifier = m_pieces.at(index).identifier;
+        const auto& identifier = Reader::identifier_of(m_pieces.at(index).name);
 
         if (index >= m_requested_pieces) {
             Channel::post(DataRequested{identifier});

@@ -52,6 +52,12 @@ public:
     // Of what is stored, which for a bundle stored encrypted is its
     // ciphertext. name must outlive what comes back.
     [[nodiscard]] static const storage::Identifier& identifier_of(const Name& name);
+    // What body, stored under name, holds, decrypted if it is encrypted. What
+    // is stored as it is comes back whatever its size. Throws
+    // std::invalid_argument, naming it without its key, when body is not what
+    // name names, or holds more than limit bytes once decompressed.
+    [[nodiscard]] static storage::IDataSource::Data
+    content_of(const Name& name, const storage::IDataSource::Data& body, std::size_t limit);
 
     // Throws std::invalid_argument for no store, or for a limit of zero.
     Reader(storage::IDataSource::Ptr store, Limits limits);

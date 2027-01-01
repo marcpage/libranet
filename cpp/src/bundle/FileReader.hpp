@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "Bundle.hpp"
-#include "PartPath.hpp"
+#include "Reader.hpp"
 #include "crypto/IHasher.hpp"
 #include "io/IReader.hpp"
 #include "storage/Arrivals.hpp"
@@ -83,8 +83,7 @@ private:
 
     // A part, and which of its bytes are read.
     struct Piece {
-        storage::Identifier identifier;
-        std::optional<PartPath> encrypted; // None for a part stored as it is
+        Reader::Name name;
         std::optional<std::uint64_t> size; // The part's, where recorded
         std::optional<Span> span;          // None for all of it
     };

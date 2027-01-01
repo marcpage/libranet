@@ -77,6 +77,12 @@ string cache_key_of(const Reader::Name& name, const optional<Credentials>& crede
     return cache_key;
 }
 
+// Says that what is stored under identifier is not what may be read from it.
+invalid_argument mismatch(const Identifier& identifier, size_t limit) {
+    return invalid_argument("What is stored does not match its address, or holds over "
+                            + to_string(limit) + " bytes: " + identifier.to_string());
+}
+
 // What store holds that name names, decrypted if it is encrypted, or none when
 // it holds nothing there. Throws invalid_argument, naming it without its key,
 // when what is held is not what name names, or is over limit bytes once
@@ -89,17 +95,11 @@ optional<Data> stored_content(const IDataSource& store, const Reader::Name& name
         return nullopt;
     }
 
-    auto content = identifier.content_of(*body, limit);
-    const auto* const encrypted = get_if<PartPath>(&name);
-
-    if (content && nullptr != encrypted) {
-        content = encrypted->open(*content, limit);
-    }
+    auto content = Reader::content_of(name, *body, limit);
 
     // Content stored as it is comes back whatever its size.
-    if (!content || content->size() > limit) {
-        throw invalid_argument("What is stored does not match its address, or holds over "
-                               + to_string(limit) + " bytes: " + identifier.to_string());
+    if (content.size() > limit) {
+        throw mismatch(identifier, limit);
     }
 
     return content;
@@ -224,6 +224,20 @@ const Identifier& Reader::identifier_of(const Name& name) {
     }
 
     return get<Identifier>(name);
+}
+
+IDataSource::Data Reader::content_of(const Name& name, const IDataSource::Data& body,
+                                     size_t limit) {
+    const auto& identifier = identifier_of(name);
+    auto content = identifier.content_of(body, limit);
+
+    if (!content) {
+        throw mismatch(identifier, limit);
+    }
+
+    const auto* const encrypted = get_if<PartPath>(&name);
+
+    return nullptr == encrypted ? *std::move(content) : encrypted->open(*content, limit);
 }
 
 Reader::Reader(IDataSource::Ptr store, Limits limits)
