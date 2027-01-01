@@ -10,6 +10,7 @@
 #include "Bundle.hpp"
 #include "EntryPath.hpp"
 #include "StoredDirectory.hpp"
+#include "logger/Logger.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Converter.hpp"
@@ -48,6 +49,7 @@ optional<string> reason_to_skip(const string& path) {
         (void)EntryPath::parse(path);
     } catch (const invalid_argument& error) {
         // Not a path a bundle can hold: why.
+        lDebug << "Skipping a file:" << error.what();
         return error.what();
     }
 

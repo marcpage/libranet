@@ -10,6 +10,7 @@
 #include "SettingsReader.hpp"
 #include "http/Url.hpp"
 #include "io/FileReader.hpp"
+#include "logger/Logger.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
@@ -82,7 +83,8 @@ Json seed_list_at(const path& file) {
 
     try {
         contents = FileReader(file).read_all();
-    } catch (const runtime_error&) {
+    } catch (const runtime_error& error) {
+        lDebug << "Could not read the seed list:" << error.what();
         throw invalid_argument(string(seed_file_setting) + ": cannot read " + file.string());
     }
 

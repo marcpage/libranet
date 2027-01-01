@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "SettingsFile.hpp"
+#include "logger/Logger.hpp"
 #include "types/Converter.hpp"
 
 using node::SettingsFile;
@@ -48,7 +49,8 @@ string SettingsReader::text(const string& name, const string& fallback) {
 
     try {
         return m_settings.value(name);
-    } catch (const domain_error&) {
+    } catch (const domain_error& error) {
+        lDebug << "Could not read the setting" << name + ":" << error.what();
         throw invalid_argument(name + ": must be one value, not a list");
     }
 }
@@ -60,7 +62,8 @@ SettingsFile::List SettingsReader::list(const string& name, SettingsFile::List f
 
     try {
         return m_settings.list(name);
-    } catch (const domain_error&) {
+    } catch (const domain_error& error) {
+        lDebug << "Could not read the setting" << name + ":" << error.what();
         throw invalid_argument(name + ": must be a list, not one value");
     }
 }
@@ -84,7 +87,8 @@ SettingsReader::Milliseconds SettingsReader::seconds(const string& name, Millise
 
     try {
         number = stod(value, &used);
-    } catch (const exception&) {
+    } catch (const exception& error) {
+        lDebug << "Could not read the setting" << name + ":" << error.what();
         throw refused();
     }
 
@@ -120,9 +124,11 @@ optional<uintmax_t> SettingsReader::optional_whole_number(const string& name, ui
 
     try {
         number = Converter::parse_decimal<uintmax_t>(value);
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& error) {
+        lDebug << "Could not read the setting" << name + ":" << error.what();
         throw refused();
-    } catch (const out_of_range&) {
+    } catch (const out_of_range& error) {
+        lDebug << "Could not read the setting" << name + ":" << error.what();
         throw refused();
     }
 
@@ -144,7 +150,9 @@ bool SettingsReader::is_used(const string& name) const {
 string SettingsReader::given_text(const string& name) const {
     try {
         return m_settings.value(name);
-    } catch (const domain_error&) {
+    } catch (const domain_error& error) {
+        lDebug << "Showing the setting" << name << "as a list:" << error.what();
+
         string listed;
 
         for (const auto& value : m_settings.list(name)) {

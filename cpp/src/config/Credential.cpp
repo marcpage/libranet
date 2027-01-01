@@ -68,9 +68,10 @@ optional<string> read_hash(const path& file) {
 
     try {
         hash = FileReader(file).read_exact(most_file_size + 1);
-    } catch (const runtime_error&) {
+    } catch (const runtime_error& error) {
         // Removed since it was looked for.
         if (!exists(file)) {
+            lDebug << "The credential was removed as it was read:" << error.what();
             return nullopt;
         }
 

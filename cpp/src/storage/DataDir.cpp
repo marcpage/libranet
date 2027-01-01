@@ -98,8 +98,9 @@ optional<Held> held_at(const path& root, const string& algorithm,
         if (path_of(root, identifier) == entry.path()) {
             return Held{std::move(identifier), length};
         }
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& refused) {
         // Not named by a hash of the algorithm: no body held.
+        lDebug << "Passing over" << entry.path().string() + ":" << refused.what();
         return nullopt;
     }
 
@@ -194,6 +195,8 @@ optional<DataDir::Data> DataDir::get(const Identifier& identifier) const {
         // Removed since its size was looked at, unless it is still there.
         if (exists(path, gone)) {
             lWarn << "Cannot read a body the store holds:" << error.what();
+        } else {
+            lDebug << "A body was removed as it was read:" << error.what();
         }
 
         return nullopt;

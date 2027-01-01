@@ -113,7 +113,9 @@ size_t relays_of(const Request& request, const ConnectionInfo& connection) {
         lDebug << "Ignoring the" << search_relays_header << "of"
                << Refusals::description_of(request, connection) << error.what();
         return 0;
-    } catch (const out_of_range&) {
+    } catch (const out_of_range& error) {
+        lDebug << "Passing on as far as is allowed the search of"
+               << Refusals::description_of(request, connection) << error.what();
         return numeric_limits<size_t>::max();
     }
 }

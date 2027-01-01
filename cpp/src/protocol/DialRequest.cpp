@@ -7,6 +7,7 @@
 
 #include "HostName.hpp"
 #include "http/Url.hpp"
+#include "logger/Logger.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 
@@ -134,7 +135,8 @@ uint16_t port_of(string_view text, string_view address) {
 
     try {
         port = Converter::parse_decimal<uint16_t>(text);
-    } catch (const logic_error&) {
+    } catch (const logic_error& error) {
+        lDebug << "Could not read an address's port:" << error.what();
         port = 0; // Not a number, or too large: refused as 0 is
     }
 

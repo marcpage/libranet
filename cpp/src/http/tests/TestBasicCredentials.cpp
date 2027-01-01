@@ -1,20 +1,30 @@
 #include <gtest/gtest.h>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "crypto/Base64.hpp"
 #include "http/BasicCredentials.hpp"
+#include "logger/ILogOutput.hpp"
+#include "logger/Logger.hpp"
 
 using crypto::Base64;
 using http::BasicCredentials;
+using logger::ILogOutput;
+using logger::Logger;
 using std::invalid_argument;
+using std::make_shared;
+using std::make_unique;
 using std::nullopt;
 using std::optional;
+using std::shared_ptr;
 using std::string;
 using std::string_view;
+using std::vector;
 
 namespace {
 
@@ -41,6 +51,33 @@ optional<string> user_pass_of(string_view text) {
 // Whether BasicCredentials::try_parse() gives no credentials for text.
 bool refused(string_view text) {
     return !BasicCredentials::try_parse(text).has_value();
+}
+
+// Keeps each line it is given, where a test can read them while the Logger
+// owns the output.
+class KeepingOutput : public ILogOutput {
+public:
+    explicit KeepingOutput(shared_ptr<vector<string>> lines)
+        : m_lines(std::move(lines)) {}
+
+    void log(string_view line) override {
+        m_lines->emplace_back(line);
+    }
+
+private:
+    shared_ptr<vector<string>> m_lines;
+};
+
+// What is logged, at Debug and above, as text is refused.
+vector<string> logged_refusing(string_view text) {
+    const auto lines = make_shared<vector<string>>();
+
+    Logger::remove_all_outputs();
+    Logger::add_output(make_unique<KeepingOutput>(lines));
+    Logger::reset_levels(Logger::Level::Debug);
+    EXPECT_TRUE(refused(text));
+    Logger::remove_all_outputs();
+    return *lines;
 }
 
 // Whether BasicCredentials turns down user_pass as invalid.
@@ -200,4 +237,17 @@ TEST(BasicCredentialsTest, MovedCredentialsAreKept) {
     credentials = std::move(moved);
 
     EXPECT_EQ(credentials.user_pass(), "Aladdin:open sesame");
+}
+
+// Why is logged, but nothing of what was sent, which may hold a password.
+TEST(BasicCredentialsTest, RefusalIsLoggedWithoutWhatWasSent) {
+    const auto not_base64 = logged_refusing("Basic secret!!");
+    const auto without_colon = logged_refusing(basic("secret"));
+
+    ASSERT_EQ(not_base64.size(), 1);
+    EXPECT_NE(not_base64.front().find("Invalid Base64 character"), string::npos);
+    EXPECT_EQ(not_base64.front().find("secret"), string::npos);
+    ASSERT_EQ(without_colon.size(), 1);
+    EXPECT_NE(without_colon.front().find("join a username and password"), string::npos);
+    EXPECT_EQ(without_colon.front().find("secret"), string::npos);
 }

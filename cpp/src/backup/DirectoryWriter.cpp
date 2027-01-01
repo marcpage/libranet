@@ -229,13 +229,14 @@ void write_all(int output, const vector<byte>& data, size_t size, const string& 
 variant<optional<size_t>, Missing> read_into(vector<byte>& buffer, FileReader& reader) {
     try {
         return reader.read_some(buffer.data(), buffer.size());
-    } catch (const runtime_error&) {
+    } catch (const runtime_error& error) {
         auto missing = reader.missing_parts();
 
         if (missing.empty()) {
             throw;
         }
 
+        lDebug << "Waiting for parts the store has let go of:" << error.what();
         return missing;
     }
 }

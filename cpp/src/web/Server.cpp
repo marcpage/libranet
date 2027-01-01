@@ -318,8 +318,8 @@ void respond(const Server::RequestHandler& handler, const Request& request, Resp
 void end(ISocket& client) noexcept {
     try {
         client.shutdown();
-        // NOLINTNEXTLINE(bugprone-empty-catch)
-    } catch (const exception&) {
+    } catch (const exception& error) {
+        lDebug << "Could not end a connection:" << error.what();
     }
 }
 

@@ -210,9 +210,9 @@ private:
 void end_connection(ISocket& socket) noexcept {
     try {
         socket.shutdown();
+    } catch (const exception& error) {
         // The node may have ended it already.
-        // NOLINTNEXTLINE(bugprone-empty-catch)
-    } catch (const exception&) {
+        lDebug << "Could not end a connection to a peer:" << error.what();
     }
 }
 
@@ -436,6 +436,8 @@ optional<size_t> PeerConnection::_receive(byte* data, size_t size) {
             if (!is_timeout(error)) {
                 throw;
             }
+
+            lDebug << "Still waiting to read from" << m_address.to_string() + ":" << error.what();
         }
     }
 }

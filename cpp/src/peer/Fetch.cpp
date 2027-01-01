@@ -159,7 +159,8 @@ optional<Milliseconds> retry_after_of(const Response& answer, const PeerSession&
     } catch (const invalid_argument& error) {
         lDebug << "Ignoring the Retry-After from" << session.description() + ":" << error.what();
         return nullopt;
-    } catch (const out_of_range&) {
+    } catch (const out_of_range& error) {
+        lDebug << "Shortening the Retry-After from" << session.description() + ":" << error.what();
         return longest_retry_after_seconds;
     }
 

@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "Query.hpp"
+#include "logger/Logger.hpp"
 #include "types/Converter.hpp"
 
 using http::Query;
@@ -92,9 +93,11 @@ string take_scheme(string_view& url_string) {
 optional<uint16_t> parse_port(string_view text) {
     try {
         return types::Converter::parse_decimal<uint16_t>(text);
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& error) {
+        lDebug << "Could not read a URL's port:" << error.what();
         return nullopt; // not a number
-    } catch (const out_of_range&) {
+    } catch (const out_of_range& error) {
+        lDebug << "Could not read a URL's port:" << error.what();
         return nullopt; // too large for a port
     }
 }
