@@ -64,6 +64,7 @@ using fixtures::answer_to;
 using fixtures::connect_when_listening;
 using fixtures::MemorySource;
 using fixtures::own_address;
+using fixtures::read_file;
 using fixtures::read_request;
 using fixtures::write_file;
 using http::Response;
@@ -271,6 +272,8 @@ constexpr array unusable_settings{
     pair{"backup.excluded_xattrs", "user.*"},
     pair{"backup.excluded_xattrs", R"(["user.\0x"])"},
     pair{"backup.interval_seconds", "0"},
+    pair{"backup.restore_resume_seconds", "-1"},
+    pair{"backup.restore_stall_seconds", "0"},
     pair{"backup.storage_stall_seconds", "0"},
     pair{"network.listen_port", "x"},
     pair{"network.listen_port", "65536"},
@@ -510,8 +513,8 @@ string config_api_request(const string& host) {
            + "/config/\r\nAuthorization: Basic YWRtaW46c2VjcmV0\r\nConnection: close\r\n\r\n";
 }
 
-// A request for the tasks of kind, "builds" or "exports", or for the jobs,
-// "backups", from a page of /config at host, as config_api_request() makes
+// A request for the tasks of kind, "builds", "exports", or "restores", or for
+// the jobs, "backups", from a page of /config at host, as config_api_request() makes
 // one, that has body, or none.
 string tasks_request(const string& method, const string& kind, const string& host,
                      const string& body = "") {
@@ -533,6 +536,26 @@ void ask_for(const Node& node, const string& kind, const Json& request) {
 
 void ask_to_build(const Node& node, const path& folder) {
     ask_for(node, "builds", Json(Json::Object{{"directory", Json(folder.string())}}));
+}
+
+void ask_to_restore(const Node& node, const string& bundle, const path& folder) {
+    ask_for(node, "restores", Json(Json::Object{
+                                  {"bundle", Json(bundle)},
+                                  {"directory", Json(folder.string())},
+                              }));
+}
+
+// The text of a bundle of a folder, each of files a name and the one part it
+// has.
+string folder_bundle(const map<string, Identifier>& files) {
+    string contents;
+
+    for (const auto& [name, part] : files) {
+        contents += (contents.empty() ? "\"" : ", \"") + name + R"(": {"contents": [")"
+                    + part.to_string() + R"("]})";
+    }
+
+    return R"({"contents": {)" + contents + "}}";
 }
 
 // The one task of kind node was asked for, as its /config reports it, once it
@@ -1964,6 +1987,98 @@ TEST_F(NodeTest, StopsPromptlyWhileABackupWaitsForRoom) {
     node.reset();
 
     EXPECT_LT(steady_clock::now() - stopping, most);
+}
+
+// With the secret it was backed up with.
+TEST_F(NodeTest, RestoresABackup) {
+    const ScratchDirectory folder;
+    const ScratchDirectory elsewhere;
+    const auto restored = elsewhere.directory() / "restored";
+    auto values = loopback(data_dir());
+
+    write_file(folder.directory() / "greeting.txt", hello);
+    values["storage.min_free_bytes"] = "0";
+
+    const auto node = node_of(settings_of(values));
+
+    ask_to_back_up(*node, folder.directory());
+    ask_to_restore(*node, backed_up(*node).find("bundle")->string(), restored);
+
+    const auto report = finished(*node, "restores");
+
+    EXPECT_EQ(report.find("status")->string(), "done") << report.to_string();
+    EXPECT_EQ(read_file(restored / "greeting.txt"), hello);
+}
+
+TEST_F(NodeTest, GivesUpOnARestoreAsItsSettingSays) {
+    const ScratchDirectory folder;
+    auto values = loopback(data_dir());
+
+    values["backup.restore_stall_seconds"] = "0.05";
+
+    const auto node = node_of(settings_of(values));
+
+    ask_to_restore(*node, string("sha256/") + hello_hash, folder.directory() / "restored");
+
+    const auto report = finished(*node, "restores");
+
+    EXPECT_EQ(report.find("status")->string(), "failed") << report.to_string();
+    EXPECT_NE(report.find("error")->string().find("Gave up"), string::npos) << report.to_string();
+}
+
+// Rather than the 10 seconds it would otherwise wait for the rest.
+TEST_F(NodeTest, CarriesARestoreOnAsSoonAsItsSettingSays) {
+    constexpr auto most = seconds(8);
+    const ScratchDirectory folder;
+    const auto restored = folder.directory() / "restored";
+    const auto never = Identifier::of(Converter::bytes_of("never held"));
+    const Identifier part("sha256", hello_hash);
+    const auto bundle = keep(folder_bundle({{"greeting.txt", part}, {"never.txt", never}}));
+    auto values = loopback(data_dir());
+
+    values["backup.restore_resume_seconds"] = "0";
+
+    const auto node = node_of(settings_of(values));
+
+    ask_to_restore(*node, bundle.to_string(), restored);
+    ASSERT_TRUE(logged_eventually("waits for 2 objects not held here"));
+
+    const auto deadline = steady_clock::now() + most;
+
+    EXPECT_EQ(keep(hello), part);
+    Channel::post(DataStored{part, nullopt, string(hello).size()});
+
+    while (!exists(restored / "greeting.txt") && steady_clock::now() < deadline) {
+        sleep_for(retry_interval);
+    }
+
+    EXPECT_TRUE(exists(restored / "greeting.txt"));
+}
+
+// So that what it lacks stays in the node's seek list.
+TEST_F(NodeTest, AsksForWhatARestoreLacksTwiceInTheLifeOfASeekEntry) {
+    const ScratchDirectory folder;
+    const Identifier lacked("sha256", hello_hash);
+    Channel not_found(DataNotFound::name);
+    auto values = loopback(data_dir());
+
+    values["stats.seek_entry_ttl_seconds"] = "0.4";
+
+    const auto node = node_of(settings_of(values));
+
+    ask_to_restore(*node, lacked.to_string(), folder.directory() / "restored");
+
+    const auto first = not_found.next<DataNotFound>(log_timeout);
+    const auto asked_at = steady_clock::now();
+    const auto second = not_found.next<DataNotFound>(log_timeout);
+
+    if (!first || !second) {
+        FAIL() << "It was not asked for twice";
+    }
+
+    EXPECT_EQ(first->identifier, lacked);
+    EXPECT_EQ(second->identifier, lacked);
+    EXPECT_GT(steady_clock::now() - asked_at, milliseconds(100));
 }
 
 TEST_F(NodeTest, RunStopsOnSigint) {

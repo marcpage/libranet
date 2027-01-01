@@ -37,6 +37,7 @@
 #include "protocol/ExportRequest.hpp"
 #include "protocol/JobRemoved.hpp"
 #include "protocol/JobsState.hpp"
+#include "protocol/RestoreRequest.hpp"
 #include "protocol/RunRequested.hpp"
 #include "protocol/TasksState.hpp"
 #include "storage/DataNotFound.hpp"
@@ -72,6 +73,7 @@ using protocol::BuildRequest;
 using protocol::ExportRequest;
 using protocol::JobRemoved;
 using protocol::JobsState;
+using protocol::RestoreRequest;
 using protocol::RunRequested;
 using protocol::TasksState;
 using std::any_of;
@@ -113,6 +115,7 @@ template class msg::Message<Connections::DialRequested>;
 template class msg::Message<BackupRequest>;
 template class msg::Message<BuildRequest>;
 template class msg::Message<ExportRequest>;
+template class msg::Message<RestoreRequest>;
 template class msg::Message<DataNotFound>;
 template class msg::Message<JobRemoved>;
 template class msg::Message<RunRequested>;
@@ -201,6 +204,11 @@ constexpr string_view from_config_page =
 constexpr string_view an_export =
     R"({"bundle": "sha256/2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",)"
     R"( "archive": "/nosuch/site.zip"})";
+
+// The same, to be restored into a folder that is not there.
+constexpr string_view a_restore =
+    R"({"bundle": "sha256/2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",)"
+    R"( "directory": "/nosuch/site"})";
 
 // The reference node's Content-Security-Policy (HttpApi §2.3.3).
 constexpr string_view policy =
@@ -504,6 +512,8 @@ TEST_F(ConfigServiceTest, ListsItsEndpoints) {
         "POST /config/api/builds",
         "GET /config/api/exports",
         "POST /config/api/exports",
+        "GET /config/api/restores",
+        "POST /config/api/restores",
         "GET /config/api/backups",
         "POST /config/api/backups",
         "DELETE /config/api/backups/{job_id}",
@@ -815,6 +825,34 @@ TEST_F(ConfigServiceTest, TakesAnExportAndListsThoseReported) {
     EXPECT_EQ(body_of(listed), R"({"exports":[]})") << listed;
 }
 
+// Nor the restore.
+TEST_F(ConfigServiceTest, TakesARestoreAndListsThoseReported) {
+    Channel requests(RestoreRequest::name);
+    const auto unreported = answer_to(address(), get("/config/api/restores"));
+
+    EXPECT_TRUE(has_status(unreported, "503 Service Unavailable")) << unreported;
+    EXPECT_TRUE(is_signed_by_node(unreported)) << unreported;
+
+    const auto accepted = answer_to(address(), post_with("/config/api/restores", a_restore,
+                                                         string(from_config_page)
+                                                             + authorization(admin)));
+
+    EXPECT_TRUE(has_status(accepted, "202 Accepted")) << accepted;
+    EXPECT_TRUE(is_signed_by_node(accepted)) << accepted;
+    EXPECT_TRUE(requests.next<RestoreRequest>(wait_timeout).has_value());
+
+    Channel::post(TasksState{});
+
+    const auto deadline = steady_clock::now() + wait_timeout;
+    auto listed = answer_to(address(), get("/config/api/restores"));
+
+    while (!has_status(listed, "200 OK") && steady_clock::now() < deadline) {
+        listed = answer_to(address(), get("/config/api/restores"));
+    }
+
+    EXPECT_EQ(body_of(listed), R"({"restores":[]})") << listed;
+}
+
 // Nothing here keeps the jobs, and so nothing reports them until the test does.
 TEST_F(ConfigServiceTest, TakesABackupJobAndListsThoseReported) {
     Channel requests(BackupRequest::name);
@@ -888,6 +926,15 @@ TEST_F(ConfigServiceTest, AskingForAnExportIsBehindTheGuard) {
     EXPECT_TRUE(requests.empty());
 }
 
+TEST_F(ConfigServiceTest, AskingForARestoreIsBehindTheGuard) {
+    const Channel requests(RestoreRequest::name);
+    const auto answer = answer_to(address(), post_with("/config/api/restores", a_restore,
+                                                       from_config_page));
+
+    EXPECT_TRUE(has_status(answer, "401 Unauthorized")) << answer;
+    EXPECT_TRUE(requests.empty());
+}
+
 // A request waits 75 seconds for what came of its dial with the Python
 // node's limits, but is let go at once.
 TEST_F(ConfigServiceTest, StopsWithinFiveSecondsWithARequestWaitingOnADial) {
@@ -955,7 +1002,6 @@ TEST_F(ConfigServiceTest, SaysWhatTheNodeDoesNotOfferYet) {
              },
              Asked{"POST", "/config/api/karma/payments", "This node does not offer Karma yet."},
              Asked{"POST", "/config/api/users", "This node does not offer users yet."},
-             Asked{"GET", "/config/api/restores?x=1", "This node does not offer restores yet."},
          }) {
         const auto answer = answer_to(address(), request_of(asked.method, asked.target));
 

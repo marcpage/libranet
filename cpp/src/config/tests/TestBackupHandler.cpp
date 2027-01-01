@@ -19,6 +19,7 @@
 #include "protocol/ExportRequest.hpp"
 #include "protocol/JobsState.hpp"
 #include "protocol/OnConflict.hpp"
+#include "protocol/RestoreRequest.hpp"
 #include "protocol/TasksState.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
@@ -35,6 +36,7 @@ using protocol::BuildRequest;
 using protocol::ExportRequest;
 using protocol::JobsState;
 using protocol::OnConflict;
+using protocol::RestoreRequest;
 using protocol::TasksState;
 using std::string;
 using std::string_view;
@@ -52,6 +54,7 @@ using namespace std::chrono_literals;
 template class msg::Message<BackupRequest>;
 template class msg::Message<BuildRequest>;
 template class msg::Message<ExportRequest>;
+template class msg::Message<RestoreRequest>;
 
 namespace {
 
@@ -64,6 +67,7 @@ constexpr milliseconds retry_after_ms = 6500ms;
 
 constexpr string_view builds = "/config/api/builds";
 constexpr string_view exports = "/config/api/exports";
+constexpr string_view restores = "/config/api/restores";
 constexpr string_view jobs = "/config/api/backups";
 constexpr string_view json = "application/json";
 constexpr string_view invalid_request = "https://libranet.org/problems/invalid-request";
@@ -74,6 +78,9 @@ constexpr string_view one_build = R"([{"build_id": "0123456789abcdef", "status":
 
 // One export, as backup::Tasks reports it.
 constexpr string_view one_export = R"([{"export_id": "fedcba9876543210", "status": "done"}])";
+
+// One restore, as backup::Tasks reports it.
+constexpr string_view one_restore = R"([{"restore_id": "0011223344556677", "status": "done"}])";
 
 // One job, as backup::Schedule reports it.
 constexpr string_view one_job = R"([{"job_id": "0123456789abcdef", "status": "waiting"}])";
@@ -175,6 +182,35 @@ private:
     BackupHandler m_handler = BackupHandler::for_exports(m_reports, retry_after_ms);
 };
 
+// Each test has the handler of restores, and hears what is asked for.
+class BackupHandlerOfRestoresTest : public Test {
+protected:
+    [[nodiscard]] Response get() const {
+        return answer_of(m_handler, "GET", restores);
+    }
+
+    [[nodiscard]] Response post(string_view body) const {
+        return answer_of(m_handler, "POST", restores, string(body), json);
+    }
+
+    void report(const TasksState& state) const {
+        report_to(m_reports, state, &BackupReports::tasks);
+    }
+
+    [[nodiscard]] bool is_nothing_asked_for() const {
+        return m_asked.empty();
+    }
+
+    [[nodiscard]] std::optional<RestoreRequest> asked_for() {
+        return m_asked.next<RestoreRequest>(patience_ms);
+    }
+
+private:
+    BackupReports m_reports;
+    Channel m_asked{RestoreRequest::name};
+    BackupHandler m_handler = BackupHandler::for_restores(m_reports, retry_after_ms);
+};
+
 // Each test has the handler of backup jobs, and hears what is asked for.
 class BackupHandlerOfJobsTest : public Test {
 protected:
@@ -211,7 +247,7 @@ private:
 // NOLINTBEGIN(bugprone-unchecked-optional-access)
 
 TEST_F(BackupHandlerTest, ListsEachReported) {
-    report(TasksState{Json::parse(one_build).array(), {}});
+    report(TasksState{Json::parse(one_build).array(), {}, {}});
 
     const auto response = answer("GET", builds);
 
@@ -290,7 +326,7 @@ TEST_F(BackupHandlerTest, RefusesABodyThatDoesNotSayItIsJson) {
 }
 
 TEST_F(BackupHandlerTest, GivesAnErrorReportedInPlaceOfEitherAnswer) {
-    report(TasksState{{}, {}, "tasks.json is not JSON"});
+    report(TasksState{{}, {}, {}, "tasks.json is not JSON"});
 
     for (const auto& response : {answer("GET", builds), post(a_request)}) {
         ASSERT_EQ(response.status_code(), 500) << response.body();
@@ -320,7 +356,7 @@ TEST_F(BackupHandlerTest, HasNothingBeneathItsPath) {
 
 // And none of the builds reported with them.
 TEST_F(BackupHandlerOfExportsTest, ListsEachReported) {
-    report(TasksState{Json::parse(one_build).array(), Json::parse(one_export).array()});
+    report(TasksState{Json::parse(one_build).array(), Json::parse(one_export).array(), {}});
 
     const auto response = get();
 
@@ -364,9 +400,63 @@ TEST_F(BackupHandlerOfExportsTest, RefusesAnExportThatCannotBeUsed) {
 }
 
 TEST_F(BackupHandlerOfExportsTest, GivesAnErrorReportedInPlaceOfEitherAnswer) {
-    report(TasksState{{}, {}, "tasks.json is not JSON"});
+    report(TasksState{{}, {}, {}, "tasks.json is not JSON"});
 
     for (const auto& response : {get(), post(R"({"archive": "/nosuch/site.zip"})")}) {
+        ASSERT_EQ(response.status_code(), 500) << response.body();
+        EXPECT_EQ(problem_of(response).at("detail").string(), "tasks.json is not JSON");
+    }
+
+    EXPECT_TRUE(is_nothing_asked_for());
+}
+
+// And none of the builds reported with them.
+TEST_F(BackupHandlerOfRestoresTest, ListsEachReported) {
+    report(TasksState{Json::parse(one_build).array(), {}, Json::parse(one_restore).array()});
+
+    const auto response = get();
+
+    ASSERT_EQ(response.status_code(), 200) << response.body();
+    EXPECT_EQ(Json::parse(response.body()),
+              Json::parse(R"({"restores": )" + string(one_restore) + "}"));
+}
+
+TEST_F(BackupHandlerOfRestoresTest, HasTheClientAskAgainBeforeTheFirstReport) {
+    const auto response = get();
+
+    ASSERT_EQ(response.status_code(), 503) << response.body();
+    EXPECT_EQ(response.headers().get("Retry-After", ""), "7");
+}
+
+TEST_F(BackupHandlerOfRestoresTest, PostsTheRestoreAskedForAndGivesItsId) {
+    const auto bundle = "sha256/" + string(64, 'a');
+    const auto response = post(R"({"bundle": ")" + bundle
+                               + R"(", "directory": "/nosuch/site", "on_conflict": "overwrite"})");
+
+    ASSERT_EQ(response.status_code(), 202) << response.body();
+
+    const auto asked = asked_for();
+
+    ASSERT_TRUE(asked.has_value());
+    EXPECT_EQ(asked->bundle().to_string(), bundle);
+    EXPECT_EQ(asked->directory().to_string(), "/nosuch/site");
+    EXPECT_EQ(asked->on_conflict(), OnConflict::Behavior::Overwrite);
+    EXPECT_EQ(Json::parse(response.body()),
+              Json(Json::Object{{"restore_id", Json(asked->restore_id())}}));
+}
+
+TEST_F(BackupHandlerOfRestoresTest, RefusesARestoreThatCannotBeUsed) {
+    const auto response = post(a_request);
+
+    ASSERT_EQ(response.status_code(), 400) << response.body();
+    EXPECT_EQ(problem_of(response).at("type").string(), invalid_request);
+    EXPECT_TRUE(is_nothing_asked_for());
+}
+
+TEST_F(BackupHandlerOfRestoresTest, GivesAnErrorReportedInPlaceOfEitherAnswer) {
+    report(TasksState{{}, {}, {}, "tasks.json is not JSON"});
+
+    for (const auto& response : {get(), post(a_request)}) {
         ASSERT_EQ(response.status_code(), 500) << response.body();
         EXPECT_EQ(problem_of(response).at("detail").string(), "tasks.json is not JSON");
     }

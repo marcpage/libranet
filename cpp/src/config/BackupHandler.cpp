@@ -21,6 +21,7 @@
 #include "protocol/BackupRequest.hpp"
 #include "protocol/BuildRequest.hpp"
 #include "protocol/ExportRequest.hpp"
+#include "protocol/RestoreRequest.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
 #include "web/Refusals.hpp"
@@ -39,6 +40,7 @@ using msg::Channel;
 using protocol::BackupRequest;
 using protocol::BuildRequest;
 using protocol::ExportRequest;
+using protocol::RestoreRequest;
 using std::initializer_list;
 using std::invalid_argument;
 using std::nullopt;
@@ -110,6 +112,32 @@ BackupHandler BackupHandler::for_exports(const BackupReports& reports,
         lInfo << "Asked for" << string(asked);
         Channel::post(asked);
         return asked.export_id();
+    };
+    return {std::move(work), retry_after_ms};
+}
+
+BackupHandler BackupHandler::for_restores(const BackupReports& reports,
+                                          Milliseconds retry_after_ms) {
+    Work work;
+
+    work.path = restores_path;
+    work.list_key = "restores";
+    work.id_key = "restore_id";
+    work.last_report = [&reports]() -> optional<Report> {
+        auto tasks = reports.tasks();
+
+        if (!tasks) {
+            return nullopt;
+        }
+
+        return Report{std::move(tasks->restores), std::move(tasks->error)};
+    };
+    work.post = [](string_view body) {
+        const auto asked = RestoreRequest::parse(body);
+
+        lInfo << "Asked for" << string(asked);
+        Channel::post(asked);
+        return asked.restore_id();
     };
     return {std::move(work), retry_after_ms};
 }

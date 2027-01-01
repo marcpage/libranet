@@ -24,6 +24,7 @@ public:
 
     static constexpr std::string_view builds_path = "/config/api/builds";
     static constexpr std::string_view exports_path = "/config/api/exports";
+    static constexpr std::string_view restores_path = "/config/api/restores";
     static constexpr std::string_view jobs_path = "/config/api/backups";
 
     // POST takes a protocol::BuildRequest. Before the first report, a client
@@ -34,6 +35,9 @@ public:
     // As for_builds(), but POST takes a protocol::ExportRequest.
     [[nodiscard]] static BackupHandler for_exports(const BackupReports& reports,
                                                    Milliseconds retry_after_ms);
+    // As for_builds(), but POST takes a protocol::RestoreRequest.
+    [[nodiscard]] static BackupHandler for_restores(const BackupReports& reports,
+                                                    Milliseconds retry_after_ms);
     // As for_builds(), but POST takes a protocol::BackupRequest: a job to keep,
     // or to change. What is asked of one job is BackupJobHandler's.
     [[nodiscard]] static BackupHandler for_jobs(const BackupReports& reports,

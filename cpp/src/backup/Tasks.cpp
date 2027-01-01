@@ -4,31 +4,40 @@
 #include <chrono>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "Build.hpp"
 #include "Export.hpp"
+#include "Restore.hpp"
 #include "Worker.hpp"
+#include "identity/BackupSecret.hpp"
 #include "logger/Logger.hpp"
 #include "msg/Channel.hpp"
 #include "msg/Handler.hpp"
 #include "msg/Message.hpp"
 #include "protocol/BuildRequest.hpp"
 #include "protocol/ExportRequest.hpp"
+#include "protocol/RestoreRequest.hpp"
 #include "protocol/TasksState.hpp"
 #include "storage/AnnouncingStore.hpp"
+#include "storage/DataNotFound.hpp"
+#include "storage/DataStored.hpp"
 #include "types/Check.hpp"
 
 using backup::Build;
 using backup::Export;
+using backup::Restore;
 using backup::Tasks;
 using backup::Worker;
+using identity::BackupSecret;
 using msg::Channel;
 using msg::Handler;
 using protocol::BuildRequest;
 using protocol::ExportRequest;
+using protocol::RestoreRequest;
 using protocol::TasksState;
 using std::find_if;
 using std::holds_alternative;
@@ -40,24 +49,33 @@ using std::vector;
 using std::visit;
 using std::chrono::system_clock;
 using storage::AnnouncingStore;
+using storage::DataNotFound;
+using storage::DataStored;
 using types::Check;
 
 // The thread takes these events, which other files post, so nothing here would
 // make their messages' virtual to_string(), which value_of() casts to.
 template class msg::Message<BuildRequest>;
 template class msg::Message<ExportRequest>;
+template class msg::Message<RestoreRequest>;
+template class msg::Message<DataStored>;
 
 namespace backup {
 
 Tasks::Tasks(shared_ptr<AnnouncingStore> store, shared_ptr<AnnouncingStore> content,
-             Build::Settings settings)
+             shared_ptr<BackupSecret> secret, Settings settings)
     : m_store(Check::present(std::move(store), "The backup tasks' store"))
     , m_content(Check::present(std::move(content), "The backup tasks' content"))
+    , m_secret(Check::present(std::move(secret), "The backup tasks' secret"))
     , m_settings(std::move(settings))
     , m_worker([this] { return _next(); })
     , m_channel(vector<Handler>{
           Handler::of<BuildRequest>([this](const BuildRequest& request) { _request(request); }),
           Handler::of<ExportRequest>([this](const ExportRequest& request) { _request(request); }),
+          Handler::of<RestoreRequest>([this](const RestoreRequest& request) {
+              _request(request);
+          }),
+          Handler::of<DataStored>([this](const DataStored& stored) { _arrived(stored); }),
       }) {
     _report();
 }
@@ -67,6 +85,12 @@ Tasks::~Tasks() {
         const scoped_lock lock(m_mutex);
 
         m_stopping = true;
+
+        // Before its content is, so that it takes nothing refused for an entry
+        // that cannot be restored.
+        for (const auto& task : m_restores) {
+            task.restore->stop();
+        }
     }
 
     m_store->stop();
@@ -82,8 +106,61 @@ void Tasks::_request(const ExportRequest& request) {
     lInfo << "Exporting " + request.bundle().to_string() + " to " + request.archive().to_string();
     _add({
         request.export_id(),
-        make_shared<Export>(request, system_clock::now(), m_settings.max_bundle_bytes),
+        make_shared<Export>(request, system_clock::now(), m_settings.build.max_bundle_bytes),
     });
+}
+
+void Tasks::_request(const RestoreRequest& request) {
+    const auto what = request.bundle().to_string() + " into " + request.directory().to_string();
+    const auto restore_id = request.restore_id();
+
+    {
+        const scoped_lock lock(m_mutex);
+        const auto now = Restore::Clock::now();
+        const auto known =
+            find_if(m_restores.begin(), m_restores.end(), [&restore_id](const auto& other) {
+            return other.restore_id == restore_id;
+        });
+
+        if (m_restores.end() != known && known->restore->ask_again(request, now)) {
+            lInfo << "Carrying on restoring " + what;
+        } else {
+            lInfo << "Restoring " + what;
+
+            if (m_restores.end() != known) {
+                m_restores.erase(known);
+            }
+
+            m_restores.push_back({
+                restore_id,
+                make_shared<Restore>(request, system_clock::now(), m_settings.pace, now),
+            });
+        }
+
+        _post_report();
+    }
+
+    m_worker.wake();
+}
+
+void Tasks::_arrived(const DataStored& stored) {
+    {
+        const scoped_lock lock(m_mutex);
+        const auto now = Restore::Clock::now();
+        bool is_awaited = false;
+
+        for (const auto& task : m_restores) {
+            is_awaited = task.restore->arrived(stored.identifier, now) || is_awaited;
+        }
+
+        if (!is_awaited) {
+            return;
+        }
+
+        _post_report();
+    }
+
+    m_worker.wake();
 }
 
 void Tasks::_add(Task task) {
@@ -104,11 +181,32 @@ void Tasks::_add(Task task) {
 
 Worker::Next Tasks::_next() {
     const scoped_lock lock(m_mutex);
+
+    if (m_stopping) {
+        return Worker::Due();
+    }
+
+    Worker::Due due;
+    shared_ptr<Restore> restore;
+
+    for (const auto& task : m_restores) {
+        const auto pass_due = task.restore->due_at();
+
+        if (pass_due && (!due || *pass_due < *due)) {
+            due = pass_due;
+            restore = task.restore;
+        }
+    }
+
+    if (due && *due <= Worker::Clock::now()) {
+        return [this, restore] { _run(*restore); };
+    }
+
     const auto next = find_if(m_tasks.begin(), m_tasks.end(),
                               [](const Task& task) { return !task.started; });
 
-    if (m_stopping || m_tasks.end() == next) {
-        return Worker::Due();
+    if (m_tasks.end() == next) {
+        return due;
     }
 
     next->started = true;
@@ -120,14 +218,31 @@ Worker::Next Tasks::_next() {
 void Tasks::_run(Build& build) {
     build.begin();
     _report();
-    build.run(m_store, m_settings);
+    build.run(m_store, m_settings.build);
     _report();
 }
 
 void Tasks::_run(Export& exported) {
     exported.begin();
     _report();
-    exported.run(m_content, m_settings.ignored);
+    exported.run(m_content, m_settings.build.ignored);
+    _report();
+}
+
+void Tasks::_run(Restore& restore) {
+    const auto& build = m_settings.build;
+
+    restore.begin();
+    _report();
+
+    const auto asking =
+        restore.run(m_content, *m_secret, {build.recorder, build.ignored, build.max_bundle_bytes},
+                    Restore::Clock::now());
+
+    for (const auto& identifier : asking) {
+        Channel::post(DataNotFound{identifier});
+    }
+
     _report();
 }
 
@@ -145,6 +260,10 @@ void Tasks::_post_report() const {
         auto& reports = is_build ? state.builds : state.exports;
 
         reports.push_back(visit([](const auto& work) { return work->report(); }, task.work));
+    }
+
+    for (const auto& task : m_restores) {
+        state.restores.push_back(task.restore->report());
     }
 
     Channel::post(std::move(state));
