@@ -117,7 +117,8 @@ shared_ptr<SearchAnswers> answers_of(const IDataSource::Ptr& store,
                                      const Service::Settings& settings) {
     return make_shared<SearchAnswers>(
         [store](const HashPrefix& prefix) { return store->starting_with(prefix); },
-        settings.search_min_bits, settings.search_cache_ttl_ms);
+        settings.search_min_bits, settings.search_cache_ttl_ms, &SearchAnswers::Clock::now,
+        settings.max_search_results);
 }
 
 // How bundles are read, as settings says.

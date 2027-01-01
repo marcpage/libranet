@@ -55,10 +55,12 @@ double unused(Clock::time_point now, Clock::duration longest_unused,
 
 namespace eviction {
 
-Scorer::Scorer(const Identifier& node_id, Clock::time_point now, const Extremes& extremes)
+Scorer::Scorer(const Identifier& node_id, Clock::time_point now, const Extremes& extremes,
+               const Floors& floors)
     : m_node(HashPrefix::parse(node_id.hash()))
     , m_now(now)
-    , m_extremes(extremes) {}
+    , m_extremes(extremes)
+    , m_floors(floors) {}
 
 double Scorer::score(const Identifier& identifier,
                      size_t size,
@@ -76,9 +78,9 @@ double Scorer::score(const Identifier& identifier,
 
     // Multiplied in the order the Python node multiplies them, so that the
     // two score alike to the last bit.
-    return raised(small, size_factor_floor)
-           * (raised(idle, factor_floor) * raised(rarely_asked_for, factor_floor)
-              * raised(far, factor_floor));
+    return raised(small, m_floors.size)
+           * (raised(idle, m_floors.factor) * raised(rarely_asked_for, m_floors.factor)
+              * raised(far, m_floors.factor));
 }
 
 } // namespace eviction

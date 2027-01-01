@@ -195,9 +195,11 @@ vector<Held> but_for(const vector<Held>& held, const Identifier& identifier) {
 }
 
 // What held holds, but for own_id's key, in the order to let it go, at now.
-vector<Scored> ranked(const vector<Held>& held, const Identifier& own_id, Clock::time_point now) {
+vector<Scored> ranked(const vector<Held>& held, const Identifier& own_id, Clock::time_point now,
+                      const Scorer::Floors& floors) {
     const auto others = but_for(held, own_id);
-    const Scorer scoring(own_id, now, extremes_of(others, HashPrefix::parse(own_id.hash()), now));
+    const Scorer scoring(own_id, now, extremes_of(others, HashPrefix::parse(own_id.hash()), now),
+                         floors);
     vector<Scored> scored;
 
     transform(others.begin(), others.end(), back_inserter(scored), [&scoring](const Held& object) {
@@ -215,7 +217,7 @@ vector<Scored> ranked(const vector<Held>& held, const Identifier& own_id, Clock:
 // those asked names: enough to free the bytes asked for, or most.
 Evictor::Candidates candidates_for(const ContentUses& content_uses, const Identifier& own_id,
                                    Clock::time_point now, const CandidatesRequested& asked,
-                                   size_t most) {
+                                   size_t most, const Scorer::Floors& floors) {
     set<string> excluded;
     Evictor::Candidates candidates;
     uintmax_t covered = 0;
@@ -223,7 +225,7 @@ Evictor::Candidates candidates_for(const ContentUses& content_uses, const Identi
     transform(asked.exclude.begin(), asked.exclude.end(), inserter(excluded, excluded.end()),
               [](const Identifier& identifier) { return identifier.to_string(); });
 
-    for (const auto& [score, object] : ranked(content_uses.held(), own_id, now)) {
+    for (const auto& [score, object] : ranked(content_uses.held(), own_id, now, floors)) {
         if (candidates.objects.size() >= most) {
             break;
         }
@@ -291,6 +293,7 @@ Recorder::Recorder(IDataSource::Ptr store, const path& database_path, Identifier
     , m_derive_interval_ms(Check::positive(settings.derive_interval_ms,
                                            derive_interval_setting))
     , m_max_candidates(Check::positive(settings.max_candidates, max_candidates_setting))
+    , m_eviction_floors(settings.eviction_floors)
     , m_clock(clock)
     , m_database(Database::open_or_replace(database_path, schema()))
     , m_addresses(m_database, settings.limits, clock)
@@ -360,7 +363,7 @@ void Recorder::_handle(const IMessage::Ptr& message) {
         m_content_uses.record_deleted(deleted->identifier);
     } else if (const auto* const asked = value_of<CandidatesRequested>(message)) {
         Channel::post(candidates_for(m_content_uses, m_own_id, m_clock(), *asked,
-                                     m_max_candidates));
+                                     m_max_candidates, m_eviction_floors));
     } else if (nullptr != value_of<Timer::Tick>(message)) {
         _derive();
     } else {

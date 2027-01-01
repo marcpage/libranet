@@ -224,7 +224,7 @@ Service::Service(const NodeIdentity& identity, Registry& registry,
                  const IDataSource::Ptr& store, const std::filesystem::path& data_dir,
                  const Address& main_address, const vector<string>& own_endpoints,
                  Settings settings)
-    : m_dial_outcomes(settings.dial_limits)
+    : m_dial_outcomes(settings.dial_limits, settings.dial_report_time_ms)
     , m_application_handler(registry, store, m_arrivals, settings.bundle_limits, settings.parts,
                             Handler::Serves::Config)
     , m_server(first_free(ports_to_try(main_address.port(), settings.port)))

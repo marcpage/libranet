@@ -693,6 +693,19 @@ TEST_F(RecorderTest, NoMoreAreListedThanMayBe) {
               (Texts{listed('b', stored_size), listed('c', stored_size)}));
 }
 
+// With being asked for counting for nothing, only size sets them apart.
+TEST_F(RecorderTest, WhatIsHeldIsWeighedByTheFloorsItIsGiven) {
+    auto settings = test_settings();
+
+    settings.eviction_floors.factor = 1.0;
+    start_recording(settings);
+    store_to_rank();
+
+    EXPECT_EQ(answer_to({largest_size * 2, {}}),
+              (Texts{listed('b', stored_size), listed('c', stored_size),
+                     listed('e', stored_size), listed('d', largest_size)}));
+}
+
 TEST_F(RecorderTest, WhatTheStoreHoldsUnrecordedIsListedOnceItStarts) {
     hold('b', stored_size);
     start_recording();

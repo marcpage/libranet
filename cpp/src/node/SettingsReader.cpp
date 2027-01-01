@@ -31,6 +31,23 @@ using std::uintmax_t;
 using std::vector;
 using types::Converter;
 
+namespace {
+
+// The number text is, or nothing when it is not all one finite number.
+optional<double> finite_number(const string& text) {
+    size_t used = 0;
+
+    try {
+        const auto number = stod(text, &used);
+
+        return used == text.size() && isfinite(number) ? optional(number) : nullopt;
+    } catch (const exception&) {
+        return nullopt;
+    }
+}
+
+} // namespace
+
 namespace node {
 
 SettingsReader::SettingsReader(SettingsFile settings)
@@ -79,29 +96,36 @@ SettingsReader::Milliseconds SettingsReader::seconds(const string& name, Millise
         return invalid_argument(name + ": must be a number of seconds, " + least + ", not '"
                                 + value + "'");
     };
-    double number = 0.0;
-    size_t used = 0;
+    const auto number = finite_number(value);
 
-    try {
-        number = stod(value, &used);
-    } catch (const exception&) {
-        throw refused();
-    }
-
-    if (used != value.size() || !isfinite(number) || number < 0.0
-        || number > static_cast<double>(max_seconds)
-        || (Zero::Refused == zero && number <= 0.0)) {
+    if (!number || *number < 0.0 || *number > static_cast<double>(max_seconds)
+        || (Zero::Refused == zero && *number <= 0.0)) {
         throw refused();
     }
 
     const Milliseconds duration_ms(
-        static_cast<Milliseconds::rep>(llround(number * milliseconds_per_second)));
+        static_cast<Milliseconds::rep>(llround(*number * milliseconds_per_second)));
 
     if (Zero::Refused == zero && duration_ms <= Milliseconds::zero()) {
         throw invalid_argument(name + ": must be at least 0.001 seconds, not '" + value + "'");
     }
 
     return duration_ms;
+}
+
+double SettingsReader::fraction(const string& name, double fallback) {
+    if (!has(name)) {
+        return fallback;
+    }
+
+    const auto value = text(name, "");
+    const auto number = finite_number(value);
+
+    if (!number || *number < 0.0 || *number > 1.0) {
+        throw invalid_argument(name + ": must be a number from 0 to 1, not '" + value + "'");
+    }
+
+    return *number;
 }
 
 optional<uintmax_t> SettingsReader::optional_whole_number(const string& name, uintmax_t least,

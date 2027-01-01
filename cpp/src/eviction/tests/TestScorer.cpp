@@ -94,7 +94,8 @@ double floored(double factor, double floor = Scorer::factor_floor) {
 }
 
 Scorer scoring() {
-    return {node_id(), now, Scorer::Extremes{longest_unused, most_requests, most_bits}};
+    return {node_id(), now, Scorer::Extremes{longest_unused, most_requests, most_bits},
+            Scorer::Floors{}};
 }
 
 // The score of an object of size bytes, asked for requests times, last used
@@ -146,6 +147,17 @@ TEST(ScorerTest, EveryFactorAtItsWorstIsTheProductOfTheFloors) {
     EXPECT_NEAR(score_of(largest, most_requests, now, most_bits), floors, floors * tolerance);
 }
 
+TEST(ScorerTest, TheFloorsAreAsGiven) {
+    constexpr double factor_floor = 0.5;
+    constexpr double size_floor = 0.25;
+    const Scorer scoring(node_id(), now, Scorer::Extremes{longest_unused, most_requests, most_bits},
+                         Scorer::Floors{factor_floor, size_floor});
+
+    EXPECT_NEAR(scoring.score(sharing(0), 1, 0, now), factor_floor, tolerance);
+    EXPECT_NEAR(scoring.score(sharing(0), largest, 0, now - longest_unused), size_floor,
+                tolerance);
+}
+
 TEST(ScorerTest, EachFactorIsAFractionOfTheExtremeHeld) {
     const auto unused = floored(0.25);
     const auto asked_for = floored(0.5);
@@ -163,7 +175,7 @@ TEST(ScorerTest, EachFactorIsAFractionOfTheExtremeHeld) {
 TEST(ScorerTest, AnExtremeOfZeroLeavesItsFactorAtOne) {
     // Nothing held was ever asked for, or unused for any time, or matches a
     // bit.
-    const Scorer scoring(node_id(), now, Scorer::Extremes{});
+    const Scorer scoring(node_id(), now, Scorer::Extremes{}, Scorer::Floors{});
 
     EXPECT_NEAR(scoring.score(sharing(0), 1, 0, now), 1.0, tolerance);
 }
@@ -222,5 +234,6 @@ TEST(ScorerTest, MatchingMoreBitsKeepsContentLonger) {
 }
 
 TEST(ScorerTest, ANodeIdWithNoHashIsRefused) {
-    EXPECT_THROW((void)Scorer(Identifier(), now, Scorer::Extremes{}), invalid_argument);
+    EXPECT_THROW((void)Scorer(Identifier(), now, Scorer::Extremes{}, Scorer::Floors{}),
+                 invalid_argument);
 }

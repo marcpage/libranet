@@ -344,16 +344,27 @@ TEST(SearchAnswersTest, KeepsNoMoreThanItsMost) {
     const auto prefix = HashPrefix::parse("0");
     vector<Identifier> named;
 
-    for (size_t index = 0; index <= SearchAnswers::max_identifiers; ++index) {
+    for (size_t index = 0; index <= SearchAnswers::default_max_identifiers; ++index) {
         named.push_back(identifier_of("0" + hex(index, digits)));
     }
 
     answers.add(prefix, named);
     const auto found = answers.answer(prefix);
 
-    ASSERT_EQ(found.size(), SearchAnswers::max_identifiers);
+    ASSERT_EQ(found.size(), SearchAnswers::default_max_identifiers);
     EXPECT_EQ(found.front().hash(), hash_of("000000"));
     EXPECT_EQ(found.back().hash(), hash_of("00ffff"));
+}
+
+TEST(SearchAnswersTest, KeepsNoMoreThanItIsGiven) {
+    SearchAnswers answers(
+        [](const HashPrefix&) {
+        return vector{identifier_of("ab2"), identifier_of("ab0"), identifier_of("ab1")};
+    },
+        min_bits, ttl, &SearchAnswers::Clock::now, 2);
+
+    EXPECT_EQ(answers.answer(HashPrefix::parse("ab")),
+              (vector{identifier_of("ab0"), identifier_of("ab1")}));
 }
 
 // Several threads searching and adding at once, which ThreadSanitizer
