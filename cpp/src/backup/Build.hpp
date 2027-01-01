@@ -19,13 +19,21 @@
 
 namespace backup {
 
-// A folder being made into a bundle, as a request asked.
+// A folder being made into a bundle, as a request asked: the next version of
+// the bundle recorded beside it, when there is one.
 class Build {
 public:
     using Clock = std::chrono::system_clock;
 
     struct Settings {
+        // As the Python node's is.
+        static constexpr std::size_t default_max_layers = 32;
+
         std::size_t max_object_bytes = types::max_block_size;
+        // The most update layers above the last bundle stored whole.
+        std::size_t max_layers = default_max_layers;
+        // Of a bundle read back, once decompressed.
+        std::size_t max_bundle_bytes = types::max_decompressed_content_size;
         bundle::AttributeRecorder recorder;
         // Treated as though they were not there.
         std::vector<std::filesystem::path> ignored;
@@ -36,8 +44,10 @@ public:
 
     // Says that it is running, for a report made before run() is called.
     void begin();
-    // Builds the folder into store, and logs each path left out. What goes
-    // wrong is logged and reported, and not thrown. It is called once.
+    // Builds the folder into store, records its bundle beside it, and logs
+    // each path left out. The bundle recorded is kept when nothing changed
+    // since and it is protected alike. What goes wrong is logged and reported,
+    // and not thrown. It is called once.
     void run(const storage::IDataSource::Ptr& store, const Settings& settings);
 
     // As GET /config/api/builds serves it. Any thread may ask, even while
@@ -64,6 +74,8 @@ private:
         std::optional<std::string> error;
         std::optional<Clock::time_point> finished_at;
         std::optional<storage::Identifier> bundle;
+        // The one recorded before.
+        std::optional<storage::Identifier> previous;
         std::size_t skipped = 0;
     };
 

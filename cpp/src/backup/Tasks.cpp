@@ -50,7 +50,7 @@ template class msg::Message<ExportRequest>;
 namespace backup {
 
 Tasks::Tasks(shared_ptr<AnnouncingStore> store, shared_ptr<AnnouncingStore> content,
-             Settings settings)
+             Build::Settings settings)
     : m_store(Check::present(std::move(store), "The backup tasks' store"))
     , m_content(Check::present(std::move(content), "The backup tasks' content"))
     , m_settings(std::move(settings))
@@ -120,14 +120,14 @@ Worker::Next Tasks::_next() {
 void Tasks::_run(Build& build) {
     build.begin();
     _report();
-    build.run(m_store, m_settings.build);
+    build.run(m_store, m_settings);
     _report();
 }
 
 void Tasks::_run(Export& exported) {
     exported.begin();
     _report();
-    exported.run(m_content, m_settings.build.ignored);
+    exported.run(m_content, m_settings.ignored);
     _report();
 }
 

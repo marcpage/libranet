@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "backup/Build.hpp"
 #include "backup/Tasks.hpp"
 #include "bundle/AttributeRecorder.hpp"
 #include "io/tests/Fixtures.hpp"
@@ -30,6 +31,7 @@
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 
+using backup::Build;
 using backup::Tasks;
 using bundle::AttributeRecorder;
 using fixtures::hello;
@@ -189,8 +191,16 @@ protected:
     }
 
     // The node's own directory is "own".
-    [[nodiscard]] Tasks::Settings settings() const {
-        return {{max_object_bytes, AttributeRecorder({"*"}), {folder("own")}}, max_bundle_bytes};
+    [[nodiscard]] Build::Settings settings() const {
+        constexpr size_t max_layers = 2;
+
+        return {
+            max_object_bytes,
+            max_layers,
+            max_bundle_bytes,
+            AttributeRecorder({"*"}),
+            {folder("own")},
+        };
     }
 
     [[nodiscard]] shared_ptr<AnnouncingStore> announcing(shared_ptr<MemorySource> store) {

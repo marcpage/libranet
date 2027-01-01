@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cstddef>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -14,7 +13,6 @@
 #include "protocol/BuildRequest.hpp"
 #include "protocol/ExportRequest.hpp"
 #include "storage/AnnouncingStore.hpp"
-#include "types/Constants.hpp"
 
 namespace backup {
 
@@ -23,18 +21,12 @@ namespace backup {
 // protocol::TasksState at the start and whenever one changes.
 class Tasks {
 public:
-    struct Settings {
-        // Nothing is exported into what builds ignore.
-        Build::Settings build;
-        // The most a bundle exported may be, decompressed.
-        std::size_t max_bundle_bytes = types::max_decompressed_content_size;
-    };
-
     // Builds into store, and exports from content, all that the node serves.
-    // Nothing else should use either, as both are stopped with this. Throws
-    // std::invalid_argument for no store or content.
+    // Nothing else should use either, as both are stopped with this. Exports
+    // keep to settings too: no bundle larger, and nothing into what builds
+    // ignore. Throws std::invalid_argument for no store or content.
     Tasks(std::shared_ptr<storage::AnnouncingStore> store,
-          std::shared_ptr<storage::AnnouncingStore> content, Settings settings);
+          std::shared_ptr<storage::AnnouncingStore> content, Build::Settings settings);
     // Ends the task under way at the next object it stores or reads, and
     // starts no more. One waiting for room waits on, unless store's Room is
     // stopped first.
@@ -57,7 +49,7 @@ private:
 
     std::shared_ptr<storage::AnnouncingStore> m_store;
     std::shared_ptr<storage::AnnouncingStore> m_content;
-    Settings m_settings;
+    Build::Settings m_settings;
     std::mutex m_mutex;
     std::vector<Task> m_tasks; // Guarded by m_mutex; in the order asked for
     bool m_stopping = false;   // Guarded by m_mutex
