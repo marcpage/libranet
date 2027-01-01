@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -10,6 +11,7 @@
 #include "api/Service.hpp"
 #include "app/Registry.hpp"
 #include "app/Shipped.hpp"
+#include "backup/Build.hpp"
 #include "backup/Tasks.hpp"
 #include "config/Service.hpp"
 #include "eviction/Evictor.hpp"
@@ -63,6 +65,7 @@ private:
         eviction::Evictor::Settings evictor;
         stats::Recorder::Settings recorder;
         storage::Room::Milliseconds storage_stall_ms = storage::Room::default_stall_ms;
+        std::size_t max_update_layers = backup::Build::Settings::default_max_layers;
         std::vector<std::string> excluded_xattrs; // Those builds leave out, as patterns
     };
 

@@ -24,6 +24,7 @@
 #include "storage/Room.hpp"
 #include "storage/StorageFull.hpp"
 #include "storage/tests/Fixtures.hpp"
+#include "types/Constants.hpp"
 
 using backup::Build;
 using backup::Tasks;
@@ -128,7 +129,15 @@ protected:
     }
 
     [[nodiscard]] static Build::Settings settings() {
-        return {max_object_bytes, AttributeRecorder({"*"}), {}};
+        constexpr size_t max_layers = 2;
+
+        return {
+            max_object_bytes,
+            max_layers,
+            types::max_decompressed_content_size,
+            AttributeRecorder({"*"}),
+            {},
+        };
     }
 
     void start(const shared_ptr<MemorySource>& store = make_shared<MemorySource>()) {

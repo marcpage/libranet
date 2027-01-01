@@ -619,10 +619,12 @@ CombinedSource::Ptr open_data_store(const path& directory) {
 // How folders are built: into objects no larger than the node takes, and
 // without the node's own directories, each named as it may be a symlink to
 // one outside directory.
-Build::Settings build_settings(const path& directory, size_t max_object_bytes,
-                               const vector<string>& excluded_xattrs) {
+Build::Settings build_settings(const path& directory, const Service::Settings& service,
+                               size_t max_layers, const vector<string>& excluded_xattrs) {
     return {
-        max_object_bytes,
+        service.max_object_bytes,
+        max_layers,
+        service.max_decompressed_content_bytes,
         AttributeRecorder(excluded_xattrs),
         {directory, directory / cas_directory_name, directory / incoming_directory_name},
     };
@@ -727,7 +729,7 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
     , m_recorder(m_data_store, m_data_dir / database_file_name, m_identity.id(),
                  m_service.own_endpoints(), m_settings.recorder)
     , m_tasks(make_shared<AnnouncingStore>(m_data_store, m_identity.id(), m_room),
-              build_settings(m_data_dir, m_settings.service.max_object_bytes,
+              build_settings(m_data_dir, m_settings.service, m_settings.max_update_layers,
                              m_settings.excluded_xattrs)) {
     m_service.set_config_port(m_config.local_address().port());
     lInfo << data_dir_setting << "=" << m_data_dir.string();
@@ -752,6 +754,8 @@ Node::PartSettings Node::_settings_of(SettingsReader& settings, const vector<str
     parts.evictor = evictor_settings(settings);
     parts.recorder = recorder_settings(settings);
     parts.storage_stall_ms = settings.seconds(storage_stall_setting, parts.storage_stall_ms);
+    parts.max_update_layers =
+        settings.whole_number("backup.max_update_layers", parts.max_update_layers, 0);
     parts.excluded_xattrs =
         patterns(settings, "backup.excluded_xattrs",
                  {default_excluded_xattrs.begin(), default_excluded_xattrs.end()}, "a pattern");

@@ -1617,14 +1617,15 @@ TEST_F(NodeTest, StopsPromptlyWhileAPeerLeavesAPushUnanswered) {
 
 // A folder asked for on /config is built, and its content is served.
 TEST_F(NodeTest, BuildsAFolder) {
-    const ScratchDirectory folder;
+    const ScratchDirectory directory;
+    const auto folder = directory.directory() / "site";
     auto values = loopback(data_dir());
 
-    write_file(folder.directory() / "greeting.txt", hello);
+    write_file(folder / "greeting.txt", hello);
     values["storage.min_free_bytes"] = "0";
 
     const auto node = node_of(settings_of(values));
-    const auto bundle = built_bundle(*node, folder.directory());
+    const auto bundle = built_bundle(*node, folder);
 
     EXPECT_NE(bundle.find("greeting.txt"), string::npos) << bundle;
     EXPECT_NE(bundle.find(hello_hash), string::npos) << bundle;
@@ -1634,14 +1635,15 @@ TEST_F(NodeTest, BuildsAFolder) {
 
 // Even those that are symlinks to directories outside the data directory.
 TEST_F(NodeTest, LeavesItsOwnDirectoriesOutOfABuild) {
-    const auto own = data_dir() / "node-data";
+    const auto folder = data_dir() / "site";
+    const auto own = folder / "node-data";
     auto values = loopback(own);
 
-    write_file(data_dir() / "greeting.txt", hello);
+    write_file(folder / "greeting.txt", hello);
     create_directories(own);
 
     for (const auto* const name : {"cas", "incoming"}) {
-        const auto elsewhere = data_dir() / (string("linked-") + name);
+        const auto elsewhere = folder / (string("linked-") + name);
 
         create_directories(elsewhere);
         create_directory_symlink(elsewhere, own / name);
@@ -1650,7 +1652,7 @@ TEST_F(NodeTest, LeavesItsOwnDirectoriesOutOfABuild) {
     values["storage.min_free_bytes"] = "0";
 
     const auto node = node_of(settings_of(values));
-    const auto bundle = built_bundle(*node, data_dir());
+    const auto bundle = built_bundle(*node, folder);
 
     EXPECT_NE(bundle.find("greeting.txt"), string::npos) << bundle;
     EXPECT_EQ(bundle.find("node-data"), string::npos) << bundle;
@@ -1658,8 +1660,9 @@ TEST_F(NodeTest, LeavesItsOwnDirectoriesOutOfABuild) {
 }
 
 TEST_F(NodeTest, LeavesExtendedAttributesOutOfABuildAsItsSettingSays) {
-    const ScratchDirectory folder;
-    const auto file = folder.directory() / "greeting.txt";
+    const ScratchDirectory directory;
+    const auto folder = directory.directory() / "site";
+    const auto file = folder / "greeting.txt";
     auto values = loopback(data_dir());
 
     write_file(file, hello);
@@ -1669,10 +1672,36 @@ TEST_F(NodeTest, LeavesExtendedAttributesOutOfABuildAsItsSettingSays) {
     values["storage.min_free_bytes"] = "0";
 
     const auto node = node_of(settings_of(values));
-    const auto bundle = built_bundle(*node, folder.directory());
+    const auto bundle = built_bundle(*node, folder);
 
     EXPECT_NE(bundle.find("user.kept"), string::npos) << bundle;
     EXPECT_EQ(bundle.find("user.local.mark"), string::npos) << bundle;
+}
+
+// With backup.max_update_layers at 0, a folder built again is stored whole.
+TEST_F(NodeTest, LayersTheVersionsOfAFolderAsItsSettingSays) {
+    const ScratchDirectory directory;
+    const auto folder = directory.directory() / "site";
+    auto values = loopback(data_dir());
+
+    write_file(folder / "kept.txt", "kept");
+    write_file(folder / "greeting.txt", hello);
+    values["storage.min_free_bytes"] = "0";
+    (void)built_bundle(*node_of(settings_of(values)), folder);
+
+    write_file(folder / "greeting.txt", "hello again");
+
+    const auto layer = built_bundle(*node_of(settings_of(values)), folder);
+
+    write_file(folder / "greeting.txt", "goodbye");
+    values["backup.max_update_layers"] = "0";
+
+    const auto whole = built_bundle(*node_of(settings_of(values)), folder);
+
+    EXPECT_NE(layer.find("extensions"), string::npos) << layer;
+    EXPECT_EQ(layer.find("kept.txt"), string::npos) << layer;
+    EXPECT_EQ(whole.find("extensions"), string::npos) << whole;
+    EXPECT_NE(whole.find("kept.txt"), string::npos) << whole;
 }
 
 // A build waits no longer than backup.storage_stall_seconds for room.
