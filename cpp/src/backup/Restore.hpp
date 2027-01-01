@@ -40,12 +40,16 @@ public:
 
     // How long it waits for what the store lacks.
     struct Pace {
+        // The Python node's defaults.
+        static constexpr std::chrono::milliseconds default_give_up_after = std::chrono::hours(24);
+        static constexpr std::chrono::milliseconds default_resume_after = std::chrono::seconds(10);
+
         // Between asking for all of it and asking again.
         Clock::duration ask_interval{};
         // With none of it arriving, before it gives up.
-        Clock::duration give_up_after{};
+        Clock::duration give_up_after = default_give_up_after;
         // After some of it arrives, for more to, before the next pass.
-        Clock::duration resume_after{};
+        Clock::duration resume_after = default_resume_after;
     };
 
     struct Settings {
@@ -69,6 +73,11 @@ public:
     [[nodiscard]] Identifiers run(const storage::IDataSource::Ptr& store,
                                   identity::BackupSecret& secret, const Settings& settings,
                                   Clock::time_point now);
+
+    // Ends the pass under way, and any later one, as failed: at the next part of
+    // a file, without putting that file in place, writing another entry, or
+    // logging any as left out.
+    void stop() noexcept;
 
     // Has it carry on at once, as request now asks, asking for all it lacks.
     // False, with nothing changed, unless it is under way or gave up waiting,
@@ -105,6 +114,7 @@ private:
     Pace m_pace;
     std::atomic<std::size_t> m_restored{0};
     std::atomic<std::size_t> m_skipped{0};
+    std::atomic<bool> m_stopped{false};
 
     // Used only by the thread that runs it.
     bool m_has_written = false;
@@ -133,6 +143,8 @@ private:
 
     [[nodiscard]] static std::string_view _name_of(Status status);
 
+    // Throws once stopped.
+    void _check_running() const;
     [[nodiscard]] protocol::RestoreRequest _asked() const;
     [[nodiscard]] Missing _pass(const storage::IDataSource::Ptr& store,
                                 identity::BackupSecret& secret, const Settings& settings);

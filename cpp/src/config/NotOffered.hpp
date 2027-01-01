@@ -30,7 +30,6 @@ public:
         Feature{"/config/api/connecting", "connecting only to the nodes it trusts", false},
         Feature{"/config/api/karma", "Karma", true},
         Feature{"/config/api/users", "users", false},
-        Feature{"/config/api/restores", "restores", false},
     };
 
     explicit NotOffered(const Feature& feature) noexcept;

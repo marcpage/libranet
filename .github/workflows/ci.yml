@@ -379,9 +379,14 @@ jobs:
       # Each test program runs a few times, each running a share of its
       # tests, instead of once for each test as ctest runs them: on macOS a
       # sanitizer makes starting a program slow.
+      #
+      # Conan's packages are built without AddressSanitizer. On macOS, where
+      # they share libc++'s vector code with ours, it would then take growing a
+      # vector in yaml-cpp for an overflow, so container overflows are not
+      # looked for. Linux's libstdc++ never marks them.
       - name: Test with AddressSanitizer and UndefinedBehaviorSanitizer
         env:
-          ASAN_OPTIONS: detect_stack_use_after_return=1
+          ASAN_OPTIONS: detect_stack_use_after_return=1:detect_container_overflow=0
           UBSAN_OPTIONS: print_stacktrace=1
         run: bash ../scripts/run_test_shards.sh build/address
 

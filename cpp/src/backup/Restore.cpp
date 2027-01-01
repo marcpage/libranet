@@ -1,6 +1,7 @@
 #include "Restore.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
@@ -8,6 +9,7 @@
 #include <exception>
 #include <filesystem>
 #include <iterator>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -34,6 +36,7 @@
 #include "protocol/OnConflict.hpp"
 #include "protocol/RestoreRequest.hpp"
 #include "storage/Arrivals.hpp"
+#include "storage/HashPrefix.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Json.hpp"
@@ -53,6 +56,7 @@ using io::IgnoredPaths;
 using protocol::OnConflict;
 using protocol::RestoreRequest;
 using std::any_of;
+using std::atomic;
 using std::back_inserter;
 using std::count;
 using std::errc;
@@ -66,6 +70,7 @@ using std::includes;
 using std::int64_t;
 using std::invalid_argument;
 using std::logic_error;
+using std::make_shared;
 using std::max;
 using std::min;
 using std::nullopt;
@@ -80,6 +85,7 @@ using std::string;
 using std::string_view;
 using std::system_error;
 using std::to_string;
+using std::uintmax_t;
 using std::vector;
 using std::visit;
 using std::chrono::duration;
@@ -90,6 +96,7 @@ using std::chrono::system_clock;
 using std::filesystem::directory_iterator;
 using std::filesystem::path;
 using storage::Arrivals;
+using storage::HashPrefix;
 using storage::IDataSource;
 using storage::Identifier;
 using types::Json;
@@ -184,6 +191,65 @@ void check_folder(const path& folder, OnConflict::Behavior on_conflict,
     }
 }
 
+// Ends a pass. It is of no kind thrown for an entry that cannot be restored, so
+// that it is never taken for one.
+class Stopped : public exception {
+public:
+    [[nodiscard]] const char* what() const noexcept override {
+        return "The restore was stopped";
+    }
+};
+
+// The store of a pass, which throws Stopped for the next object looked for or
+// read once is_stopped.
+class StoppableSource final : public IDataSource {
+public:
+    // is_stopped must outlive this.
+    StoppableSource(IDataSource::Ptr store, const atomic<bool>& is_stopped)
+        : m_store(std::move(store))
+        , m_is_stopped(&is_stopped) {}
+
+    [[nodiscard]] bool has(const Identifier& identifier) const override {
+        _check_running();
+        return m_store->has(identifier);
+    }
+
+    [[nodiscard]] optional<Data> get(const Identifier& identifier) const override {
+        _check_running();
+        return m_store->get(identifier);
+    }
+
+    void put(const Identifier& identifier, const Data& body) const override {
+        m_store->put(identifier, body);
+    }
+
+    [[nodiscard]] bool remove(const Identifier& identifier) const override {
+        return m_store->remove(identifier);
+    }
+
+    [[nodiscard]] uintmax_t size() const override {
+        return m_store->size();
+    }
+
+    [[nodiscard]] vector<Held> held() const override {
+        return m_store->held();
+    }
+
+    [[nodiscard]] Identifiers starting_with(const HashPrefix& prefix) const override {
+        return m_store->starting_with(prefix);
+    }
+
+private:
+    IDataSource::Ptr m_store;
+    const atomic<bool>* m_is_stopped;
+
+    void _check_running() const {
+        if (*m_is_stopped) {
+            throw Stopped();
+        }
+    }
+};
+
 // Places an entry of any kind, so that a kind added later does not compile
 // until how it is placed is told here. Each returns the parts lacked.
 class Placing {
@@ -235,7 +301,8 @@ Restore::Identifiers Restore::run(const IDataSource::Ptr& store, BackupSecret& s
     Identifiers asking;
 
     try {
-        const auto missing = _pass(store, secret, settings);
+        const auto missing =
+            _pass(make_shared<StoppableSource>(store, m_stopped), secret, settings);
 
         asking = _wait_for(missing, now);
         _hurry_if_any_held(missing, *store, now);
@@ -247,6 +314,10 @@ Restore::Identifiers Restore::run(const IDataSource::Ptr& store, BackupSecret& s
 
     _log_outcome();
     return asking;
+}
+
+void Restore::stop() noexcept {
+    m_stopped = true;
 }
 
 bool Restore::ask_again(const RestoreRequest& request, Clock::time_point now) {
@@ -317,6 +388,12 @@ string_view Restore::_name_of(Status status) {
     throw logic_error("A restore has a status with no name");
 }
 
+void Restore::_check_running() const {
+    if (m_stopped) {
+        throw Stopped();
+    }
+}
+
 RestoreRequest Restore::_asked() const {
     const scoped_lock lock(m_mutex);
 
@@ -326,6 +403,8 @@ RestoreRequest Restore::_asked() const {
 // Restores what it can, and returns what the store lacks of the rest.
 Restore::Missing Restore::_pass(const IDataSource::Ptr& store, BackupSecret& secret,
                                 const Settings& settings) {
+    _check_running();
+
     const auto request = _asked();
     const path folder(request.directory().to_string());
     const IgnoredPaths ignored(settings.ignored);
@@ -493,6 +572,8 @@ void Restore::_place(DirectoryWriter& writer, Entries::const_iterator entry,
                      const string& folder) {
     const auto& item = entry->first;
 
+    _check_running();
+
     try {
         auto lacked = visit(Placing(writer, item), entry->second);
 
@@ -518,6 +599,8 @@ void Restore::_place(DirectoryWriter& writer, Entries::const_iterator entry,
 }
 
 void Restore::_leave_out(const EntryPath& item, const string& folder, string_view reason) {
+    // Its store may have been stopped with it, and that be the reason.
+    _check_running();
     ++m_skipped;
     lWarn << "Left" << item.to_string() << "out of" << folder + ":" << reason;
 }

@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -57,6 +58,7 @@ using std::int64_t;
 using std::make_shared;
 using std::nullopt;
 using std::optional;
+using std::runtime_error;
 using std::shared_ptr;
 using std::size_t;
 using std::string;
@@ -731,6 +733,65 @@ TEST_F(RestoreTest, RunningOutOfSpaceFailsIt) {
 
     EXPECT_TRUE(is_failure(restore.report(), "Cannot write"));
     EXPECT_EQ(restore.report().at("skipped"), Json(0));
+}
+
+TEST_F(RestoreTest, StoppedItEndsBetweenTwoPartsOfAFile) {
+    const auto big = file(string(small_object_bytes, 'a') + "b");
+    string last_read;
+
+    add("before", file("before"));
+    add("big", big);
+    add_link("link", "before");
+    add("later", file("later"));
+
+    const auto bundle = plain();
+    auto restore = asked(bundle);
+
+    store().on_get([&](const Identifier& identifier) {
+        last_read = identifier.to_string();
+
+        if (last_read == big.parts().at(0)) {
+            restore.stop();
+        }
+    });
+
+    EXPECT_FALSE(is_logged_by([&] { (void)pass(restore); }, " out of "));
+    EXPECT_EQ(last_read, big.parts().at(0));
+    EXPECT_EQ(names_in(target()), Names{"before"});
+    EXPECT_TRUE(is_failure(restore.report(), "stopped"));
+    EXPECT_EQ(restore.report().at("skipped"), Json(0));
+}
+
+// As its store may be stopped with it.
+TEST_F(RestoreTest, StoppedItLeavesOutNothingItsStoreRefuses) {
+    add("file", file("text"));
+
+    const auto bundle = plain();
+    auto restore = asked(bundle);
+
+    store().on_get([&restore](const Identifier& identifier) {
+        if (identifier == identifier_of("text")) {
+            restore.stop();
+            throw runtime_error("The store was stopped");
+        }
+    });
+
+    EXPECT_FALSE(is_logged_by([&] { (void)pass(restore); }, " out of "));
+    EXPECT_TRUE(is_failure(restore.report(), "stopped"));
+    EXPECT_EQ(restore.report().at("skipped"), Json(0));
+}
+
+TEST_F(RestoreTest, StoppedBeforeAPassItWritesNothing) {
+    add_link("link", "nowhere");
+
+    const auto bundle = plain();
+    auto restore = asked(bundle);
+
+    restore.stop();
+    (void)pass(restore);
+
+    EXPECT_TRUE(is_failure(restore.report(), "stopped"));
+    EXPECT_FALSE(exists(target()));
 }
 
 TEST_F(RestoreTest, AFolderIsGivenItsPropertiesOnceNothingBeneathItWaits) {

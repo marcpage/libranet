@@ -22,6 +22,7 @@
 #include "api/Service.hpp"
 #include "app/Shipped.hpp"
 #include "backup/Build.hpp"
+#include "backup/Restore.hpp"
 #include "backup/Schedule.hpp"
 #include "bundle/AttributeRecorder.hpp"
 #include "config/Service.hpp"
@@ -56,6 +57,7 @@ using api::DataHandler;
 using api::Service;
 using app::Shipped;
 using backup::Build;
+using backup::Restore;
 using backup::Schedule;
 using bundle::AttributeRecorder;
 using eviction::Evictor;
@@ -634,6 +636,20 @@ Build::Settings build_settings(const path& directory, const Service::Settings& s
     };
 }
 
+// How long restores wait for what the node does not hold. They ask for it
+// often enough that it stays in the seek list, whose entries last
+// seek_entry_ttl_ms.
+Restore::Pace restore_pace(SettingsReader& settings, Milliseconds seek_entry_ttl_ms) {
+    constexpr auto asks_per_entry = 2;
+
+    return {
+        seek_entry_ttl_ms / asks_per_entry,
+        settings.seconds("backup.restore_stall_seconds", Restore::Pace::default_give_up_after),
+        settings.seconds("backup.restore_resume_seconds", Restore::Pace::default_resume_after,
+                         Zero::Allowed),
+    };
+}
+
 // How folders are kept backed up: each as build has it built, and as often as
 // interval_ms unless its job says otherwise.
 Schedule::Settings schedule_settings(Build::Settings build, Milliseconds interval_ms) {
@@ -750,8 +766,12 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
     , m_backup_secret(make_shared<BackupSecret>(m_data_dir))
     , m_tasks(make_shared<AnnouncingStore>(m_data_store, m_identity.id(), m_room),
               make_shared<AnnouncingStore>(m_store, m_identity.id(), m_room),
-              build_settings(m_data_dir, m_settings.service, m_settings.max_update_layers,
-                             m_settings.excluded_xattrs))
+              m_backup_secret,
+              {
+                  build_settings(m_data_dir, m_settings.service, m_settings.max_update_layers,
+                                 m_settings.excluded_xattrs),
+                  m_settings.restore_pace,
+              })
     , m_schedule(m_data_dir, m_backup_secret,
                  make_shared<AnnouncingStore>(m_data_store, m_identity.id(), m_room),
                  schedule_settings(build_settings(m_data_dir, m_settings.service,
@@ -780,6 +800,7 @@ Node::PartSettings Node::_settings_of(SettingsReader& settings, const vector<str
         PeerConnection::slowest_in_time(parts.connections.limits);
     parts.evictor = evictor_settings(settings);
     parts.recorder = recorder_settings(settings);
+    parts.restore_pace = restore_pace(settings, parts.recorder.seek_entry_ttl_ms);
     parts.storage_stall_ms = settings.seconds(storage_stall_setting, parts.storage_stall_ms);
     parts.max_update_layers =
         settings.whole_number("backup.max_update_layers", parts.max_update_layers, 0);

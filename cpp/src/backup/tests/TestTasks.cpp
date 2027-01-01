@@ -12,9 +12,10 @@
 #include <utility>
 #include <vector>
 
-#include "backup/Build.hpp"
+#include "backup/Restore.hpp"
 #include "backup/Tasks.hpp"
 #include "bundle/AttributeRecorder.hpp"
+#include "identity/BackupSecret.hpp"
 #include "io/tests/Fixtures.hpp"
 #include "msg/Channel.hpp"
 #include "msg/Message.hpp"
@@ -22,8 +23,11 @@
 #include "protocol/ExportRequest.hpp"
 #include "protocol/LocalPath.hpp"
 #include "protocol/OnConflict.hpp"
+#include "protocol/RestoreRequest.hpp"
 #include "protocol/TasksState.hpp"
 #include "storage/AnnouncingStore.hpp"
+#include "storage/DataNotFound.hpp"
+#include "storage/DataStored.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Room.hpp"
 #include "storage/StorageFull.hpp"
@@ -31,19 +35,22 @@
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 
-using backup::Build;
+using backup::Restore;
 using backup::Tasks;
 using bundle::AttributeRecorder;
 using fixtures::hello;
 using fixtures::is_logged_by;
 using fixtures::MemorySource;
+using fixtures::read_file;
 using fixtures::ScratchDirectory;
 using fixtures::write_file;
+using identity::BackupSecret;
 using msg::Channel;
 using protocol::BuildRequest;
 using protocol::ExportRequest;
 using protocol::LocalPath;
 using protocol::OnConflict;
+using protocol::RestoreRequest;
 using protocol::TasksState;
 using std::async;
 using std::call_once;
@@ -52,6 +59,7 @@ using std::invalid_argument;
 using std::launch;
 using std::make_shared;
 using std::make_unique;
+using std::nullopt;
 using std::once_flag;
 using std::optional;
 using std::promise;
@@ -63,6 +71,7 @@ using std::string;
 using std::unique_ptr;
 using std::vector;
 using std::chrono::milliseconds;
+using std::chrono::minutes;
 using std::chrono::seconds;
 using std::chrono::steady_clock;
 using std::filesystem::create_directory;
@@ -70,6 +79,8 @@ using std::filesystem::exists;
 using std::filesystem::path;
 using std::this_thread::sleep_for;
 using storage::AnnouncingStore;
+using storage::DataNotFound;
+using storage::DataStored;
 using storage::Identifier;
 using storage::Room;
 using storage::StorageFull;
@@ -77,8 +88,9 @@ using testing::Test;
 using types::Converter;
 using types::Json;
 
-// The tests take this, which the tasks post from another file, so nothing
-// here would make its message's virtual to_string(), which next<>() casts to.
+// The tests take these, which the tasks post from another file, so nothing
+// here would make their messages' virtual to_string(), which next<>() casts to.
+template class msg::Message<DataNotFound>;
 template class msg::Message<TasksState>;
 
 namespace {
@@ -100,16 +112,19 @@ constexpr milliseconds poll_time(1);
 constexpr size_t both_done = 7;
 
 // One that keeps the first object it is put, or asked for, waiting until it is
-// let go.
+// let go, or only the one it is given.
 class GatedSource final : public MemorySource {
 public:
+    explicit GatedSource(optional<Identifier> kept = nullopt)
+        : m_kept(std::move(kept)) {}
+
     void put(const Identifier& identifier, const Data& body) const override {
-        _wait_once();
+        _wait_once(identifier);
         MemorySource::put(identifier, body);
     }
 
     [[nodiscard]] optional<Data> get(const Identifier& identifier) const override {
-        _wait_once();
+        _wait_once(identifier);
         return MemorySource::get(identifier);
     }
 
@@ -123,12 +138,17 @@ public:
     }
 
 private:
+    optional<Identifier> m_kept;
     mutable once_flag m_once;
     mutable promise<void> m_reached;
     promise<void> m_gate;
     shared_future<void> m_let_go = m_gate.get_future().share();
 
-    void _wait_once() const {
+    void _wait_once(const Identifier& identifier) const {
+        if (m_kept && identifier != *m_kept) {
+            return;
+        }
+
         call_once(m_once, [this] {
             m_reached.set_value();
             m_let_go.wait();
@@ -141,7 +161,14 @@ string bundle_text() {
     return string(R"({"contents": ["sha256/)") + fixtures::hello_hash + R"("]})";
 }
 
-// content, once it holds all that an export of text needs.
+// A bundle of a folder of two files, the one part of each "hello".
+string folder_bundle_text() {
+    const auto file = string(R"({"contents": ["sha256/)") + fixtures::hello_hash + R"("]})";
+
+    return R"({"contents": {"a.txt": )" + file + R"(, "b.txt": )" + file + "}}";
+}
+
+// content, once it holds all that an export or a restore of text needs.
 template<typename Source>
 shared_ptr<Source> holding(shared_ptr<Source> content, const string& text = bundle_text()) {
     for (const auto& body : {Converter::bytes_of(text), Converter::bytes_of(hello)}) {
@@ -191,16 +218,27 @@ protected:
     }
 
     // The node's own directory is "own".
-    [[nodiscard]] Build::Settings settings() const {
+    [[nodiscard]] Tasks::Settings settings() const {
         constexpr size_t max_layers = 2;
 
         return {
-            max_object_bytes,
-            max_layers,
-            max_bundle_bytes,
-            AttributeRecorder({"*"}),
-            {folder("own")},
+            {
+                max_object_bytes,
+                max_layers,
+                max_bundle_bytes,
+                AttributeRecorder({"*"}),
+                {folder("own")},
+            },
+            m_pace,
         };
+    }
+
+    void set_pace(Restore::Pace pace) {
+        m_pace = pace;
+    }
+
+    [[nodiscard]] shared_ptr<BackupSecret> secret() const {
+        return m_secret;
     }
 
     [[nodiscard]] shared_ptr<AnnouncingStore> announcing(shared_ptr<MemorySource> store) {
@@ -212,7 +250,7 @@ protected:
                const shared_ptr<MemorySource>& content = holding(make_shared<MemorySource>())) {
         m_store = announcing(store);
         m_content = announcing(content);
-        m_tasks = make_unique<Tasks>(m_store, m_content, settings());
+        m_tasks = make_unique<Tasks>(m_store, m_content, m_secret, settings());
     }
 
     // Starts on a store that keeps the build of "first" under way.
@@ -259,17 +297,52 @@ protected:
                                     OnConflict::Behavior::Overwrite));
     }
 
+    // Of the bundle whose text is given, over what is already at name.
+    void ask_to_restore(const string& name, const string& text = folder_bundle_text()) const {
+        Channel::post(RestoreRequest(Identifier::of(Converter::bytes_of(text)),
+                                     LocalPath::parse(folder(name).string()),
+                                     OnConflict::Behavior::Overwrite));
+    }
+
+    // Starts on content that lacks the part of every file, and has "restored"
+    // wait for it.
+    [[nodiscard]] shared_ptr<MemorySource> start_waiting() {
+        auto content = holding(make_shared<MemorySource>(), folder_bundle_text());
+
+        EXPECT_TRUE(content->remove(hello_part()));
+        start(make_shared<MemorySource>(), content);
+        ask_to_restore("restored");
+        EXPECT_EQ(next_reports(4), (vector<string>{
+                                       "",
+                                       "restored waiting",
+                                       "restored running",
+                                       "restored waiting",
+                                   }));
+        return content;
+    }
+
+    [[nodiscard]] static Identifier hello_part() {
+        return Identifier::of(Converter::bytes_of(hello));
+    }
+
+    // Whether the part of every file is the next asked for of the peers.
+    [[nodiscard]] bool is_asked_for() {
+        const auto asked = m_not_found.next<DataNotFound>(patience);
+
+        return asked && asked->identifier == hello_part();
+    }
+
     // An error, which the tasks never report, when there is none in time.
     [[nodiscard]] TasksState next_state() {
-        return m_reports.next<TasksState>(patience).value_or(TasksState{{}, {}, "no report"});
+        return m_reports.next<TasksState>(patience).value_or(TasksState{{}, {}, {}, "no report"});
     }
 
     [[nodiscard]] bool is_quiet() {
         return !m_reports.next<TasksState>(quiet_time).has_value();
     }
 
-    // The next count reports, each as the folders in it, then the archives,
-    // and how each stands.
+    // The next count reports, each as the folders built in it, then the
+    // archives, then the folders restored, and how each stands.
     [[nodiscard]] vector<string> next_reports(size_t count) {
         vector<string> reports;
 
@@ -281,11 +354,17 @@ protected:
                 break;
             }
 
-            auto text = text_of(state.builds, "directory");
-            const auto exports = text_of(state.exports, "archive");
+            string text;
 
-            text += text.empty() || exports.empty() ? "" : ", ";
-            text += exports;
+            for (const auto& tasks : {
+                     text_of(state.builds, "directory"),
+                     text_of(state.exports, "archive"),
+                     text_of(state.restores, "directory"),
+                 }) {
+                text += text.empty() || tasks.empty() ? "" : ", ";
+                text += tasks;
+            }
+
             reports.push_back(text);
         }
 
@@ -295,7 +374,10 @@ protected:
 private:
     ScratchDirectory m_directory;
     Room m_room;
+    Restore::Pace m_pace{minutes(30)};
+    shared_ptr<BackupSecret> m_secret = make_shared<BackupSecret>(m_directory.path() / "data");
     Channel m_reports{TasksState::name};
+    Channel m_not_found{DataNotFound::name};
     shared_ptr<AnnouncingStore> m_store;
     shared_ptr<AnnouncingStore> m_content;
     unique_ptr<Tasks> m_tasks;
@@ -310,6 +392,7 @@ TEST_F(TasksTest, ReportsThatThereAreNoneAsItStarts) {
 
     EXPECT_TRUE(state.builds.empty());
     EXPECT_TRUE(state.exports.empty());
+    EXPECT_TRUE(state.restores.empty());
     EXPECT_FALSE(state.error.has_value());
 }
 
@@ -504,6 +587,156 @@ TEST_F(TasksTest, StoppedEndsTheExportUnderWay) {
     EXPECT_FALSE(exists(folder("site.zip")));
 }
 
+// What it needs is held only where restores are read from, and not where
+// builds are stored.
+TEST_F(TasksTest, ReportsARestoreAsItChanges) {
+    start(make_shared<MemorySource>(), holding(make_shared<MemorySource>(), folder_bundle_text()));
+    ask_to_restore("restored");
+
+    EXPECT_EQ(next_reports(4), (vector<string>{
+                                   "",
+                                   "restored waiting",
+                                   "restored running",
+                                   "restored done",
+                               }));
+    EXPECT_EQ(read_file(folder("restored") / "a.txt"), hello);
+    EXPECT_EQ(read_file(folder("restored") / "b.txt"), hello);
+    EXPECT_TRUE(is_quiet());
+}
+
+TEST_F(TasksTest, RestoresAheadOfWhatWasAskedForBefore) {
+    const auto store = make_shared<GatedSource>();
+
+    start(store, holding(make_shared<MemorySource>(), folder_bundle_text()));
+    ask_for("first");
+    ASSERT_TRUE(store->is_reached());
+    ask_for("second");
+    ask_to_restore("restored");
+    EXPECT_EQ(next_reports(5).back(), "first running, second waiting, restored waiting");
+    store->let_go();
+
+    EXPECT_EQ(next_reports(5), (vector<string>{
+                                   "first done, second waiting, restored waiting",
+                                   "first done, second waiting, restored running",
+                                   "first done, second waiting, restored done",
+                                   "first done, second running, restored done",
+                                   "first done, second done, restored done",
+                               }));
+}
+
+TEST_F(TasksTest, ARestoreGoesOnOnceAllItLacksArrives) {
+    const auto content = start_waiting();
+
+    EXPECT_TRUE(is_asked_for());
+
+    content->put(hello_part(), Converter::bytes_of(hello));
+    Channel::post(DataStored{hello_part(), nullopt, string(hello).size()});
+
+    EXPECT_EQ(next_reports(3), (vector<string>{
+                                   "restored waiting",
+                                   "restored running",
+                                   "restored done",
+                               }));
+    EXPECT_EQ(read_file(folder("restored") / "a.txt"), hello);
+}
+
+TEST_F(TasksTest, ContentThatNoRestoreLacksIsNotReported) {
+    (void)start_waiting();
+    Channel::post(DataStored{Identifier::of(Converter::bytes_of("another")), nullopt, 1});
+
+    EXPECT_TRUE(is_quiet());
+}
+
+TEST_F(TasksTest, ARestoreAsksAgainInItsTimeForWhatItLacks) {
+    constexpr milliseconds ask_interval(20);
+
+    set_pace({ask_interval});
+    (void)start_waiting();
+
+    EXPECT_TRUE(is_asked_for());
+    EXPECT_TRUE(is_asked_for());
+    EXPECT_EQ(next_reports(2), (vector<string>{"restored running", "restored waiting"}));
+}
+
+TEST_F(TasksTest, BuildsWhileARestoreWaits) {
+    (void)start_waiting();
+    // So that the build does not store what the restore waits for.
+    write_file(folder("first") / "index.html", "another");
+    ask_for("first");
+
+    EXPECT_EQ(next_reports(3).back(), "first done, restored waiting");
+}
+
+// It keeps its place, as it is not started over.
+TEST_F(TasksTest, ARestoreAskedForAgainWhileItWaitsIsCarriedOnAtOnce) {
+    (void)start_waiting();
+    ask_to_restore("another");
+    EXPECT_EQ(next_reports(3).back(), "restored waiting, another waiting");
+    EXPECT_TRUE(is_asked_for());
+    EXPECT_TRUE(is_asked_for());
+    ask_to_restore("restored");
+
+    EXPECT_EQ(next_reports(3), (vector<string>{
+                                   "restored waiting, another waiting",
+                                   "restored running, another waiting",
+                                   "restored waiting, another waiting",
+                               }));
+    EXPECT_TRUE(is_asked_for());
+}
+
+TEST_F(TasksTest, ARestoreAskedForAgainOnceDoneStartsOver) {
+    start(make_shared<MemorySource>(), holding(make_shared<MemorySource>(), folder_bundle_text()));
+    ask_to_restore("restored");
+    ask_to_restore("another");
+    EXPECT_EQ(next_reports(both_done).back(), "restored done, another done");
+    write_file(folder("restored") / "a.txt", "changed");
+    ask_to_restore("restored");
+
+    EXPECT_EQ(next_reports(3), (vector<string>{
+                                   "another done, restored waiting",
+                                   "another done, restored running",
+                                   "another done, restored done",
+                               }));
+    EXPECT_EQ(read_file(folder("restored") / "a.txt"), hello);
+}
+
+TEST_F(TasksTest, RestoresNothingIntoWhatBuildsLeaveOut) {
+    create_directory(folder("own"));
+    start(make_shared<MemorySource>(), holding(make_shared<MemorySource>(), folder_bundle_text()));
+    ask_to_restore("own/restored");
+
+    EXPECT_EQ(next_reports(4).back(), "restored failed");
+    EXPECT_FALSE(exists(folder("own/restored")));
+}
+
+TEST_F(TasksTest, RestoresNoBundleLargerThanItsSetting) {
+    const auto large = folder_bundle_text() + string(max_bundle_bytes, ' ');
+
+    start(make_shared<MemorySource>(), holding(make_shared<MemorySource>(), large));
+    ask_to_restore("restored", large);
+
+    EXPECT_EQ(next_reports(4).back(), "restored failed");
+}
+
+// The second file is not taken for one that cannot be restored.
+TEST_F(TasksTest, StoppedEndsTheRestoreUnderWay) {
+    const auto content = holding(make_shared<GatedSource>(hello_part()), folder_bundle_text());
+
+    start(make_shared<MemorySource>(), content);
+    ask_to_restore("restored");
+    ASSERT_TRUE(content->is_reached());
+    (void)next_reports(3);
+
+    stop_while_held(*content);
+
+    const auto state = next_state();
+
+    ASSERT_EQ(state.restores.size(), 1U);
+    EXPECT_EQ(state.restores.front().at("status").string(), "failed");
+    EXPECT_EQ(state.restores.front().at("skipped"), Json(0));
+    EXPECT_FALSE(exists(folder("restored") / "b.txt"));
+}
+
 TEST_F(TasksTest, LogsWhatIsAskedFor) {
     const auto bundle = Identifier::of(Converter::bytes_of(bundle_text())).to_string();
     const auto archive = folder("site.zip").string();
@@ -523,11 +756,30 @@ TEST_F(TasksTest, LogsWhatIsAskedFor) {
 
     EXPECT_TRUE(is_logged_by(build_first, "Building " + folder("first").string()));
     EXPECT_TRUE(is_logged_by(export_bundle, "Exporting " + bundle + " to " + archive));
+
+    const auto restored = Identifier::of(Converter::bytes_of(folder_bundle_text())).to_string()
+                          + " into " + folder("restored").string();
+
+    EXPECT_TRUE(is_logged_by([this] {
+        start();
+        ask_to_restore("restored");
+        (void)next_reports(4);
+        stop();
+    }, "] Restoring " + restored + "\n"));
+    EXPECT_TRUE(is_logged_by([this] {
+        start();
+        ask_to_restore("restored");
+        (void)next_reports(4);
+        ask_to_restore("restored");
+        (void)next_reports(1);
+        stop();
+    }, "Carrying on restoring " + restored));
 }
 
-TEST_F(TasksTest, NeedsAStoreAndContent) {
+TEST_F(TasksTest, NeedsAStoreContentAndASecret) {
     const auto store = announcing(make_shared<MemorySource>());
 
-    EXPECT_THROW(const Tasks tasks(nullptr, store, settings()), invalid_argument);
-    EXPECT_THROW(const Tasks tasks(store, nullptr, settings()), invalid_argument);
+    EXPECT_THROW(const Tasks tasks(nullptr, store, secret(), settings()), invalid_argument);
+    EXPECT_THROW(const Tasks tasks(store, nullptr, secret(), settings()), invalid_argument);
+    EXPECT_THROW(const Tasks tasks(store, store, nullptr, settings()), invalid_argument);
 }

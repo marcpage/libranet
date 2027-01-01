@@ -13,6 +13,7 @@
 #include "app/Registry.hpp"
 #include "app/Shipped.hpp"
 #include "backup/Build.hpp"
+#include "backup/Restore.hpp"
 #include "backup/Schedule.hpp"
 #include "backup/Tasks.hpp"
 #include "config/Service.hpp"
@@ -68,6 +69,7 @@ private:
         peer::Seeker::Settings seeker;
         eviction::Evictor::Settings evictor;
         stats::Recorder::Settings recorder;
+        backup::Restore::Pace restore_pace;
         storage::Room::Milliseconds storage_stall_ms = storage::Room::default_stall_ms;
         std::size_t max_update_layers = backup::Build::Settings::default_max_layers;
         // Those builds and backups leave out, as patterns.
