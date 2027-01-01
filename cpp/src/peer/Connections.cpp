@@ -55,7 +55,6 @@ using std::exception;
 using std::find_if;
 using std::invalid_argument;
 using std::make_shared;
-using std::nullopt;
 using std::optional;
 using std::remove_if;
 using std::runtime_error;
@@ -93,18 +92,16 @@ using DialRequested = Connections::DialRequested;
 using Outcome = AddressDialed::Outcome;
 using Milliseconds = Connections::Milliseconds;
 
-// The address endpoint names. Throws invalid_argument for one that is not
-// an http URL naming a host, as the node dials only http (HttpApi §3.1).
+// The address endpoint names. Throws invalid_argument for one that the
+// node does not dial.
 Address address_of(const string& endpoint) {
     const auto url = Url::try_parse(endpoint);
-    const auto port = url ? url->effective_port() : nullopt;
 
-    if (!url || !port || Url::http_scheme != Converter::lower_case(url->scheme())
-        || url->host().empty()) {
+    if (!url || !url->is_dialable()) {
         throw invalid_argument(endpoint + " is not an http endpoint");
     }
 
-    return {url->host(), *port};
+    return {url->host(), url->port().value_or(Url::http_port)};
 }
 
 // Why a dial asked for reaches no node while connections are stopping,

@@ -51,6 +51,9 @@ public:
     [[nodiscard]] std::string_view host() const noexcept;
     [[nodiscard]] std::optional<std::uint16_t> port() const noexcept;
     [[nodiscard]] std::optional<std::uint16_t> effective_port() const;
+    // Whether it is an http URL naming a host, as a node dials only http
+    // (HttpApi §3.1).
+    [[nodiscard]] bool is_dialable() const;
     // As to_string() writes them, but with the port the scheme implies where
     // none is given.
     [[nodiscard]] std::string host_and_port() const;

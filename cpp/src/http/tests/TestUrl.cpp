@@ -113,6 +113,21 @@ TEST(UrlTest, SetsPort) {
     EXPECT_EQ(url.port(), https_port);
 }
 
+// A node dials only http (HttpApi §3.1).
+TEST(UrlTest, OnlyAnHttpUrlNamingAHostIsDialable) {
+    const auto is_dialable = [](const string& text) {
+        const auto url = Url::try_parse(text);
+
+        return url && url->is_dialable();
+    };
+
+    EXPECT_TRUE(is_dialable("http://192.0.2.1:8180"));
+    EXPECT_TRUE(is_dialable("HTTP://node.example"));
+    EXPECT_FALSE(is_dialable("https://node.example"));
+    EXPECT_FALSE(is_dialable("ws://node.example"));
+    EXPECT_FALSE(Url().is_dialable());
+}
+
 // Where no port is given, it is the one the scheme implies.
 TEST(UrlTest, EffectivePortOfScheme) {
     Url http_url;

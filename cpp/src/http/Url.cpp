@@ -292,6 +292,10 @@ optional<uint16_t> Url::effective_port() const {
     return nullopt; // Unknown or empty scheme/port
 }
 
+bool Url::is_dialable() const {
+    return types::Converter::equal_ignoring_case(http_scheme, m_scheme) && !m_host.empty();
+}
+
 string Url::host_and_port() const {
     const auto shown_port = effective_port();
 
