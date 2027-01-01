@@ -28,6 +28,7 @@ using std::filesystem::create_directories;
 using std::filesystem::current_path;
 using std::filesystem::exists;
 using std::filesystem::is_directory;
+using std::filesystem::permissions;
 using std::filesystem::perms;
 using std::filesystem::remove_all;
 using std::filesystem::status;
@@ -458,4 +459,16 @@ TEST(SafeWriteFileTest, WriteIfAbsentCommitsWhatItWritesIfAbsent) {
     EXPECT_FALSE(refused.write_if_absent("after"));
     EXPECT_EQ(read_file(path), "hello");
     EXPECT_EQ(read_file(there), "before");
+}
+
+TEST(SafeWriteFileTest, FileOthersCouldReadIsRestrictedToItsOwner) {
+    const ScratchDirectory directory;
+    const auto path = directory.path() / "file";
+
+    SafeWriteFile(path).write("contents");
+    permissions(path, owner_only | perms::group_read);
+
+    EXPECT_TRUE(SafeWriteFile::restrict_to_owner(path));
+    EXPECT_EQ(status(path).permissions(), owner_only);
+    EXPECT_FALSE(SafeWriteFile::restrict_to_owner(path));
 }

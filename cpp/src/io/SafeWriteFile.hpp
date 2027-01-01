@@ -30,6 +30,11 @@ public:
     // Or one a crash left behind.
     [[nodiscard]] static bool is_partial(const std::filesystem::path& file);
 
+    // Makes file, which is there, readable and writable only by its owner, as
+    // one made for Access::Owner is. Whether others could read or write it
+    // comes back. Throws std::filesystem::filesystem_error when it cannot.
+    [[nodiscard]] static bool restrict_to_owner(const std::filesystem::path& file);
+
     // Beside the file, named at random.
     [[nodiscard]] const std::filesystem::path& writable_path() const noexcept;
 

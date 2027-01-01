@@ -29,8 +29,6 @@ using std::uintmax_t;
 using std::filesystem::exists;
 using std::filesystem::file_size;
 using std::filesystem::path;
-using std::filesystem::perms;
-using std::filesystem::status;
 
 namespace {
 
@@ -55,20 +53,6 @@ void check_size(const path& file, uintmax_t size) {
     }
 }
 
-// Makes file readable and writable only by its owner, when others may read or
-// write it, and warns of it, as others may have read the secret already.
-void restrict_to_owner(const path& file) {
-    constexpr auto others = perms::group_all | perms::others_all;
-
-    if (perms::none == (status(file).permissions() & others)) {
-        return;
-    }
-
-    lWarn << "Others could read the backup secret, which only its owner now may:"
-          << file.string();
-    std::filesystem::permissions(file, perms::owner_read | perms::owner_write);
-}
-
 // The size is checked before the file is read, so that a large one is not read
 // into memory, and after, in case the file changed between the two.
 string read_secret(const path& file) {
@@ -77,7 +61,13 @@ string read_secret(const path& file) {
     auto secret = FileReader(file).read_all();
 
     check_size(file, secret.size());
-    restrict_to_owner(file);
+
+    if (SafeWriteFile::restrict_to_owner(file)) {
+        // Who may have read it already.
+        lWarn << "Others could read the backup secret, which only its owner now may:"
+              << file.string();
+    }
+
     return secret;
 }
 
