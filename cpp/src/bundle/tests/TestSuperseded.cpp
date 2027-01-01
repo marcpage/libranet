@@ -255,6 +255,25 @@ TEST(SupersededTest, DirectoryIsThereWithOrWithoutItsOwnEntry) {
     EXPECT_TRUE(implied.changes_content({}));
 }
 
+TEST(SupersededTest, IsSeenWithWhatIsHeldBackOverlaid) {
+    auto bundle = kept();
+    const auto touched = file('1', "2026-09-02T08:30:00Z");
+    const Bundle::Entries expected = {
+        {EntryPath::parse("empty"), writable_directory()},
+        {EntryPath::parse("index.html"), touched},
+    };
+
+    EXPECT_TRUE(bundle.held_back().empty());
+    EXPECT_EQ(bundle.seen().size(), each_kind().size());
+
+    bundle.hold_back(
+        {{EntryPath::parse("index.html"), touched}, {EntryPath::parse("about"), nullopt}});
+
+    EXPECT_EQ(bundle.seen(), expected);
+    EXPECT_EQ(bundle.held_back().size(), 2);
+    EXPECT_EQ(bundle.entries(), entries_of(each_kind()));
+}
+
 // MARK: JSON
 
 TEST(SupersededTest, WritesWhatThePythonNodeDoes) {
@@ -291,6 +310,26 @@ TEST(SupersededTest, HashesBeneathAreReadInLowerCase) {
     EXPECT_EQ(read.layering(), kept().layering());
 }
 
+TEST(SupersededTest, WhatIsHeldBackIsWrittenAsThePythonNodeDoesAndReadBack) {
+    constexpr auto python_held_back =
+        R"({"about":null,"index.html":{"contents":[)"
+        R"("sha256/1111111111111111111111111111111111111111111111111111111111111111"],)"
+        R"("metadata":{"modified":"2026-09-02T08:30:00Z","size":1}}})";
+    auto bundle = kept();
+
+    bundle.hold_back({
+        {EntryPath::parse("index.html"), file('1', "2026-09-02T08:30:00Z")},
+        {EntryPath::parse("about"), nullopt},
+    });
+
+    const auto json = bundle.to_json();
+    const auto read = Superseded::from_json(json);
+
+    EXPECT_EQ(json.at("held_back").to_ascii_string(), python_held_back);
+    EXPECT_EQ(read.held_back(), bundle.held_back());
+    EXPECT_EQ(read.entries(), bundle.entries());
+}
+
 TEST(SupersededTest, OtherMembersArePassedOver) {
     EXPECT_FALSE(refused(python_json_with("protected", true)));
 }
@@ -311,6 +350,13 @@ TEST(SupersededTest, UnusableContentsAreRefused) {
     EXPECT_TRUE(refused(python_json_with("contents", "a/link")));
     EXPECT_TRUE(refused(python_json_with("contents", Json::Object{{"../a", Json::Object()}})));
     EXPECT_TRUE(refused(python_json_with("contents", Json::Object{{"gone", nullptr}})));
+}
+
+TEST(SupersededTest, UnusableHeldBackIsRefused) {
+    EXPECT_TRUE(refused(python_json_with("held_back", nullptr)));
+    EXPECT_TRUE(refused(python_json_with("held_back", Json::Array())));
+    EXPECT_TRUE(refused(python_json_with("held_back", "a/link")));
+    EXPECT_TRUE(refused(python_json_with("held_back", Json::Object{{"../a", nullptr}})));
 }
 
 TEST(SupersededTest, UnusableLayeringIsRefused) {

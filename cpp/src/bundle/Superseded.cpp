@@ -123,6 +123,23 @@ Reader::Name name_of(const Json& value) {
     return Reader::parse_name(path.string());
 }
 
+// What value keeps as held back, which is nothing when it does not say.
+Bundle::Entries held_back_of(const Json& value) {
+    const auto* const held_back = value.find("held_back");
+
+    if (nullptr == held_back) {
+        return {};
+    }
+
+    if (!held_back->is_object()) {
+        throw invalid_argument("\"held_back\" must be an object");
+    }
+
+    const auto bundle = Bundle::from_json(Json::Object{{"contents", *held_back}});
+
+    return get<Bundle::Directory>(bundle.contents()).entries;
+}
+
 // The directory bundle with the entries value keeps, which extends the layers
 // beneath it, so that both are read as any bundle's are.
 Bundle::Directory directory_of(const Json& value) {
@@ -217,8 +234,11 @@ Superseded Superseded::from_json(const Json& value) {
     auto name = name_of(value);
     auto directory = directory_of(value);
     auto layering = layering_of(value, std::move(directory.extensions));
+    Superseded superseded(std::move(name), visible_entries(std::move(directory.entries)),
+                          std::move(layering));
 
-    return {std::move(name), visible_entries(std::move(directory.entries)), std::move(layering)};
+    superseded.hold_back(held_back_of(value));
+    return superseded;
 }
 
 optional<Superseded> Superseded::read(const Reader& reader, const Reader::Name& name,
@@ -274,6 +294,28 @@ const optional<Superseded::Layering>& Superseded::layering() const noexcept {
     return m_layering;
 }
 
+const Bundle::Entries& Superseded::held_back() const noexcept {
+    return m_held_back;
+}
+
+void Superseded::hold_back(Bundle::Entries unpublished) {
+    m_held_back = std::move(unpublished);
+}
+
+Bundle::Entries Superseded::seen() const {
+    Bundle::Entries seen(m_entries.begin(), m_entries.end());
+
+    for (const auto& [path, entry] : m_held_back) {
+        if (entry) {
+            seen.insert_or_assign(path, entry);
+        } else {
+            seen.erase(path);
+        }
+    }
+
+    return seen;
+}
+
 Bundle::Entries Superseded::changes(const Layers::Entries& version) const {
     Bundle::Entries changed;
 
@@ -322,6 +364,13 @@ Json Superseded::to_json() const {
         counts.emplace("layers", static_cast<int64_t>(beneath.size()));
         counts.emplace("extensions", static_cast<int64_t>(m_layering->extension_count));
         json["layering"] = std::move(counts);
+    }
+
+    if (!m_held_back.empty()) {
+        Bundle::Directory changed;
+
+        changed.entries = m_held_back;
+        json["held_back"] = Bundle(std::move(changed)).to_json().at("contents");
     }
 
     return json;

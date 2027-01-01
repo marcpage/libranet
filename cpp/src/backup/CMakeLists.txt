@@ -1,4 +1,5 @@
 add_library(libranet_backup STATIC
+    Backup.cpp
     Build.cpp
     BuildRecord.cpp
     JobsFile.cpp
@@ -26,6 +27,7 @@ target_link_libraries(libranet_backup PUBLIC
 
 if(BUILD_TESTING)
     add_executable(backup_tests
+        tests/TestBackup.cpp
         tests/TestBuild.cpp
         tests/TestBuildRecord.cpp
         tests/TestJobsFile.cpp

@@ -141,11 +141,12 @@ string sha256_of(IReader& reader) {
 // One build under way.
 class Building {
 public:
-    // All must outlast it.
+    // All it is given by pointer must outlast it.
     Building(const PartWriter* writer, const AttributeRecorder* recorder,
-             const Bundle::Entries* previous)
+             DirectoryBuilder::PartSizes part_sizes, const Bundle::Entries* previous)
         : m_writer(writer)
         , m_recorder(recorder)
+        , m_part_sizes(part_sizes)
         , m_previous(previous) {}
 
     // Items are added as the walk gives them.
@@ -155,6 +156,7 @@ public:
 private:
     const PartWriter* m_writer;
     const AttributeRecorder* m_recorder;
+    DirectoryBuilder::PartSizes m_part_sizes;
     const Bundle::Entries* m_previous;
     DirectoryBuilder::Build m_build;
     map<string, Bundle::Properties> m_folders;
@@ -285,9 +287,12 @@ void Building::_add_file(const DirectoryWalk::Item& item, const PathInfo::Detail
     metadata.properties = properties_of(details, *std::move(xattrs),
                                         nullptr == recorded ? nullptr : &recorded->properties);
 
-    // One recorded without its parts' sizes is stored again, to record them, and
-    // one whose parts are not stored as the writer stores them, so that they are.
-    if (nullptr != recorded && earlier->sizes() && recorded->size == details.size
+    // One recorded without its parts' sizes is stored again, to record them, where
+    // they are required, and one whose parts are not stored as the writer stores
+    // them, so that they are.
+    if (nullptr != recorded
+        && (earlier->sizes() || DirectoryBuilder::PartSizes::Optional == m_part_sizes)
+        && recorded->size == details.size
         && m_writer->keeps(earlier->parts())) {
         metadata.size = recorded->size;
         metadata.whole_hash = recorded->whole_hash;
@@ -351,14 +356,16 @@ IReader::Ptr Building::_open(const DirectoryWalk::Item& item) {
 
 namespace bundle {
 
-DirectoryBuilder::DirectoryBuilder(PartWriter writer, AttributeRecorder recorder)
+DirectoryBuilder::DirectoryBuilder(PartWriter writer, AttributeRecorder recorder,
+                                   PartSizes part_sizes)
     : m_writer(std::move(writer))
-    , m_recorder(std::move(recorder)) {}
+    , m_recorder(std::move(recorder))
+    , m_part_sizes(part_sizes) {}
 
 DirectoryBuilder::Build DirectoryBuilder::build(const path& folder, const IgnoredPaths& ignored,
                                                 const Bundle::Entries& previous) const {
     DirectoryWalk walk(folder, ignored);
-    Building building(&m_writer, &m_recorder, &previous);
+    Building building(&m_writer, &m_recorder, m_part_sizes, &previous);
 
     for (auto item = walk.next(); item; item = walk.next()) {
         building.add(*item);

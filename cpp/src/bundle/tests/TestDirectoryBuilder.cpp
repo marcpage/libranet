@@ -200,10 +200,12 @@ protected:
     [[nodiscard]] DirectoryBuilder::Build
     build_into(const IDataSource::Ptr& target, const Bundle::Entries& previous = {},
                const vector<path>& ignored = {},
-               PartWriter::Parts parts = PartWriter::Parts::Plain) const {
+               PartWriter::Parts parts = PartWriter::Parts::Plain,
+               DirectoryBuilder::PartSizes sizes = DirectoryBuilder::PartSizes::Required) const {
         // What the system may add to any file of its own accord is left out.
         const AttributeRecorder recorder({"com.apple.*", "security.*", "system.*"});
-        const DirectoryBuilder builder(PartWriter(target, max_object_bytes, parts), recorder);
+        const DirectoryBuilder builder(PartWriter(target, max_object_bytes, parts), recorder,
+                                       sizes);
 
         return builder.build(folder(), IgnoredPaths(ignored), previous);
     }
@@ -511,6 +513,27 @@ TEST_F(DirectoryBuilderTest, FileRecordedWithoutSizesIsStoredAgain) {
 
     EXPECT_EQ(entries, only("file", recorded));
     EXPECT_GT(store().size(), 0);
+}
+
+// Its bytes are not those recorded at first, which only reading it would show.
+TEST_F(DirectoryBuilderTest, FileRecordedWithoutSizesIsKeptWhereTheyAreOptional) {
+    const auto without_sizes = [](const string& modified) {
+        const auto recorded = recorded_hello(modified);
+
+        return only("file", Bundle::File(recorded.parts(), nullopt, recorded.metadata()));
+    };
+    const auto build_after = [&](const Bundle::Entries& previous) {
+        return build_into(make_shared<FullSource>(), previous, {}, PartWriter::Parts::Plain,
+                          DirectoryBuilder::PartSizes::Optional)
+            .entries;
+    };
+    const auto recorded = without_sizes(whole_second_text);
+
+    write("file", "world");
+    EXPECT_EQ(build_after(recorded), recorded);
+
+    write("file", hello, another_second);
+    EXPECT_EQ(build_after(recorded), without_sizes(another_second_text));
 }
 
 TEST_F(DirectoryBuilderTest, FileRecordedWithoutAHashIsStoredAgainOnceChanged) {
