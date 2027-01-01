@@ -17,10 +17,12 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "Descriptor.hpp"
 #include "IReader.hpp"
 #include "IgnoredPaths.hpp"
 #include "PathInfo.hpp"
 
+using io::Descriptor;
 using io::DirectoryWalk;
 using io::IReader;
 using std::byte;
@@ -54,42 +56,19 @@ constexpr int file_beneath = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
     throw system_error(errno, generic_category(), what + " " + file.string());
 }
 
-// A file descriptor, closed when this is destroyed.
-class Descriptor {
-public:
-    // Throws std::system_error when file cannot be opened.
-    Descriptor(const path& file, int flags)
-        // open() takes the mode of a file it makes as C's variable arguments.
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-        : m_value(::open(file.c_str(), flags)) {
-        if (m_value < 0) {
-            fail("Cannot open", file);
-        }
+// What is open once file is opened with flags. Throws std::system_error when it
+// cannot be.
+int opened(const path& file, int flags) {
+    // open() takes the mode of a file it makes as C's variable arguments.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+    const auto value = ::open(file.c_str(), flags);
+
+    if (value < 0) {
+        fail("Cannot open", file);
     }
 
-    ~Descriptor() {
-        if (m_value >= 0) {
-            (void)::close(m_value);
-        }
-    }
-
-    [[nodiscard]] int value() const noexcept {
-        return m_value;
-    }
-
-    // Leaves it to the caller to close.
-    void release() noexcept {
-        m_value = -1;
-    }
-
-    Descriptor(const Descriptor&) = delete;
-    Descriptor& operator=(const Descriptor&) = delete;
-    Descriptor(Descriptor&&) = delete;
-    Descriptor& operator=(Descriptor&&) = delete;
-
-private:
-    int m_value;
-};
+    return value;
+}
 
 // Reads a regular file, and nothing else that may be where it was.
 class RegularFileReader final : public IReader {
@@ -97,7 +76,7 @@ public:
     // Throws std::system_error when file is not one, or cannot be opened.
     explicit RegularFileReader(path file)
         : m_file(std::move(file))
-        , m_descriptor(m_file, file_beneath) {
+        , m_descriptor(opened(m_file, file_beneath)) {
         struct stat status{};
 
         if (0 != ::fstat(m_descriptor.value(), &status)) {
@@ -148,7 +127,7 @@ using OpenDirectory = unique_ptr<DIR, DirectoryCloser>;
 // Throws std::system_error when folder cannot be opened with flags, or is not
 // a directory.
 OpenDirectory open_directory(const path& folder, int flags) {
-    Descriptor descriptor(folder, flags);
+    Descriptor descriptor(opened(folder, flags));
     OpenDirectory directory(::fdopendir(descriptor.value()));
 
     if (!directory) {

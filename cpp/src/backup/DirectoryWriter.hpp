@@ -10,6 +10,7 @@
 #include "bundle/AttributeRecorder.hpp"
 #include "bundle/Bundle.hpp"
 #include "bundle/EntryPath.hpp"
+#include "io/Descriptor.hpp"
 #include "io/IgnoredPaths.hpp"
 #include "protocol/OnConflict.hpp"
 #include "storage/Arrivals.hpp"
@@ -68,8 +69,6 @@ public:
     DirectoryWriter& operator=(DirectoryWriter&&) = delete;
 
 private:
-    class Descriptor;
-
     // cppcheck-suppress uninitMemberVarNoCtor
     bool m_may_overwrite;
     io::IgnoredPaths m_ignored;
@@ -79,15 +78,15 @@ private:
     storage::Arrivals* m_arrivals;
     Unset m_unset;
 
-    std::unique_ptr<Descriptor> m_top;
+    std::unique_ptr<io::Descriptor> m_top;
     // The folder last written in, and its path beneath the top, since the next
     // entry is most often in it too. None when that is the top.
-    std::unique_ptr<Descriptor> m_last;
+    std::unique_ptr<io::Descriptor> m_last;
     std::string m_last_path;
 
     [[nodiscard]] int _folder_at(const std::string& path);
-    [[nodiscard]] std::unique_ptr<Descriptor> _subfolder(int parent, const std::string& name,
-                                                         const std::string& path) const;
+    [[nodiscard]] std::unique_ptr<io::Descriptor> _subfolder(int parent, const std::string& name,
+                                                             const std::string& path) const;
     void _make_way(int folder, const std::string& name, const std::string& path) const;
     [[nodiscard]] Missing _set_properties(int descriptor, const std::string& path,
                                           const bundle::Bundle::Properties& properties);
