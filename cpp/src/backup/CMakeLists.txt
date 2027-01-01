@@ -5,6 +5,7 @@ add_library(libranet_backup STATIC
     DirectoryWriter.cpp
     ExpandedBackups.cpp
     Export.cpp
+    Restore.cpp
     Tasks.cpp
     Worker.cpp
 )
@@ -31,6 +32,7 @@ if(BUILD_TESTING)
         tests/TestDirectoryWriter.cpp
         tests/TestExpandedBackups.cpp
         tests/TestExport.cpp
+        tests/TestRestore.cpp
         tests/TestTasks.cpp
         tests/TestWorker.cpp
     )
