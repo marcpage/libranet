@@ -7,6 +7,7 @@ add_library(libranet_backup STATIC
     ExpandedBackups.cpp
     Export.cpp
     Restore.cpp
+    Schedule.cpp
     Tasks.cpp
     Worker.cpp
 )
@@ -35,6 +36,7 @@ if(BUILD_TESTING)
         tests/TestExpandedBackups.cpp
         tests/TestExport.cpp
         tests/TestRestore.cpp
+        tests/TestSchedule.cpp
         tests/TestTasks.cpp
         tests/TestWorker.cpp
     )
