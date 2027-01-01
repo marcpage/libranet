@@ -14,6 +14,7 @@ target_link_libraries(libranet_node
     PUBLIC
         libranet::api
         libranet::app
+        libranet::backup
         libranet::config
         libranet::eviction
         libranet::http
@@ -28,6 +29,7 @@ target_link_libraries(libranet_node
         libranet::types
         libranet::web
     PRIVATE
+        libranet::bundle
         yaml-cpp::yaml-cpp
 )
 
