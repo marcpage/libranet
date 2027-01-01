@@ -16,10 +16,6 @@ class PartPath {
 public:
     using Data = std::vector<std::byte>;
 
-    // What comes before an IV named after a cipher (BundleSpecification §6.1,
-    // §7.1).
-    static constexpr std::string_view initialization_vector_prefix = "-IV:";
-
     struct Encrypted;
 
     // content under its own SHA-256, compressed first when that is smaller, so

@@ -14,7 +14,6 @@
 #include <fnmatch.h>
 
 #include "Bundle.hpp"
-#include "PartPath.hpp"
 #include "PartWriter.hpp"
 #include "Reader.hpp"
 #include "crypto/Base64.hpp"
@@ -27,14 +26,12 @@
 
 using bundle::AttributeRecorder;
 using bundle::Bundle;
-using bundle::PartPath;
 using bundle::PartWriter;
 using bundle::Reader;
 using crypto::Base64;
 using io::ExtendedAttributes;
 using std::all_of;
 using std::any_of;
-using std::count;
 using std::get;
 using std::get_if;
 using std::invalid_argument;
@@ -76,34 +73,6 @@ Value recorded(const Data& value, const PartWriter& writer) {
     return writer.store_file(value).parts();
 }
 
-// What part, one of a value's, names. Throws invalid_argument for one that
-// the node cannot read.
-Reader::Name name_of(const string& part) {
-    if (count(part.begin(), part.end(), '/') > 1) {
-        return PartPath::parse(part);
-    }
-
-    return Identifier::parse(part);
-}
-
-// What the part body is stored as holds. Throws invalid_argument when that is
-// not what name names.
-Data content_of(const Reader::Name& name, const Data& body) {
-    const auto& identifier = Reader::identifier_of(name);
-    auto content = identifier.content_of(body, max_decompressed_content_size);
-
-    if (!content) {
-        throw invalid_argument("A part's stored bytes do not match its address, or hold over "
-                               + to_string(max_decompressed_content_size)
-                               + " bytes: " + identifier.to_string());
-    }
-
-    const auto* const encrypted = get_if<PartPath>(&name);
-
-    return nullptr == encrypted ? *std::move(content)
-                                : encrypted->open(*content, max_decompressed_content_size);
-}
-
 // The bytes value records, or the part of them store lacks. Those of a value
 // over max_value_bytes are read only until they are more than that. Throws
 // invalid_argument for a part that is not what its address names.
@@ -115,14 +84,14 @@ variant<Data, Identifier> bytes_of(const Value& value, const IDataSource& store)
     Data bytes;
 
     for (const auto& part : get<Bundle::CasPaths>(value)) {
-        const auto name = name_of(part);
+        const auto name = Reader::parse_name(part);
         const auto body = store.get(Reader::identifier_of(name));
 
         if (!body) {
             return Reader::identifier_of(name);
         }
 
-        const auto content = content_of(name, *body);
+        const auto content = Reader::content_of(name, *body, max_decompressed_content_size);
 
         bytes.insert(bytes.end(), content.begin(), content.end());
 
@@ -199,7 +168,7 @@ AttributeRecorder::missing_parts(const Bundle::ExtendedAttributes& xattrs,
         }
 
         for (const auto& part : *parts) {
-            const auto part_name = name_of(part);
+            const auto part_name = Reader::parse_name(part);
             const auto& identifier = Reader::identifier_of(part_name);
 
             if (seen.insert(identifier).second && !store.has(identifier)) {

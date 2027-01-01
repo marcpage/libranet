@@ -54,19 +54,6 @@ string digest_of(const Bundle::Entries& entries) {
     return Identifier::of(Converter::bytes_of(text)).hash();
 }
 
-// Those of a build, which hides no path.
-Layers::Entries visible_entries(const Bundle::Entries& entries) {
-    Layers::Entries visible;
-
-    for (const auto& [path, entry] : entries) {
-        if (entry) {
-            visible.emplace_hint(visible.end(), path, *entry);
-        }
-    }
-
-    return visible;
-}
-
 // The job's latest bundle, or none, once logged, when it cannot be read.
 optional<Superseded> read_back(const Reader& reader, const Identifier& latest,
                                string_view secret) {
@@ -141,7 +128,7 @@ Backup::Result Backup::run(const IDataSource::Ptr& store, string_view secret,
     auto build = builder.build(m_job.request.directory().to_string(),
                                IgnoredPaths(settings.ignored),
                                earlier ? earlier->seen() : Bundle::Entries());
-    auto version = visible_entries(build.entries);
+    auto version = Layers::visible(build.entries);
     const auto skipped_count = build.skipped.size();
 
     if (latest) {

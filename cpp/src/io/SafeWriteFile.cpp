@@ -35,6 +35,8 @@ using std::vector;
 using std::filesystem::create_directories;
 using std::filesystem::create_hard_link;
 using std::filesystem::path;
+using std::filesystem::perms;
+using std::filesystem::status;
 
 namespace {
 
@@ -137,6 +139,17 @@ bool SafeWriteFile::is_partial(const path& file) {
     return name.size() >= partial_start.size() + partial_end.size()
            && 0 == name.compare(0, partial_start.size(), partial_start)
            && 0 == name.compare(name.size() - partial_end.size(), partial_end.size(), partial_end);
+}
+
+bool SafeWriteFile::restrict_to_owner(const path& file) {
+    constexpr auto others = perms::group_all | perms::others_all;
+
+    if (perms::none == (status(file).permissions() & others)) {
+        return false;
+    }
+
+    std::filesystem::permissions(file, perms::owner_read | perms::owner_write);
+    return true;
 }
 
 const path& SafeWriteFile::writable_path() const noexcept {

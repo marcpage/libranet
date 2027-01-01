@@ -138,11 +138,7 @@ ISignKey::Ptr signer_key(const Identifier& signer, const IDataSource::Data& body
 namespace bundle {
 
 SignedBundle SignedBundle::parse(string_view data) {
-    if (!Converter::is_utf8(data)) {
-        throw invalid_argument("A signed bundle must be in UTF-8");
-    }
-
-    const auto object = Json::parse(data);
+    const auto object = Json::parse_utf8(data, "A signed bundle");
 
     if (!object.is_object() || !object.has("signature")) {
         throw invalid_argument("A signed bundle must be a JSON object with a \"signature\"");

@@ -8,6 +8,7 @@ add_library(libranet_protocol STATIC
     LocalPath.cpp
     NodeList.cpp
     OnConflict.cpp
+    RequestPassword.cpp
     RestoreRequest.cpp
     SearchResults.cpp
     SeekList.cpp
@@ -36,6 +37,7 @@ if(BUILD_TESTING)
         tests/TestLocalPath.cpp
         tests/TestNodeList.cpp
         tests/TestOnConflict.cpp
+        tests/TestRequestPassword.cpp
         tests/TestRestoreRequest.cpp
         tests/TestRunRequested.cpp
         tests/TestSearchResults.cpp

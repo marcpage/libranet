@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "bundle/FileReader.hpp"
+#include "bundle/Reader.hpp"
 #include "bundle/SignedBundle.hpp"
 #include "http/ApiPaths.hpp"
 #include "http/HeaderNames.hpp"
@@ -35,6 +36,7 @@
 
 using api::SignedHandler;
 using bundle::FileReader;
+using bundle::Reader;
 using bundle::SignedBundle;
 using http::cache_control_header;
 using http::get_method;
@@ -53,7 +55,6 @@ using std::optional;
 using std::size_t;
 using std::string;
 using std::string_view;
-using std::to_string;
 using storage::Arrivals;
 using storage::DataRequested;
 using storage::IDataSource;
@@ -101,9 +102,8 @@ optional<Identifier> identifier_of(string_view text, const Request& request, Res
     try {
         return Identifier::parse(text);
     } catch (const invalid_argument& error) {
-        Refusals::answer(
-            Problem(Problem::Type::InvalidContentAddress, Status::BadRequest, error.what()),
-            request, connection, response);
+        Refusals::answer_invalid(Problem::Type::InvalidContentAddress, error, request, connection,
+                                 response);
         return nullopt;
     }
 }
@@ -150,14 +150,7 @@ void refuse(const Identifier& identifier, Problem::Type type, const string& why,
 // saying why, when it holds none, or is over limit bytes once decompressed.
 SignedBundle bundle_in(const IDataSource::Data& body, const Identifier& identifier,
                        size_t limit) {
-    const auto content = identifier.content_of(body, limit);
-
-    if (!content) {
-        throw invalid_argument("What is stored does not match its address, or holds over "
-                               + to_string(limit) + " bytes");
-    }
-
-    const auto text = Converter::text_of(*content);
+    const auto text = Converter::text_of(Reader::content_of(identifier, body, limit));
 
     // A drop's nonce follows its last null byte (HttpApi §9). With none, it is
     // all content.

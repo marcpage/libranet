@@ -588,3 +588,15 @@ TEST(JsonTest, HalfASurrogatePairFollowedByAnotherEscape) {
     EXPECT_TRUE(refused(R"("\ud83d\n")"));
     EXPECT_TRUE(refused(R"("\ud83d\ue000")"));
 }
+
+TEST(JsonTest, TextThatMustBeUtf8IsRefusedByNameWhenItIsNot) {
+    EXPECT_EQ(Json::parse_utf8("\"caf\xc3\xa9\"", "A name"), Json("caf\xc3\xa9"));
+    EXPECT_THROW((void)Json::parse_utf8("{", "A name"), invalid_argument);
+
+    try {
+        (void)Json::parse_utf8("\"\xff\"", "A name");
+        FAIL() << "Text that is not UTF-8 must be refused";
+    } catch (const invalid_argument& error) {
+        EXPECT_EQ(string(error.what()), "A name must be text in UTF-8");
+    }
+}

@@ -53,11 +53,7 @@ string sha256_of(string_view text) {
 // The values of the store of application, named in lower case, that text
 // holds. Throws std::invalid_argument when it does not hold that store.
 Store::Values parse_store(string_view text, const string& application) {
-    if (!Converter::is_utf8(text)) {
-        throw invalid_argument("An application's store must be UTF-8");
-    }
-
-    auto store = Json::parse(text);
+    auto store = Json::parse_utf8(text, "An application's store");
 
     if (!store.is_object() || !store.has(application_member) || !store.has(values_member)
         || !store.at(values_member).is_object()) {

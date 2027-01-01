@@ -28,6 +28,13 @@ public:
     // bundle, and for more than max_extensions, counting each once.
     [[nodiscard]] static Layers resolve(const Bundle::Directory& top, const Load& load);
 
+    // entries without the paths they hide.
+    [[nodiscard]] static Entries visible(const Bundle::Entries& entries);
+    // entries, which hide no path. Throws std::invalid_argument, naming them
+    // as what, when they hide one.
+    [[nodiscard]] static Entries all_visible(const Bundle::Entries& entries,
+                                             const std::string& what);
+
     // Empty while any extension is missing.
     [[nodiscard]] const Entries& entries() const noexcept;
     // Each extension load had none for, once, as its path is written. More may

@@ -143,11 +143,7 @@ optional<JobsFile::Latest> latest_of(const Json& job) {
 
 // The jobs text holds. Throws invalid_argument when it holds none.
 JobsFile::Jobs parse_jobs(string_view text) {
-    if (!Converter::is_utf8(text)) {
-        throw invalid_argument("The backup jobs must be UTF-8");
-    }
-
-    const auto held = Json::parse(text);
+    const auto held = Json::parse_utf8(text, "The backup jobs");
     const auto* const listed = held.find(jobs_member);
 
     if (nullptr == listed || !listed->is_array()) {
@@ -188,7 +184,7 @@ Json json_of(const optional<JobsFile::Latest>& latest) {
 
     return Json::Object{
         {bundle_member, latest->bundle.to_string()},
-        {made_at_member, Seconds(latest->made_at.time_since_epoch()).count()},
+        {made_at_member, Converter::unix_seconds(latest->made_at)},
         {digest_member, latest->entries_digest},
         {skipped_member, static_cast<int64_t>(latest->skipped_count)},
         {layering_member, json_of(latest->layering)},

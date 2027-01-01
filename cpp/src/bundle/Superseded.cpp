@@ -162,21 +162,6 @@ Bundle::Directory directory_of(const Json& value) {
     return get<Bundle::Directory>(bundle.contents());
 }
 
-Layers::Entries visible_entries(Bundle::Entries entries) {
-    Layers::Entries visible;
-
-    for (auto& [path, entry] : entries) {
-        if (!entry) {
-            throw invalid_argument("A bundle kept expanded must not hide a path: "
-                                   + path.to_string());
-        }
-
-        visible.emplace_hint(visible.end(), path, *std::move(entry));
-    }
-
-    return visible;
-}
-
 // None when value has null for it, or nothing.
 optional<Layering> layering_of(const Json& value, Bundle::CasPaths beneath) {
     const auto* const recorded = value.find("layering");
@@ -234,8 +219,8 @@ Superseded Superseded::from_json(const Json& value) {
     auto name = name_of(value);
     auto directory = directory_of(value);
     auto layering = layering_of(value, std::move(directory.extensions));
-    Superseded superseded(std::move(name), visible_entries(std::move(directory.entries)),
-                          std::move(layering));
+    auto entries = Layers::all_visible(directory.entries, "A bundle kept expanded");
+    Superseded superseded(std::move(name), std::move(entries), std::move(layering));
 
     superseded.hold_back(held_back_of(value));
     return superseded;

@@ -39,6 +39,7 @@
 #include "storage/HashPrefix.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 using backup::BuildRecord;
@@ -88,9 +89,7 @@ using std::to_string;
 using std::uintmax_t;
 using std::vector;
 using std::visit;
-using std::chrono::duration;
 using std::chrono::duration_cast;
-using std::chrono::microseconds;
 using std::chrono::seconds;
 using std::chrono::system_clock;
 using std::filesystem::directory_iterator;
@@ -99,17 +98,12 @@ using storage::Arrivals;
 using storage::HashPrefix;
 using storage::IDataSource;
 using storage::Identifier;
+using types::Converter;
 using types::Json;
 
 namespace {
 
 using Entries = Layers::Entries;
-
-// In seconds since 1970, as the Python node reports it. A double tells
-// today's microseconds apart, but not its nanoseconds.
-Json unix_time_of(const Restore::SystemTime& time) {
-    return duration<double>(std::chrono::floor<microseconds>(time.time_since_epoch())).count();
-}
 
 template<typename Identifiers>
 string listed(const Identifiers& identifiers) {
@@ -368,8 +362,8 @@ Json Restore::report() const {
         {"on_conflict", OnConflict::to_string(m_request.on_conflict())},
         {"status", Json(_name_of(m_status))},
         {"error", m_error ? Json(*m_error) : Json()},
-        {"requested_at", unix_time_of(m_requested_at)},
-        {"finished_at", m_finished_at ? unix_time_of(*m_finished_at) : Json()},
+        {"requested_at", Converter::unix_seconds(m_requested_at)},
+        {"finished_at", m_finished_at ? Converter::unix_seconds(*m_finished_at) : Json()},
         {"restored", static_cast<int64_t>(m_restored)},
         {"skipped", static_cast<int64_t>(m_skipped)},
         {"missing", static_cast<int64_t>(m_missing.size())},

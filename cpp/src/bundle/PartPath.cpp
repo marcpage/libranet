@@ -8,6 +8,7 @@
 #include <string_view>
 #include <utility>
 
+#include "Cipher.hpp"
 #include "crypto/IEncryptKey.hpp"
 #include "crypto/IHasher.hpp"
 #include "logger/Logger.hpp"
@@ -15,6 +16,7 @@
 #include "storage/Zlib.hpp"
 #include "types/Converter.hpp"
 
+using bundle::Cipher;
 using bundle::PartPath;
 using crypto::IEncryptKey;
 using crypto::IHasher;
@@ -42,18 +44,13 @@ using Segments = array<string_view, segment_count>;
 // The one cipher read, and what comes before an IV named after it
 // (BundleSpecification §7.1).
 constexpr string_view cipher_name = "AES256-CBC";
-constexpr auto initialization_vector_prefix = PartPath::initialization_vector_prefix;
+constexpr auto initialization_vector_prefix = Cipher::initialization_vector_prefix;
 constexpr auto vector_size = IEncryptKey::aes_block_size;
 constexpr auto key_size = IEncryptKey::aes_256_key_size;
 
 // What the key is the hash of the part with, whatever algorithm names the
 // ciphertext (BundleSpecification §7.2).
 constexpr auto key_algorithm = Identifier::sha256;
-
-// The one way that parts are encrypted under key.
-IEncryptKey::Ptr cipher_under(const Data& key) {
-    return IEncryptKey::Aes(key, IEncryptKey::AesMode::Cbc, IEncryptKey::AesPadding::Pkcs7);
-}
 
 // Where a key is in text, from start up to stop: the same, when there is none.
 struct KeyPlace {
@@ -103,18 +100,15 @@ Data initialization_vector_of(string_view cipher) {
     const auto name = cipher.substr(0, cipher_name.size());
     const auto rest = cipher.substr(name.size());
 
-    if (cipher_name == name && rest.empty()) {
-        return Data(vector_size);
-    }
-
     if (cipher_name != name
-        || rest.substr(0, initialization_vector_prefix.size()) != initialization_vector_prefix) {
+        || (!rest.empty()
+            && rest.substr(0, initialization_vector_prefix.size())
+                   != initialization_vector_prefix)) {
         throw invalid_argument("An encrypted part's cipher must be AES256-CBC, "
                                "or AES256-CBC-IV: and an IV");
     }
 
-    return Converter::bytes_of_hex(rest.substr(initialization_vector_prefix.size()), vector_size,
-                                   "An encrypted part's IV");
+    return Cipher::initialization_vector_of(rest, "An encrypted part's IV");
 }
 
 } // namespace
@@ -129,7 +123,7 @@ PartPath::Encrypted PartPath::encrypt(const Data& content) {
     const auto compressed = Zlib::compress(content, Zlib::max_level);
     const auto& smaller = compressed.size() < content.size() ? compressed : content;
     auto ciphertext =
-        cipher_under(key)->encrypt(Converter::text_of(smaller), initialization_vector);
+        Cipher::under(key)->encrypt(Converter::text_of(smaller), initialization_vector);
     PartPath path(Identifier::of(ciphertext), std::move(initialization_vector), std::move(key));
 
     return {std::move(path), std::move(ciphertext)};
@@ -172,7 +166,7 @@ PartPath::Data PartPath::open(const Data& ciphertext, size_t limit) const {
 
     try {
         decrypted = Converter::bytes_of(
-            cipher_under(m_key)->decrypt(ciphertext, m_initialization_vector));
+            Cipher::under(m_key)->decrypt(ciphertext, m_initialization_vector));
     } catch (const runtime_error& error) {
         // Not whole blocks, or not padded once decrypted, as under another
         // key.

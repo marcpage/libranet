@@ -76,15 +76,7 @@ public:
 
     // Without the paths that are hidden.
     [[nodiscard]] Layers::Entries visible() const {
-        Layers::Entries entries;
-
-        for (const auto& [path, entry] : m_entries) {
-            if (entry) {
-                entries.emplace_hint(entries.end(), path, *entry);
-            }
-        }
-
-        return entries;
+        return Layers::visible(m_entries);
     }
 
 private:
@@ -119,6 +111,28 @@ Layers Layers::resolve(const Bundle::Directory& top, const Load& load) {
     auto entries = missing.empty() ? overlay.visible() : Entries();
 
     return {std::move(entries), std::move(missing)};
+}
+
+Layers::Entries Layers::visible(const Bundle::Entries& entries) {
+    Entries shown;
+
+    for (const auto& [path, entry] : entries) {
+        if (entry) {
+            shown.emplace_hint(shown.end(), path, *entry);
+        }
+    }
+
+    return shown;
+}
+
+Layers::Entries Layers::all_visible(const Bundle::Entries& entries, const string& what) {
+    for (const auto& [path, entry] : entries) {
+        if (!entry) {
+            throw invalid_argument(what + " must not hide a path: " + path.to_string());
+        }
+    }
+
+    return visible(entries);
 }
 
 const Layers::Entries& Layers::entries() const noexcept {

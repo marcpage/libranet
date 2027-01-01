@@ -12,7 +12,6 @@
 #include "io/FileReader.hpp"
 #include "logger/Logger.hpp"
 #include "storage/Identifier.hpp"
-#include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 using http::Url;
@@ -26,7 +25,6 @@ using std::transform;
 using std::vector;
 using std::filesystem::path;
 using storage::Identifier;
-using types::Converter;
 using types::Json;
 
 namespace {
@@ -39,13 +37,12 @@ constexpr auto seed_option = "--seed";
 // The setting that names a file of them.
 constexpr auto seed_file_setting = "peers.seed_file";
 
-// Throws invalid_argument, naming source, unless endpoint is an http URL
-// naming a host, as the node dials only http (HttpApi §3.1).
+// Throws invalid_argument, naming source, unless endpoint is a URL that the
+// node dials.
 void check_endpoint(const string& endpoint, const string& source) {
     const auto url = Url::try_parse(endpoint);
 
-    if (!url || !url->effective_port() || Url::http_scheme != Converter::lower_case(url->scheme())
-        || url->host().empty()) {
+    if (!url || !url->is_dialable()) {
         throw invalid_argument(source + ": '" + endpoint + "' is not an http endpoint");
     }
 }

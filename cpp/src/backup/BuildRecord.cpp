@@ -13,7 +13,6 @@
 #include "bundle/Superseded.hpp"
 #include "io/FileReader.hpp"
 #include "io/SafeWriteFile.hpp"
-#include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 using backup::BuildRecord;
@@ -34,7 +33,6 @@ using std::filesystem::exists;
 using std::filesystem::is_regular_file;
 using std::filesystem::path;
 using std::filesystem::symlink_status;
-using types::Converter;
 using types::Json;
 
 namespace {
@@ -105,11 +103,7 @@ optional<path> BuildRecord::beside(const path& directory) {
 }
 
 BuildRecord BuildRecord::parse(string_view text) {
-    if (!Converter::is_utf8(text)) {
-        throw invalid_argument("A build record must be UTF-8");
-    }
-
-    const auto record = Json::parse(text);
+    const auto record = Json::parse_utf8(text, "A build record");
 
     if (nullptr == record.find(contents_member)) {
         return BuildRecord(name_in(record));

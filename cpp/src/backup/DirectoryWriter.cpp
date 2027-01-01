@@ -30,6 +30,7 @@
 #include "bundle/Bundle.hpp"
 #include "bundle/EntryPath.hpp"
 #include "bundle/FileReader.hpp"
+#include "io/Descriptor.hpp"
 #include "io/IgnoredPaths.hpp"
 #include "io/PathInfo.hpp"
 #include "logger/Logger.hpp"
@@ -43,6 +44,7 @@ using bundle::AttributeRecorder;
 using bundle::Bundle;
 using bundle::EntryPath;
 using bundle::FileReader;
+using io::Descriptor;
 using io::IgnoredPaths;
 using io::PathInfo;
 using protocol::OnConflict;
@@ -395,44 +397,6 @@ void set_mode_and_time(int descriptor, const string& path, const Bundle::Propert
 
 namespace backup {
 
-// An open file or folder, closed when this is destroyed.
-class DirectoryWriter::Descriptor {
-public:
-    explicit Descriptor(int value)
-        : m_value(value) {}
-
-    ~Descriptor() {
-        if (m_value >= 0) {
-            (void)::close(m_value);
-        }
-    }
-
-    [[nodiscard]] int value() const noexcept {
-        return m_value;
-    }
-
-    // Throws std::system_error when the last of the file at path cannot be
-    // written, as some filesystems only then say.
-    void close(const string& path) {
-        const auto closed = ::close(m_value);
-
-        // Closed even when it fails.
-        m_value = -1;
-
-        if (0 != closed && EINTR != errno) {
-            fail("Cannot write", path);
-        }
-    }
-
-    Descriptor(const Descriptor&) = delete;
-    Descriptor& operator=(const Descriptor&) = delete;
-    Descriptor(Descriptor&&) = delete;
-    Descriptor& operator=(Descriptor&&) = delete;
-
-private:
-    int m_value;
-};
-
 DirectoryWriter::DirectoryWriter(const std::filesystem::path& folder,
                                  OnConflict::Behavior on_conflict, IgnoredPaths ignored,
                                  AttributeRecorder attributes, IDataSource::Ptr store,
@@ -446,7 +410,7 @@ DirectoryWriter::DirectoryWriter(const std::filesystem::path& folder,
     create_directories(folder);
     m_top = make_unique<Descriptor>(open_at(AT_FDCWD, folder.string(), top_flags));
 
-    if (m_top->value() < 0) {
+    if (!m_top->is_open()) {
         fail("Cannot open", folder.string());
     }
 }
@@ -555,11 +519,11 @@ int DirectoryWriter::_folder_at(const string& path) {
 
 // The folder called name in parent, which is at path beneath the top. It is
 // made if missing, in place of a file or symlink that may be replaced.
-unique_ptr<DirectoryWriter::Descriptor>
-DirectoryWriter::_subfolder(int parent, const string& name, const string& path) const {
+unique_ptr<Descriptor> DirectoryWriter::_subfolder(int parent, const string& name,
+                                                   const string& path) const {
     auto folder = make_unique<Descriptor>(open_at(parent, name, beneath_flags));
 
-    if (folder->value() < 0) {
+    if (!folder->is_open()) {
         // Linux says the one of a symlink, and macOS the other.
         const auto is_other = ENOTDIR == errno || ELOOP == errno;
 
@@ -581,7 +545,7 @@ DirectoryWriter::_subfolder(int parent, const string& name, const string& path) 
 
         folder = make_unique<Descriptor>(open_at(parent, name, beneath_flags));
 
-        if (folder->value() < 0) {
+        if (!folder->is_open()) {
             fail("Cannot open", path);
         }
     }

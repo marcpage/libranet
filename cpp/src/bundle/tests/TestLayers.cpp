@@ -109,6 +109,28 @@ Bundle::Directory chain(Store& store, size_t count) {
 
 } // namespace
 
+TEST(LayersTest, VisibleEntriesLeaveOutTheHiddenPaths) {
+    const auto entries = directory({{"kept", "sha256/aa"}, {"hidden", nullopt}}, {}).entries;
+    const auto visible = Layers::visible(entries);
+
+    ASSERT_EQ(visible.size(), 1U);
+    EXPECT_EQ(visible.begin()->first.to_string(), "kept");
+}
+
+TEST(LayersTest, EntriesThatMustAllBeVisibleHideNoPath) {
+    const auto shown = directory({{"a", "sha256/aa"}, {"b", "sha256/bb"}}, {}).entries;
+    const auto hiding = directory({{"kept", "sha256/aa"}, {"hidden", nullopt}}, {}).entries;
+
+    EXPECT_EQ(Layers::all_visible(shown, "A version").size(), 2U);
+
+    try {
+        (void)Layers::all_visible(hiding, "A version");
+        FAIL() << "A hidden path must be refused";
+    } catch (const invalid_argument& error) {
+        EXPECT_EQ(string(error.what()), "A version must not hide a path: hidden");
+    }
+}
+
 TEST(LayersTest, NoExtensions) {
     Store store;
 

@@ -1,5 +1,6 @@
 add_library(libranet_io STATIC
     BufferedReader.cpp
+    Descriptor.cpp
     Directories.cpp
     DirectoryWalk.cpp
     ExtendedAttributes.cpp
@@ -18,6 +19,7 @@ target_link_libraries(libranet_io PUBLIC libranet::net libranet::types)
 if(BUILD_TESTING)
     add_executable(io_tests
         tests/TestBufferedReader.cpp
+        tests/TestDescriptor.cpp
         tests/TestDirectories.cpp
         tests/TestDirectoryWalk.cpp
         tests/TestExtendedAttributes.cpp
