@@ -4,6 +4,7 @@ add_library(libranet_backup STATIC
     JobsFile.cpp
     DirectoryWriter.cpp
     Export.cpp
+    Restore.cpp
     Worker.cpp
 )
 add_library(libranet::backup ALIAS libranet_backup)
@@ -11,6 +12,7 @@ target_include_directories(libranet_backup PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(libranet_backup PUBLIC
     libranet::logger
     libranet::bundle
+    libranet::identity
     libranet::io
     libranet::logger
     libranet::msg
@@ -27,6 +29,7 @@ if(BUILD_TESTING)
         tests/TestJobsFile.cpp
         tests/TestDirectoryWriter.cpp
         tests/TestExport.cpp
+        tests/TestRestore.cpp
         tests/TestWorker.cpp
     )
     target_link_libraries(backup_tests PRIVATE libranet::backup GTest::gtest_main)
