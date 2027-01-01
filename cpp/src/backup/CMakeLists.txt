@@ -1,5 +1,6 @@
 add_library(libranet_backup STATIC
     Build.cpp
+    BuildRecord.cpp
     JobsFile.cpp
     DirectoryWriter.cpp
     Export.cpp
@@ -22,6 +23,7 @@ target_link_libraries(libranet_backup PUBLIC
 if(BUILD_TESTING)
     add_executable(backup_tests
         tests/TestBuild.cpp
+        tests/TestBuildRecord.cpp
         tests/TestJobsFile.cpp
         tests/TestDirectoryWriter.cpp
         tests/TestExport.cpp
@@ -29,4 +31,8 @@ if(BUILD_TESTING)
     )
     target_link_libraries(backup_tests PRIVATE libranet::backup GTest::gtest_main)
     gtest_discover_tests(backup_tests)
+endif()
+
+if(LIBRANET_FUZZERS)
+    libranet_add_fuzzer(build_record_fuzzer fuzz/FuzzBuildRecord.cpp libranet::backup)
 endif()
