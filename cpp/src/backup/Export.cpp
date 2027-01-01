@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "bundle/NeededObjects.hpp"
 #include "bundle/Protection.hpp"
@@ -42,6 +43,7 @@ using std::scoped_lock;
 using std::size_t;
 using std::string;
 using std::string_view;
+using std::vector;
 using std::chrono::duration;
 using std::chrono::system_clock;
 using std::filesystem::exists;
@@ -81,7 +83,7 @@ void Export::begin() {
     m_status = Status::Running;
 }
 
-void Export::run(const IDataSource::Ptr& store, const IgnoredPaths& ignored) {
+void Export::run(const IDataSource::Ptr& store, const vector<path>& ignored) {
     const auto bundle = m_request.bundle().to_string();
     const auto& archive = m_request.archive().to_string();
 
@@ -137,10 +139,10 @@ string_view Export::_text(Status status) {
     return "failed";
 }
 
-Export::Outcome Export::_write(const IDataSource::Ptr& store, const IgnoredPaths& ignored) const {
+Export::Outcome Export::_write(const IDataSource::Ptr& store, const vector<path>& ignored) const {
     const path archive(m_request.archive().to_string());
 
-    ignored.check(archive);
+    IgnoredPaths(ignored).check(archive);
 
     // Not followed, so that a symlink that leads nowhere is not replaced.
     if (OnConflict::Behavior::Refuse == m_request.on_conflict()

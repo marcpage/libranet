@@ -3,12 +3,13 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
-#include "io/IgnoredPaths.hpp"
 #include "protocol/ExportRequest.hpp"
 #include "storage/IDataSource.hpp"
 #include "types/Json.hpp"
@@ -34,7 +35,8 @@ public:
     // path. Content that store lacks is posted as data.not_found, so that the
     // export can succeed when asked for again. Nothing is written within
     // ignored.
-    void run(const storage::IDataSource::Ptr& store, const io::IgnoredPaths& ignored);
+    void run(const storage::IDataSource::Ptr& store,
+             const std::vector<std::filesystem::path>& ignored);
 
     // As GET /config/api/exports serves it, with no sign of the password.
     [[nodiscard]] types::Json report() const;
@@ -74,7 +76,7 @@ private:
 
     [[nodiscard]] static std::string_view _text(Status status);
     [[nodiscard]] Outcome _write(const storage::IDataSource::Ptr& store,
-                                 const io::IgnoredPaths& ignored) const;
+                                 const std::vector<std::filesystem::path>& ignored) const;
     void _finish(std::size_t objects);
     void _fail(const std::string& why);
 };

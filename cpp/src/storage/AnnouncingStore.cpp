@@ -34,6 +34,7 @@ bool AnnouncingStore::has(const Identifier& identifier) const {
 }
 
 optional<IDataSource::Data> AnnouncingStore::get(const Identifier& identifier) const {
+    _check_running();
     return m_store->get(identifier);
 }
 
@@ -66,7 +67,7 @@ void AnnouncingStore::stop() noexcept {
 
 void AnnouncingStore::_check_running() const {
     if (m_stopped) {
-        throw runtime_error("Nothing more is stored, as this store was stopped");
+        throw runtime_error("Nothing more is stored or read, as this store was stopped");
     }
 }
 

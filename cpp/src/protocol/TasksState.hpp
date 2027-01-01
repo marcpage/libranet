@@ -7,7 +7,8 @@
 
 namespace protocol {
 
-// Every task the node knows of, each as GET /config/api/builds serves it.
+// Every task the node knows of, each as GET /config/api/builds or
+// GET /config/api/exports serves it.
 struct TasksState {
     static constexpr auto name = "backup.tasks_state";
 
@@ -15,6 +16,7 @@ struct TasksState {
     // take it for a class.
     // NOLINTBEGIN(*-non-private-member-variables-in-classes)
     types::Json::Array builds;
+    types::Json::Array exports;
     // Why there are none to list, in place of them.
     std::optional<std::string> error = std::nullopt;
     // NOLINTEND(*-non-private-member-variables-in-classes)
@@ -23,7 +25,9 @@ struct TasksState {
 };
 
 inline TasksState::operator std::string() const {
-    return error ? "error: " + *error : std::to_string(builds.size()) + " builds";
+    return error ? "error: " + *error
+                 : std::to_string(builds.size()) + " builds, " + std::to_string(exports.size())
+                       + " exports";
 }
 
 } // namespace protocol

@@ -14,7 +14,6 @@
 #include "crypto/IEncryptKey.hpp"
 #include "crypto/IHasher.hpp"
 #include "io/FileReader.hpp"
-#include "io/IgnoredPaths.hpp"
 #include "io/SafeWriteFile.hpp"
 #include "msg/Channel.hpp"
 #include "msg/Message.hpp"
@@ -38,7 +37,6 @@ using fixtures::is_logged_by;
 using fixtures::MemorySource;
 using fixtures::ScratchDirectory;
 using io::FileReader;
-using io::IgnoredPaths;
 using io::SafeWriteFile;
 using msg::Channel;
 using protocol::ExportRequest;
@@ -180,7 +178,7 @@ protected:
     [[nodiscard]] static Json run_from(const IDataSource::Ptr& store, Export& task,
                                        const vector<path>& ignored = {}) {
         task.begin();
-        task.run(store, IgnoredPaths(ignored));
+        task.run(store, ignored);
         return task.report();
     }
 
@@ -358,6 +356,17 @@ TEST_F(ExportTest, NothingIsWrittenWithinAnIgnoredPath) {
     EXPECT_TRUE(is_failure(run(bundle, Behavior::Overwrite, nullopt, {archive().parent_path()}),
                            archive().string()));
     EXPECT_TRUE(is_empty(archive().parent_path()));
+}
+
+// As the node's own directories could then be written within.
+TEST_F(ExportTest, FailsWhenAnIgnoredPathCannotBeLookedAt) {
+    const auto bundle = put(store(), file_json(put(store(), "a part")));
+    const auto loop = directory() / "loop";
+
+    create_symlink(loop, loop);
+
+    EXPECT_TRUE(is_failure(run(bundle, Behavior::Refuse, nullopt, {loop}), loop.string()));
+    EXPECT_FALSE(exists(archive()));
 }
 
 TEST_F(ExportTest, HowItWentIsLogged) {

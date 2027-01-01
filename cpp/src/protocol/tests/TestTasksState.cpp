@@ -14,11 +14,12 @@ TEST(TasksStateTest, NameIsTheEvents) {
 
 // Not what each build is, which names folders.
 TEST(TasksStateTest, TextSaysHowMany) {
-    EXPECT_EQ(string(TasksState{}), "0 builds");
-    EXPECT_EQ(string(TasksState{Json::parse(R"([{"directory": "/home/me"}, {}])").array()}),
-              "2 builds");
+    EXPECT_EQ(string(TasksState{}), "0 builds, 0 exports");
+    EXPECT_EQ(string(TasksState{Json::parse(R"([{"directory": "/home/me"}, {}])").array(),
+                                Json::parse(R"([{"archive": "/home/me/site.zip"}])").array()}),
+              "2 builds, 1 exports");
 }
 
 TEST(TasksStateTest, TextOfAnErrorIsTheError) {
-    EXPECT_EQ(string(TasksState{{}, "no builds here"}), "error: no builds here");
+    EXPECT_EQ(string(TasksState{{}, {}, "no builds here"}), "error: no builds here");
 }
