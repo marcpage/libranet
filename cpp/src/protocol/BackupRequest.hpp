@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "LocalPath.hpp"
+#include "types/Json.hpp"
 
 namespace protocol {
 
@@ -23,6 +24,8 @@ public:
     // object whose "directory" LocalPath takes, and whose "interval_seconds",
     // which may be left out or null, the constructor takes.
     [[nodiscard]] static BackupRequest parse(std::string_view text);
+    // As parse() does, of JSON already parsed.
+    [[nodiscard]] static BackupRequest from_json(const types::Json& json);
 
     // Throws std::invalid_argument for an interval that is not more than zero,
     // or is longer than max_interval_ms.
@@ -36,6 +39,7 @@ public:
     // rather than making another.
     [[nodiscard]] std::string job_id() const;
     // {"directory":"<path>","interval_seconds":<seconds or null>,"job_id":"<id>"}
+    [[nodiscard]] types::Json to_json() const;
     [[nodiscard]] std::string to_string() const;
 
 private:

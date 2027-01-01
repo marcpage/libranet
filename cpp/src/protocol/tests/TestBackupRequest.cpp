@@ -7,6 +7,7 @@
 
 #include "protocol/BackupRequest.hpp"
 #include "protocol/LocalPath.hpp"
+#include "types/Json.hpp"
 
 using protocol::BackupRequest;
 using protocol::LocalPath;
@@ -15,6 +16,7 @@ using std::nullopt;
 using std::string;
 using std::string_view;
 using std::chrono::minutes;
+using types::Json;
 
 namespace {
 
@@ -124,6 +126,14 @@ TEST(BackupRequestTest, IntervalOutOfRangeIsRefusedHoweverItIsGiven) {
     EXPECT_THROW(BackupRequest(folder, Milliseconds(-1)), invalid_argument);
     EXPECT_THROW(BackupRequest(folder, too_long_ms), invalid_argument);
     EXPECT_NO_THROW(BackupRequest(folder, BackupRequest::max_interval_ms));
+}
+
+TEST(BackupRequestTest, RequestIsReadFromJsonAlreadyParsed) {
+    const BackupRequest request(LocalPath::parse("/home/me"), minutes(15));
+    const auto read = BackupRequest::from_json(request.to_json());
+
+    EXPECT_EQ(read.to_string(), request.to_string());
+    EXPECT_THROW((void)BackupRequest::from_json(Json("/home/me")), invalid_argument);
 }
 
 // As the Python node's payload() gives each member.
