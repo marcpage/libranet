@@ -545,7 +545,7 @@ bring one.
 **Issue:** not yet created. **Depends on:** 3.1 ✅, 3.3 ✅. **Python:** Phase 1
 Step 38, Phase 2 Step 48; `BuildRecord` in `backup/builds.py`.
 
-### 3.8 `backup::Build` makes the next version ⚡
+### 3.8 `backup::Build` makes the next version ✅
 
 **Class modification.** It builds from the record (3.7) when there is one, and
 writes it. Nothing changed keeps the bundle. A new version is a layer (3.4)
@@ -632,7 +632,7 @@ within the node's own directories.
 **Issue:** not yet created. **Depends on:** 2.5 ✅, 4.2 ✅, 4.4 ✅, 4.5 ✅.
 **Python:** Phase 1 Step 38; `backup/exports.py`.
 
-### 4.7 `backup::Tasks` exports ⚡
+### 4.7 `backup::Tasks` exports ✅
 
 **Class modification.** It also takes `backup.export_requested`, and does
 builds and exports in the order they were asked for. `config::Service` serves
@@ -716,7 +716,7 @@ file again for a build, gets an option for that.
 **Issue:** not yet created. **Depends on:** 2.11 ✅, 3.4 ✅, 3.6 ✅, 5.4 ✅.
 **Python:** Phase 2 Steps 48, 49, and 59; `backup/runs.py`.
 
-### 5.6 `backup::Schedule` ⚡
+### 5.6 `backup::Schedule` ✅
 
 **Class implementation.** Takes `backup.job_configured`, `backup.job_removed`,
 and `backup.run_requested`, and looks at each job's folder (5.5) on a worker
@@ -750,13 +750,15 @@ it, and `GET` and `POST` of `/config/api/backups` with `config::BackupHandler`.
 **Issue:** not yet created. **Depends on:** 2.18 ✅, 5.2 ✅. **Python:** Phase 1
 Step 18; `BackupJobEventHandler` in `webserver/config_handlers.py`.
 
-### 5.8 `node::Node` backs folders up
+### 5.8 `node::Node` backs folders up ⚡
 
 **Using classes.** It makes `backup::Schedule` last of all, sharing
 `storage::Room` and `identity::BackupSecret` with `backup::Tasks`, and reads
-`backup.interval_seconds`.
+`backup.interval_seconds`. It also gives it `backup.max_update_layers` and
+`backup.excluded_xattrs`, which it reads for builds (2.19, 3.8), so that a
+backup is the same bundle as the Python node's.
 
-**Issue:** not yet created. **Depends on:** 2.19 ✅, 5.6 ⚡, 5.7 ✅. **Python:**
+**Issue:** not yet created. **Depends on:** 2.19 ✅, 5.6 ✅, 5.7 ✅. **Python:**
 Phase 1 Step 19.
 
 ## Step 6 — Restoring a Backup
@@ -841,7 +843,7 @@ the two settings and shares `identity::BackupSecret` with it.
 of a file. The file under way is not put in place, no more entries are written,
 and none of them is logged as left out.
 
-**Issue:** not yet created. **Depends on:** 4.7 ⚡, 5.8, 6.4 ✅. **Python:**
+**Issue:** not yet created. **Depends on:** 4.7 ✅, 5.8 ⚡, 6.4 ✅. **Python:**
 Phase 1 Step 20, Phase 2 Step 51; `backup/module.py`.
 
 ---
