@@ -160,9 +160,9 @@ bool BuildRecord::is_protected() const noexcept {
 
 Json BuildRecord::to_json() const {
     if (!m_expanded) {
-        auto name = visit([](const auto& named) { return named.to_string(); }, m_name);
+        auto bundle = visit([](const auto& named) { return named.to_string(); }, m_name);
 
-        return Json::Object{{Superseded::bundle_member, std::move(name)}};
+        return Json::Object{{Superseded::bundle_member, std::move(bundle)}};
     }
 
     auto json = m_expanded->to_json();
