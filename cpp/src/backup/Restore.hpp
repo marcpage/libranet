@@ -63,7 +63,6 @@ public:
     // Its first pass is due now.
     Restore(protocol::RestoreRequest request, SystemTime requested_at, Pace pace,
             Clock::time_point now);
-    ~Restore() = default;
 
     // Has it reported as running, before it is run.
     void begin();
@@ -91,6 +90,8 @@ public:
 
     // As GET /config/api/restores serves it.
     [[nodiscard]] types::Json report() const;
+
+    ~Restore() = default;
 
     // A mutex is neither copied nor moved.
     Restore(const Restore&) = delete;

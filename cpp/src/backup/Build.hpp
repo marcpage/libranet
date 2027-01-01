@@ -40,7 +40,6 @@ public:
     };
 
     Build(protocol::BuildRequest request, Clock::time_point requested_at);
-    ~Build() = default;
 
     // Says that it is running, for a report made before run() is called.
     void begin();
@@ -53,6 +52,8 @@ public:
     // As GET /config/api/builds serves it. Any thread may ask, even while
     // run() is under way.
     [[nodiscard]] types::Json report() const;
+
+    ~Build() = default;
 
     // A mutex is neither copied nor moved.
     Build(const Build&) = delete;

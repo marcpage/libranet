@@ -2,10 +2,10 @@ add_library(libranet_backup STATIC
     Backup.cpp
     Build.cpp
     BuildRecord.cpp
-    JobsFile.cpp
     DirectoryWriter.cpp
     ExpandedBackups.cpp
     Export.cpp
+    JobsFile.cpp
     Restore.cpp
     Schedule.cpp
     Tasks.cpp
@@ -14,7 +14,6 @@ add_library(libranet_backup STATIC
 add_library(libranet::backup ALIAS libranet_backup)
 target_include_directories(libranet_backup PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(libranet_backup PUBLIC
-    libranet::logger
     libranet::bundle
     libranet::identity
     libranet::io
@@ -31,10 +30,10 @@ if(BUILD_TESTING)
         tests/TestBackup.cpp
         tests/TestBuild.cpp
         tests/TestBuildRecord.cpp
-        tests/TestJobsFile.cpp
         tests/TestDirectoryWriter.cpp
         tests/TestExpandedBackups.cpp
         tests/TestExport.cpp
+        tests/TestJobsFile.cpp
         tests/TestRestore.cpp
         tests/TestSchedule.cpp
         tests/TestTasks.cpp

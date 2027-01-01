@@ -37,6 +37,7 @@ using protocol::ExportRequest;
 using protocol::OnConflict;
 using std::exception;
 using std::int64_t;
+using std::logic_error;
 using std::nullopt;
 using std::optional;
 using std::runtime_error;
@@ -126,81 +127,74 @@ Export::Export(ExportRequest request, Time requested_at, size_t max_bundle_bytes
     , m_max_bundle_bytes(max_bundle_bytes) {}
 
 void Export::begin() {
-    const scoped_lock lock(m_mutex);
+    Progress running;
 
-    m_status = Status::Running;
+    running.status = Status::Running;
+    _set_progress(std::move(running));
 }
 
 void Export::run(const IDataSource::Ptr& store, const vector<path>& ignored) {
     const auto bundle = m_request.bundle().to_string();
     const auto& archive = m_request.archive().to_string();
+    Progress finished;
 
     try {
         const auto [objects, missing] = write(m_request, store, ignored, m_max_bundle_bytes);
 
-        if (missing.empty()) {
-            _finish(objects);
-            lInfo << "Exported " + bundle + " to " + archive + ", objects:" << objects;
-            return;
+        if (!missing.empty()) {
+            for (const auto& identifier : missing) {
+                Channel::post(DataNotFound{identifier});
+            }
+
+            throw runtime_error("Lacks " + std::to_string(missing.size())
+                                + " of the objects it needs");
         }
 
-        for (const auto& identifier : missing) {
-            Channel::post(DataNotFound{identifier});
-        }
-
-        throw runtime_error("Lacks " + std::to_string(missing.size())
-                            + " of the objects it needs");
+        lInfo << "Exported " + bundle + " to " + archive + ", objects:" << objects;
+        finished.status = Status::Done;
+        finished.objects = objects;
     } catch (const exception& error) {
-        _fail(error.what());
         lWarn << "Could not export " + bundle + " to " + archive + ":" << error.what();
+        finished.status = Status::Failed;
+        finished.error = error.what();
     }
+
+    finished.finished_at = system_clock::now();
+    _set_progress(std::move(finished));
 }
 
 Json Export::report() const {
     const scoped_lock lock(m_mutex);
+    const auto& [status, error, finished_at, objects] = m_progress;
 
     return Json::Object{
         {"export_id", m_request.export_id()},
         {"bundle", m_request.bundle().to_string()},
         {"archive", m_request.archive().to_string()},
         {"on_conflict", OnConflict::to_string(m_request.on_conflict())},
-        {"status", Json(_text(m_status))},
-        {"error", m_error ? Json(*m_error) : Json()},
+        {"status", Json(_name_of(status))},
+        {"error", error ? Json(*error) : Json()},
         {"requested_at", Converter::unix_seconds(m_requested_at)},
-        {"finished_at", m_finished_at ? Converter::unix_seconds(*m_finished_at) : Json()},
-        {"objects", static_cast<int64_t>(m_objects)},
+        {"finished_at", finished_at ? Converter::unix_seconds(*finished_at) : Json()},
+        {"objects", static_cast<int64_t>(objects)},
     };
 }
 
-string_view Export::_text(Status status) {
+string_view Export::_name_of(Status status) {
     switch (status) {
-        case Status::Waiting:
-            return "waiting";
-        case Status::Running:
-            return "running";
-        case Status::Done:
-            return "done";
-        case Status::Failed:
-            break;
+        case Status::Waiting: return "waiting";
+        case Status::Running: return "running";
+        case Status::Done: return "done";
+        case Status::Failed: return "failed";
     }
 
-    return "failed";
+    throw logic_error("An export has a status with no name");
 }
 
-void Export::_finish(size_t objects) {
+void Export::_set_progress(Progress progress) {
     const scoped_lock lock(m_mutex);
 
-    m_status = Status::Done;
-    m_finished_at = system_clock::now();
-    m_objects = objects;
-}
-
-void Export::_fail(const string& why) {
-    const scoped_lock lock(m_mutex);
-
-    m_status = Status::Failed;
-    m_finished_at = system_clock::now();
-    m_error = why;
+    m_progress = std::move(progress);
 }
 
 } // namespace backup

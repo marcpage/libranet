@@ -25,7 +25,6 @@ public:
     // The bundle, and each extension of it, is read to at most
     // max_bundle_bytes once decompressed.
     Export(protocol::ExportRequest request, Time requested_at, std::size_t max_bundle_bytes);
-    ~Export() = default;
 
     // Has it reported as running, before it is run.
     void begin();
@@ -40,6 +39,8 @@ public:
 
     // As GET /config/api/exports serves it, with no sign of the password.
     [[nodiscard]] types::Json report() const;
+
+    ~Export() = default;
 
     // It is reported on from another thread than runs it, so it is neither
     // copied nor moved.
@@ -56,6 +57,14 @@ private:
         Failed,
     };
 
+    struct Progress {
+        // cppcheck-suppress uninitMemberVarNoCtor
+        Status status = Status::Waiting;
+        std::optional<std::string> error;
+        std::optional<Time> finished_at;
+        std::size_t objects = 0;
+    };
+
     // Mistaken: cppcheck loses the constructor in files `using` the class.
     // cppcheck-suppress uninitMemberVarPrivate
     protocol::ExportRequest m_request;
@@ -63,14 +72,10 @@ private:
     // cppcheck-suppress uninitMemberVarPrivate
     std::size_t m_max_bundle_bytes;
     mutable std::mutex m_mutex;
-    Status m_status = Status::Waiting;  // Guarded by m_mutex
-    std::optional<std::string> m_error; // Guarded by m_mutex
-    std::optional<Time> m_finished_at;  // Guarded by m_mutex
-    std::size_t m_objects = 0;          // Guarded by m_mutex
+    Progress m_progress; // Guarded by m_mutex
 
-    [[nodiscard]] static std::string_view _text(Status status);
-    void _finish(std::size_t objects);
-    void _fail(const std::string& why);
+    [[nodiscard]] static std::string_view _name_of(Status status);
+    void _set_progress(Progress progress);
 };
 
 } // namespace backup

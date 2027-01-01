@@ -276,23 +276,6 @@ Worker::Next Schedule::_next() {
     return [this, look = _begin(job_id)] { _look_at(look); };
 }
 
-Schedule::Look Schedule::_begin(const string& job_id) {
-    const auto& progress = m_progress.at(job_id);
-    Look look{job_id, m_jobs.at(job_id), progress, now()};
-
-    if (progress->requested) {
-        look.publish = Backup::Publish::AnyChange;
-    }
-
-    progress->requested = false;
-    // Until the look ends, unless the job is configured again before that.
-    progress->due = Worker::Clock::time_point::max();
-    progress->status = Status::Running;
-    progress->checked_at = look.began_at;
-    _post_report();
-    return look;
-}
-
 void Schedule::_look_at(const Look& look) {
     optional<string> failure;
 
@@ -357,6 +340,23 @@ void Schedule::_finish(const Look& look, optional<string> error) {
     progress.due =
         min(progress.due, Worker::Clock::now() + _interval_of(m_jobs.at(look.job_id)));
     _post_report();
+}
+
+Schedule::Look Schedule::_begin(const string& job_id) {
+    const auto& progress = m_progress.at(job_id);
+    Look look{job_id, m_jobs.at(job_id), progress, now()};
+
+    if (progress->requested) {
+        look.publish = Backup::Publish::AnyChange;
+    }
+
+    progress->requested = false;
+    // Until the look ends, unless the job is configured again before that.
+    progress->due = Worker::Clock::time_point::max();
+    progress->status = Status::Running;
+    progress->checked_at = look.began_at;
+    _post_report();
+    return look;
 }
 
 bool Schedule::_is_kept(const Look& look) const {
