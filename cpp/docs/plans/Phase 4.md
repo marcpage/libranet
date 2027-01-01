@@ -444,7 +444,7 @@ the task to report. `config::Service` serves it for builds.
 **Issue:** not yet created. **Depends on:** 2.13 ✅, 2.17 ✅. **Python:** Phase 1
 Step 18; `webserver/config_handlers.py`.
 
-### 2.19 `node::Node` builds folders ⚡
+### 2.19 `node::Node` builds folders ✅
 
 **Using classes.** It makes `storage::Room` before `eviction::Evictor`, and
 `backup::Tasks` after `stats::Recorder`, storing in `cas/` and ignoring the
@@ -545,7 +545,7 @@ bring one.
 **Issue:** not yet created. **Depends on:** 3.1 ✅, 3.3 ✅. **Python:** Phase 1
 Step 38, Phase 2 Step 48; `BuildRecord` in `backup/builds.py`.
 
-### 3.8 `backup::Build` makes the next version
+### 3.8 `backup::Build` makes the next version ⚡
 
 **Class modification.** It builds from the record (3.7) when there is one, and
 writes it. Nothing changed keeps the bundle. A new version is a layer (3.4)
@@ -553,7 +553,7 @@ over the last only if both are plain, or the password given opens the last.
 With a password, the bundle is protected (3.5), and its parts are encrypted
 (3.6). `node::Node` reads `backup.max_update_layers`.
 
-**Issue:** not yet created. **Depends on:** 2.19 ⚡, 3.4 ✅, 3.5 ✅, 3.6 ✅, 3.7 ✅.
+**Issue:** not yet created. **Depends on:** 2.19 ✅, 3.4 ✅, 3.5 ✅, 3.6 ✅, 3.7 ✅.
 **Python:** Phase 1 Step 38, Phase 2 Steps 31, 48, and 60; `backup/builds.py`.
 
 ## Step 4 — Exporting a Bundle
@@ -632,7 +632,7 @@ within the node's own directories.
 **Issue:** not yet created. **Depends on:** 2.5 ✅, 4.2 ✅, 4.4 ✅, 4.5 ✅.
 **Python:** Phase 1 Step 38; `backup/exports.py`.
 
-### 4.7 `backup::Tasks` exports
+### 4.7 `backup::Tasks` exports ⚡
 
 **Class modification.** It also takes `backup.export_requested`, and does
 builds and exports in the order they were asked for. `config::Service` serves
@@ -642,7 +642,7 @@ Once stopped, `storage::AnnouncingStore` refuses to read an object too, so that
 an export ends at its next one. An export only reads from the store, and would
 otherwise hold up the node's stop until its archive was whole.
 
-**Issue:** not yet created. **Depends on:** 2.19 ⚡, 4.6 ✅. **Python:** Phase 1
+**Issue:** not yet created. **Depends on:** 2.19 ✅, 4.6 ✅. **Python:** Phase 1
 Step 38; `backup/module.py`.
 
 ## Step 5 — Backing Up a Folder
@@ -700,7 +700,7 @@ that keeps another bundle, is logged and not used.
 **Issue:** not yet created. **Depends on:** 3.3 ✅, 3.5 ✅, 5.1 ✅. **Python:**
 Phase 2 Step 48; `ExpandedBackups` in `backup/jobs.py`.
 
-### 5.5 `backup::Backup` ⚡
+### 5.5 `backup::Backup` ✅
 
 **Class implementation.** One look at a job's folder, walked once: built from
 the job's last bundle (5.4), its parts encrypted, and stored as a layer,
@@ -716,7 +716,7 @@ file again for a build, gets an option for that.
 **Issue:** not yet created. **Depends on:** 2.11 ✅, 3.4 ✅, 3.6 ✅, 5.4 ✅.
 **Python:** Phase 2 Steps 48, 49, and 59; `backup/runs.py`.
 
-### 5.6 `backup::Schedule`
+### 5.6 `backup::Schedule` ⚡
 
 **Class implementation.** Takes `backup.job_configured`, `backup.job_removed`,
 and `backup.run_requested`, and looks at each job's folder (5.5) on a worker
@@ -727,12 +727,17 @@ what it stored is kept. It posts `backup.jobs_state` as it starts and whenever
 a job changes: `job_id`, `directory`, `interval_seconds`, `status`, `error`,
 `checked_at`, `bundle`, `backed_up_at`, and `skipped`.
 
+Each look's outcome is logged, as the Python node logs it: the new bundle, or
+that the folder is unchanged, with how many entries have a change to metadata
+held back. A warning names each path left out, and why, and another says why a
+look failed.
+
 A jobs file that cannot be read stops backups alone, and the rest of the node
 runs. That is logged as an error, no folder is looked at, every request is
 refused, and `backup.jobs_state` says why in place of the jobs, until the node
 is restarted with the file put right, or removed.
 
-**Issue:** not yet created. **Depends on:** 2.15 ✅, 5.3 ✅, 5.5 ⚡. **Python:**
+**Issue:** not yet created. **Depends on:** 2.15 ✅, 5.3 ✅, 5.5 ✅. **Python:**
 Phase 1 Step 19; `backup/module.py`.
 
 ### 5.7 `config::BackupJobHandler` ✅
@@ -751,7 +756,7 @@ Step 18; `BackupJobEventHandler` in `webserver/config_handlers.py`.
 `storage::Room` and `identity::BackupSecret` with `backup::Tasks`, and reads
 `backup.interval_seconds`.
 
-**Issue:** not yet created. **Depends on:** 2.19 ⚡, 5.6, 5.7 ✅. **Python:**
+**Issue:** not yet created. **Depends on:** 2.19 ✅, 5.6 ⚡, 5.7 ✅. **Python:**
 Phase 1 Step 19.
 
 ## Step 6 — Restoring a Backup
@@ -836,8 +841,8 @@ the two settings and shares `identity::BackupSecret` with it.
 of a file. The file under way is not put in place, no more entries are written,
 and none of them is logged as left out.
 
-**Issue:** not yet created. **Depends on:** 4.7, 5.8, 6.4 ✅. **Python:** Phase 1
-Step 20, Phase 2 Step 51; `backup/module.py`.
+**Issue:** not yet created. **Depends on:** 4.7 ⚡, 5.8, 6.4 ✅. **Python:**
+Phase 1 Step 20, Phase 2 Step 51; `backup/module.py`.
 
 ---
 
