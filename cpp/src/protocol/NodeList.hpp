@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -49,6 +50,11 @@ public:
     // The entries other does not have, in the order they are in here.
     [[nodiscard]] NodeList without(const NodeList& other) const;
 
+    // The endpoint of entry, in a list received from source_address, as
+    // resolved() has it: nothing when it names the sender's machine and
+    // source_address is no IP address.
+    [[nodiscard]] static std::optional<std::string>
+    resolved_endpoint(const Entry& entry, std::string_view source_address);
     // As received from source_address, with each endpoint that names the
     // sender's machine resolved to it (HttpApi §10.2).
     [[nodiscard]] NodeList resolved(std::string_view source_address) const;

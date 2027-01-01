@@ -275,3 +275,16 @@ TEST(LayersTest, WhatLoadThrowsIsLetThrough) {
 
     EXPECT_THROW((void)Layers::resolve(directory({}, {"A"}), load), runtime_error);
 }
+
+// "docs-old" sorts between "docs" and what is beneath it.
+TEST(LayersTest, FirstBeneathADirectory) {
+    Layers::Entries entries;
+
+    for (const auto* const path : {"about", "docs", "docs-old", "docs/a", "docs/b", "zoo"}) {
+        entries.emplace(EntryPath::parse(path), Bundle::DirectoryMarker{});
+    }
+
+    EXPECT_EQ(Layers::first_beneath(entries, "")->first.to_string(), "about");
+    EXPECT_EQ(Layers::first_beneath(entries, "docs")->first.to_string(), "docs/a");
+    EXPECT_EQ(Layers::first_beneath(entries, "zoo"), entries.end());
+}

@@ -53,6 +53,9 @@ public:
         std::size_t max_part_bytes = types::max_decompressed_content_size;
     };
 
+    // settings as they are. Throws std::invalid_argument for a negative time.
+    [[nodiscard]] static Settings checked(const Settings& settings);
+
     // Reads the whole file, unless given a span. arrivals must outlive this.
     // Throws std::invalid_argument for a span that is not within the file, or
     // of a file that does not record its sizes; for a part, or a whole file's

@@ -8,8 +8,10 @@
 #include <variant>
 
 #include "Bundle.hpp"
+#include "EntryPath.hpp"
 
 using bundle::Bundle;
+using bundle::EntryPath;
 using bundle::Layers;
 using std::get_if;
 using std::invalid_argument;
@@ -133,6 +135,16 @@ Layers::Entries Layers::all_visible(const Bundle::Entries& entries, const string
     }
 
     return visible(entries);
+}
+
+Layers::Entries::const_iterator Layers::first_beneath(const Entries& entries,
+                                                      const string& directory) {
+    if (directory.empty()) {
+        return entries.begin();
+    }
+
+    // None beneath it is before "\x01", as no path has a NUL.
+    return entries.lower_bound(EntryPath::parse(directory + "/\x01"));
 }
 
 const Layers::Entries& Layers::entries() const noexcept {

@@ -3,6 +3,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace bundle {
 
@@ -17,6 +18,13 @@ public:
     [[nodiscard]] static std::optional<EntryPath> try_parse(std::string_view text);
 
     [[nodiscard]] const std::string& to_string() const noexcept;
+
+    // The path of the folder it is in, which is empty at the top.
+    [[nodiscard]] std::string folder() const;
+    // Its last segment.
+    [[nodiscard]] std::string name() const;
+    // Each folder it is beneath, the top one first.
+    [[nodiscard]] std::vector<EntryPath> folders_above() const;
 
     // Byte for byte (BundleSpecification §1).
     friend bool operator==(const EntryPath& left, const EntryPath& right) noexcept;

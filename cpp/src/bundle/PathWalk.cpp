@@ -36,9 +36,7 @@ constexpr char separator = '/';
 // directory that others are in (BundleSpecification §3.1).
 bool leads_on(const Entries& entries, const string& directory) {
     const auto beneath = directory + separator;
-    // Those beneath it are together, and none is before this, as no path has a
-    // NUL.
-    const auto first = entries.lower_bound(EntryPath::parse(beneath + '\x01'));
+    const auto first = Layers::first_beneath(entries, directory);
 
     return first != entries.end() && 0 == first->first.to_string().rfind(beneath, 0);
 }

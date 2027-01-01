@@ -184,17 +184,6 @@ optional<string> entry_path(string_view text) {
     return entry ? optional(entry->to_string()) : nullopt;
 }
 
-// The first of entries that may be beneath directory, the root being empty.
-// Those beneath it are together, and none is before "\x01", as no path has a
-// NUL.
-Entries::const_iterator first_beneath(const Entries& entries, const string& directory) {
-    if (directory.empty()) {
-        return entries.begin();
-    }
-
-    return entries.lower_bound(EntryPath::parse(directory + separator + '\x01'));
-}
-
 // What path is from directory, or none when it is not beneath it.
 optional<string_view> path_from(const string& directory, string_view path) {
     if (directory.empty()) {
@@ -267,7 +256,7 @@ Json described(const Bundle::Entry& entry, const string& name) {
 void answer_listing(const Entries& entries, const string& directory, Response& response) {
     Json::Object listed;
 
-    for (auto entry = first_beneath(entries, directory); entry != entries.end(); ++entry) {
+    for (auto entry = Layers::first_beneath(entries, directory); entry != entries.end(); ++entry) {
         const auto path = path_from(directory, entry->first.to_string());
 
         if (!path) {
