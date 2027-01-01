@@ -569,6 +569,16 @@ TEST(NodeListTest, SourceThatIsNoIpAddressLeavesOutWhatNamesTheSender) {
               (vector<string>{"http://198.51.100.7:8080"}));
 }
 
+TEST(NodeListTest, EntryIsResolvedAlone) {
+    const NodeList::Entry local{"http://localhost:4300", node(1)};
+    const NodeList::Entry elsewhere{"http://198.51.100.7:8080", node(2)};
+
+    EXPECT_EQ(NodeList::resolved_endpoint(local, "203.0.113.42"),
+              "http://203.0.113.42:4300");
+    EXPECT_FALSE(NodeList::resolved_endpoint(local, "node.example").has_value());
+    EXPECT_EQ(NodeList::resolved_endpoint(elsewhere, "node.example"), elsewhere.endpoint);
+}
+
 TEST(NodeListTest, EndpointsResolvedAlikeKeepTheFirst) {
     NodeList list;
 

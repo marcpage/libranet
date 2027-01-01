@@ -28,6 +28,18 @@ void run(const Worker::Work& work) {
     }
 }
 
+// What owner gives to do next, or nothing until woken, once logged, when it
+// throws.
+Worker::Next next_from(const Worker::Owner& owner) {
+    try {
+        return owner();
+    } catch (const exception& error) {
+        lErr << "A backup worker could not find its next work:" << error.what();
+    }
+
+    return Worker::Due();
+}
+
 } // namespace
 
 namespace backup {
@@ -71,7 +83,7 @@ void Worker::stop() {
 
 void Worker::_run() {
     while (_may_ask()) {
-        const auto next = _ask();
+        const auto next = next_from(m_owner);
 
         if (const auto* work = get_if<Work>(&next)) {
             run(*work);
@@ -90,16 +102,6 @@ bool Worker::_may_ask() {
     // it answers may be for what the answer leaves out.
     m_woken = false;
     return !m_stopping;
-}
-
-Worker::Next Worker::_ask() const {
-    try {
-        return m_owner();
-    } catch (const exception& error) {
-        lErr << "A backup worker could not find its next work:" << error.what();
-    }
-
-    return Due();
 }
 
 void Worker::_wait(const Due& due) {

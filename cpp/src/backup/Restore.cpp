@@ -116,24 +116,12 @@ string listed(const Identifiers& identifiers) {
     return list;
 }
 
-// Each folder above item, the top one first.
-vector<string> folders_above(const EntryPath& item) {
-    const auto& text = item.to_string();
-    vector<string> folders;
-
-    for (auto end = text.find('/'); string::npos != end; end = text.find('/', end + 1)) {
-        folders.push_back(text.substr(0, end));
-    }
-
-    return folders;
-}
-
 // Whether a file or a symlink is where a folder above item would be.
 bool is_beneath_another(const Entries& entries, const EntryPath& item) {
-    const auto folders = folders_above(item);
+    const auto folders = item.folders_above();
 
-    return any_of(folders.begin(), folders.end(), [&entries](const string& folder) {
-        const auto found = entries.find(EntryPath::parse(folder));
+    return any_of(folders.begin(), folders.end(), [&entries](const EntryPath& folder) {
+        const auto found = entries.find(folder);
 
         return entries.end() != found
                && !holds_alternative<Bundle::DirectoryMarker>(found->second);
@@ -518,7 +506,7 @@ void Restore::_plan(const Entries& entries, const string& folder) {
 // may forbid it.
 void Restore::_place_all(DirectoryWriter& writer, const string& folder) {
     vector<Entries::const_iterator> folders;
-    set<string> waiting;
+    set<EntryPath> waiting;
 
     const auto place = [&](Entries::const_iterator entry) {
         const auto item = entry->first;
@@ -526,7 +514,7 @@ void Restore::_place_all(DirectoryWriter& writer, const string& folder) {
         _place(writer, entry, folder);
 
         if (m_lacking.count(item) > 0) {
-            const auto above = folders_above(item);
+            const auto above = item.folders_above();
 
             waiting.insert(above.begin(), above.end());
         }
@@ -554,7 +542,7 @@ void Restore::_place_all(DirectoryWriter& writer, const string& folder) {
     });
 
     for (const auto& entry : folders) {
-        if (0 == waiting.count(entry->first.to_string())) {
+        if (0 == waiting.count(entry->first)) {
             place(entry);
         }
     }

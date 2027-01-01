@@ -216,6 +216,26 @@ void end_connection(ISocket& socket) noexcept {
     }
 }
 
+// Gives a request its answer, and calls answered, if any.
+void give(promise<Response>& answer, const PeerConnection::Answered& answered,
+          Response response) {
+    answer.set_value(std::move(response));
+
+    if (answered) {
+        answered();
+    }
+}
+
+// Gives a request failure in place of its answer, and calls answered, if any.
+void fail(promise<Response>& answer, const PeerConnection::Answered& answered,
+          const exception_ptr& failure) {
+    answer.set_exception(failure);
+
+    if (answered) {
+        answered();
+    }
+}
+
 } // namespace
 
 namespace peer {
@@ -413,7 +433,7 @@ bool PeerConnection::_read_answer(MeteredReader& reader) {
                    turned_away);
     }
 
-    _give(waiting, std::move(*answer));
+    give(waiting.answer, waiting.answered, std::move(*answer));
     return !closing;
 }
 
@@ -559,29 +579,11 @@ void PeerConnection::_fail_pending() {
         lInfo << m_address.to_string() << "did not answer" << request.request_line + ":" << why;
     }
 
-    _fail(waiting.front(), failure);
+    fail(waiting.front().answer, waiting.front().answered, failure);
     waiting.pop_front();
 
     for (auto& request : waiting) {
-        _fail(request, make_exception_ptr(Closed(because)));
-    }
-}
-
-// Gives request its answer, and says so.
-void PeerConnection::_give(PendingRequest& request, Response response) {
-    request.answer.set_value(std::move(response));
-
-    if (request.answered) {
-        request.answered();
-    }
-}
-
-// Fails request with failure, and says so.
-void PeerConnection::_fail(PendingRequest& request, const exception_ptr& failure) {
-    request.answer.set_exception(failure);
-
-    if (request.answered) {
-        request.answered();
+        fail(request.answer, request.answered, make_exception_ptr(Closed(because)));
     }
 }
 

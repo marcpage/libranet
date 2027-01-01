@@ -98,27 +98,6 @@ bool names_sender(string_view host, const optional<IpAddress>& source) {
     return !source || !source->is_loopback();
 }
 
-// endpoint, in a node list received from source, with its host replaced by
-// source when it names the sender's machine; nothing when it does and source
-// is no IP address.
-optional<string> resolved_endpoint(const string& endpoint,
-                                   const optional<IpAddress>& source) {
-    auto url = endpoint_url(endpoint);
-
-    // Every endpoint a list names is a URL, so the first test only guards
-    // the second.
-    if (!url || !names_sender(url->host(), source)) {
-        return endpoint;
-    }
-
-    if (!source) {
-        return nullopt;
-    }
-
-    url->set_host(source->url_host());
-    return url->to_string();
-}
-
 // What reading a node list left out, logged once for the list: entries that
 // name no endpoint or node id, and node ids under a hash algorithm the node
 // does not know, which may mean it needs updating. Only the first of each is
@@ -291,13 +270,31 @@ NodeList NodeList::without(const NodeList& other) const {
     return left;
 }
 
-NodeList NodeList::resolved(string_view source_address) const {
+optional<string> NodeList::resolved_endpoint(const Entry& entry,
+                                             string_view source_address) {
     const auto source = IpAddress::try_parse(source_address);
+    auto url = endpoint_url(entry.endpoint);
+
+    // Every endpoint a list names is a URL, so the first test only guards
+    // the second.
+    if (!url || !names_sender(url->host(), source)) {
+        return entry.endpoint;
+    }
+
+    if (!source) {
+        return nullopt;
+    }
+
+    url->set_host(source->url_host());
+    return url->to_string();
+}
+
+NodeList NodeList::resolved(string_view source_address) const {
     NodeList list;
     size_t left_out = 0;
 
     for (const auto& entry : m_entries) {
-        auto endpoint = resolved_endpoint(entry.endpoint, source);
+        auto endpoint = resolved_endpoint(entry, source_address);
 
         if (!endpoint) {
             ++left_out;

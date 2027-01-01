@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "logger/Logger.hpp"
 
@@ -13,6 +14,7 @@ using std::nullopt;
 using std::optional;
 using std::string;
 using std::string_view;
+using std::vector;
 
 namespace {
 
@@ -72,6 +74,27 @@ optional<EntryPath> EntryPath::try_parse(string_view text) {
 
 const string& EntryPath::to_string() const noexcept {
     return m_path;
+}
+
+string EntryPath::folder() const {
+    const auto slash = m_path.rfind(separator);
+
+    return string::npos == slash ? "" : m_path.substr(0, slash);
+}
+
+string EntryPath::name() const {
+    return m_path.substr(m_path.rfind(separator) + 1); // npos + 1 is 0
+}
+
+vector<EntryPath> EntryPath::folders_above() const {
+    vector<EntryPath> folders;
+
+    for (auto end = m_path.find(separator); string::npos != end;
+         end = m_path.find(separator, end + 1)) {
+        folders.push_back(EntryPath(m_path.substr(0, end)));
+    }
+
+    return folders;
 }
 
 EntryPath::EntryPath(string path)

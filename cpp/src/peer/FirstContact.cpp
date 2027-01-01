@@ -69,7 +69,6 @@ using stats::Recorder;
 using std::back_inserter;
 using std::copy_if;
 using std::invalid_argument;
-using std::nullopt;
 using std::optional;
 using std::set;
 using std::shared_ptr;
@@ -146,23 +145,6 @@ MessageVerifier::Signer signer_of(const Response& answer, string_view asked,
     return *signer;
 }
 
-// The endpoint of entry, from a list sent from source_address, resolved as
-// NodeList::resolved() resolves it: nothing when it names the sender's
-// machine and source_address is no IP address.
-optional<string> resolved_endpoint(const NodeList::Entry& entry, string_view source_address) {
-    NodeList alone;
-
-    alone.add(entry.endpoint, entry.node_id);
-
-    const auto resolved = alone.resolved(source_address);
-
-    if (resolved.entries().empty()) {
-        return nullopt;
-    }
-
-    return resolved.entries().front().endpoint;
-}
-
 // sent, the node list the node peer_id sent from source_address, as
 // nodes.received posts it: each endpoint resolved by source_address (HttpApi
 // §10.2), and those naming own_id, this node, left out. Each of the peer's
@@ -178,10 +160,17 @@ Recorder::NodesReceived received_from(const NodeList& sent, const Identifier& pe
             continue;
         }
 
-        auto endpoint = resolved_endpoint(entry, source_address);
+        auto endpoint = NodeList::resolved_endpoint(entry, source_address);
+
+        if (!endpoint) {
+            lDebug << "Left out" << entry.endpoint
+                   << "as it names its sender's machine, and came from no IP address:"
+                   << source_address;
+            continue;
+        }
 
         // An endpoint named again keeps its first entry, as NodeList does.
-        if (!endpoint || !named.insert(*endpoint).second) {
+        if (!named.insert(*endpoint).second) {
             continue;
         }
 

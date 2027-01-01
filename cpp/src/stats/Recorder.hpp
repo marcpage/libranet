@@ -183,7 +183,6 @@ private:
 
     void _receive(const msg::IMessage::Ptr& message);
     void _handle(const msg::IMessage::Ptr& message);
-    void _compare_store();
     void _derive();
     void _post_seek_list();
 };

@@ -35,6 +35,11 @@ public:
     [[nodiscard]] static Entries all_visible(const Bundle::Entries& entries,
                                              const std::string& what);
 
+    // The first of entries that may be beneath directory, the root being
+    // empty. Those that are come together, from there on.
+    [[nodiscard]] static Entries::const_iterator first_beneath(const Entries& entries,
+                                                               const std::string& directory);
+
     // Empty while any extension is missing.
     [[nodiscard]] const Entries& entries() const noexcept;
     // Each extension load had none for, once, as its path is written. More may

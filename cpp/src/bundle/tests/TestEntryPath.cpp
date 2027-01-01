@@ -101,6 +101,29 @@ TEST(EntryPathTest, TryParseGivesNothingForWhatParseRefuses) {
     EXPECT_FALSE(EntryPath::try_parse("docs/../a").has_value());
 }
 
+TEST(EntryPathTest, FolderAndName) {
+    const auto path = EntryPath::parse("docs/api/index.html");
+
+    EXPECT_EQ(path.folder(), "docs/api");
+    EXPECT_EQ(path.name(), "index.html");
+}
+
+TEST(EntryPathTest, FolderAtTheTopIsEmpty) {
+    const auto path = EntryPath::parse("index.html");
+
+    EXPECT_EQ(path.folder(), "");
+    EXPECT_EQ(path.name(), "index.html");
+    EXPECT_TRUE(path.folders_above().empty());
+}
+
+TEST(EntryPathTest, FoldersAboveComeTopFirst) {
+    const auto folders = EntryPath::parse("docs/api/index.html").folders_above();
+
+    ASSERT_EQ(folders.size(), 2U);
+    EXPECT_EQ(folders.at(0).to_string(), "docs");
+    EXPECT_EQ(folders.at(1).to_string(), "docs/api");
+}
+
 TEST(EntryPathTest, ComparedByteForByte) {
     const auto path = EntryPath::parse("docs/a");
 

@@ -57,8 +57,6 @@ public:
 
 private:
     Patterns m_excluded;
-
-    [[nodiscard]] bool _is_excluded(const std::string& name) const;
 };
 
 } // namespace bundle

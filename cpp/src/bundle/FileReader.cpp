@@ -59,13 +59,12 @@ using Data = IDataSource::Data;
 
 // settings, asking again no sooner than it may. Throws invalid_argument for a
 // negative time.
-FileReader::Settings usable(FileReader::Settings settings) {
-    (void)Check::at_least(settings.part_wait_ms, FileReader::Milliseconds::zero(),
-                          app_wait_setting);
-    (void)Check::at_least(settings.retry_after_ms, FileReader::Milliseconds::zero(),
-                          retry_after_setting);
-    settings.retry_after_ms = max(settings.retry_after_ms, FileReader::Settings::min_retry_ms);
-    return settings;
+FileReader::Settings usable(const FileReader::Settings& settings) {
+    auto usable_settings = FileReader::checked(settings);
+
+    usable_settings.retry_after_ms =
+        max(usable_settings.retry_after_ms, FileReader::Settings::min_retry_ms);
+    return usable_settings;
 }
 
 // Throws invalid_argument unless span is within the file, and its parts can be
@@ -98,6 +97,12 @@ IHasher::Ptr hasher_of(const string& algorithm) {
 } // namespace
 
 namespace bundle {
+
+FileReader::Settings FileReader::checked(const Settings& settings) {
+    (void)Check::at_least(settings.part_wait_ms, Milliseconds::zero(), app_wait_setting);
+    (void)Check::at_least(settings.retry_after_ms, Milliseconds::zero(), retry_after_setting);
+    return settings;
+}
 
 FileReader::FileReader(const Bundle::File& file, const optional<Span>& span,
                        IDataSource::Ptr store, Arrivals& arrivals, const Settings& settings)

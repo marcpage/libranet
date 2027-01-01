@@ -35,8 +35,6 @@
 #include "storage/DataRequested.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
-#include "types/Check.hpp"
-#include "types/SharedSettings.hpp"
 
 using bundle::Bundle;
 using bundle::EntryPath;
@@ -81,9 +79,6 @@ using storage::DataNotFound;
 using storage::DataRequested;
 using storage::IDataSource;
 using storage::Identifier;
-using types::app_wait_setting;
-using types::Check;
-using types::retry_after_setting;
 using web::BundlePaths;
 using web::ConnectionInfo;
 
@@ -92,16 +87,6 @@ namespace {
 using Entries = Layers::Entries;
 using Status = ResponseCode::Status;
 using Unusable = BundlePaths::Unusable;
-
-// parts, asking again no sooner than it may. Throws invalid_argument for a
-// negative time.
-FileReader::Settings checked(FileReader::Settings parts) {
-    (void)Check::at_least(parts.part_wait_ms, FileReader::Milliseconds::zero(),
-                          app_wait_setting);
-    (void)Check::at_least(parts.retry_after_ms, FileReader::Milliseconds::zero(),
-                          retry_after_setting);
-    return parts;
-}
 
 // The value of request's field name, or none when it has none.
 optional<string> field_of(const Request& request, string_view name) {
@@ -280,7 +265,7 @@ BundlePaths::BundlePaths(IDataSource::Ptr store, Arrivals& arrivals, Reader::Lim
                          const FileReader::Settings& parts)
     : m_store(std::move(store))
     , m_arrivals(&arrivals)
-    , m_parts(checked(parts))
+    , m_parts(FileReader::checked(parts))
     , m_reader(m_store, limits) {}
 
 BundlePaths::Clock::time_point BundlePaths::deadline_from_now() const {

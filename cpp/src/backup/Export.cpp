@@ -58,10 +58,62 @@ using types::max_decompressed_content_size;
 
 namespace {
 
+// How many objects were written, or else what the store lacks.
+struct Outcome {
+    size_t objects = 0;
+    IDataSource::Identifiers missing;
+};
+
 optional<Protection::Credentials> credentials_in(const ExportRequest& request) {
     const auto& password = request.password();
 
     return password ? optional(Protection::Credentials{"", *password}) : nullopt;
+}
+
+// Writes what request asks for from what store holds, outside ignored. Its
+// bundle is read to at most max_bundle_bytes once decompressed.
+Outcome write(const ExportRequest& request, const IDataSource::Ptr& store,
+              const vector<path>& ignored, size_t max_bundle_bytes) {
+    const path archive(request.archive().to_string());
+
+    IgnoredPaths(ignored).check(archive);
+
+    // Not followed, so that a symlink that leads nowhere is not replaced.
+    if (OnConflict::Behavior::Refuse == request.on_conflict()
+        && exists(symlink_status(archive))) {
+        throw runtime_error("Already there, and the export may not overwrite it: "
+                            + archive.string());
+    }
+
+    const auto needed = NeededObjects::of(request.bundle(), store, max_bundle_bytes,
+                                          credentials_in(request));
+
+    if (!needed.missing().empty()) {
+        return {0, needed.missing()};
+    }
+
+    // A bundle may be let be larger than other content.
+    const auto limit = std::max(max_bundle_bytes, max_decompressed_content_size);
+    ArchiveWriter writer(archive);
+
+    for (const auto& identifier : needed.identifiers()) {
+        const auto body = store->get(identifier);
+
+        if (!body) {
+            return {0, {identifier}};
+        }
+
+        // Checked, since a node trusts what an archive it is given holds.
+        if (!identifier.content_of(*body, limit)) {
+            throw runtime_error("What is stored does not match its id, "
+                                + identifier.to_string());
+        }
+
+        (void)writer.put(identifier, *body);
+    }
+
+    writer.commit();
+    return {needed.identifiers().size(), {}};
 }
 
 } // namespace
@@ -84,7 +136,7 @@ void Export::run(const IDataSource::Ptr& store, const vector<path>& ignored) {
     const auto& archive = m_request.archive().to_string();
 
     try {
-        const auto [objects, missing] = _write(store, ignored);
+        const auto [objects, missing] = write(m_request, store, ignored, m_max_bundle_bytes);
 
         if (missing.empty()) {
             _finish(objects);
@@ -133,49 +185,6 @@ string_view Export::_text(Status status) {
     }
 
     return "failed";
-}
-
-Export::Outcome Export::_write(const IDataSource::Ptr& store, const vector<path>& ignored) const {
-    const path archive(m_request.archive().to_string());
-
-    IgnoredPaths(ignored).check(archive);
-
-    // Not followed, so that a symlink that leads nowhere is not replaced.
-    if (OnConflict::Behavior::Refuse == m_request.on_conflict()
-        && exists(symlink_status(archive))) {
-        throw runtime_error("Already there, and the export may not overwrite it: "
-                            + archive.string());
-    }
-
-    const auto needed = NeededObjects::of(m_request.bundle(), store, m_max_bundle_bytes,
-                                          credentials_in(m_request));
-
-    if (!needed.missing().empty()) {
-        return {0, needed.missing()};
-    }
-
-    // A bundle may be let be larger than other content.
-    const auto limit = std::max(m_max_bundle_bytes, max_decompressed_content_size);
-    ArchiveWriter writer(archive);
-
-    for (const auto& identifier : needed.identifiers()) {
-        const auto body = store->get(identifier);
-
-        if (!body) {
-            return {0, {identifier}};
-        }
-
-        // Checked, since a node trusts what an archive it is given holds.
-        if (!identifier.content_of(*body, limit)) {
-            throw runtime_error("What is stored does not match its id, "
-                                + identifier.to_string());
-        }
-
-        (void)writer.put(identifier, *body);
-    }
-
-    writer.commit();
-    return {needed.identifiers().size(), {}};
 }
 
 void Export::_finish(size_t objects) {
