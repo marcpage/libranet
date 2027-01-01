@@ -47,6 +47,9 @@ public:
     [[nodiscard]] Milliseconds seconds(const std::string& name, Milliseconds fallback_ms,
                                        Zero zero = Zero::Refused);
 
+    // A number from 0 to 1, which may have a fraction.
+    [[nodiscard]] double fraction(const std::string& name, double fallback);
+
     // A whole number from least to most, or nothing when the file does not
     // give it.
     [[nodiscard]] std::optional<std::uintmax_t>

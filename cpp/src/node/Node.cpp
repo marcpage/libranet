@@ -153,6 +153,8 @@ constexpr auto listen_address_setting = "network.listen_address";
 constexpr auto listen_port_setting = "network.listen_port";
 constexpr auto config_port_setting = "network.config_port";
 constexpr auto log_level_setting = "logging.level";
+constexpr auto info_files_setting = "logging.info_files";
+constexpr auto debug_files_setting = "logging.debug_files";
 constexpr auto check_interval_setting = "peers.check_interval_seconds";
 
 // The settings logged whether the file gives them or not.
@@ -289,12 +291,34 @@ Logger::Level log_level(SettingsReader& settings) {
                            + "'");
 }
 
+// Has the log show lines at file_level of the source files name lists too,
+// each by a part of its path, or, with a - before that, as one left out. Does
+// nothing for an empty list, or where level, the log's, shows them already.
+void show_files(SettingsReader& settings, const char* name, Logger::Level file_level,
+                Logger::Level level) {
+    string pattern;
+
+    for (const auto& file : settings.list(name, {})) {
+        if (file.empty()) {
+            throw invalid_argument(string(name) + ": a file must not be empty");
+        }
+
+        pattern += (pattern.empty() ? "" : ";") + file;
+    }
+
+    if (!pattern.empty() && level < file_level) {
+        Logger::set_level(file_level, pattern);
+    }
+}
+
 // The log level the settings give, set for the log before the node makes
 // anything, so that what its parts log as they are made is shown.
 Logger::Level applied_log_level(SettingsReader& settings) {
     const auto level = log_level(settings);
 
     Logger::reset_levels(level);
+    show_files(settings, info_files_setting, Logger::Level::Info, level);
+    show_files(settings, debug_files_setting, Logger::Level::Debug, level);
     return level;
 }
 
@@ -409,6 +433,8 @@ Service::Settings service_settings(SettingsReader& settings) {
     service.retry_after_ms = retry_after(settings, service.retry_after_ms);
     service.search_min_bits = settings.whole_number("storage.search_min_bits",
                                                     service.search_min_bits, 0, max_search_bits);
+    service.max_search_results =
+        settings.whole_number("storage.max_search_results", service.max_search_results, 1);
     service.search_cache_ttl_ms =
         settings.seconds(search_cache_ttl_setting, service.search_cache_ttl_ms);
     service.window = window_settings(settings);
@@ -466,6 +492,8 @@ Fetch::Settings fetch_settings(SettingsReader& settings, const Service::Settings
     fetch.failed_search_hold_ms =
         settings.seconds(failed_hold_setting, fetch.failed_search_hold_ms);
     fetch.next_peer_delay_ms = settings.seconds(next_peer_delay_setting, fetch.next_peer_delay_ms);
+    fetch.longest_wait_ms =
+        settings.seconds("peers.max_peer_wait_seconds", fetch.longest_wait_ms);
     fetch.max_decompressed_content_bytes = service.max_decompressed_content_bytes;
     check_outlasts_searches(failed_hold_setting, fetch.failed_search_hold_ms, fetch.passes,
                             fetch.retry_after_ms);
@@ -517,6 +545,7 @@ SeekFulfiller::Settings fulfiller_settings(SettingsReader& settings,
 
     fulfiller.refresh_ms = settings.seconds(seek_refresh_setting, fulfiller.refresh_ms);
     fulfiller.search_min_bits = service.search_min_bits;
+    fulfiller.max_search_results = service.max_search_results;
     fulfiller.pipeline_depth =
         settings.whole_number(pipeline_depth_setting, fulfiller.pipeline_depth, 1);
     fulfiller.max_decompressed_list_bytes = service.max_decompressed_list_bytes;
@@ -582,6 +611,10 @@ Recorder::Settings recorder_settings(SettingsReader& settings) {
         settings.seconds(seek_entry_ttl_setting, recorder.seek_entry_ttl_ms);
     recorder.max_candidates =
         settings.whole_number(max_candidates_setting, recorder.max_candidates, 1);
+    recorder.eviction_floors.factor =
+        settings.fraction("storage.eviction_factor_floor", recorder.eviction_floors.factor);
+    recorder.eviction_floors.size =
+        settings.fraction("storage.eviction_size_factor_floor", recorder.eviction_floors.size);
     recorder.limits.max_address_failures = settings.whole_number(
         max_address_failures_setting, recorder.limits.max_address_failures, 1);
     recorder.limits.max_node_failures =
@@ -590,8 +623,10 @@ Recorder::Settings recorder_settings(SettingsReader& settings) {
 }
 
 // How /config is served: on port and as hosts, dialing as connections do,
-// and with its application read as service reads the others.
+// waiting report_time_ms more for what came of it, and with its application
+// read as service reads the others.
 config::Service::Settings config_settings(optional<Address::Port> port, vector<string> hosts,
+                                          Milliseconds report_time_ms,
                                           const Connections::Settings& connections,
                                           const Service::Settings& service) {
     config::Service::Settings settings;
@@ -599,6 +634,7 @@ config::Service::Settings config_settings(optional<Address::Port> port, vector<s
     settings.port = port;
     settings.hosts = std::move(hosts);
     settings.dial_limits = connections.limits;
+    settings.dial_report_time_ms = report_time_ms;
     settings.bundle_limits.max_bundle_bytes = service.max_decompressed_content_bytes;
     settings.bundle_limits.max_cached_bundles = service.max_cached_bundles;
     settings.parts.part_wait_ms = service.app_wait_ms;
@@ -746,8 +782,8 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
     , m_config(m_identity, m_registry, m_store, m_data_dir,
                Address(m_listen_address.host(), m_service.local_address().port()),
                m_service.own_endpoints(),
-               config_settings(m_config_port, m_config_hosts, m_settings.connections,
-                               m_settings.service))
+               config_settings(m_config_port, m_config_hosts, m_settings.dial_report_time_ms,
+                               m_settings.connections, m_settings.service))
     , m_seeker(m_fetch, sessions_of(m_connections), m_settings.seeker)
     , m_pusher(m_store, sessions_of(m_connections),
                m_settings.connections.fulfiller.pipeline_depth)
@@ -798,6 +834,8 @@ Node::PartSettings Node::_settings_of(SettingsReader& settings, const vector<str
     parts.connections = connections_settings(settings, parts.service, seeds);
     parts.fetch.min_bytes_per_second =
         PeerConnection::slowest_in_time(parts.connections.limits);
+    parts.dial_report_time_ms =
+        settings.seconds("network.dial_report_seconds", parts.dial_report_time_ms, Zero::Allowed);
     parts.evictor = evictor_settings(settings);
     parts.recorder = recorder_settings(settings);
     parts.restore_pace = restore_pace(settings, parts.recorder.seek_entry_ttl_ms);

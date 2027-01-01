@@ -45,18 +45,18 @@ bool is_fresh(SearchAnswers::Clock::time_point changed_at,
     return now - changed_at < ttl_ms;
 }
 
-// identifiers, the best match for prefix first, each once, and no more of
-// them than an answer keeps.
+// identifiers, the best match for prefix first, each once, and no more than
+// most of them.
 vector<Identifier> ranked(const HashPrefix& prefix,
-                          vector<Identifier> identifiers) {
+                          vector<Identifier> identifiers, size_t most) {
     sort(identifiers.begin(), identifiers.end(),
          [&prefix](const auto& left, const auto& right) {
         return prefix.is_better_match(left, right);
     });
     identifiers.erase(unique(identifiers.begin(), identifiers.end()), identifiers.end());
 
-    if (identifiers.size() > SearchAnswers::max_identifiers) {
-        identifiers.resize(SearchAnswers::max_identifiers);
+    if (identifiers.size() > most) {
+        identifiers.resize(most);
     }
 
     return identifiers;
@@ -98,11 +98,12 @@ vector<Identifier> find_held_matching(const SearchAnswers::FindHeld& find_held,
 namespace storage {
 
 SearchAnswers::SearchAnswers(FindHeld find_held, size_t min_bits, Milliseconds ttl_ms,
-                             ClockFunction clock)
+                             ClockFunction clock, size_t max_identifiers)
     : m_find_held(Check::present(std::move(find_held), "The search of what the node holds"))
     , m_min_bits(min_bits)
     , m_ttl_ms(Check::positive(ttl_ms, search_cache_ttl_setting))
-    , m_clock(Check::present(std::move(clock), "The clock of SearchAnswers")) {}
+    , m_clock(Check::present(std::move(clock), "The clock of SearchAnswers"))
+    , m_max_identifiers(max_identifiers) {}
 
 vector<Identifier> SearchAnswers::answer(const HashPrefix& prefix) {
     auto kept = _find_kept(prefix);
@@ -154,7 +155,7 @@ vector<Identifier> SearchAnswers::_merge(const HashPrefix& prefix,
                      kept->second.identifiers.end());
     }
 
-    auto merged = ranked(prefix, std::move(found));
+    auto merged = ranked(prefix, std::move(found), m_max_identifiers);
 
     if (!is_kept
         || !equal(merged.begin(), merged.end(), kept->second.identifiers.begin(),

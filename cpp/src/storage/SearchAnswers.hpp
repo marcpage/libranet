@@ -27,14 +27,15 @@ public:
     using ClockFunction = std::function<Clock::time_point()>;
 
     // So that what peers name cannot grow an answer without end.
-    static constexpr std::size_t max_identifiers = 65'536;
+    static constexpr std::size_t default_max_identifiers = 65'536;
     // As the Python node's storage.search_min_bits.
     static constexpr std::size_t default_min_bits = 24;
 
     // Throws std::invalid_argument for a ttl_ms not more than zero, or a
-    // function missing.
+    // function missing. An answer names no more than max_identifiers, the best.
     SearchAnswers(FindHeld find_held, std::size_t min_bits, Milliseconds ttl_ms,
-                  ClockFunction clock = &Clock::now);
+                  ClockFunction clock = &Clock::now,
+                  std::size_t max_identifiers = default_max_identifiers);
 
     // The one kept, or else a new one, of what the node holds.
     [[nodiscard]] std::vector<Identifier> answer(const HashPrefix& prefix);
@@ -62,6 +63,9 @@ private:
     std::size_t m_min_bits;
     Milliseconds m_ttl_ms;
     ClockFunction m_clock;
+    // Mistaken: cppcheck loses the constructors in files `using` the class.
+    // cppcheck-suppress uninitMemberVarNoCtor
+    std::size_t m_max_identifiers;
     std::mutex m_mutex;
     std::map<std::string, Answer> m_answers; // By prefix; guarded by m_mutex
     Clock::time_point m_last_sweep;          // Guarded by m_mutex

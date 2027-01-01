@@ -161,6 +161,24 @@ TEST(SettingsReaderTest, RefusesWhatIsNotANumberOfSeconds) {
               "node.setting: must be at least 0.001 seconds, not '0.0001'");
 }
 
+TEST(SettingsReaderTest, ReadsFractions) {
+    constexpr double fallback = 0.5;
+
+    EXPECT_EQ(reader_of("0").fraction("node.setting", fallback), 0.0);
+    EXPECT_EQ(reader_of("0.25").fraction("node.setting", fallback), 0.25);
+    EXPECT_EQ(reader_of("1").fraction("node.setting", fallback), 1.0);
+    EXPECT_EQ(reader_of("1").fraction("node.other", fallback), fallback);
+}
+
+TEST(SettingsReaderTest, RefusesWhatIsNotAFraction) {
+    for (const auto* const value : {"-0.1", "1.1", "x", "", "1%", ".nan", "inf"}) {
+        EXPECT_EQ(refusal([value] {
+            (void)reader_of("'" + string(value) + "'").fraction("node.setting", 1.0);
+        }),
+                  "node.setting: must be a number from 0 to 1, not '" + string(value) + "'");
+    }
+}
+
 // A setting is used once it is asked for, by whichever reader, and whether or
 // not the file gives it.
 TEST(SettingsReaderTest, RecordsWhatItIsAskedFor) {

@@ -13,6 +13,7 @@
 #include "Sought.hpp"
 #include "db/Batch.hpp"
 #include "db/Database.hpp"
+#include "eviction/Scorer.hpp"
 #include "msg/AsyncChannel.hpp"
 #include "msg/IMessage.hpp"
 #include "msg/Timer.hpp"
@@ -117,6 +118,8 @@ public:
         // stats.seek_entry_ttl_seconds.
         Milliseconds seek_entry_ttl_ms = Sought::default_entry_ttl_ms;
         std::size_t max_candidates = default_max_candidates; // storage.max_candidates
+        // How what to let go of first is weighed.
+        eviction::Scorer::Floors eviction_floors = {};
     };
 
     // What store holds is compared with the records as this starts, and after
@@ -149,6 +152,7 @@ private:
     // Mistaken: cppcheck loses the constructor in files `using` the class.
     // cppcheck-suppress uninitMemberVarPrivate
     std::size_t m_max_candidates;
+    eviction::Scorer::Floors m_eviction_floors;
     ClockFunction m_clock;
     db::Database m_database;
     // Mistaken: cppcheck loses NodeAddresses's constructors.

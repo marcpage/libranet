@@ -726,6 +726,26 @@ TEST_F(ConfigServiceTest, ConnectsToANode) {
     EXPECT_EQ(Json::parse(body_of(answered)).at("node_id").string(), node.to_string());
 }
 
+// Nothing dials, so the default would have it wait five seconds more than the
+// dial's own time.
+TEST_F(ConfigServiceTest, WaitsForADialOnlyAsLongAsItIsGiven) {
+    constexpr milliseconds dial_time(1);
+    constexpr auto most = seconds(5);
+    auto settings = settings_with(any_port);
+
+    settings.dial_limits.connect_timeout_ms = dial_time;
+    settings.dial_limits.request_timeout_ms = dial_time;
+    settings.dial_report_time_ms = milliseconds(0);
+
+    const Service service(identity(), registry(), store(), data_dir(), main_at(main_port),
+                          own_endpoints(), settings);
+    const auto asked = steady_clock::now();
+    const auto answer = answer_to(service.local_address(), post_address("http://127.0.0.1:8080"));
+
+    EXPECT_TRUE(has_status(answer, "504 Gateway Timeout")) << answer;
+    EXPECT_LT(steady_clock::now() - asked, most);
+}
+
 TEST_F(ConfigServiceTest, ConnectingIsBehindTheGuard) {
     Channel dials(DialRequested::name);
     const auto answer =

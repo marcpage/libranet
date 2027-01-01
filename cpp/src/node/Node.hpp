@@ -16,6 +16,7 @@
 #include "backup/Restore.hpp"
 #include "backup/Schedule.hpp"
 #include "backup/Tasks.hpp"
+#include "config/DialOutcomes.hpp"
 #include "config/Service.hpp"
 #include "eviction/Evictor.hpp"
 #include "identity/BackupSecret.hpp"
@@ -67,6 +68,8 @@ private:
         peer::Fetch::Settings fetch;
         peer::Connections::Settings connections;
         peer::Seeker::Settings seeker;
+        config::DialOutcomes::Milliseconds dial_report_time_ms =
+            config::DialOutcomes::default_report_time_ms;
         eviction::Evictor::Settings evictor;
         stats::Recorder::Settings recorder;
         backup::Restore::Pace restore_pace;

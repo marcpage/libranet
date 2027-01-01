@@ -36,6 +36,8 @@ public:
         std::vector<std::string> hosts;
         // Those peer::Connections dials with.
         peer::PeerConnection::Limits dial_limits;
+        // How long past a dial's own time to wait for what came of it.
+        DialOutcomes::Milliseconds dial_report_time_ms = DialOutcomes::default_report_time_ms;
         // How the /config application's bundle, and its files, are read.
         // parts.retry_after_ms is also how long a client asking for what is not
         // reported yet is told to wait.

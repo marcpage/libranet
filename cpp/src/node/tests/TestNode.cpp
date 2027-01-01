@@ -290,10 +290,14 @@ constexpr array unusable_settings{
     pair{"network.listen_address", "[a, b]"},
     pair{"logging.level", "LOUD"},
     pair{"logging.level", "info"},
+    pair{"logging.info_files", "peer/"},
+    pair{"logging.debug_files", "peer/"},
+    pair{"logging.debug_files", "['']"},
     pair{"storage.data_dir", "''"},
     pair{"network.retry_after_seconds", "1.5"},
     pair{"network.retry_after_seconds", "-1"},
     pair{"network.app_wait_seconds", "-1"},
+    pair{"network.dial_report_seconds", "-1"},
     pair{"network.read_ahead_parts", "-1"},
     pair{"network.max_incoming_connections", "0"},
     pair{"network.idle_timeout_seconds", "0"},
@@ -318,6 +322,7 @@ constexpr array unusable_settings{
     pair{"peers.search_relays", "-1"},
     pair{"peers.failed_search_hold_seconds", "10"},
     pair{"peers.next_peer_delay_seconds", "0"},
+    pair{"peers.max_peer_wait_seconds", "0"},
     pair{"peers.broadcast_hold_seconds", "0.0001"},
     pair{"peers.search_workers", "0"},
     pair{"peers.check_interval_seconds", "0"},
@@ -333,6 +338,9 @@ constexpr array unusable_settings{
     pair{"storage.stored_grace_seconds", "-1"},
     pair{"storage.search_cache_ttl_seconds", "0"},
     pair{"storage.search_min_bits", "257"},
+    pair{"storage.max_search_results", "0"},
+    pair{"storage.eviction_factor_floor", "-0.1"},
+    pair{"storage.eviction_size_factor_floor", "1.1"},
     pair{"storage.max_decompressed_list_bytes", "0"},
     pair{"storage.max_decompressed_bundle_bytes", "0"},
     pair{"storage.max_object_bytes", "0"},
@@ -1518,6 +1526,22 @@ TEST_F(NodeTest, ServesWhatItsArchivesHold) {
     EXPECT_FALSE(exists(cas_file(identifier)));
 }
 
+TEST_F(NodeTest, NamesNoMoreThanItsSettingInASearch) {
+    const auto file = data_dir() / "objects.zip";
+    const Identifier nearest("sha256", hello_hash);
+    const Identifier near("sha256", string(hello_hash).replace(63, 1, "0"));
+    auto values = loopback(data_dir());
+
+    write_archive(file, {{nearest.to_string(), hello}, {near.to_string(), hello}});
+    values["storage.archives"] = archives_value({file});
+    values["storage.max_search_results"] = "1";
+
+    const auto node = node_of(settings_of(values));
+    const auto found = answer_to(node->local_address(), get(string("/data/search/") + hello_hash));
+
+    EXPECT_EQ(body_of(found), R"({"results":[")" + nearest.to_string() + R"("]})");
+}
+
 // Each object is held in two places, and each place says which it is.
 TEST_F(NodeTest, ReadsItsArchivesInOrderBetweenWhatItKeepsAndWhatItShips) {
     const auto first = data_dir() / "first.zip";
@@ -2102,6 +2126,39 @@ TEST_F(NodeTest, LogLevels) {
 
         EXPECT_EQ(refusal(values), "") << level;
     }
+}
+
+// The files named are shown in more detail than the rest, but for one left
+// out.
+TEST_F(NodeTest, LogsTheFilesItsSettingsNameInMoreDetail) {
+    auto values = loopback(data_dir());
+
+    values["logging.level"] = "WARNING";
+    values["logging.info_files"] = "[web/]";
+    values["logging.debug_files"] = "[peer/, '-peer/Seeker']";
+
+    const auto node = node_of(settings_of(values));
+
+    EXPECT_TRUE(Logger::is_shown(Logger::Level::Info, "web/Server.cpp"));
+    EXPECT_FALSE(Logger::is_shown(Logger::Level::Debug, "web/Server.cpp"));
+    EXPECT_TRUE(Logger::is_shown(Logger::Level::Debug, "peer/Fetch.cpp"));
+    EXPECT_FALSE(Logger::is_shown(Logger::Level::Info, "peer/Seeker.cpp"));
+    EXPECT_TRUE(Logger::is_shown(Logger::Level::Warning, "node/Node.cpp"));
+    EXPECT_FALSE(Logger::is_shown(Logger::Level::Info, "node/Node.cpp"));
+}
+
+// Naming files never hides what the level shows of the others, and naming
+// none shows nothing more.
+TEST_F(NodeTest, FilesNamedForTheLogNeverHideOthers) {
+    auto values = loopback(data_dir());
+
+    values["logging.info_files"] = "[web/]";
+    values["logging.debug_files"] = "[]";
+
+    const auto node = node_of(settings_of(values));
+
+    EXPECT_TRUE(Logger::is_shown(Logger::Level::Info, "node/Node.cpp"));
+    EXPECT_FALSE(Logger::is_shown(Logger::Level::Debug, "node/Node.cpp"));
 }
 
 // Each setting it cannot use is turned down, by name, before the node makes
