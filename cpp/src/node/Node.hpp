@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -12,9 +13,11 @@
 #include "app/Registry.hpp"
 #include "app/Shipped.hpp"
 #include "backup/Build.hpp"
+#include "backup/Schedule.hpp"
 #include "backup/Tasks.hpp"
 #include "config/Service.hpp"
 #include "eviction/Evictor.hpp"
+#include "identity/BackupSecret.hpp"
 #include "identity/NodeIdentity.hpp"
 #include "logger/Logger.hpp"
 #include "net/Address.hpp"
@@ -48,7 +51,8 @@ public:
     [[nodiscard]] const net::Address& local_address() const noexcept;
 
     // Closes the connections to the peers first, so that no part waits for a
-    // peer's answer as it stops, and has no build wait for room in storage.
+    // peer's answer as it stops, and has no build or backup wait for room in
+    // storage.
     ~Node();
 
     Node(const Node&) = delete;
@@ -66,7 +70,10 @@ private:
         stats::Recorder::Settings recorder;
         storage::Room::Milliseconds storage_stall_ms = storage::Room::default_stall_ms;
         std::size_t max_update_layers = backup::Build::Settings::default_max_layers;
-        std::vector<std::string> excluded_xattrs; // Those builds leave out, as patterns
+        // Those builds and backups leave out, as patterns.
+        std::vector<std::string> excluded_xattrs;
+        backup::Schedule::Milliseconds backup_interval_ms =
+            backup::Schedule::Settings::default_interval_ms;
     };
 
     // Each checked before the node makes anything.
@@ -107,8 +114,11 @@ private:
     // Made after the parts above, as the lists it posts as it starts are for
     // them.
     stats::Recorder m_recorder;
-    // Posts what it stores to the parts above, and its reports to m_config.
+    std::shared_ptr<identity::BackupSecret> m_backup_secret;
+    // Each posts what it stores to the parts above, and its reports to
+    // m_config.
     backup::Tasks m_tasks;
+    backup::Schedule m_schedule;
 
     Node(SettingsReader settings, const std::vector<std::string>& seeds);
 

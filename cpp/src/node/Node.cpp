@@ -22,9 +22,11 @@
 #include "api/Service.hpp"
 #include "app/Shipped.hpp"
 #include "backup/Build.hpp"
+#include "backup/Schedule.hpp"
 #include "bundle/AttributeRecorder.hpp"
 #include "config/Service.hpp"
 #include "eviction/Evictor.hpp"
+#include "identity/BackupSecret.hpp"
 #include "identity/KnownKeys.hpp"
 #include "identity/MessageVerifier.hpp"
 #include "identity/NodeIdentity.hpp"
@@ -54,8 +56,10 @@ using api::DataHandler;
 using api::Service;
 using app::Shipped;
 using backup::Build;
+using backup::Schedule;
 using bundle::AttributeRecorder;
 using eviction::Evictor;
+using identity::BackupSecret;
 using identity::KnownKeys;
 using identity::MessageVerifier;
 using io::Directories;
@@ -168,9 +172,9 @@ constexpr auto default_log_level = "INFO";
 // name this machine gives itself too, whatever they name (web::SiteChecks).
 constexpr array default_config_hosts{"localhost", Address::ipv4_loopback, Address::ipv6_loopback};
 
-// The extended attributes builds leave out when the settings name none, as the
-// Python node's: on macOS, those that describe the copy on this machine, and
-// on Linux, each that only a privileged user may set.
+// The extended attributes builds and backups leave out when the settings name
+// none, as the Python node's: on macOS, those that describe the copy on this
+// machine, and on Linux, each that only a privileged user may set.
 constexpr array default_excluded_xattrs{
     "com.apple.quarantine",
     "com.apple.lastuseddate#PS",
@@ -630,6 +634,21 @@ Build::Settings build_settings(const path& directory, const Service::Settings& s
     };
 }
 
+// How folders are kept backed up: each as build has it built, and as often as
+// interval_ms unless its job says otherwise.
+Schedule::Settings schedule_settings(Build::Settings build, Milliseconds interval_ms) {
+    return {
+        {
+            build.max_object_bytes,
+            build.max_layers,
+            build.max_bundle_bytes,
+            std::move(build.recorder),
+            std::move(build.ignored),
+        },
+        interval_ms,
+    };
+}
+
 // What kept holds, then what each of archives does, but for those that cannot
 // be opened, and then what the node ships. Nothing is put among the last two.
 CombinedSource::Ptr with_read_only_content(const IDataSource::Ptr& kept,
@@ -728,10 +747,17 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
                 Evictor::free_space_in(m_data_dir), m_settings.evictor)
     , m_recorder(m_data_store, m_data_dir / database_file_name, m_identity.id(),
                  m_service.own_endpoints(), m_settings.recorder)
+    , m_backup_secret(make_shared<BackupSecret>(m_data_dir))
     , m_tasks(make_shared<AnnouncingStore>(m_data_store, m_identity.id(), m_room),
               make_shared<AnnouncingStore>(m_store, m_identity.id(), m_room),
               build_settings(m_data_dir, m_settings.service, m_settings.max_update_layers,
-                             m_settings.excluded_xattrs)) {
+                             m_settings.excluded_xattrs))
+    , m_schedule(m_data_dir, m_backup_secret,
+                 make_shared<AnnouncingStore>(m_data_store, m_identity.id(), m_room),
+                 schedule_settings(build_settings(m_data_dir, m_settings.service,
+                                                  m_settings.max_update_layers,
+                                                  m_settings.excluded_xattrs),
+                                   m_settings.backup_interval_ms)) {
     m_service.set_config_port(m_config.local_address().port());
     lInfo << data_dir_setting << "=" << m_data_dir.string();
     lInfo << listen_address_setting << "=" << m_listen_address.host();
@@ -760,6 +786,8 @@ Node::PartSettings Node::_settings_of(SettingsReader& settings, const vector<str
     parts.excluded_xattrs =
         patterns(settings, "backup.excluded_xattrs",
                  {default_excluded_xattrs.begin(), default_excluded_xattrs.end()}, "a pattern");
+    parts.backup_interval_ms =
+        settings.seconds("backup.interval_seconds", parts.backup_interval_ms);
     return parts;
 }
 

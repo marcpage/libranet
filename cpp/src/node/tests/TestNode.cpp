@@ -26,9 +26,12 @@
 #include <miniz_zip.h>
 
 #include "app/Shipped.hpp"
+#include "backup/ExpandedBackups.hpp"
+#include "backup/JobsFile.hpp"
 #include "eviction/Evictor.hpp"
 #include "http/Response.hpp"
 #include "http/ResponseCode.hpp"
+#include "identity/BackupSecret.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/NodeIdentity.hpp"
 #include "io/ExtendedAttributes.hpp"
@@ -54,6 +57,8 @@
 #include "types/Json.hpp"
 
 using app::Shipped;
+using backup::ExpandedBackups;
+using backup::JobsFile;
 using eviction::Evictor;
 using fixtures::answer_to;
 using fixtures::connect_when_listening;
@@ -63,6 +68,7 @@ using fixtures::read_request;
 using fixtures::write_file;
 using http::Response;
 using http::ResponseCode;
+using identity::BackupSecret;
 using identity::MessageSigner;
 using identity::NodeIdentity;
 using io::ExtendedAttributes;
@@ -264,6 +270,7 @@ void ScopedVariable::_set(const optional<string>& value) const {
 constexpr array unusable_settings{
     pair{"backup.excluded_xattrs", "user.*"},
     pair{"backup.excluded_xattrs", R"(["user.\0x"])"},
+    pair{"backup.interval_seconds", "0"},
     pair{"backup.storage_stall_seconds", "0"},
     pair{"network.listen_port", "x"},
     pair{"network.listen_port", "65536"},
@@ -503,8 +510,9 @@ string config_api_request(const string& host) {
            + "/config/\r\nAuthorization: Basic YWRtaW46c2VjcmV0\r\nConnection: close\r\n\r\n";
 }
 
-// A request for the tasks of kind, "builds" or "exports", from a page of
-// /config at host, as config_api_request() makes one, that has body, or none.
+// A request for the tasks of kind, "builds" or "exports", or for the jobs,
+// "backups", from a page of /config at host, as config_api_request() makes
+// one, that has body, or none.
 string tasks_request(const string& method, const string& kind, const string& host,
                      const string& body = "") {
     return method + " /config/api/" + kind + " HTTP/1.1\r\nHost: " + host + "\r\nReferer: http://"
@@ -513,7 +521,7 @@ string tasks_request(const string& method, const string& kind, const string& hos
            + to_string(body.size()) + "\r\n\r\n" + body;
 }
 
-// Asks for a task of kind, on node's /config.
+// Asks for a task of kind, or a job, on node's /config.
 void ask_for(const Node& node, const string& kind, const Json& request) {
     const auto config = config_address_of(node);
     const auto host = "127.0.0.1:" + to_string(config.port());
@@ -573,6 +581,36 @@ string built_bundle(const Node& node, const path& folder) {
 
     return Converter::text_of(Zlib::decompress(Converter::bytes_of(body), max_bundle_bytes)
                                   .value_or(Zlib::Data()));
+}
+
+void ask_to_back_up(const Node& node, const path& folder) {
+    ask_for(node, "backups", Json(Json::Object{{"directory", Json(folder.string())}}));
+}
+
+// The one backup job of node, as its /config reports it, once it has a bundle
+// other than previous. Throws runtime_error if the wait for that ends.
+Json backed_up(const Node& node, const string& previous = "") {
+    const auto config = config_address_of(node);
+    const auto host = "127.0.0.1:" + to_string(config.port());
+    const auto deadline = steady_clock::now() + log_timeout;
+
+    while (steady_clock::now() < deadline) {
+        const auto answer = answer_to(config, tasks_request("GET", "backups", host));
+
+        if (0 == answer.rfind("HTTP/1.1 200 ", 0)) {
+            const auto report = Json::parse(body_of(answer));
+            const auto& jobs = report.find("jobs")->array();
+
+            if (!jobs.empty() && !jobs.front().find("bundle")->is_null()
+                && jobs.front().find("bundle")->string() != previous) {
+                return jobs.front();
+            }
+        }
+
+        sleep_for(retry_interval);
+    }
+
+    throw runtime_error("The folder was not backed up");
 }
 
 void set_attribute(const path& target, const string& name, string_view value) {
@@ -1782,6 +1820,143 @@ TEST_F(NodeTest, StopsPromptlyWhileABuildWaitsForRoom) {
     auto node = make_unique<Node>(settings_of(values));
 
     ask_to_build(*node, folder.directory());
+    ASSERT_TRUE(logged_eventually("Waiting for room in storage"));
+
+    const auto stopping = steady_clock::now();
+
+    node.reset();
+
+    EXPECT_LT(steady_clock::now() - stopping, most);
+}
+
+// A folder configured on /config is backed up, encrypted, and the backup is
+// served. It is still a job once the node is started again.
+TEST_F(NodeTest, BacksUpAFolder) {
+    const ScratchDirectory folder;
+    auto values = loopback(data_dir());
+    string bundle;
+
+    write_file(folder.directory() / "greeting.txt", hello);
+    values["storage.min_free_bytes"] = "0";
+
+    {
+        const auto node = node_of(settings_of(values));
+
+        ask_to_back_up(*node, folder.directory());
+        bundle = backed_up(*node).find("bundle")->string();
+
+        const auto answer = answer_to(node->local_address(), get("/data/" + bundle));
+
+        EXPECT_EQ(answer.rfind("HTTP/1.1 200 ", 0), 0U) << answer;
+        EXPECT_FALSE(exists(cas_file(Identifier("sha256", hello_hash))));
+    }
+
+    const auto job = backed_up(*node_of(settings_of(values)));
+
+    EXPECT_EQ(job.find("directory")->string(), folder.directory().string());
+    EXPECT_EQ(job.find("bundle")->string(), bundle);
+}
+
+// Without being asked again. With backup.max_update_layers at 0, each backup
+// is stored whole.
+TEST_F(NodeTest, KeepsAFolderBackedUpAsItsSettingsSay) {
+    for (const auto& [max_layers, is_layered] : {pair{"32", true}, pair{"0", false}}) {
+        const ScratchDirectory folder;
+        const auto own = data_dir() / max_layers;
+        auto values = loopback(own);
+
+        write_file(folder.directory() / "kept.txt", "kept");
+        write_file(folder.directory() / "greeting.txt", hello);
+        values["backup.interval_seconds"] = "0.05";
+        values["backup.max_update_layers"] = max_layers;
+        values["storage.min_free_bytes"] = "0";
+
+        {
+            const auto node = node_of(settings_of(values));
+
+            ask_to_back_up(*node, folder.directory());
+
+            const auto first = backed_up(*node).find("bundle")->string();
+
+            write_file(folder.directory() / "greeting.txt", "hello again");
+            (void)backed_up(*node, first);
+        }
+
+        const auto jobs = JobsFile(own).load();
+
+        ASSERT_EQ(jobs.size(), 1U);
+
+        const auto& latest = jobs.begin()->second.latest;
+        const auto layer_count =
+            latest && latest->layering ? optional(latest->layering->layer_count) : nullopt;
+
+        ASSERT_TRUE(layer_count.has_value());
+        EXPECT_EQ(layer_count.value_or(0) > 0, is_layered) << max_layers;
+    }
+}
+
+// As the node keeps the backup's entries expanded, since the bundle is
+// encrypted.
+TEST_F(NodeTest, LeavesExtendedAttributesOutOfABackupAsItsSettingSays) {
+    const ScratchDirectory folder;
+    const auto file = folder.directory() / "greeting.txt";
+    auto values = loopback(data_dir());
+
+    write_file(file, hello);
+    set_attribute(file, "user.kept", "a");
+    set_attribute(file, "user.local.mark", "b");
+    values["backup.excluded_xattrs"] = "['user.local.*']";
+    values["storage.min_free_bytes"] = "0";
+
+    const auto node = node_of(settings_of(values));
+
+    ask_to_back_up(*node, folder.directory());
+
+    const auto job = backed_up(*node);
+    const auto expanded =
+        ExpandedBackups(data_dir(), make_shared<BackupSecret>(data_dir()))
+            .load(job.find("job_id")->string(), Identifier::parse(job.find("bundle")->string()));
+    const auto entries = expanded ? expanded->to_json().to_string() : "";
+
+    EXPECT_NE(entries.find("user.kept"), string::npos) << entries;
+    EXPECT_EQ(entries.find("user.local.mark"), string::npos) << entries;
+}
+
+// What a backup stores there would otherwise be a change to back up at the
+// next look.
+TEST_F(NodeTest, LeavesItsOwnDirectoriesOutOfABackup) {
+    const auto folder = data_dir() / "site";
+    auto values = loopback(folder / "node-data");
+
+    write_file(folder / "greeting.txt", hello);
+    values["backup.interval_seconds"] = "0.05";
+    values["storage.min_free_bytes"] = "0";
+
+    const auto node = node_of(settings_of(values));
+
+    ask_to_back_up(*node, folder);
+
+    EXPECT_TRUE(logged_eventually(folder.string() + " is unchanged since its backup"));
+}
+
+// A backup that waits for room, for up to an hour, does not keep the node from
+// stopping.
+TEST_F(NodeTest, StopsPromptlyWhileABackupWaitsForRoom) {
+#ifdef LIBRANET_SANITIZED
+    constexpr auto most = seconds(10);
+#else
+    constexpr auto most = seconds(2);
+#endif
+    const ScratchDirectory folder;
+    auto values = loopback(data_dir());
+
+    write_file(folder.directory() / "greeting.txt", hello);
+    values["logging.level"] = "DEBUG";
+    values["storage.max_storage_bytes"] = "1";
+
+    auto node = make_unique<Node>(settings_of(values));
+
+    ask_to_back_up(*node, folder.directory());
     ASSERT_TRUE(logged_eventually("Waiting for room in storage"));
 
     const auto stopping = steady_clock::now();
