@@ -59,7 +59,10 @@ optional<Milliseconds> interval_of(const Json& json) {
 namespace protocol {
 
 BackupRequest BackupRequest::parse(string_view text) {
-    const auto json = Json::parse(text);
+    return from_json(Json::parse(text));
+}
+
+BackupRequest BackupRequest::from_json(const Json& json) {
     const auto* const directory = json.find(directory_key);
 
     if (nullptr == directory || !directory->is_string()) {
@@ -92,15 +95,18 @@ string BackupRequest::job_id() const {
     return LocalPath::request_id({m_directory.to_string()});
 }
 
-string BackupRequest::to_string() const {
+Json BackupRequest::to_json() const {
     const auto interval = m_interval_ms ? Json(Seconds(*m_interval_ms).count()) : Json();
 
-    return Json(Json::Object{
-                    {string(directory_key), m_directory.to_string()},
-                    {string(interval_key), interval},
-                    {string(job_id_key), job_id()},
-                })
-        .to_string();
+    return Json::Object{
+        {string(directory_key), m_directory.to_string()},
+        {string(interval_key), interval},
+        {string(job_id_key), job_id()},
+    };
+}
+
+string BackupRequest::to_string() const {
+    return to_json().to_string();
 }
 
 } // namespace protocol
