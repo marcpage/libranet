@@ -596,6 +596,14 @@ Json Json::parse(string_view input) {
     return parser.parse();
 }
 
+Json Json::parse_utf8(string_view input, const std::string& what) {
+    if (!Converter::is_utf8(input)) {
+        throw invalid_argument(what + " must be text in UTF-8");
+    }
+
+    return parse(input);
+}
+
 optional<Json> Json::try_parse(string_view input) {
     try {
         return parse(input);

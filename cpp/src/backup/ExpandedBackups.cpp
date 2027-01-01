@@ -19,7 +19,6 @@
 #include "logger/Logger.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
-#include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 using backup::ExpandedBackups;
@@ -42,7 +41,6 @@ using std::filesystem::exists;
 using std::filesystem::path;
 using storage::Identifier;
 using types::Check;
-using types::Converter;
 using types::Json;
 
 namespace {
@@ -73,11 +71,7 @@ optional<string> contents_of(const path& file) {
 Superseded opened(string_view data, string_view secret) {
     const auto text = Protection::parse(data).open({"", secret}, max_expanded_bytes);
 
-    if (!Converter::is_utf8(text)) {
-        throw invalid_argument("A bundle kept expanded must be UTF-8");
-    }
-
-    return Superseded::from_json(Json::parse(text));
+    return Superseded::from_json(Json::parse_utf8(text, "A bundle kept expanded"));
 }
 
 } // namespace

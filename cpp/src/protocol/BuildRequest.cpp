@@ -7,7 +7,6 @@
 #include <utility>
 
 #include "LocalPath.hpp"
-#include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 using protocol::LocalPath;
@@ -16,7 +15,6 @@ using std::nullopt;
 using std::optional;
 using std::string;
 using std::string_view;
-using types::Converter;
 using types::Json;
 
 namespace {
@@ -59,13 +57,7 @@ optional<string> password_of(const Json& request) {
 namespace protocol {
 
 BuildRequest BuildRequest::parse(string_view text) {
-    // Json takes any bytes in a string, but no answer could name such a
-    // directory.
-    if (!Converter::is_utf8(text)) {
-        throw invalid_argument("A build must be text in UTF-8");
-    }
-
-    const auto request = Json::parse(text);
+    const auto request = Json::parse_utf8(text, "A build");
 
     return BuildRequest(directory_of(request), password_of(request));
 }

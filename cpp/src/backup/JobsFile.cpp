@@ -16,7 +16,6 @@
 #include "io/SafeWriteFile.hpp"
 #include "protocol/BackupRequest.hpp"
 #include "storage/Identifier.hpp"
-#include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 using backup::JobsFile;
@@ -38,7 +37,6 @@ using std::chrono::duration;
 using std::filesystem::exists;
 using std::filesystem::path;
 using storage::Identifier;
-using types::Converter;
 using types::Json;
 
 namespace {
@@ -143,11 +141,7 @@ optional<JobsFile::Latest> latest_of(const Json& job) {
 
 // The jobs text holds. Throws invalid_argument when it holds none.
 JobsFile::Jobs parse_jobs(string_view text) {
-    if (!Converter::is_utf8(text)) {
-        throw invalid_argument("The backup jobs must be UTF-8");
-    }
-
-    const auto held = Json::parse(text);
+    const auto held = Json::parse_utf8(text, "The backup jobs");
     const auto* const listed = held.find(jobs_member);
 
     if (nullptr == listed || !listed->is_array()) {

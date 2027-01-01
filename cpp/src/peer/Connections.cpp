@@ -32,7 +32,6 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Check.hpp"
-#include "types/Converter.hpp"
 
 using http::Url;
 using identity::MessageVerifier;
@@ -68,7 +67,6 @@ using std::weak_ptr;
 using storage::IDataSource;
 using storage::Identifier;
 using types::Check;
-using types::Converter;
 
 // The thread takes these events, which stats::Recorder posts from another
 // file, so nothing here would make their messages' virtual to_string(),

@@ -9,7 +9,6 @@
 #include "LocalPath.hpp"
 #include "OnConflict.hpp"
 #include "storage/Identifier.hpp"
-#include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 using protocol::LocalPath;
@@ -20,7 +19,6 @@ using std::optional;
 using std::string;
 using std::string_view;
 using storage::Identifier;
-using types::Converter;
 using types::Json;
 
 namespace {
@@ -46,13 +44,7 @@ optional<string> password_in(const Json& request) {
 namespace protocol {
 
 ExportRequest ExportRequest::parse(string_view text) {
-    // Json takes any bytes in a string, but no answer could name such an
-    // archive.
-    if (!Converter::is_utf8(text)) {
-        throw invalid_argument("An export must be text in UTF-8");
-    }
-
-    const auto request = Json::parse(text);
+    const auto request = Json::parse_utf8(text, "An export");
     const auto* const bundle = request.find("bundle");
     const auto* const archive = request.find("archive");
 

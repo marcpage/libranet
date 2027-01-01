@@ -187,11 +187,7 @@ void trust_each(const Json& names, Registry::Applications& applications) {
 
 // The registry text holds. Throws invalid_argument when it holds none.
 Registry::Applications parse_registry(string_view text) {
-    if (!Converter::is_utf8(text)) {
-        throw invalid_argument("The registry must be UTF-8");
-    }
-
-    const auto registry = Json::parse(text);
+    const auto registry = Json::parse_utf8(text, "The registry");
     const auto* const bundles = registry.find(applications_member);
     const auto* const trusted = registry.find(trusted_member);
 
