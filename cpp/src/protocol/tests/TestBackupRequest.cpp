@@ -148,6 +148,18 @@ TEST(BackupRequestTest, RequestIsWrittenWithItsJobId) {
               R"("job_id":"7a85694611102783"})");
 }
 
+TEST(BackupRequestTest, NameIsTheEvents) {
+    EXPECT_EQ(string(BackupRequest::name), "backup.job_configured");
+}
+
+TEST(BackupRequestTest, TextSaysWhatIsAskedFor) {
+    const auto folder = LocalPath::parse("/home/me/Pictures");
+
+    EXPECT_EQ(string(BackupRequest(folder)), "backup job 7a85694611102783 of /home/me/Pictures");
+    EXPECT_EQ(string(BackupRequest(folder, minutes(15))),
+              "backup job 7a85694611102783 of /home/me/Pictures, every 900000 ms");
+}
+
 TEST(BackupRequestTest, WrittenRequestIsReadBackAsItWas) {
     const auto folder = LocalPath::parse("/home/me/Am\u00e9lie \"2\"");
 

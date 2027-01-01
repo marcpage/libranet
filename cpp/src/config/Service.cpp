@@ -13,6 +13,7 @@
 
 #include "ApplicationsHandler.hpp"
 #include "BackupHandler.hpp"
+#include "BackupJobHandler.hpp"
 #include "ConnectHandler.hpp"
 #include "Credential.hpp"
 #include "Guard.hpp"
@@ -42,6 +43,7 @@ using app::Handler;
 using app::Registry;
 using config::ApplicationsHandler;
 using config::BackupHandler;
+using config::BackupJobHandler;
 using config::ConnectHandler;
 using config::Credential;
 using config::Guard;
@@ -112,6 +114,10 @@ constexpr array endpoints{
     Endpoint{delete_method, ApplicationsHandler::application_path, "Remove an application"},
     Endpoint{get_method, BackupHandler::builds_path, "Requested builds"},
     Endpoint{post_method, BackupHandler::builds_path, "Build a directory into a bundle"},
+    Endpoint{get_method, BackupHandler::jobs_path, "Configured backup jobs"},
+    Endpoint{post_method, BackupHandler::jobs_path, "Configure a backup job"},
+    Endpoint{delete_method, BackupJobHandler::job_path, "Remove a backup job"},
+    Endpoint{post_method, BackupJobHandler::run_path, "Back up a job now"},
 };
 
 // The ports /config may listen on, in the order they are tried: port alone
@@ -251,6 +257,12 @@ Service::Service(const NodeIdentity& identity, Registry& registry,
         BackupHandler::builds_path,
         guarded(guard, signer,
                 BackupHandler::for_builds(m_backup_reports, settings.parts.retry_after_ms)));
+    m_server.register_handler(
+        BackupHandler::jobs_path,
+        guarded(guard, signer,
+                BackupHandler::for_jobs(m_backup_reports, settings.parts.retry_after_ms)));
+    m_server.register_handler(BackupJobHandler::path,
+                              guarded(guard, signer, BackupJobHandler(m_backup_reports)));
 
     for (const auto& feature : NotOffered::features) {
         m_server.register_handler(feature.path, guarded(guard, signer, NotOffered(feature)));

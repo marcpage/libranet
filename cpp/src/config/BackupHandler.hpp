@@ -23,12 +23,17 @@ public:
     using Milliseconds = std::chrono::milliseconds;
 
     static constexpr std::string_view builds_path = "/config/api/builds";
+    static constexpr std::string_view jobs_path = "/config/api/backups";
 
     // POST takes a protocol::BuildRequest. Before the first report, a client
     // is told to ask again after retry_after_ms, rounded up to the second.
     // reports must outlive this.
     [[nodiscard]] static BackupHandler for_builds(const BackupReports& reports,
                                                   Milliseconds retry_after_ms);
+    // As for_builds(), but POST takes a protocol::BackupRequest: a job to keep,
+    // or to change. What is asked of one job is BackupJobHandler's.
+    [[nodiscard]] static BackupHandler for_jobs(const BackupReports& reports,
+                                                Milliseconds retry_after_ms);
 
     // Throws what posting the request throws.
     void operator()(const http::Request& request, http::Response& response,

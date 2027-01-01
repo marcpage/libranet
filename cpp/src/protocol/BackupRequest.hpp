@@ -11,9 +11,12 @@
 namespace protocol {
 
 // {"directory": "<path>", "interval_seconds": <seconds>}: a folder for the
-// node to keep backed up, and how often to look at it for changes.
+// node to keep backed up, and how often to look at it for changes. Posted as
+// it is, to ask for the job.
 class BackupRequest {
 public:
+    static constexpr auto name = "backup.job_configured";
+
     using Milliseconds = std::chrono::milliseconds;
 
     // As long as a setting's duration may be: short enough that no clock
@@ -41,6 +44,9 @@ public:
     // {"directory":"<path>","interval_seconds":<seconds or null>,"job_id":"<id>"}
     [[nodiscard]] types::Json to_json() const;
     [[nodiscard]] std::string to_string() const;
+
+    // For the log.
+    explicit operator std::string() const;
 
 private:
     LocalPath m_directory;

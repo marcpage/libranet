@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -6,6 +7,7 @@
 
 using protocol::LocalPath;
 using std::invalid_argument;
+using std::nullopt;
 using std::string;
 
 namespace {
@@ -78,6 +80,18 @@ TEST(LocalPathTest, RequestIdIsThePythonNodes) {
     EXPECT_EQ(LocalPath::request_id({"/home/me/Pictures"}), "7a85694611102783");
     EXPECT_EQ(LocalPath::request_id({"/home/me/Am\u00e9lie"}), "8679401431f975ed");
     EXPECT_EQ(LocalPath::request_id({"sha-256/abc", "/home/me/Pictures"}), "f0deac373716e0fe");
+}
+
+TEST(LocalPathTest, RequestIdIsReadInEitherCase) {
+    EXPECT_EQ(LocalPath::try_parse_request_id("7a85694611102783"), "7a85694611102783");
+    EXPECT_EQ(LocalPath::try_parse_request_id("8679401431F975eD"), "8679401431f975ed");
+}
+
+TEST(LocalPathTest, OtherTextIsNotARequestId) {
+    for (const auto* const text :
+         {"", "7a8569461110278", "7a856946111027830", "7a8569461110278g", "7a85694611102783 "}) {
+        EXPECT_EQ(LocalPath::try_parse_request_id(text), nullopt) << text;
+    }
 }
 
 TEST(LocalPathTest, RequestIdKeepsPartsApart) {
