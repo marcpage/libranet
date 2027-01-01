@@ -48,6 +48,13 @@ public:
     // With its extensions overlaid.
     [[nodiscard]] const Layers::Entries& entries() const noexcept;
     [[nodiscard]] const std::optional<Layering>& layering() const noexcept;
+    // What a backup found changed since, in metadata alone, and did not
+    // publish, as changes() gives it.
+    [[nodiscard]] const Bundle::Entries& held_back() const noexcept;
+    // In place of what was held back before.
+    void hold_back(Bundle::Entries unpublished);
+    // Every entry as last seen: entries(), with what is held back overlaid.
+    [[nodiscard]] Bundle::Entries seen() const;
 
     // Each entry of version that is new or differs, and none for each path
     // gone, as a layer over this bundle holds them (BundleSpecification §4.2).
@@ -66,6 +73,7 @@ private:
     Reader::Name m_name;
     Layers::Entries m_entries;
     std::optional<Layering> m_layering;
+    Bundle::Entries m_held_back;
 };
 
 } // namespace bundle

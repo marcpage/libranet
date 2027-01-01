@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -20,6 +21,14 @@ public:
     // Paths from the folder, which may not be UTF-8.
     using ReasonsByPath = std::map<std::string, std::string>;
 
+    // Whether a file recorded without its parts' sizes is read and stored
+    // again, to record them, as a bundle that is served needs, or may be kept
+    // as it is.
+    enum class PartSizes : std::uint8_t {
+        Required,
+        Optional,
+    };
+
     struct Build {
         Bundle::Entries entries;
         // Each path left out, and why. What is in a folder left out is not
@@ -29,7 +38,8 @@ public:
 
     // Files' parts, and extended attributes too large for the bundle, are
     // stored by writer.
-    DirectoryBuilder(PartWriter writer, AttributeRecorder recorder);
+    DirectoryBuilder(PartWriter writer, AttributeRecorder recorder,
+                     PartSizes part_sizes = PartSizes::Required);
 
     // The entries are not stored. Those of the bundle being superseded are
     // previous: a file whose size, modification time, and permissions are as
@@ -46,6 +56,8 @@ private:
     // cppcheck-suppress uninitMemberVarNoCtor
     PartWriter m_writer;
     AttributeRecorder m_recorder;
+    // cppcheck-suppress uninitMemberVarNoCtor
+    PartSizes m_part_sizes;
 };
 
 } // namespace bundle
