@@ -34,14 +34,14 @@ public:
     using Unset = std::map<std::pair<std::string, std::string>, std::size_t>;
 
     // Makes folder, and those above it, where missing. A symlink may lead to
-    // it. Extended attributes are set as attributes sets them. arrivals must
+    // it. Extended attributes are set as recorder sets them. arrivals must
     // outlive this. Throws std::system_error when folder is or lies within an
     // ignored path, or cannot be made or opened, and std::invalid_argument for
     // no store.
     DirectoryWriter(const std::filesystem::path& folder,
-                    protocol::OnConflict::Behavior on_conflict, io::IgnoredPaths ignored,
-                    bundle::AttributeRecorder attributes, storage::IDataSource::Ptr store,
-                    storage::Arrivals& arrivals);
+                    protocol::OnConflict::Behavior on_conflict, storage::IDataSource::Ptr store,
+                    storage::Arrivals& arrivals, io::IgnoredPaths ignored,
+                    bundle::AttributeRecorder recorder);
     ~DirectoryWriter();
 
     // Each makes the folders path is in, where missing, and leaves nothing at
@@ -72,7 +72,7 @@ private:
     // cppcheck-suppress uninitMemberVarNoCtor
     bool m_may_overwrite;
     io::IgnoredPaths m_ignored;
-    bundle::AttributeRecorder m_attributes;
+    bundle::AttributeRecorder m_recorder;
     storage::IDataSource::Ptr m_store;
     // cppcheck-suppress uninitMemberVarNoCtor
     storage::Arrivals* m_arrivals;

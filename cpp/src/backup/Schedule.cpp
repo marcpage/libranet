@@ -117,8 +117,8 @@ void log_backup(const JobsFile::Job& job, const Backup::Result& result, size_t h
 
 namespace backup {
 
-Schedule::Schedule(const path& data_dir, shared_ptr<BackupSecret> secret,
-                   shared_ptr<AnnouncingStore> store, Settings settings)
+Schedule::Schedule(shared_ptr<AnnouncingStore> store, const path& data_dir,
+                   shared_ptr<BackupSecret> secret, Settings settings)
     : m_settings(std::move(settings))
     , m_secret(Check::present(std::move(secret), "The backup schedule's secret"))
     , m_store(Check::present(std::move(store), "The backup schedule's store"))

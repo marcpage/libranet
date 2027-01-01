@@ -23,7 +23,7 @@ namespace backup {
 // the bundle recorded beside it, when there is one.
 class Build {
 public:
-    using Clock = std::chrono::system_clock;
+    using Time = std::chrono::system_clock::time_point;
 
     struct Settings {
         // As the Python node's is.
@@ -39,7 +39,7 @@ public:
         std::vector<std::filesystem::path> ignored;
     };
 
-    Build(protocol::BuildRequest request, Clock::time_point requested_at);
+    Build(protocol::BuildRequest request, Time requested_at);
 
     // Says that it is running, for a report made before run() is called.
     void begin();
@@ -73,7 +73,7 @@ private:
         // cppcheck-suppress uninitMemberVarNoCtor
         Status status = Status::Waiting;
         std::optional<std::string> error;
-        std::optional<Clock::time_point> finished_at;
+        std::optional<Time> finished_at;
         std::optional<storage::Identifier> bundle;
         // The one recorded before.
         std::optional<storage::Identifier> previous;
@@ -81,7 +81,7 @@ private:
     };
 
     protocol::BuildRequest m_request;
-    Clock::time_point m_requested_at;
+    Time m_requested_at;
     mutable std::mutex m_mutex;
     Progress m_progress; // Guarded by m_mutex
 

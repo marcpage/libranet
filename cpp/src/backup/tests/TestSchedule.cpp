@@ -184,7 +184,7 @@ protected:
     void start(const shared_ptr<MemorySource>& store = make_shared<MemorySource>(),
                const Schedule::Settings& given = settings()) {
         m_store = announcing(store);
-        m_schedule = make_unique<Schedule>(data_dir(), secret(), m_store, given);
+        m_schedule = make_unique<Schedule>(m_store, data_dir(), secret(), given);
     }
 
     // Starts on a store that keeps the backup of "first" under way.
@@ -677,10 +677,10 @@ TEST_F(ScheduleTest, NeedsAStoreASecretAndAnInterval) {
 
     none.interval_ms = milliseconds::zero();
 
-    EXPECT_THROW(const Schedule schedule(data_dir(), secret(), nullptr, settings()),
+    EXPECT_THROW(const Schedule schedule(nullptr, data_dir(), secret(), settings()),
                  invalid_argument);
-    EXPECT_THROW(const Schedule schedule(data_dir(), nullptr, announcing(), settings()),
+    EXPECT_THROW(const Schedule schedule(announcing(), data_dir(), nullptr, settings()),
                  invalid_argument);
-    EXPECT_THROW(const Schedule schedule(data_dir(), secret(), announcing(), none),
+    EXPECT_THROW(const Schedule schedule(announcing(), data_dir(), secret(), none),
                  invalid_argument);
 }

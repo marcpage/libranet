@@ -35,33 +35,34 @@ class Restore {
 public:
     // What its waiting is timed by. What it reports is in the system's time.
     using Clock = std::chrono::steady_clock;
-    using SystemTime = std::chrono::system_clock::time_point;
+    using Time = std::chrono::system_clock::time_point;
+    using Milliseconds = std::chrono::milliseconds;
     using Identifiers = storage::IDataSource::Identifiers;
 
     // How long it waits for what the store lacks.
     struct Pace {
         // The Python node's defaults.
-        static constexpr std::chrono::milliseconds default_give_up_after = std::chrono::hours(24);
-        static constexpr std::chrono::milliseconds default_resume_after = std::chrono::seconds(10);
+        static constexpr Milliseconds default_give_up_after_ms = std::chrono::hours(24);
+        static constexpr Milliseconds default_resume_after_ms = std::chrono::seconds(10);
 
         // Between asking for all of it and asking again.
-        Clock::duration ask_interval{};
+        Milliseconds ask_interval_ms{};
         // With none of it arriving, before it gives up.
-        Clock::duration give_up_after = default_give_up_after;
+        Milliseconds give_up_after_ms = default_give_up_after_ms;
         // After some of it arrives, for more to, before the next pass.
-        Clock::duration resume_after = default_resume_after;
+        Milliseconds resume_after_ms = default_resume_after_ms;
     };
 
     struct Settings {
+        // Of the bundle, and of each extension, once decompressed.
+        std::size_t max_bundle_bytes = types::max_decompressed_content_size;
         bundle::AttributeRecorder recorder;
         // Never written in.
         std::vector<std::filesystem::path> ignored;
-        // Of the bundle, and of each extension, once decompressed.
-        std::size_t max_bundle_bytes = types::max_decompressed_content_size;
     };
 
     // Its first pass is due now.
-    Restore(protocol::RestoreRequest request, SystemTime requested_at, Pace pace,
+    Restore(protocol::RestoreRequest request, Time requested_at, Pace pace,
             Clock::time_point now);
 
     // Has it reported as running, before it is run.
@@ -111,7 +112,7 @@ private:
     using Entries = bundle::Layers::Entries;
     using Missing = std::set<storage::Identifier>;
 
-    SystemTime m_requested_at;
+    Time m_requested_at;
     Pace m_pace;
     std::atomic<std::size_t> m_restored{0};
     std::atomic<std::size_t> m_skipped{0};
@@ -134,7 +135,7 @@ private:
     protocol::RestoreRequest m_request;
     Status m_status = Status::Waiting;
     std::optional<std::string> m_error;
-    std::optional<SystemTime> m_finished_at;
+    std::optional<Time> m_finished_at;
     Missing m_missing;
     Clock::time_point m_due_at;
     // When any of what it lacks last arrived, or it was last asked for.

@@ -30,6 +30,7 @@
 #include "protocol/RestoreRequest.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/tests/Fixtures.hpp"
+#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 
@@ -77,6 +78,7 @@ using storage::Identifier;
 using testing::Test;
 using types::Converter;
 using types::Json;
+using types::max_decompressed_content_size;
 using namespace std::chrono_literals;
 
 namespace {
@@ -214,7 +216,7 @@ protected:
 
     [[nodiscard]] Restore asked(const Identifier& bundle,
                                 Behavior on_conflict = Behavior::Refuse) const {
-        return Restore(request(bundle, on_conflict), Restore::SystemTime(requested_at_ms),
+        return Restore(request(bundle, on_conflict), Restore::Time(requested_at_ms),
                        {ask_interval, give_up_after, resume_after}, now());
     }
 
@@ -254,7 +256,7 @@ private:
     ScratchDirectory m_directory;
     shared_ptr<WatchedSource> m_store = make_shared<WatchedSource>();
     shared_ptr<BackupSecret> m_secret = make_shared<BackupSecret>(scratch() / "data");
-    Restore::Settings m_settings{AttributeRecorder({}), {}};
+    Restore::Settings m_settings{max_decompressed_content_size, AttributeRecorder({}), {}};
     Bundle::Entries m_entries;
 
     [[nodiscard]] Identifier _stored(optional<string_view> password, size_t max_bytes) const {

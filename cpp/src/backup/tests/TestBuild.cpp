@@ -70,6 +70,7 @@ using std::string_view;
 using std::time_t;
 using std::vector;
 using std::chrono::milliseconds;
+using std::chrono::system_clock;
 using std::filesystem::create_directories;
 using std::filesystem::create_symlink;
 using std::filesystem::last_write_time;
@@ -85,7 +86,7 @@ using types::Json;
 namespace {
 
 constexpr size_t max_object_bytes = 1024;
-constexpr Build::Clock::time_point requested_at(milliseconds(1'791'892'800'250));
+constexpr Build::Time requested_at(milliseconds(1'791'892'800'250));
 constexpr size_t max_layers = 2;
 constexpr time_t first_modified = 1'700'000'000;
 constexpr time_t later_modified = 1'600'000'000;
@@ -297,9 +298,9 @@ TEST_F(BuildTest, BuiltFolderIsReportedAsDone) {
     write_file(folder() / "index.html", hello);
     create_symlink("/elsewhere", folder() / "absolute");
 
-    const auto before = Build::Clock::now();
+    const auto before = system_clock::now();
     const auto report = built();
-    const auto after = Build::Clock::now();
+    const auto after = system_clock::now();
     const std::chrono::duration<double> finished_at(report.at("finished_at").real());
 
     EXPECT_EQ(report.at("status").string(), "done");

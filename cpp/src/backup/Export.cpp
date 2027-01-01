@@ -12,7 +12,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "bundle/NeededObjects.hpp"
 #include "bundle/Protection.hpp"
@@ -45,7 +44,6 @@ using std::scoped_lock;
 using std::size_t;
 using std::string;
 using std::string_view;
-using std::vector;
 using std::chrono::system_clock;
 using std::filesystem::exists;
 using std::filesystem::path;
@@ -71,13 +69,12 @@ optional<Protection::Credentials> credentials_in(const ExportRequest& request) {
     return password ? optional(Protection::Credentials{"", *password}) : nullopt;
 }
 
-// Writes what request asks for from what store holds, outside ignored. Its
-// bundle is read to at most max_bundle_bytes once decompressed.
+// Writes what request asks for from what store holds.
 Outcome write(const ExportRequest& request, const IDataSource::Ptr& store,
-              const vector<path>& ignored, size_t max_bundle_bytes) {
+              const Export::Settings& settings) {
     const path archive(request.archive().to_string());
 
-    IgnoredPaths(ignored).check(archive);
+    IgnoredPaths(settings.ignored).check(archive);
 
     // Not followed, so that a symlink that leads nowhere is not replaced.
     if (OnConflict::Behavior::Refuse == request.on_conflict()
@@ -86,7 +83,7 @@ Outcome write(const ExportRequest& request, const IDataSource::Ptr& store,
                             + archive.string());
     }
 
-    const auto needed = NeededObjects::of(request.bundle(), store, max_bundle_bytes,
+    const auto needed = NeededObjects::of(request.bundle(), store, settings.max_bundle_bytes,
                                           credentials_in(request));
 
     if (!needed.missing().empty()) {
@@ -94,7 +91,7 @@ Outcome write(const ExportRequest& request, const IDataSource::Ptr& store,
     }
 
     // A bundle may be let be larger than other content.
-    const auto limit = std::max(max_bundle_bytes, max_decompressed_content_size);
+    const auto limit = std::max(settings.max_bundle_bytes, max_decompressed_content_size);
     ArchiveWriter writer(archive);
 
     for (const auto& identifier : needed.identifiers()) {
@@ -121,10 +118,9 @@ Outcome write(const ExportRequest& request, const IDataSource::Ptr& store,
 
 namespace backup {
 
-Export::Export(ExportRequest request, Time requested_at, size_t max_bundle_bytes)
+Export::Export(ExportRequest request, Time requested_at)
     : m_request(std::move(request))
-    , m_requested_at(requested_at)
-    , m_max_bundle_bytes(max_bundle_bytes) {}
+    , m_requested_at(requested_at) {}
 
 void Export::begin() {
     Progress running;
@@ -133,13 +129,13 @@ void Export::begin() {
     _set_progress(std::move(running));
 }
 
-void Export::run(const IDataSource::Ptr& store, const vector<path>& ignored) {
+void Export::run(const IDataSource::Ptr& store, const Settings& settings) {
     const auto bundle = m_request.bundle().to_string();
     const auto& archive = m_request.archive().to_string();
     Progress finished;
 
     try {
-        const auto [objects, missing] = write(m_request, store, ignored, m_max_bundle_bytes);
+        const auto [objects, missing] = write(m_request, store, settings);
 
         if (!missing.empty()) {
             for (const auto& identifier : missing) {
