@@ -680,8 +680,8 @@ Restore::Pace restore_pace(SettingsReader& settings, Milliseconds seek_entry_ttl
 
     return {
         seek_entry_ttl_ms / asks_per_entry,
-        settings.seconds("backup.restore_stall_seconds", Restore::Pace::default_give_up_after),
-        settings.seconds("backup.restore_resume_seconds", Restore::Pace::default_resume_after,
+        settings.seconds("backup.restore_stall_seconds", Restore::Pace::default_give_up_after_ms),
+        settings.seconds("backup.restore_resume_seconds", Restore::Pace::default_resume_after_ms,
                          Zero::Allowed),
     };
 }
@@ -808,8 +808,8 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
                                  m_settings.excluded_xattrs),
                   m_settings.restore_pace,
               })
-    , m_schedule(m_data_dir, m_backup_secret,
-                 make_shared<AnnouncingStore>(m_data_store, m_identity.id(), m_room),
+    , m_schedule(make_shared<AnnouncingStore>(m_data_store, m_identity.id(), m_room), m_data_dir,
+                 m_backup_secret,
                  schedule_settings(build_settings(m_data_dir, m_settings.service,
                                                   m_settings.max_update_layers,
                                                   m_settings.excluded_xattrs),

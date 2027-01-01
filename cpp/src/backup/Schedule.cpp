@@ -117,8 +117,8 @@ void log_backup(const JobsFile::Job& job, const Backup::Result& result, size_t h
 
 namespace backup {
 
-Schedule::Schedule(const path& data_dir, shared_ptr<BackupSecret> secret,
-                   shared_ptr<AnnouncingStore> store, Settings settings)
+Schedule::Schedule(shared_ptr<AnnouncingStore> store, const path& data_dir,
+                   shared_ptr<BackupSecret> secret, Settings settings)
     : m_settings(std::move(settings))
     , m_secret(Check::present(std::move(secret), "The backup schedule's secret"))
     , m_store(Check::present(std::move(store), "The backup schedule's store"))
@@ -276,23 +276,6 @@ Worker::Next Schedule::_next() {
     return [this, look = _begin(job_id)] { _look_at(look); };
 }
 
-Schedule::Look Schedule::_begin(const string& job_id) {
-    const auto& progress = m_progress.at(job_id);
-    Look look{job_id, m_jobs.at(job_id), progress, now()};
-
-    if (progress->requested) {
-        look.publish = Backup::Publish::AnyChange;
-    }
-
-    progress->requested = false;
-    // Until the look ends, unless the job is configured again before that.
-    progress->due = Worker::Clock::time_point::max();
-    progress->status = Status::Running;
-    progress->checked_at = look.began_at;
-    _post_report();
-    return look;
-}
-
 void Schedule::_look_at(const Look& look) {
     optional<string> failure;
 
@@ -357,6 +340,23 @@ void Schedule::_finish(const Look& look, optional<string> error) {
     progress.due =
         min(progress.due, Worker::Clock::now() + _interval_of(m_jobs.at(look.job_id)));
     _post_report();
+}
+
+Schedule::Look Schedule::_begin(const string& job_id) {
+    const auto& progress = m_progress.at(job_id);
+    Look look{job_id, m_jobs.at(job_id), progress, now()};
+
+    if (progress->requested) {
+        look.publish = Backup::Publish::AnyChange;
+    }
+
+    progress->requested = false;
+    // Until the look ends, unless the job is configured again before that.
+    progress->due = Worker::Clock::time_point::max();
+    progress->status = Status::Running;
+    progress->checked_at = look.began_at;
+    _post_report();
+    return look;
 }
 
 bool Schedule::_is_kept(const Look& look) const {

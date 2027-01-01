@@ -264,7 +264,7 @@ private:
 
 namespace backup {
 
-Restore::Restore(RestoreRequest request, SystemTime requested_at, Pace pace,
+Restore::Restore(RestoreRequest request, Time requested_at, Pace pace,
                  Clock::time_point now)
     : m_requested_at(requested_at)
     , m_pace(pace)
@@ -330,7 +330,7 @@ bool Restore::arrived(const Identifier& identifier, Clock::time_point now) {
     }
 
     m_arrived_at = now;
-    m_due_at = min(m_due_at, m_missing.empty() ? now : now + m_pace.resume_after);
+    m_due_at = min(m_due_at, m_missing.empty() ? now : now + m_pace.resume_after_ms);
     return true;
 }
 
@@ -414,8 +414,8 @@ Restore::Missing Restore::_pass(const IDataSource::Ptr& store, BackupSecret& sec
 
     // Nothing is waited for, as DirectoryWriter names what it lacks instead.
     Arrivals arrivals;
-    DirectoryWriter writer(folder, request.on_conflict(), ignored, settings.recorder, store,
-                           arrivals);
+    DirectoryWriter writer(folder, request.on_conflict(), store, arrivals, ignored,
+                           settings.recorder);
 
     m_has_written = true;
     _place_all(writer, folder.string());
@@ -603,12 +603,12 @@ Restore::Identifiers Restore::_wait_for(const Missing& missing, Clock::time_poin
         m_arrived_at = max(m_arrived_at, now);
     }
 
-    const auto give_up_at = m_arrived_at + m_pace.give_up_after;
+    const auto give_up_at = m_arrived_at + m_pace.give_up_after_ms;
 
     if (now >= give_up_at) {
         _settle(Status::GaveUp,
                 "Gave up, as none of the content it waits for arrived in "
-                    + to_string(duration_cast<seconds>(m_pace.give_up_after).count())
+                    + to_string(duration_cast<seconds>(m_pace.give_up_after_ms).count())
                     + " seconds; "
                     + (m_lacking.empty()
                            ? "the bundle cannot be read without " + listed(missing)
@@ -619,7 +619,7 @@ Restore::Identifiers Restore::_wait_for(const Missing& missing, Clock::time_poin
 
     Identifiers asking;
 
-    if (!m_asked_at || now >= *m_asked_at + m_pace.ask_interval) {
+    if (!m_asked_at || now >= *m_asked_at + m_pace.ask_interval_ms) {
         m_asked_at = now;
         asking.assign(missing.begin(), missing.end());
     } else {
@@ -628,7 +628,7 @@ Restore::Identifiers Restore::_wait_for(const Missing& missing, Clock::time_poin
     }
 
     m_status = Status::Waiting;
-    m_due_at = min(*m_asked_at + m_pace.ask_interval, give_up_at);
+    m_due_at = min(*m_asked_at + m_pace.ask_interval_ms, give_up_at);
     return asking;
 }
 
@@ -641,7 +641,7 @@ void Restore::_hurry_if_any_held(const Missing& missing, const IDataSource& stor
                [&store](const Identifier& identifier) { return store.has(identifier); })) {
         const scoped_lock lock(m_mutex);
 
-        m_due_at = min(m_due_at, now + m_pace.resume_after);
+        m_due_at = min(m_due_at, now + m_pace.resume_after_ms);
     }
 }
 

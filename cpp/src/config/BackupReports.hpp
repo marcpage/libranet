@@ -14,11 +14,12 @@ namespace config {
 class BackupReports {
 public:
     BackupReports();
-    ~BackupReports() = default;
 
     // Nothing before the first report.
     [[nodiscard]] std::optional<protocol::TasksState> tasks() const;
     [[nodiscard]] std::optional<protocol::JobsState> jobs() const;
+
+    ~BackupReports() = default;
 
     // Its channel's thread holds this object, so it is neither copied nor
     // moved.

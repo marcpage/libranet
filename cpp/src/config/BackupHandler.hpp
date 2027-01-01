@@ -65,10 +65,10 @@ private:
         std::function<std::string(std::string_view)> post;
     };
 
-    BackupHandler(Work work, Milliseconds retry_after_ms);
-
     Work m_work;
     Milliseconds m_retry_after_ms;
+
+    BackupHandler(Work work, Milliseconds retry_after_ms);
 };
 
 } // namespace config

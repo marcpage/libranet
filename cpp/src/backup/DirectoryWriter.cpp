@@ -408,12 +408,12 @@ void make_way(int folder, const string& name, const string& path, bool may_overw
 namespace backup {
 
 DirectoryWriter::DirectoryWriter(const std::filesystem::path& folder,
-                                 OnConflict::Behavior on_conflict, IgnoredPaths ignored,
-                                 AttributeRecorder attributes, IDataSource::Ptr store,
-                                 Arrivals& arrivals)
+                                 OnConflict::Behavior on_conflict, IDataSource::Ptr store,
+                                 Arrivals& arrivals, IgnoredPaths ignored,
+                                 AttributeRecorder recorder)
     : m_may_overwrite(OnConflict::Behavior::Overwrite == on_conflict)
     , m_ignored(std::move(ignored))
-    , m_attributes(std::move(attributes))
+    , m_recorder(std::move(recorder))
     , m_store(Check::present(std::move(store), "The store of a bundle's parts"))
     , m_arrivals(&arrivals) {
     m_ignored.check(folder);
@@ -433,7 +433,7 @@ DirectoryWriter::Missing DirectoryWriter::place_file(const EntryPath& path,
     const auto& properties = file.metadata().properties;
     FileReader reader(file, nullopt, m_store, *m_arrivals, without_waiting());
     auto missing = combined(reader.missing_parts(),
-                            m_attributes.missing_parts(properties.xattrs, *m_store));
+                            m_recorder.missing_parts(properties.xattrs, *m_store));
 
     if (!missing.empty()) {
         return missing;
@@ -486,7 +486,7 @@ void DirectoryWriter::place_symlink(const EntryPath& path, const Bundle::Symlink
 
 DirectoryWriter::Missing DirectoryWriter::place_directory(const EntryPath& path,
                                                           const Bundle::Properties& properties) {
-    auto missing = m_attributes.missing_parts(properties.xattrs, *m_store);
+    auto missing = m_recorder.missing_parts(properties.xattrs, *m_store);
 
     if (!missing.empty()) {
         return missing;
@@ -574,7 +574,7 @@ unique_ptr<Descriptor> DirectoryWriter::_subfolder(int parent, const string& nam
 DirectoryWriter::Missing DirectoryWriter::_set_properties(int descriptor, const string& path,
                                                           const Bundle::Properties& properties) {
     // First, since the permissions could forbid it.
-    const auto result = m_attributes.set(descriptor, properties.xattrs, *m_store);
+    const auto result = m_recorder.set(descriptor, properties.xattrs, *m_store);
 
     if (const auto* const missing = get_if<AttributeRecorder::Missing>(&result)) {
         return *missing;

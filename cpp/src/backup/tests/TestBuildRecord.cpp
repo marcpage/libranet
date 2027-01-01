@@ -138,7 +138,7 @@ protected:
     [[nodiscard]] bool unusable() const {
         try {
             (void)BuildRecord::load(file());
-        } catch (const BuildRecord::Unusable& error) {
+        } catch (const BuildRecord::Unreadable& error) {
             return string(error.what()).find(file().string()) != string::npos;
         }
 

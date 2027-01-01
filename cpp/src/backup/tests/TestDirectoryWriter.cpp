@@ -191,8 +191,8 @@ protected:
     [[nodiscard]] DirectoryWriter writer(Behavior behavior = Behavior::Refuse,
                                          const vector<path>& ignored = {},
                                          const AttributeRecorder::Patterns& excluded = {}) {
-        return DirectoryWriter(target(), behavior, IgnoredPaths(ignored),
-                               AttributeRecorder(excluded), m_store, m_arrivals);
+        return DirectoryWriter(target(), behavior, m_store, m_arrivals, IgnoredPaths(ignored),
+                               AttributeRecorder(excluded));
     }
 
     // The file that holds text, its parts in the store.

@@ -45,8 +45,8 @@ public:
     // with this. Nothing else may save the jobs in data_dir. Throws
     // std::invalid_argument for no store or secret, and unless the interval is
     // more than zero.
-    Schedule(const std::filesystem::path& data_dir, std::shared_ptr<identity::BackupSecret> secret,
-             std::shared_ptr<storage::AnnouncingStore> store, Settings settings);
+    Schedule(std::shared_ptr<storage::AnnouncingStore> store, const std::filesystem::path& data_dir,
+             std::shared_ptr<identity::BackupSecret> secret, Settings settings);
     // Ends the backup under way at the next object it stores, and starts no
     // more. One waiting for room waits on, unless store's Room is stopped
     // first.

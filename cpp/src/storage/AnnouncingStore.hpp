@@ -19,7 +19,6 @@ public:
     // node is this node, which what is stored is posted as from. room must
     // outlive this. Throws std::invalid_argument for no store.
     AnnouncingStore(IDataSource::Ptr store, Identifier node, Room& room);
-    ~AnnouncingStore() override = default;
 
     // Throws std::runtime_error once stopped.
     [[nodiscard]] bool has(const Identifier& identifier) const override;
@@ -37,6 +36,8 @@ public:
     // an export, or a backup ends there. It may be called from any thread. One waiting for
     // room waits on, until room is stopped too.
     void stop() noexcept;
+
+    ~AnnouncingStore() override = default;
 
     AnnouncingStore(const AnnouncingStore&) = delete;
     AnnouncingStore& operator=(const AnnouncingStore&) = delete;

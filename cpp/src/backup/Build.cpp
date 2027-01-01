@@ -53,6 +53,7 @@ using std::scoped_lock;
 using std::size_t;
 using std::string;
 using std::string_view;
+using std::chrono::system_clock;
 using std::filesystem::path;
 using storage::IDataSource;
 using storage::Identifier;
@@ -141,7 +142,7 @@ optional<Earlier> earlier_of(const BuildRecord& record, const Reader& reader,
 }
 
 // Records bundle in file, unless something that is not a record was put there
-// since it was read, for which it throws BuildRecord::Unusable.
+// since it was read, for which it throws BuildRecord::Unreadable.
 void save_record(const path& file, Superseded bundle, bool is_protected) {
     (void)BuildRecord::load(file);
     BuildRecord(std::move(bundle), is_protected).save(file);
@@ -218,7 +219,7 @@ Built build_folder(const BuildRequest& request, const IDataSource::Ptr& store,
 
 namespace backup {
 
-Build::Build(BuildRequest request, Clock::time_point requested_at)
+Build::Build(BuildRequest request, Time requested_at)
     : m_request(std::move(request))
     , m_requested_at(requested_at) {}
 
@@ -247,7 +248,7 @@ void Build::run(const IDataSource::Ptr& store, const Settings& settings) {
         finished.error = error.what();
     }
 
-    finished.finished_at = Clock::now();
+    finished.finished_at = system_clock::now();
     _set_progress(std::move(finished));
 }
 

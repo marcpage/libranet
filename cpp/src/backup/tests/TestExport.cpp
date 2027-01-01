@@ -163,7 +163,7 @@ protected:
         return Export(ExportRequest(Identifier::parse(bundle),
                                     LocalPath::parse(archive().string()), on_conflict,
                                     opened_with),
-                      time_at(requested_at), max_decompressed_content_size);
+                      time_at(requested_at));
     }
 
     // What an export asked for as above reports once it has run.
@@ -178,7 +178,7 @@ protected:
     [[nodiscard]] static Json run_from(const IDataSource::Ptr& store, Export& task,
                                        const vector<path>& ignored = {}) {
         task.begin();
-        task.run(store, ignored);
+        task.run(store, {max_decompressed_content_size, ignored});
         return task.report();
     }
 

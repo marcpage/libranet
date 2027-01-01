@@ -12,7 +12,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "bundle/NeededObjects.hpp"
 #include "bundle/Protection.hpp"
@@ -37,6 +36,7 @@ using protocol::ExportRequest;
 using protocol::OnConflict;
 using std::exception;
 using std::int64_t;
+using std::logic_error;
 using std::nullopt;
 using std::optional;
 using std::runtime_error;
@@ -44,7 +44,6 @@ using std::scoped_lock;
 using std::size_t;
 using std::string;
 using std::string_view;
-using std::vector;
 using std::chrono::system_clock;
 using std::filesystem::exists;
 using std::filesystem::path;
@@ -70,13 +69,12 @@ optional<Protection::Credentials> credentials_in(const ExportRequest& request) {
     return password ? optional(Protection::Credentials{"", *password}) : nullopt;
 }
 
-// Writes what request asks for from what store holds, outside ignored. Its
-// bundle is read to at most max_bundle_bytes once decompressed.
+// Writes what request asks for from what store holds.
 Outcome write(const ExportRequest& request, const IDataSource::Ptr& store,
-              const vector<path>& ignored, size_t max_bundle_bytes) {
+              const Export::Settings& settings) {
     const path archive(request.archive().to_string());
 
-    IgnoredPaths(ignored).check(archive);
+    IgnoredPaths(settings.ignored).check(archive);
 
     // Not followed, so that a symlink that leads nowhere is not replaced.
     if (OnConflict::Behavior::Refuse == request.on_conflict()
@@ -85,7 +83,7 @@ Outcome write(const ExportRequest& request, const IDataSource::Ptr& store,
                             + archive.string());
     }
 
-    const auto needed = NeededObjects::of(request.bundle(), store, max_bundle_bytes,
+    const auto needed = NeededObjects::of(request.bundle(), store, settings.max_bundle_bytes,
                                           credentials_in(request));
 
     if (!needed.missing().empty()) {
@@ -93,7 +91,7 @@ Outcome write(const ExportRequest& request, const IDataSource::Ptr& store,
     }
 
     // A bundle may be let be larger than other content.
-    const auto limit = std::max(max_bundle_bytes, max_decompressed_content_size);
+    const auto limit = std::max(settings.max_bundle_bytes, max_decompressed_content_size);
     ArchiveWriter writer(archive);
 
     for (const auto& identifier : needed.identifiers()) {
@@ -120,87 +118,79 @@ Outcome write(const ExportRequest& request, const IDataSource::Ptr& store,
 
 namespace backup {
 
-Export::Export(ExportRequest request, Time requested_at, size_t max_bundle_bytes)
+Export::Export(ExportRequest request, Time requested_at)
     : m_request(std::move(request))
-    , m_requested_at(requested_at)
-    , m_max_bundle_bytes(max_bundle_bytes) {}
+    , m_requested_at(requested_at) {}
 
 void Export::begin() {
-    const scoped_lock lock(m_mutex);
+    Progress running;
 
-    m_status = Status::Running;
+    running.status = Status::Running;
+    _set_progress(std::move(running));
 }
 
-void Export::run(const IDataSource::Ptr& store, const vector<path>& ignored) {
+void Export::run(const IDataSource::Ptr& store, const Settings& settings) {
     const auto bundle = m_request.bundle().to_string();
     const auto& archive = m_request.archive().to_string();
+    Progress finished;
 
     try {
-        const auto [objects, missing] = write(m_request, store, ignored, m_max_bundle_bytes);
+        const auto [objects, missing] = write(m_request, store, settings);
 
-        if (missing.empty()) {
-            _finish(objects);
-            lInfo << "Exported " + bundle + " to " + archive + ", objects:" << objects;
-            return;
+        if (!missing.empty()) {
+            for (const auto& identifier : missing) {
+                Channel::post(DataNotFound{identifier});
+            }
+
+            throw runtime_error("Lacks " + std::to_string(missing.size())
+                                + " of the objects it needs");
         }
 
-        for (const auto& identifier : missing) {
-            Channel::post(DataNotFound{identifier});
-        }
-
-        throw runtime_error("Lacks " + std::to_string(missing.size())
-                            + " of the objects it needs");
+        lInfo << "Exported " + bundle + " to " + archive + ", objects:" << objects;
+        finished.status = Status::Done;
+        finished.objects = objects;
     } catch (const exception& error) {
-        _fail(error.what());
         lWarn << "Could not export " + bundle + " to " + archive + ":" << error.what();
+        finished.status = Status::Failed;
+        finished.error = error.what();
     }
+
+    finished.finished_at = system_clock::now();
+    _set_progress(std::move(finished));
 }
 
 Json Export::report() const {
     const scoped_lock lock(m_mutex);
+    const auto& [status, error, finished_at, objects] = m_progress;
 
     return Json::Object{
         {"export_id", m_request.export_id()},
         {"bundle", m_request.bundle().to_string()},
         {"archive", m_request.archive().to_string()},
         {"on_conflict", OnConflict::to_string(m_request.on_conflict())},
-        {"status", Json(_text(m_status))},
-        {"error", m_error ? Json(*m_error) : Json()},
+        {"status", Json(_name_of(status))},
+        {"error", error ? Json(*error) : Json()},
         {"requested_at", Converter::unix_seconds(m_requested_at)},
-        {"finished_at", m_finished_at ? Converter::unix_seconds(*m_finished_at) : Json()},
-        {"objects", static_cast<int64_t>(m_objects)},
+        {"finished_at", finished_at ? Converter::unix_seconds(*finished_at) : Json()},
+        {"objects", static_cast<int64_t>(objects)},
     };
 }
 
-string_view Export::_text(Status status) {
+string_view Export::_name_of(Status status) {
     switch (status) {
-        case Status::Waiting:
-            return "waiting";
-        case Status::Running:
-            return "running";
-        case Status::Done:
-            return "done";
-        case Status::Failed:
-            break;
+        case Status::Waiting: return "waiting";
+        case Status::Running: return "running";
+        case Status::Done: return "done";
+        case Status::Failed: return "failed";
     }
 
-    return "failed";
+    throw logic_error("An export has a status with no name");
 }
 
-void Export::_finish(size_t objects) {
+void Export::_set_progress(Progress progress) {
     const scoped_lock lock(m_mutex);
 
-    m_status = Status::Done;
-    m_finished_at = system_clock::now();
-    m_objects = objects;
-}
-
-void Export::_fail(const string& why) {
-    const scoped_lock lock(m_mutex);
-
-    m_status = Status::Failed;
-    m_finished_at = system_clock::now();
-    m_error = why;
+    m_progress = std::move(progress);
 }
 
 } // namespace backup

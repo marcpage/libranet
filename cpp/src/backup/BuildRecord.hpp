@@ -17,7 +17,7 @@ class BuildRecord {
 public:
     // What is where a record goes cannot be read, or is not one, so it must
     // not be replaced.
-    class Unusable : public std::runtime_error {
+    class Unreadable : public std::runtime_error {
     public:
         using std::runtime_error::runtime_error;
     };
@@ -31,7 +31,7 @@ public:
     // earlier Python node wrote, without the entries. Throws
     // std::invalid_argument for what is neither.
     [[nodiscard]] static BuildRecord parse(std::string_view text);
-    // None when nothing is at file. Throws Unusable.
+    // None when nothing is at file. Throws Unreadable.
     [[nodiscard]] static std::optional<BuildRecord> load(const std::filesystem::path& file);
 
     BuildRecord(bundle::Superseded expanded, bool is_protected);

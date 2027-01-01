@@ -187,10 +187,6 @@ BackupHandler BackupHandler::for_jobs(const BackupReports& reports, Milliseconds
     return {std::move(work), retry_after_ms};
 }
 
-BackupHandler::BackupHandler(Work work, Milliseconds retry_after_ms)
-    : m_work(std::move(work))
-    , m_retry_after_ms(retry_after_ms) {}
-
 void BackupHandler::operator()(const Request& request, Response& response,
                                const ConnectionInfo& connection) const {
     if (m_work.path != request.path()) {
@@ -218,5 +214,9 @@ void BackupHandler::operator()(const Request& request, Response& response,
         answer_post(m_work.id_key, m_work.post, request, response, connection);
     }
 }
+
+BackupHandler::BackupHandler(Work work, Milliseconds retry_after_ms)
+    : m_work(std::move(work))
+    , m_retry_after_ms(retry_after_ms) {}
 
 } // namespace config

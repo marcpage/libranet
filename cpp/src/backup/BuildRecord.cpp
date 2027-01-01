@@ -118,8 +118,8 @@ optional<BuildRecord> BuildRecord::load(const path& file) {
     // A symlink to nothing is something, which saving would replace.
     if (!exists(symlink_status(file, error))) {
         if (error && errc::no_such_file_or_directory != error) {
-            throw Unusable("Cannot look at the build record " + file.string() + ": "
-                           + error.message());
+            throw Unreadable("Cannot look at the build record " + file.string() + ": "
+                             + error.message());
         }
 
         return nullopt;
@@ -127,15 +127,15 @@ optional<BuildRecord> BuildRecord::load(const path& file) {
 
     // Opening a FIFO would wait for something to write to it.
     if (!is_regular_file(file, error)) {
-        throw Unusable("Not a build record, as it is not a file: " + file.string());
+        throw Unreadable("Not a build record, as it is not a file: " + file.string());
     }
 
     try {
         return parse(FileReader(file).read_all());
     } catch (const invalid_argument& refused) {
-        throw Unusable("Not a build record: " + file.string() + ": " + refused.what());
+        throw Unreadable("Not a build record: " + file.string() + ": " + refused.what());
     } catch (const runtime_error& failed) {
-        throw Unusable(string("Cannot read a build record: ") + failed.what());
+        throw Unreadable(string("Cannot read a build record: ") + failed.what());
     }
 }
 

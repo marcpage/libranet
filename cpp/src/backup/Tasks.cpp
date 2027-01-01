@@ -99,15 +99,12 @@ Tasks::~Tasks() {
 
 void Tasks::_request(const BuildRequest& request) {
     lInfo << "Building" << request.directory().to_string();
-    _add({request.build_id(), make_shared<Build>(request, Build::Clock::now())});
+    _add({request.build_id(), make_shared<Build>(request, system_clock::now())});
 }
 
 void Tasks::_request(const ExportRequest& request) {
     lInfo << "Exporting " + request.bundle().to_string() + " to " + request.archive().to_string();
-    _add({
-        request.export_id(),
-        make_shared<Export>(request, system_clock::now(), m_settings.build.max_bundle_bytes),
-    });
+    _add({request.export_id(), make_shared<Export>(request, system_clock::now())});
 }
 
 void Tasks::_request(const RestoreRequest& request) {
@@ -223,9 +220,11 @@ void Tasks::_run(Build& build) {
 }
 
 void Tasks::_run(Export& exported) {
+    const auto& build = m_settings.build;
+
     exported.begin();
     _report();
-    exported.run(m_content, m_settings.build.ignored);
+    exported.run(m_content, {build.max_bundle_bytes, build.ignored});
     _report();
 }
 
@@ -236,7 +235,7 @@ void Tasks::_run(Restore& restore) {
     _report();
 
     const auto asking =
-        restore.run(m_content, *m_secret, {build.recorder, build.ignored, build.max_bundle_bytes},
+        restore.run(m_content, *m_secret, {build.max_bundle_bytes, build.recorder, build.ignored},
                     Restore::Clock::now());
 
     for (const auto& identifier : asking) {
