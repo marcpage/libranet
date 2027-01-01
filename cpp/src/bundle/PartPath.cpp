@@ -9,11 +9,14 @@
 #include <utility>
 
 #include "crypto/IEncryptKey.hpp"
+#include "crypto/IHasher.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/Zlib.hpp"
 #include "types/Converter.hpp"
 
 using bundle::PartPath;
 using crypto::IEncryptKey;
+using crypto::IHasher;
 using std::array;
 using std::count;
 using std::invalid_argument;
@@ -23,6 +26,7 @@ using std::size_t;
 using std::string;
 using std::string_view;
 using storage::Identifier;
+using storage::Zlib;
 using types::Converter;
 
 namespace {
@@ -44,6 +48,11 @@ constexpr auto key_size = IEncryptKey::aes_256_key_size;
 // What the key is the hash of the part with, whatever algorithm names the
 // ciphertext (BundleSpecification §7.2).
 constexpr auto key_algorithm = Identifier::sha256;
+
+// The one way that parts are encrypted under key.
+IEncryptKey::Ptr cipher_under(const Data& key) {
+    return IEncryptKey::Aes(key, IEncryptKey::AesMode::Cbc, IEncryptKey::AesPadding::Pkcs7);
+}
 
 // Where a key is in text, from start up to stop: the same, when there is none.
 struct KeyPlace {
@@ -111,6 +120,20 @@ Data initialization_vector_of(string_view cipher) {
 
 namespace bundle {
 
+PartPath::Encrypted PartPath::encrypt(const Data& content) {
+    auto key = IHasher::Sha256()->digest(content);
+    Data initialization_vector(vector_size);
+    // At a level that never changes, or the same content would not encrypt to
+    // the same bytes.
+    const auto compressed = Zlib::compress(content, Zlib::max_level);
+    const auto& smaller = compressed.size() < content.size() ? compressed : content;
+    auto ciphertext =
+        cipher_under(key)->encrypt(Converter::text_of(smaller), initialization_vector);
+    PartPath path(Identifier::of(ciphertext), std::move(initialization_vector), std::move(key));
+
+    return {std::move(path), std::move(ciphertext)};
+}
+
 PartPath PartPath::parse(string_view text) {
     const auto [algorithm, hash, cipher, key] = split(text);
     const string algorithm_name(algorithm);
@@ -144,12 +167,11 @@ string PartPath::to_string() const {
 }
 
 PartPath::Data PartPath::open(const Data& ciphertext, size_t limit) const {
-    const auto key =
-        IEncryptKey::Aes(m_key, IEncryptKey::AesMode::Cbc, IEncryptKey::AesPadding::Pkcs7);
     Data decrypted;
 
     try {
-        decrypted = Converter::bytes_of(key->decrypt(ciphertext, m_initialization_vector));
+        decrypted = Converter::bytes_of(
+            cipher_under(m_key)->decrypt(ciphertext, m_initialization_vector));
     } catch (const runtime_error&) {
         // Not whole blocks, or not padded once decrypted, as under another
         // key.

@@ -285,8 +285,10 @@ void Building::_add_file(const DirectoryWalk::Item& item, const PathInfo::Detail
     metadata.properties = properties_of(details, *std::move(xattrs),
                                         nullptr == recorded ? nullptr : &recorded->properties);
 
-    // One recorded without its parts' sizes is stored again, to record them.
-    if (nullptr != recorded && earlier->sizes() && recorded->size == details.size) {
+    // One recorded without its parts' sizes is stored again, to record them, and
+    // one whose parts are not stored as the writer stores them, so that they are.
+    if (nullptr != recorded && earlier->sizes() && recorded->size == details.size
+        && m_writer->keeps(earlier->parts())) {
         metadata.size = recorded->size;
         metadata.whole_hash = recorded->whole_hash;
 

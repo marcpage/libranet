@@ -7,7 +7,9 @@
 #include <string_view>
 
 #include "bundle/Bundle.hpp"
+#include "bundle/PartPath.hpp"
 #include "bundle/PartWriter.hpp"
+#include "crypto/IEncryptKey.hpp"
 #include "http/tests/Fixtures.hpp"
 #include "io/IReader.hpp"
 #include "storage/IDataSource.hpp"
@@ -17,7 +19,9 @@
 #include "types/Converter.hpp"
 
 using bundle::Bundle;
+using bundle::PartPath;
 using bundle::PartWriter;
+using crypto::IEncryptKey;
 using fixtures::StringReader;
 using io::IReader;
 using std::byte;
@@ -43,6 +47,9 @@ constexpr string_view hello = "hello";
 constexpr auto hello_hash = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 constexpr auto hello_part =
     "sha256/2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+constexpr auto hello_encrypted_part =
+    "sha256/a390b541f48af1ef2d54056ce85347290d5488f90513cb9547140fa24c7c9b12/AES256-CBC/"
+    "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 constexpr auto empty_hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
 // size bytes that compress well.
@@ -221,6 +228,105 @@ TEST(PartWriterTest, AFileThatCannotBeReadIsNoFile) {
     BrokenReader reader;
 
     EXPECT_THROW((void)writer.store_file(reader), runtime_error);
+}
+
+// Its parts are those the Python node's PartWriter makes of the same bytes.
+TEST(PartWriterTest, EncryptsEachPartUnderItsOwnHash) {
+    constexpr size_t size = 2500;
+    const auto store = make_shared<MemorySource>();
+    const PartWriter writer(store, max_object_bytes, PartWriter::Parts::Encrypted);
+    constexpr auto first =
+        "sha256/ca540f120ecaa31fccc758af4315692b869bffd1de8bb4c2d7c1d0141ffe9cc7/AES256-CBC/"
+        "b85a403a6899119957b09aaf01ded5480cd1445f8936ae6b4ad3d52f03ec85e2";
+    constexpr auto last =
+        "sha256/687dcb9c70902992bbcfb12052eeba7660e616041ae9816fe5b1016a3e358d38/AES256-CBC/"
+        "163dacfd650ca3f9c2bd88b97baad4109eddd6326fd443311947df12b306aca0";
+
+    const auto file = writer.store_file(Converter::bytes_of(text_of(size)));
+
+    EXPECT_EQ(file.parts(), (Bundle::CasPaths{first, first, last}));
+    EXPECT_EQ(file.sizes(), (Bundle::Sizes{1008, 1008, 484}));
+    EXPECT_EQ(file.metadata().size, size);
+    EXPECT_EQ(hash_of(file),
+              "sha256/7f957ef8c19b17f1a7621a1178a034e409fb15abf06185d1e83fe0b537754bd6");
+}
+
+TEST(PartWriterTest, OnlyTheCiphertextOfAnEncryptedPartIsStored) {
+    const auto store = make_shared<MemorySource>();
+    const PartWriter writer(store, max_object_bytes, PartWriter::Parts::Encrypted);
+
+    const auto file = writer.store_file(Converter::bytes_of(hello));
+    const auto part = PartPath::parse(hello_encrypted_part);
+    const auto body = store->get(part.identifier()).value_or(PartWriter::Data());
+
+    EXPECT_EQ(file.parts(), Bundle::CasPaths{hello_encrypted_part});
+    EXPECT_EQ(store->held().size(), 1U);
+    EXPECT_EQ(part.open(body, max_object_bytes), Converter::bytes_of(hello));
+}
+
+// Too short to compress, a part is a block short of what an object holds.
+TEST(PartWriterTest, EncryptedPartsFitEvenWhenTheyDoNotCompress) {
+    constexpr size_t small_object_bytes = 2 * IEncryptKey::aes_block_size;
+    const auto store = make_shared<MemorySource>();
+    const PartWriter writer(store, small_object_bytes, PartWriter::Parts::Encrypted);
+
+    const auto file = writer.store_file(Converter::bytes_of("0123456789abcdef"));
+    const auto body = store->get(PartPath::parse(file.parts().at(0)).identifier());
+    const auto stored_size = body ? body->size() : 0;
+
+    EXPECT_EQ(file.sizes(), Bundle::Sizes{IEncryptKey::aes_block_size});
+    EXPECT_EQ(stored_size, small_object_bytes);
+}
+
+TEST(PartWriterTest, AnEncryptedPartThatIsHeldIsNotStoredAgain) {
+    const auto store = make_shared<MemorySource>();
+    const auto held = Converter::bytes_of("as it was put");
+    const PartWriter writer(store, max_object_bytes, PartWriter::Parts::Encrypted);
+    const auto identifier = PartPath::parse(hello_encrypted_part).identifier();
+
+    store->put(identifier, held);
+
+    EXPECT_EQ(writer.store_file(Converter::bytes_of(hello)).parts(),
+              Bundle::CasPaths{hello_encrypted_part});
+    EXPECT_EQ(store->get(identifier), held);
+}
+
+TEST(PartWriterTest, WhatIsNotAPartIsStoredAsItIs) {
+    const auto store = make_shared<MemorySource>();
+    const PartWriter writer(store, max_object_bytes, PartWriter::Parts::Encrypted);
+
+    EXPECT_EQ(writer.store(Converter::bytes_of(hello)).to_string(), hello_part);
+    EXPECT_EQ(store->get(Identifier::parse(hello_part)), Converter::bytes_of(hello));
+}
+
+TEST(PartWriterTest, KeepsOnlyPartsStoredAsItStoresThem) {
+    const auto store = make_shared<MemorySource>();
+    const PartWriter plain(store, max_object_bytes);
+    const PartWriter encrypted(store, max_object_bytes, PartWriter::Parts::Encrypted);
+
+    EXPECT_TRUE(plain.keeps({hello_part, hello_part}));
+    EXPECT_FALSE(plain.keeps({hello_part, hello_encrypted_part}));
+    EXPECT_TRUE(encrypted.keeps({hello_encrypted_part, hello_encrypted_part}));
+    EXPECT_FALSE(encrypted.keeps({hello_encrypted_part, hello_part}));
+    EXPECT_TRUE(plain.keeps({}));
+    EXPECT_TRUE(encrypted.keeps({}));
+}
+
+TEST(PartWriterTest, DoesNotKeepPartsTheNodeCannotRead) {
+    const auto store = make_shared<MemorySource>();
+    const PartWriter plain(store, max_object_bytes);
+    const PartWriter encrypted(store, max_object_bytes, PartWriter::Parts::Encrypted);
+
+    EXPECT_FALSE(plain.keeps({"md5/00"}));
+    EXPECT_FALSE(encrypted.keeps({string(hello_part) + "/DES-CBC/00"}));
+}
+
+TEST(PartWriterTest, EncryptingNeedsRoomForMoreThanABlock) {
+    const auto store = make_shared<MemorySource>();
+    constexpr auto encrypted = PartWriter::Parts::Encrypted;
+
+    EXPECT_THROW(PartWriter(store, IEncryptKey::aes_block_size, encrypted), invalid_argument);
+    EXPECT_NO_THROW(PartWriter(store, IEncryptKey::aes_block_size + 1, encrypted));
 }
 
 TEST(PartWriterTest, NeedsAStoreAndRoomForAPart) {
