@@ -76,7 +76,12 @@ flowchart TD
 ### 2.1 Fields
 
 - **`metadata`** — optional. Any known metadata about the file:
-  - `created`, `modified` — timestamps
+  - `created`, `modified` — when the file was created and last changed, each
+    an [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339.html#section-5.6)
+    moment. An encoder writes it in UTC, ending in `Z`, and with six digits of
+    a second's fraction, or none when the fraction is zero. One that a reader
+    cannot read does not make the bundle malformed: a restore leaves that time
+    unset.
   - `size` — size in bytes
   - `writable`, `executable` — booleans. **Default to `false` if omitted.**
   - `algorithm`, `hash` — the hash algorithm and hash value of the
@@ -204,7 +209,9 @@ Linux `user.*` attributes.
   chooses not to, such as a name the platform rejects or one only a privileged
   user may set, without failing the entry. A writer MAY leave out attributes
   that describe the local copy rather than the content, such as a download
-  quarantine flag.
+  quarantine flag. The reference node neither records nor sets one whose name
+  matches a pattern its configuration names
+  (`backup.excluded_xattrs`).
 
 ---
 
@@ -311,6 +318,44 @@ permissions, and its extended attributes, gives the bundle another
 identifier. A bundle meant to be built alike in many places leaves them out,
 as those of the applications a node ships do (HTTP API §13.1).
 
+### 3.3 Building from a local directory
+
+A backup ([Backup Specification §3.2](BackupSpecification.md#32-bundle-construction))
+and a build ([HTTP API §2.3.7](HttpApi.md#237-building-and-exporting-bundles))
+make a bundle of a directory on the node's machine. Two nodes on one machine
+give the same directory the same bundle only if they record it alike, so an
+encoder SHOULD record it as the reference node does:
+
+- **Entries.** Each file and symbolic link has an entry, by its full path. A
+  directory has a metadata-only entry only if nothing beneath it is recorded,
+  or if it has extended attributes to record. The directory built has none of
+  its own, and its own metadata is not recorded.
+- **Symbolic links** are recorded as links, and never followed.
+- **Times** are to the microsecond: `modified` is cut to it, and `created` is
+  rounded to it. `created` is recorded only where the platform reports it,
+  which the reference node takes macOS to do and Linux not to.
+- **Permissions.** `writable` and `executable` are whether the file's owner
+  may write it, and run it or, for a directory, search it.
+- **Extended attributes.** A value of up to 1,024 bytes is held inline, and a
+  larger one is stored as parts (§2.4), cut and encrypted as a file's are. A
+  file or directory with an attribute whose name is not UTF-8 has none
+  recorded.
+
+What a bundle cannot record is left out, and the rest is still recorded: a path
+that cannot be read, anything but a file, a directory, or a symbolic link, such
+as a socket, a name or a link's target that is not UTF-8, and a link whose
+target is absolute. What lies beneath a directory left out is left out with it.
+An encoder SHOULD tell whoever asked for the bundle how much was left out, and
+name each path and why where they can find it, as in its log.
+
+A new version of a bundle (§4.4) SHOULD be built from the entries of the one
+it supersedes. A file whose size, modification time, and permissions are as
+recorded may keep its parts without being read. Its extended attributes are
+read again, since they change without its modification time doing so. A file
+or a directory with an entry in the bundle superseded keeps the `created`
+recorded there, or has none if none was: a restore does not bring a creation
+time back, so the one on disk no longer says when the file was made.
+
 ---
 
 ## 4. Directory Extensions
@@ -395,6 +440,72 @@ flowchart TB
     T -->|"gives"| R
 ```
 
+### 4.4 Storing a new version as a layer
+
+A new version of a directory bundle MAY be stored as an **update layer** over
+the one it supersedes: a bundle holding only the entries that differ, with
+`null` for each path gone (§4.2), and extending the one superseded for the rest.
+
+- A layer SHOULD list as its `extensions` the bundle superseded, and then each
+  layer and bundle beneath that one, newest first. It resolves as it would
+  naming the first alone (§4.1), but a node that lacks them learns of them all
+  from the one layer, and can ask for them together.
+- A layer over a password-protected bundle MUST be protected with the same
+  password (§6), since a reader opens a bundle and all it extends with one.
+  For the same reason, a version protected otherwise than the one it
+  supersedes, or protected where that was not, is stored whole.
+- A layer MUST NOT be written in the clear over a bundle named with the key it
+  is stored encrypted under (§7), since it would show that key to everyone.
+- A layer adds to the extensions a reader follows, so a writer stores a
+  version whole from time to time, and where a layer would take a reader past
+  what it follows (§9). The reference node stores one whole once 32 layers
+  lie above the last stored whole, by default.
+
+### 4.5 Splitting a large directory
+
+A directory bundle that does not fit in one object, even compressed
+(HighLevelDesign §4.3), is split: its entries are divided into **chunks**, each
+a directory bundle holding some of them and nothing else, and the bundle itself
+holds no entries, and lists the chunks as its `extensions`, ahead of any it
+already had. Its `metadata` and `versions` stay its own. Chunks share no path,
+so their order among themselves changes nothing. A chunk of a protected bundle
+is protected with the same password.
+
+Nodes give a large directory the same bundle only if they split it alike, so
+an encoder SHOULD split as the reference node does. Where a chunk ends depends
+on the entries' own paths and sizes, so that a directory that changes a little
+keeps most of its chunks:
+
+```Python
+max_chunk = object_limit - (object_limit // 1024 + 64)   # 1,047,488 for 1 MiB
+target    = max_chunk // 2
+
+chunks, chunk, chunk_bytes = [], {}, 0
+
+for (path, entry) in sorted(contents):           # by the paths' UTF-8 bytes
+    # as §3.2 writes them, before any compression, with the ":" and ","
+    entry_bytes = len(json(path)) + len(json(entry)) + 2
+
+    if chunk and chunk_bytes + entry_bytes > max_chunk:
+        chunks.append(chunk)
+        chunk, chunk_bytes = {}, 0
+
+    chunk[path] = entry
+    chunk_bytes += entry_bytes
+
+    # the first 8 bytes of the path's SHA-256, as a big-endian integer
+    if first_64_bits(SHA256(UTF8(path))) * target < entry_bytes * 2**64:
+        chunks.append(chunk)
+        chunk, chunk_bytes = {}, 0
+
+if chunk:
+    chunks.append(chunk)
+```
+
+The chunks are listed in that order. An update layer (§4.4) too large for one
+object is split in the same way, each `null` entry counting as the 4 bytes it
+is written in.
+
 ---
 
 ## 5. Signed Bundle
@@ -473,6 +584,11 @@ An encoder protecting a bundle MUST therefore encrypt every part of every file
 it holds, and of every extended attribute's value stored as parts (§2.4), with
 per-entry encryption (§7). A decoder MUST still read a part that is not
 encrypted, as an encoder may have written one before this was required.
+
+Each extension of a protected bundle is an object of its own, and is protected
+too, since it records paths and keys as the bundle does. A reader is given one
+password, and opens the bundle and every extension it reaches with it, so an
+encoder MUST protect them all with the same one.
 
 ### 6.1 Encoding (write path)
 

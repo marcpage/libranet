@@ -352,7 +352,11 @@ Either side MAY close the connection at any time:
 - A client MAY close the connection if it judges that the server is not
   delivering enough value in return for what the client has offered.
 - A connection MUST be terminated if a required signature fails to
-  verify (§2).
+  verify (§2). A client SHOULD NOT take this, in either direction, for a
+  failure to reach the server, nor for being turned away (§5.1): a signature
+  fails whenever either node's clock is wrong, and a node whose clock is wrong
+  for a while would otherwise give up every server it knows. The C++ node dials
+  such a server again after `peers.retry_delay_seconds`.
 
 Termination has no protocol-level consequence beyond ending the current
 sequence of requests — see §6.

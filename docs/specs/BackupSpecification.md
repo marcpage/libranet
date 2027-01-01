@@ -42,6 +42,11 @@ Directory Bundles with no format extensions of their own.
   path to the node through `/config`.
 - A node MAY support more than one concurrently configured backup job,
   each for a different local directory.
+- The node's own directories, where it keeps its CAS, its keys, and its
+  records, MUST NOT be backed up. They are left out of a directory that holds
+  them, by whatever path or symbolic link they are reached, and a job for one
+  of them, or for a directory within one, fails. Otherwise each backup would
+  take in what the one before it stored, and the backup secret with it.
 
 ### 3.2 Bundle Construction
 
@@ -52,6 +57,13 @@ Directory Bundles with no format extensions of their own.
   bundle as described in BundleSpecification.md §2, and each part MUST be
   encrypted as §4.4 describes. So MUST each part of an extended
   attribute's value stored as parts (BundleSpecification.md §2.4).
+- What is recorded of each file, and what is left out because a bundle cannot
+  record it, is as BundleSpecification.md §3.3 describes. A path left out does
+  not fail the backup, but the node MUST say, through `/config`, how many
+  were.
+- A bundle too large for one object is split
+  (BundleSpecification.md §4.5), and each chunk is protected as the bundle
+  is.
 - The resulting bundle MUST be password-protected as described in §4
   before being written to CAS.
 
@@ -73,13 +85,16 @@ Directory Bundles with no format extensions of their own.
   to what changed, rather than to the whole directory. The reference node
   layers each new bundle over the prior one until 32 layers lie above the
   last bundle stored whole, by default, and then stores the next whole
-  again.
+  again. BundleSpecification.md §4.4 gives how a layer is written, and when
+  one cannot be.
 - A change to metadata only (no file's contents, no path, and no symlink
   target changed) does not require a new bundle; the node MAY defer it to
   the next bundle it constructs for a content change. Until then the
   current bundle, and a restore of it (§5), carries metadata as of the
   last content change. Metadata here is everything a bundle records under
   `metadata` (BundleSpecification.md §2.1), extended attributes included.
+  When the operator asks for a backup, rather than its time having come, the
+  node SHOULD construct a new bundle for a change to metadata alone too.
 - Because file contents are content-addressed, and their encryption is
   deterministic (§4.4), only files that actually changed produce new CAS
   objects; unchanged files' existing CAS entries are simply referenced
@@ -89,13 +104,24 @@ Directory Bundles with no format extensions of their own.
 - The node MUST retain a mapping from the configured directory to the
   content hash of its current (latest) backup bundle, so that later
   backups can locate the prior version and so that restore (§5) can
-  locate the bundle to restore.
+  locate the bundle to restore. If the node cannot read the mapping, as when
+  its file is damaged, it MUST NOT write over it, since nothing else says
+  which bundle holds each directory. The reference node then backs nothing up,
+  says why through `/config`, and goes on with the rest of its work.
+- The node MAY keep the entries of its latest bundle beside that mapping, so
+  as not to read the bundle back at each look. They hold the paths and keys
+  the bundle hides, so the node SHOULD keep them encrypted too. The reference
+  node protects them with the backup secret, as it does the bundle.
+- A node whose storage is at a limit waits for room before it stores more of a
+  backup (High-Level Design §4.5). The reference node fails the backup after
+  an hour without room, by default. The next look starts again, and stores
+  only what is not held by then.
 
 ```mermaid
 flowchart TD
     job["Backup job: a local directory,<br/>configured through /config"] --> watch["Watch the directory<br/>(the reference node polls hourly)"]
     watch --> changed{"Content, a path,<br/>or a link changed?"}
-    changed -->|"no, or metadata only"| watch
+    changed -->|"no, or metadata only and<br/>the operator did not ask"| watch
     changed -->|yes| parts["Split changed files into parts,<br/>encrypting each part (§4.4)"]
     parts --> build["Build a new directory bundle,<br/>naming the prior one in versions"]
     build --> layer{"Layer it over<br/>the prior one?"}
@@ -107,6 +133,54 @@ flowchart TD
     store --> map["Record: directory → current bundle hash"]
     map --> watch
 ```
+
+### 3.4 Configuring Jobs
+
+This document requires no one form of request, since `/config` is the node's
+own (HTTP API §2.3). The reference node and the C++ node take the same, which
+follow the conventions of
+[HTTP API §2.3.7](HttpApi.md#237-building-and-exporting-bundles):
+
+```http
+POST /config/api/backups
+```
+
+```json
+{"directory": "/home/alice/notes", "interval_seconds": 3600}
+```
+
+`interval_seconds` is how long after one look at the directory the next is due.
+Left out, or `null`, it is the node's own default. A `directory` is an absolute
+path on the node's machine, without a `..` segment. It is answered
+`202 Accepted` with `{"job_id": "…"}`. The directory alone decides the id, so
+configuring one again changes its job, keeping its backups, rather than making
+another. A job is looked at as soon as it is configured, and as the node
+starts.
+
+`GET` of the same path is every job:
+
+```json
+{"jobs": [{"job_id": "94b5fd7931f38cf4", "directory": "/home/alice/notes",
+           "interval_seconds": 3600.0, "status": "waiting", "error": null,
+           "checked_at": 1791892800.25, "bundle": "sha256/…",
+           "backed_up_at": 1791889200.5, "skipped": 0}]}
+```
+
+`status` is `waiting`, `running`, or `failed`, with `error` saying why the last
+look failed, and a job that failed is looked at again at its next time.
+`checked_at` is when the last look began, `bundle` the latest backup,
+`backed_up_at` when it was made, and `skipped` how many paths the last look
+left out.
+
+```http
+POST   /config/api/backups/{job_id}/run
+DELETE /config/api/backups/{job_id}
+```
+
+The first looks at the job's directory ahead of any other that is due. The
+second stops backing the directory up, and forgets which bundle is its latest.
+What was stored stays, and is evicted as any content is. Each is
+`202 Accepted`, whether or not there is such a job.
 
 ## 4. Backup Secret and Encryption
 
@@ -173,6 +247,13 @@ flowchart TB
   mechanism defined by this specification; a node's operator MAY choose
   to export or otherwise safeguard the secret through implementation-
   specific means, at their own discretion.
+- Whatever holds the secret MUST be readable only by the node, as far as the
+  platform allows, and a node MUST NOT replace a secret it finds but cannot
+  use, since every backup made with it would be lost.
+- A node given another node's secret, before it makes one of its own, can
+  restore that node's backups. The reference node's secret is 32 random
+  bytes, used as the password exactly as they are, in a file named
+  `backup_secret`, and the C++ node reads and writes the same.
 
 ### 4.4 Encryption Procedure
 
@@ -199,7 +280,8 @@ flowchart TB
   (§4.2), following BundleSpecification.md §6.5, and each encrypted part
   with the key its path carries (BundleSpecification.md §7.3). A part
   whose path is unencrypted, as an earlier backup may have written, is
-  read as it is.
+  read as it is. A node MAY restore a directory bundle that is not protected
+  too, such as an application's, to be edited.
 - The node MUST reconstruct the directory hierarchy and file contents
   described by the decrypted Directory Bundle at the specified target
   path, resolving any `extensions` (BundleSpecification.md §4) as part
@@ -217,7 +299,15 @@ flowchart TB
   when asked for it again.
 - If the target directory is non-empty, the exact conflict-resolution
   behavior (overwrite, merge, fail) is implementation-defined and SHOULD
-  be surfaced as a choice through `/config`.
+  be surfaced as a choice through `/config`. The reference node, asked to
+  overwrite, replaces files and symbolic links in the way of an entry, but
+  never a directory in the way of a file or a link, and leaves everything else
+  there as it was.
+- An entry that cannot be restored, such as a file whose contents do not match
+  their hash, or one with something in its way that may not be replaced, is
+  left out, and the rest is still restored. The node SHOULD say how many
+  were left out, and name each and why where its operator can find it. Running
+  out of space, which would stop every entry, fails the restore.
 
 ```mermaid
 flowchart TD
@@ -235,6 +325,72 @@ flowchart TD
     arrives -->|yes| write
     arrives -->|"nothing arrives for a while<br/>(reference node: a day)"| skip["Give up, naming each<br/>entry not restored"]
 ```
+
+### 5.1 Writing Only Within the Target
+
+A bundle can come from anyone, and a path in one cannot climb out of the
+directory by its spelling (BundleSpecification.md §3.1), but a symbolic link
+can lead out of it. Whatever a bundle holds, a node MUST NOT write anything
+outside the target directory:
+
+- The target itself may be reached through a symbolic link, but the node MUST
+  NOT follow one beneath it, whether the restore made the link or it was
+  there already.
+- A symbolic link of the bundle that may lead outside the target is left out.
+  It is followed as POSIX follows one, through the bundle's other links
+  (BundleSpecification.md §3.1), and a step the bundle holds nothing at is
+  taken for a directory, since the target may have one there. A link that
+  cannot be followed to its end, as in a loop, is left out too.
+- An entry beneath the path of a file or a symbolic link of the same bundle is
+  left out.
+- Nothing is written in the node's own directories (§3.1).
+
+### 5.2 Putting Entries in Place
+
+- A file is put in place only once it is whole and matches its whole-file hash
+  (BundleSpecification.md §2.3), so that a restore that stops partway leaves
+  no part of a file under its name. Until then it is kept under a temporary
+  name, readable only by its owner.
+- A bundle records only what a file's owner may do (BundleSpecification.md
+  §3.3), so a node decides who else may read what it restores. The reference
+  node lets no one but the owner read a file it restores.
+- Each entry is given the modification time, the permissions, and the extended
+  attributes recorded, but not its creation time. An attribute that cannot be
+  set is left unset (BundleSpecification.md §2.4). A directory is given its own
+  only after everything beneath it is in place, since writing there changes
+  its time, and its permissions may forbid it.
+
+### 5.3 Asking for a Restore
+
+The reference node and the C++ node take a restore at:
+
+```http
+POST /config/api/restores
+```
+
+```json
+{"bundle": "sha256/…", "directory": "/home/alice/restored",
+ "on_conflict": "refuse"}
+```
+
+`on_conflict` is `refuse`, which it is when left out, or `overwrite`. It is
+answered `202 Accepted` with `{"restore_id": "…"}`, which the bundle and the
+directory decide. Asked for again, a restore that is waiting for content, or
+that gave up, carries on where it left off, and any other starts over. `GET` of
+the same path is every restore since the node started:
+
+```json
+{"restores": [{"restore_id": "…", "bundle": "sha256/…",
+               "directory": "/home/alice/restored", "on_conflict": "refuse",
+               "status": "waiting", "error": null,
+               "requested_at": 1791892800.25, "finished_at": null,
+               "restored": 1204, "skipped": 0, "missing": 3}]}
+```
+
+`status` is `waiting`, `running`, `done`, or `failed`, and a restore that gave
+up is `failed`. `restored` and `skipped` count entries restored and left out so
+far, and `missing` the objects it is waiting for. The rest is as
+[HTTP API §2.3.7](HttpApi.md#237-building-and-exporting-bundles) gives it.
 
 ## 6. Security Considerations
 
@@ -261,6 +417,8 @@ flowchart TD
 - Parts written unencrypted, by a node that did not yet encrypt them,
   stay readable wherever they are held. A later backup re-encrypts the
   files they belong to (§3.3), but cannot recall copies already made.
+- A bundle restored may have been made by someone else, so a restore writes
+  nothing outside its target whatever the bundle holds (§5.1).
 - Backup content is not intended to be private: §4's encryption keeps it
   confidential wherever it is held. A node SHOULD push the content a backup
   creates like any other shared content (High-Level Design §4.10, HTTP API
@@ -287,9 +445,6 @@ resolved:
   for the local-policy replication opt-out mentioned in §6), and if so,
   how, without introducing an explicit type tag inconsistent with
   BundleSpecification.md §1's shape-based discrimination.
-- `/config` request/response shapes (job configuration schema, restore
-  request schema) — not yet defined; this document specifies behavior,
-  not wire format. The reference node's are its own: a job is
-  `{"directory", "interval_seconds"}`, and a restore
-  `{"bundle", "directory", "on_conflict"}`, `on_conflict` being `refuse` or
-  `overwrite`.
+- Whether the `/config` requests of §3.4 and §5.3 should be required of every
+  node. This document specifies behavior, not wire format, and gives those the
+  reference node and the C++ node share.
