@@ -9,14 +9,12 @@
 #include <vector>
 
 #include "Bundle.hpp"
-#include "Layers.hpp"
 #include "PartWriter.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 using bundle::Bundle;
-using bundle::Layers;
 using bundle::PartWriter;
 using bundle::StoredDirectory;
 using std::get;
@@ -96,12 +94,12 @@ Chunks split(const Bundle::Entries& entries, const Json::Object& encoded, size_t
     return chunks;
 }
 
-// Throws logic_error for more extensions than a reader follows.
-void check_extensions(size_t chunk_count, size_t extension_count) {
-    if (chunk_count + extension_count > Layers::max_extensions) {
+// Throws logic_error for more than max_extensions.
+void check_extensions(size_t chunk_count, size_t extension_count, size_t max_extensions) {
+    if (chunk_count + extension_count > max_extensions) {
         throw logic_error("A directory needs " + to_string(chunk_count) + " chunks and "
                           + to_string(extension_count) + " extensions, more than the "
-                          + to_string(Layers::max_extensions) + " a reader follows");
+                          + to_string(max_extensions) + " it may have");
     }
 }
 
@@ -128,8 +126,9 @@ Bundle::CasPaths store_chunks(Chunks chunks, const PartWriter& writer) {
 
 namespace bundle {
 
-StoredDirectory StoredDirectory::store(Bundle::Directory directory, const PartWriter& writer) {
-    check_extensions(0, directory.extensions.size());
+StoredDirectory StoredDirectory::store(Bundle::Directory directory, const PartWriter& writer,
+                                       size_t max_extensions) {
+    check_extensions(0, directory.extensions.size(), max_extensions);
 
     const Bundle whole(std::move(directory));
     const auto encoded = whole.to_json();
@@ -144,7 +143,7 @@ StoredDirectory StoredDirectory::store(Bundle::Directory directory, const PartWr
                         max_chunk_bytes(writer.max_object_bytes()));
     const auto chunk_count = chunks.size();
 
-    check_extensions(chunk_count, split_up.extensions.size());
+    check_extensions(chunk_count, split_up.extensions.size(), max_extensions);
 
     // Its chunks come first, so that they rank above its own extensions, as
     // its entries did.

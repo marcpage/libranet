@@ -20,6 +20,7 @@
 #include "bundle/Bundle.hpp"
 #include "bundle/DirectoryBuilder.hpp"
 #include "bundle/EntryPath.hpp"
+#include "bundle/PartPath.hpp"
 #include "bundle/PartWriter.hpp"
 #include "io/ExtendedAttributes.hpp"
 #include "io/IgnoredPaths.hpp"
@@ -33,6 +34,7 @@ using bundle::AttributeRecorder;
 using bundle::Bundle;
 using bundle::DirectoryBuilder;
 using bundle::EntryPath;
+using bundle::PartPath;
 using bundle::PartWriter;
 using fixtures::hello;
 using fixtures::hello_hash;
@@ -191,11 +193,17 @@ protected:
     }
 
     [[nodiscard]] DirectoryBuilder::Build
+    build_encrypted(const Bundle::Entries& previous = {}) const {
+        return build_into(m_store, previous, {}, PartWriter::Parts::Encrypted);
+    }
+
+    [[nodiscard]] DirectoryBuilder::Build
     build_into(const IDataSource::Ptr& target, const Bundle::Entries& previous = {},
-               const vector<path>& ignored = {}) const {
+               const vector<path>& ignored = {},
+               PartWriter::Parts parts = PartWriter::Parts::Plain) const {
         // What the system may add to any file of its own accord is left out.
         const AttributeRecorder recorder({"com.apple.*", "security.*", "system.*"});
-        const DirectoryBuilder builder(PartWriter(target, max_object_bytes), recorder);
+        const DirectoryBuilder builder(PartWriter(target, max_object_bytes, parts), recorder);
 
         return builder.build(folder(), IgnoredPaths(ignored), previous);
     }
@@ -452,6 +460,45 @@ TEST_F(DirectoryBuilderTest, FileWithOtherBytesIsStored) {
         EXPECT_EQ(file.metadata().properties.created, created_text);
         EXPECT_TRUE(store().has(part));
     }
+}
+
+TEST_F(DirectoryBuilderTest, EncryptsTheContentsOfFilesAndAttributes) {
+    constexpr size_t large_value_size = 1025;
+
+    write("file", hello);
+    set_attribute(folder() / "file", string(large_value_size, 'x'));
+
+    const auto entries = build_encrypted().entries;
+    const auto file = entry_at<Bundle::File>(entries, "file");
+    const auto& value = file.metadata().properties.xattrs.by_name().at(attribute);
+
+    EXPECT_NO_THROW((void)PartPath::parse(file.parts().at(0)));
+    EXPECT_NO_THROW((void)PartPath::parse(get<Bundle::CasPaths>(value).at(0)));
+    EXPECT_FALSE(store().has(Identifier::parse(hello_part)));
+}
+
+// Nothing else of the file has changed, so only how its parts are stored shows
+// that it is to be read.
+TEST_F(DirectoryBuilderTest, FileWhosePartsAreStoredOtherwiseIsStoredAgain) {
+    write("file", hello);
+
+    const auto plain = build().entries;
+    const auto encrypted = build_encrypted().entries;
+
+    EXPECT_NE(plain, encrypted);
+    EXPECT_EQ(build_encrypted(plain).entries, encrypted);
+    EXPECT_EQ(build(encrypted).entries, plain);
+}
+
+TEST_F(DirectoryBuilderTest, FileWithEncryptedPartsIsKeptWhenEncrypting) {
+    write("file", hello);
+
+    const auto entries = build_encrypted().entries;
+
+    // Of the same size, and last changed at the same time.
+    write("file", "world");
+
+    EXPECT_EQ(build_encrypted(entries).entries, entries);
 }
 
 TEST_F(DirectoryBuilderTest, FileRecordedWithoutSizesIsStoredAgain) {

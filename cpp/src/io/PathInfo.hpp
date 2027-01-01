@@ -36,6 +36,10 @@ public:
         bool executable = false;
     };
 
+    // What descriptor has open, whatever file has come to name since. Throws
+    // std::system_error when it cannot be looked at.
+    [[nodiscard]] static PathInfo of_open(std::filesystem::path file, int descriptor);
+
     explicit PathInfo(std::filesystem::path file);
     ~PathInfo();
 
