@@ -170,6 +170,14 @@ TEST_F(AnnouncingStoreTest, OnceStoppedNothingIsAskedAbout) {
     EXPECT_THROW((void)store().has(node()), runtime_error);
 }
 
+// An export only reads, and ends too.
+TEST_F(AnnouncingStoreTest, OnceStoppedNothingIsRead) {
+    kept()->put(identifier(), body());
+    store().stop();
+
+    EXPECT_THROW((void)store().get(identifier()), runtime_error);
+}
+
 TEST_F(AnnouncingStoreTest, NoStoreIsRefused) {
     EXPECT_THROW((void)make_unique<AnnouncingStore>(nullptr, node(), room()), invalid_argument);
 }

@@ -114,6 +114,8 @@ constexpr array endpoints{
     Endpoint{delete_method, ApplicationsHandler::application_path, "Remove an application"},
     Endpoint{get_method, BackupHandler::builds_path, "Requested builds"},
     Endpoint{post_method, BackupHandler::builds_path, "Build a directory into a bundle"},
+    Endpoint{get_method, BackupHandler::exports_path, "Requested exports"},
+    Endpoint{post_method, BackupHandler::exports_path, "Export a bundle as an archive"},
     Endpoint{get_method, BackupHandler::jobs_path, "Configured backup jobs"},
     Endpoint{post_method, BackupHandler::jobs_path, "Configure a backup job"},
     Endpoint{delete_method, BackupJobHandler::job_path, "Remove a backup job"},
@@ -257,6 +259,10 @@ Service::Service(const NodeIdentity& identity, Registry& registry,
         BackupHandler::builds_path,
         guarded(guard, signer,
                 BackupHandler::for_builds(m_backup_reports, settings.parts.retry_after_ms)));
+    m_server.register_handler(
+        BackupHandler::exports_path,
+        guarded(guard, signer,
+                BackupHandler::for_exports(m_backup_reports, settings.parts.retry_after_ms)));
     m_server.register_handler(
         BackupHandler::jobs_path,
         guarded(guard, signer,

@@ -44,6 +44,7 @@
 #include "node/SettingsFile.hpp"
 #include "peer/Connections.hpp"
 #include "peer/tests/Fixtures.hpp"
+#include "storage/ArchiveSource.hpp"
 #include "storage/DataNotFound.hpp"
 #include "storage/DataStored.hpp"
 #include "storage/Identifier.hpp"
@@ -116,6 +117,7 @@ using std::filesystem::remove_all;
 using std::filesystem::status;
 using std::filesystem::temp_directory_path;
 using std::this_thread::sleep_for;
+using storage::ArchiveSource;
 using storage::DataNotFound;
 using storage::DataStored;
 using storage::Identifier;
@@ -501,49 +503,57 @@ string config_api_request(const string& host) {
            + "/config/\r\nAuthorization: Basic YWRtaW46c2VjcmV0\r\nConnection: close\r\n\r\n";
 }
 
-// A request for the builds from a page of /config at host, as
-// config_api_request() makes one, that has body, or none.
-string builds_request(const string& method, const string& host, const string& body = "") {
-    return method + " /config/api/builds HTTP/1.1\r\nHost: " + host + "\r\nReferer: http://"
+// A request for the tasks of kind, "builds" or "exports", from a page of
+// /config at host, as config_api_request() makes one, that has body, or none.
+string tasks_request(const string& method, const string& kind, const string& host,
+                     const string& body = "") {
+    return method + " /config/api/" + kind + " HTTP/1.1\r\nHost: " + host + "\r\nReferer: http://"
            + host + "/config/\r\nAuthorization: Basic YWRtaW46c2VjcmV0\r\n"
            + "Content-Type: application/json\r\nConnection: close\r\nContent-Length: "
            + to_string(body.size()) + "\r\n\r\n" + body;
 }
 
-// Asks for folder to be built, on node's /config.
-void ask_to_build(const Node& node, const path& folder) {
+// Asks for a task of kind, on node's /config.
+void ask_for(const Node& node, const string& kind, const Json& request) {
     const auto config = config_address_of(node);
     const auto host = "127.0.0.1:" + to_string(config.port());
-    const Json request(Json::Object{{"directory", Json(folder.string())}});
     const auto answer =
-        answer_to(config, builds_request("POST", host, request.to_string()));
+        answer_to(config, tasks_request("POST", kind, host, request.to_string()));
 
     ASSERT_EQ(answer.rfind("HTTP/1.1 202 ", 0), 0U) << answer;
 }
 
-// The one build node was asked for, as its /config reports it, once it is
-// finished. Throws runtime_error if the wait for that ends.
-Json finished_build(const Node& node) {
+void ask_to_build(const Node& node, const path& folder) {
+    ask_for(node, "builds", Json(Json::Object{{"directory", Json(folder.string())}}));
+}
+
+// The one task of kind node was asked for, as its /config reports it, once it
+// is finished. Throws runtime_error if the wait for that ends.
+Json finished(const Node& node, const string& kind) {
     const auto config = config_address_of(node);
     const auto host = "127.0.0.1:" + to_string(config.port());
     const auto deadline = steady_clock::now() + log_timeout;
 
     while (steady_clock::now() < deadline) {
-        const auto answer = answer_to(config, builds_request("GET", host));
+        const auto answer = answer_to(config, tasks_request("GET", kind, host));
 
         if (0 == answer.rfind("HTTP/1.1 200 ", 0)) {
             const auto report = Json::parse(body_of(answer));
-            const auto& builds = report.find("builds")->array();
+            const auto& tasks = report.find(kind)->array();
 
-            if (!builds.empty() && !builds.front().find("finished_at")->is_null()) {
-                return builds.front();
+            if (!tasks.empty() && !tasks.front().find("finished_at")->is_null()) {
+                return tasks.front();
             }
         }
 
         sleep_for(retry_interval);
     }
 
-    throw runtime_error("The build did not finish");
+    throw runtime_error("The task did not finish");
+}
+
+Json finished_build(const Node& node) {
+    return finished(node, "builds");
 }
 
 // More than any bundle the tests build is, decompressed.
@@ -1676,6 +1686,36 @@ TEST_F(NodeTest, LeavesExtendedAttributesOutOfABuildAsItsSettingSays) {
 
     EXPECT_NE(bundle.find("user.kept"), string::npos) << bundle;
     EXPECT_EQ(bundle.find("user.local.mark"), string::npos) << bundle;
+}
+
+// What it serves can be exported, wherever that is read from.
+TEST_F(NodeTest, ExportsWhatItsArchivesHold) {
+    const ScratchDirectory folder;
+    const auto exported = folder.directory() / "site.zip";
+    const auto text = string(R"({"contents": ["sha256/)") + hello_hash + R"("]})";
+    const auto bundle = Identifier::of(Converter::bytes_of(text));
+    const Identifier part("sha256", hello_hash);
+    auto values = loopback(data_dir());
+
+    write_archive(folder.directory() / "objects.zip",
+                  {{bundle.to_string(), text}, {part.to_string(), hello}});
+    values["storage.archives"] = archives_value({folder.directory() / "objects.zip"});
+
+    const auto node = node_of(settings_of(values));
+
+    ask_for(*node, "exports", Json(Json::Object{
+                                  {"bundle", Json(bundle.to_string())},
+                                  {"archive", Json(exported.string())},
+                              }));
+
+    const auto report = finished(*node, "exports");
+
+    ASSERT_EQ(report.find("status")->string(), "done") << report.to_string();
+
+    const ArchiveSource archive(exported);
+
+    EXPECT_TRUE(archive.has(bundle));
+    EXPECT_EQ(archive.get(part), Converter::bytes_of(hello));
 }
 
 // With backup.max_update_layers at 0, a folder built again is stored whole.

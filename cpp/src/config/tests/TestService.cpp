@@ -34,6 +34,7 @@
 #include "peer/Connections.hpp"
 #include "protocol/BackupRequest.hpp"
 #include "protocol/BuildRequest.hpp"
+#include "protocol/ExportRequest.hpp"
 #include "protocol/JobRemoved.hpp"
 #include "protocol/JobsState.hpp"
 #include "protocol/RunRequested.hpp"
@@ -68,6 +69,7 @@ using net::ISocket;
 using peer::Connections;
 using protocol::BackupRequest;
 using protocol::BuildRequest;
+using protocol::ExportRequest;
 using protocol::JobRemoved;
 using protocol::JobsState;
 using protocol::RunRequested;
@@ -110,6 +112,7 @@ using types::Megabyte;
 template class msg::Message<Connections::DialRequested>;
 template class msg::Message<BackupRequest>;
 template class msg::Message<BuildRequest>;
+template class msg::Message<ExportRequest>;
 template class msg::Message<DataNotFound>;
 template class msg::Message<JobRemoved>;
 template class msg::Message<RunRequested>;
@@ -193,6 +196,11 @@ Identifier put_application(const IDataSource::Ptr& store) {
 // port Host names is not compared with the one the service listens on.
 constexpr string_view from_config_page =
     "Host: 127.0.0.1:8180\r\nReferer: http://127.0.0.1:8180/config/\r\n";
+
+// Of a bundle that nothing holds.
+constexpr string_view an_export =
+    R"({"bundle": "sha256/2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",)"
+    R"( "archive": "/nosuch/site.zip"})";
 
 // The reference node's Content-Security-Policy (HttpApi §2.3.3).
 constexpr string_view policy =
@@ -494,6 +502,8 @@ TEST_F(ConfigServiceTest, ListsItsEndpoints) {
         "DELETE /config/api/applications/{name}",
         "GET /config/api/builds",
         "POST /config/api/builds",
+        "GET /config/api/exports",
+        "POST /config/api/exports",
         "GET /config/api/backups",
         "POST /config/api/backups",
         "DELETE /config/api/backups/{job_id}",
@@ -777,6 +787,34 @@ TEST_F(ConfigServiceTest, TakesABuildAndListsThoseReported) {
     EXPECT_EQ(body_of(listed), R"({"builds":[]})") << listed;
 }
 
+// Nothing here does the export either.
+TEST_F(ConfigServiceTest, TakesAnExportAndListsThoseReported) {
+    Channel requests(ExportRequest::name);
+    const auto unreported = answer_to(address(), get("/config/api/exports"));
+
+    EXPECT_TRUE(has_status(unreported, "503 Service Unavailable")) << unreported;
+    EXPECT_TRUE(is_signed_by_node(unreported)) << unreported;
+
+    const auto accepted = answer_to(address(), post_with("/config/api/exports", an_export,
+                                                         string(from_config_page)
+                                                             + authorization(admin)));
+
+    EXPECT_TRUE(has_status(accepted, "202 Accepted")) << accepted;
+    EXPECT_TRUE(is_signed_by_node(accepted)) << accepted;
+    EXPECT_TRUE(requests.next<ExportRequest>(wait_timeout).has_value());
+
+    Channel::post(TasksState{});
+
+    const auto deadline = steady_clock::now() + wait_timeout;
+    auto listed = answer_to(address(), get("/config/api/exports"));
+
+    while (!has_status(listed, "200 OK") && steady_clock::now() < deadline) {
+        listed = answer_to(address(), get("/config/api/exports"));
+    }
+
+    EXPECT_EQ(body_of(listed), R"({"exports":[]})") << listed;
+}
+
 // Nothing here keeps the jobs, and so nothing reports them until the test does.
 TEST_F(ConfigServiceTest, TakesABackupJobAndListsThoseReported) {
     Channel requests(BackupRequest::name);
@@ -835,6 +873,15 @@ TEST_F(ConfigServiceTest, AskingForABuildIsBehindTheGuard) {
     const Channel requests(BuildRequest::name);
     const auto answer = answer_to(address(), post_with("/config/api/builds",
                                                        R"({"directory": "/nosuch/site"})",
+                                                       from_config_page));
+
+    EXPECT_TRUE(has_status(answer, "401 Unauthorized")) << answer;
+    EXPECT_TRUE(requests.empty());
+}
+
+TEST_F(ConfigServiceTest, AskingForAnExportIsBehindTheGuard) {
+    const Channel requests(ExportRequest::name);
+    const auto answer = answer_to(address(), post_with("/config/api/exports", an_export,
                                                        from_config_page));
 
     EXPECT_TRUE(has_status(answer, "401 Unauthorized")) << answer;
@@ -908,7 +955,6 @@ TEST_F(ConfigServiceTest, SaysWhatTheNodeDoesNotOfferYet) {
              },
              Asked{"POST", "/config/api/karma/payments", "This node does not offer Karma yet."},
              Asked{"POST", "/config/api/users", "This node does not offer users yet."},
-             Asked{"POST", "/config/api/exports", "This node does not offer exports yet."},
              Asked{"GET", "/config/api/restores?x=1", "This node does not offer restores yet."},
          }) {
         const auto answer = answer_to(address(), request_of(asked.method, asked.target));

@@ -23,6 +23,7 @@ public:
 
     // Throws std::runtime_error once stopped.
     [[nodiscard]] bool has(const Identifier& identifier) const override;
+    // Throws std::runtime_error once stopped.
     [[nodiscard]] std::optional<Data> get(const Identifier& identifier) const override;
     // Throws std::runtime_error once stopped, and what waiting for room and
     // the store throw. Nothing is posted then.
@@ -32,8 +33,8 @@ public:
     [[nodiscard]] std::vector<Held> held() const override;
     [[nodiscard]] Identifiers starting_with(const HashPrefix& prefix) const override;
 
-    // Has the next object asked about or put refused, so that a build or a
-    // backup ends there. It may be called from any thread. One waiting for
+    // Has the next object asked about, read, or put refused, so that a build,
+    // an export, or a backup ends there. It may be called from any thread. One waiting for
     // room waits on, until room is stopped too.
     void stop() noexcept;
 

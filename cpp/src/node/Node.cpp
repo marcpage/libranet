@@ -729,6 +729,7 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
     , m_recorder(m_data_store, m_data_dir / database_file_name, m_identity.id(),
                  m_service.own_endpoints(), m_settings.recorder)
     , m_tasks(make_shared<AnnouncingStore>(m_data_store, m_identity.id(), m_room),
+              make_shared<AnnouncingStore>(m_store, m_identity.id(), m_room),
               build_settings(m_data_dir, m_settings.service, m_settings.max_update_layers,
                              m_settings.excluded_xattrs)) {
     m_service.set_config_port(m_config.local_address().port());

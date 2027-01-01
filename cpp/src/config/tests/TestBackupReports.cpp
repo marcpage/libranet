@@ -138,7 +138,7 @@ TEST_F(BackupReportsTest, ThereIsNoneBeforeTheFirst) {
 TEST_F(BackupReportsTest, TasksAreKeptAsReported) {
     const BackupReports reports;
 
-    Channel::post(TasksState{one_build()});
+    Channel::post(TasksState{one_build(), {}});
 
     ASSERT_TRUE(wait_until([&reports] { return reports.tasks().has_value(); }));
 
@@ -179,7 +179,7 @@ TEST_F(BackupReportsTest, ReportOfNoneIsKept) {
 TEST_F(BackupReportsTest, EachReportReplacesTheOneBefore) {
     const BackupReports reports;
 
-    Channel::post(TasksState{one_build()});
+    Channel::post(TasksState{one_build(), {}});
     Channel::post(JobsState{one_job()});
     Channel::post(TasksState{});
     Channel::post(JobsState{{}, "backup_jobs.json is not JSON"});
@@ -198,7 +198,7 @@ TEST_F(BackupReportsTest, EachReportReplacesTheOneBefore) {
 TEST_F(BackupReportsTest, TasksMayBeAnError) {
     const BackupReports reports;
 
-    Channel::post(TasksState{{}, "no builds here"});
+    Channel::post(TasksState{{}, {}, "no builds here"});
 
     ASSERT_TRUE(wait_until([&reports] { return reports.tasks().has_value(); }));
     EXPECT_EQ(reports.tasks()->error, "no builds here");
@@ -209,7 +209,7 @@ TEST_F(BackupReportsTest, TasksMayBeAnError) {
 TEST_F(BackupReportsTest, OtherMessageIsLoggedAndDropped) {
     const BackupReports reports;
 
-    Channel::post(TasksState{one_build()});
+    Channel::post(TasksState{one_build(), {}});
     Channel::post(TasksState::name, string("not a report"));
     Channel::post(JobsState{});
 
