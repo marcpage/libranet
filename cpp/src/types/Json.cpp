@@ -24,6 +24,7 @@
 
 #include "Constants.hpp"
 #include "Converter.hpp"
+#include "logger/Logger.hpp"
 
 using std::all_of;
 using std::decay_t;
@@ -444,7 +445,8 @@ Json Parser::_parse_number() {
         }
 
         return Json(static_cast<int64_t>(stoll(number_text)));
-    } catch (const out_of_range&) {
+    } catch (const out_of_range& error) {
+        lDebug << "Could not read a JSON number:" << error.what();
         throw invalid_argument("Json::parse: number out of range");
     }
 }
@@ -597,8 +599,9 @@ Json Json::parse(string_view input) {
 optional<Json> Json::try_parse(string_view input) {
     try {
         return parse(input);
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& error) {
         // Refused: nothing says input is not JSON.
+        lDebug << "Could not read JSON:" << error.what();
         return nullopt;
     }
 }
@@ -1002,7 +1005,8 @@ istream& operator>>(istream& in_stream, Json& value) {
 
     try {
         value = Json::parse(text.str());
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& error) {
+        lDebug << "Could not read JSON:" << error.what();
         in_stream.setstate(ios_base::failbit);
     }
 

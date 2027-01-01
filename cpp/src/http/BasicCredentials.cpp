@@ -10,6 +10,7 @@
 
 #include "Headers.hpp"
 #include "crypto/Base64.hpp"
+#include "logger/Logger.hpp"
 #include "types/Converter.hpp"
 
 using crypto::Base64;
@@ -33,8 +34,9 @@ optional<string> decoded_text(string_view encoded) {
 
     try {
         decoded = Base64::decode(encoded);
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& error) {
         // A character, a length, or padding that base64 does not have.
+        lDebug << "Ignoring credentials that are not base64:" << error.what();
         return nullopt;
     }
 
@@ -80,8 +82,9 @@ optional<BasicCredentials> BasicCredentials::try_parse(string_view text) {
 
     try {
         return BasicCredentials(*user_pass);
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& error) {
         // No ':', or not UTF-8.
+        lDebug << "Ignoring credentials that cannot be read:" << error.what();
         return nullopt;
     }
 }

@@ -12,6 +12,7 @@
 #include "PartWriter.hpp"
 #include "StoredDirectory.hpp"
 #include "Superseded.hpp"
+#include "logger/Logger.hpp"
 #include "storage/Identifier.hpp"
 
 using bundle::Bundle;
@@ -106,8 +107,9 @@ optional<StoredLayer> store_layer(const Bundle::Directory& version, const Layers
 
         layering->extension_count += stored.chunk_count();
         return StoredLayer{stored.identifier(), *std::move(layering)};
-    } catch (const logic_error&) {
+    } catch (const logic_error& error) {
         // Storing the version whole may still do, and throws again if not.
+        lDebug << "Could not store a version as a layer:" << error.what();
         return nullopt;
     }
 }

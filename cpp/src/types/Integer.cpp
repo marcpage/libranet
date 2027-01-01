@@ -15,6 +15,8 @@
 #include <utility>
 #include <vector>
 
+#include "logger/Logger.hpp"
+
 using std::advance;
 using std::bit_and;
 using std::bit_or;
@@ -721,9 +723,11 @@ istream& operator>>(istream& in_stream, Integer& value) {
     if (in_stream) {
         try {
             value = Integer::parse(text);
-        } catch (const domain_error&) {
+        } catch (const domain_error& error) {
+            lDebug << "Could not read an integer:" << error.what();
             in_stream.setstate(ios_base::failbit);
-        } catch (const invalid_argument&) {
+        } catch (const invalid_argument& error) {
+            lDebug << "Could not read an integer:" << error.what();
             in_stream.setstate(ios_base::failbit);
         }
     }

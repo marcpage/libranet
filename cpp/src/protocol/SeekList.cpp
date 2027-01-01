@@ -34,16 +34,21 @@ constexpr string_view data_key = "data";
 constexpr string_view search_key = "search";
 
 // The entry value names, read with parse, or nothing when value is not text
-// that parse can read.
+// that parse can read. first_fault is set, unless it is already, to why parse
+// could not.
 template<typename Entry, typename Parse>
-optional<Entry> entry_of(const Json& value, Parse parse) {
+optional<Entry> entry_of(const Json& value, Parse parse, string& first_fault) {
     if (!value.is_string()) {
         return nullopt;
     }
 
     try {
         return parse(value.string());
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& error) {
+        if (first_fault.empty()) {
+            first_fault = error.what();
+        }
+
         return nullopt;
     }
 }
@@ -55,6 +60,7 @@ template<typename Entry, typename Parse>
 vector<Entry> entries_in(const Json& list, string_view key, Parse parse) {
     const auto* const values = list.find(key);
     vector<Entry> entries;
+    string first_fault;
 
     if (nullptr == values) {
         return entries;
@@ -66,14 +72,15 @@ vector<Entry> entries_in(const Json& list, string_view key, Parse parse) {
     }
 
     for (const auto& value : values->array()) {
-        if (auto entry = entry_of<Entry>(value, parse)) {
+        if (auto entry = entry_of<Entry>(value, parse, first_fault)) {
             entries.push_back(std::move(*entry));
         }
     }
 
     if (entries.size() < values->size()) {
         lDebug << "Left out" << values->size() - entries.size() << "of the" << values->size()
-               << "entries of a seek list's" << key << "that cannot be read";
+               << "entries of a seek list's" << key << "that cannot be read:"
+               << (first_fault.empty() ? "not text" : first_fault);
     }
 
     return entries;
@@ -98,7 +105,7 @@ SeekList SeekList::from_body(string_view body, size_t decompressed_limit) {
         throw invalid_argument("A seek list must be a JSON object");
     }
 
-    auto data = entries_in<Identifier>(list, data_key, &Identifier::try_parse);
+    auto data = entries_in<Identifier>(list, data_key, &Identifier::parse);
     auto search = entries_in<HashPrefix>(list, search_key, &HashPrefix::parse);
 
     return SeekList(std::move(data), std::move(search));

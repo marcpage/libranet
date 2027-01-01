@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "Headers.hpp"
+#include "logger/Logger.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
@@ -68,7 +69,8 @@ uint64_t number_of(string_view digits) {
 
     try {
         return Converter::parse_decimal<uint64_t>(digits);
-    } catch (const out_of_range&) {
+    } catch (const out_of_range& error) {
+        lDebug << "Taking a range's position as past the end:" << error.what();
         return numeric_limits<uint64_t>::max();
     }
 }

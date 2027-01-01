@@ -13,7 +13,12 @@ add_library(libranet_http STATIC
 )
 add_library(libranet::http ALIAS libranet_http)
 target_include_directories(libranet_http PUBLIC ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(libranet_http PUBLIC libranet::crypto libranet::io libranet::types)
+target_link_libraries(libranet_http PUBLIC
+    libranet::crypto
+    libranet::io
+    libranet::logger
+    libranet::types
+)
 
 if(BUILD_TESTING)
     add_executable(http_tests

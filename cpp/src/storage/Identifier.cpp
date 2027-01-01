@@ -81,8 +81,9 @@ Identifier Identifier::parse(string_view text) {
 optional<Identifier> Identifier::try_parse(string_view text) {
     try {
         return parse(text);
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& error) {
         // Not an identifier of a supported algorithm: nothing.
+        lDebug << "Not an identifier:" << error.what();
         return nullopt;
     }
 }

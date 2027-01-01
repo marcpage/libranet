@@ -13,6 +13,7 @@
 #include "Ed25519OpenSsl.hpp"
 #include "Pem.hpp"
 #include "RsaDer.hpp"
+#include "logger/Logger.hpp"
 
 using Ed25519Key = crypto::Ed25519OpenSsl;
 
@@ -72,8 +73,9 @@ optional<DerReader::Element> algorithm(const Pem::Unwrapped& pem) {
 
         offset = identifier.contents_start;
         return DerReader::read(der, offset, identifier.end, DerReader::object_identifier_tag);
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& error) {
         // Not DER, or of another shape.
+        lDebug << "Could not read a key's algorithm:" << error.what();
         return nullopt;
     }
 }

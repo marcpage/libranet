@@ -16,6 +16,7 @@
 #include "Tokens.hpp"
 #include "io/IReader.hpp"
 #include "io/MeteredReader.hpp"
+#include "logger/Logger.hpp"
 #include "types/Converter.hpp"
 
 using io::IReader;
@@ -299,9 +300,11 @@ size_t Headers::body_length(size_t max_bytes) const {
 
     try {
         length = Converter::parse_decimal<size_t>(*value);
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& error) {
+        lDebug << "Could not read a Content-Length:" << error.what();
         throw invalid_argument("Content-Length is not a length: " + string(*value));
-    } catch (const out_of_range&) {
+    } catch (const out_of_range& error) {
+        lDebug << "Could not read a Content-Length:" << error.what();
         fits = false;
     }
 

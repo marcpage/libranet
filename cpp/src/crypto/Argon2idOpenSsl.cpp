@@ -19,6 +19,7 @@
 #include "Base64.hpp"
 #include "IPasswordHasher.hpp"
 #include "OpenSsl.hpp"
+#include "logger/Logger.hpp"
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
@@ -139,9 +140,11 @@ optional<uint32_t> read_number(string_view& text, string_view label) {
 
         text.remove_prefix(digits.size());
         return number;
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& error) {
+        lDebug << "Not a cost of an Argon2id hash:" << error.what();
         return nullopt;
-    } catch (const out_of_range&) {
+    } catch (const out_of_range& error) {
+        lDebug << "Not a cost of an Argon2id hash:" << error.what();
         return nullopt;
     }
 }
@@ -161,7 +164,8 @@ optional<Data> read_base64(string_view text) {
 
     try {
         return Base64::decode(padded);
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& error) {
+        lDebug << "Not the base64 of an Argon2id hash:" << error.what();
         return nullopt;
     }
 }
@@ -215,8 +219,9 @@ bool PhcString::matches(string_view password) const {
 
     try {
         computed = derive(password, m_parameters, m_hash.size());
-    } catch (const OpenSslError&) {
+    } catch (const OpenSslError& error) {
         // Costs OpenSSL turns down, such as less memory than the lanes need.
+        lDebug << "Could not check a password:" << error.what();
         return false;
     }
 

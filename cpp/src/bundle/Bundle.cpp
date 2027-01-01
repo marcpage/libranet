@@ -16,6 +16,7 @@
 #include "EntryPath.hpp"
 #include "crypto/Base64.hpp"
 #include "http/MediaTypes.hpp"
+#include "logger/Logger.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 
@@ -196,9 +197,10 @@ Bundle::ExtendedAttributes readable_xattrs(const Json& metadata) {
             } else {
                 xattrs.set(name, cas_paths(value, "An extended attribute"));
             }
-        } catch (const invalid_argument&) {
+        } catch (const invalid_argument& error) {
             // Not an attribute that can be read: passed over, as serving a
             // file does not use it.
+            lDebug << "Passing over the extended attribute" << name + ":" << error.what();
             continue;
         }
     }
@@ -237,9 +239,10 @@ Bundle::FileVersions readable_versions(const Json& object) {
         for (const auto& version : value->array()) {
             versions.push_back(cas_paths(version, "Each of \"versions\""));
         }
-    } catch (const invalid_argument&) {
+    } catch (const invalid_argument& error) {
         // Not a file's versions: passed over, as serving a file does not use
         // them.
+        lDebug << "Passing over a file's versions:" << error.what();
         return {};
     }
 
