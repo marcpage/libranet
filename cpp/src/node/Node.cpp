@@ -21,6 +21,8 @@
 #include "api/DataHandler.hpp"
 #include "api/Service.hpp"
 #include "app/Shipped.hpp"
+#include "backup/Build.hpp"
+#include "bundle/AttributeRecorder.hpp"
 #include "config/Service.hpp"
 #include "eviction/Evictor.hpp"
 #include "identity/KnownKeys.hpp"
@@ -39,6 +41,7 @@
 #include "peer/Seeker.hpp"
 #include "protocol/Body.hpp"
 #include "stats/Recorder.hpp"
+#include "storage/AnnouncingStore.hpp"
 #include "storage/ArchiveSource.hpp"
 #include "storage/CombinedSource.hpp"
 #include "storage/Departures.hpp"
@@ -50,6 +53,8 @@
 using api::DataHandler;
 using api::Service;
 using app::Shipped;
+using backup::Build;
+using bundle::AttributeRecorder;
 using eviction::Evictor;
 using identity::KnownKeys;
 using identity::MessageVerifier;
@@ -87,6 +92,7 @@ using std::chrono::milliseconds;
 using std::chrono::seconds;
 using std::filesystem::create_directories;
 using std::filesystem::path;
+using storage::AnnouncingStore;
 using storage::ArchiveSource;
 using storage::CombinedSource;
 using storage::Departures;
@@ -124,6 +130,7 @@ using types::seek_refresh_setting;
 using types::signature_clock_skew_setting;
 using types::signature_max_age_setting;
 using types::storage_check_interval_setting;
+using types::storage_stall_setting;
 using types::stored_grace_setting;
 using types::turned_away_rest_setting;
 using web::Server;
@@ -160,6 +167,24 @@ constexpr auto default_log_level = "INFO";
 // node's: those a browser on this machine reaches it by. It is served as the
 // name this machine gives itself too, whatever they name (web::SiteChecks).
 constexpr array default_config_hosts{"localhost", Address::ipv4_loopback, Address::ipv6_loopback};
+
+// The extended attributes builds leave out when the settings name none, as the
+// Python node's: on macOS, those that describe the copy on this machine, and
+// on Linux, each that only a privileged user may set.
+constexpr array default_excluded_xattrs{
+    "com.apple.quarantine",
+    "com.apple.lastuseddate#PS",
+    "com.apple.macl",
+    "com.apple.provenance",
+    "com.apple.metadata:kMDLabel_*",
+    "security.*",
+    "system.*",
+    "trusted.*",
+};
+
+// The directories in the data directory that hold content.
+constexpr auto cas_directory_name = "cas";
+constexpr auto incoming_directory_name = "incoming";
 
 // The files in the data directory that hold the node's key, and what the
 // recorder remembers.
@@ -326,21 +351,29 @@ optional<Address::Port> config_port(SettingsReader& settings, Address::Port main
     return port;
 }
 
+// The shell-style patterns name gives, or fallback when the settings do not
+// give it. Turned down here when one, a kind of thing, holds a NUL, as the
+// part that takes them would only once the node's other parts are made.
+vector<string> patterns(SettingsReader& settings, const char* name, vector<string> fallback,
+                        const char* kind) {
+    auto given = settings.list(name, std::move(fallback));
+    const auto holds_nul = [](const string& pattern) {
+        return string::npos != pattern.find('\0');
+    };
+
+    if (any_of(given.begin(), given.end(), holds_nul)) {
+        throw invalid_argument(string(name) + ": " + kind + " must not hold a NUL");
+    }
+
+    return given;
+}
+
 // The hosts /config is served as, as shell-style patterns: the list the
 // settings give, which may be empty, or the Python node's when they give
 // none.
 vector<string> config_hosts(SettingsReader& settings) {
-    auto hosts = settings.list(config_hosts_setting,
-                               {default_config_hosts.begin(), default_config_hosts.end()});
-    const auto holds_nul = [](const string& host) { return string::npos != host.find('\0'); };
-
-    // Turned down here, as config::Guard would only once the node's other
-    // parts are made.
-    if (any_of(hosts.begin(), hosts.end(), holds_nul)) {
-        throw invalid_argument(string(config_hosts_setting) + ": a host must not hold a NUL");
-    }
-
-    return hosts;
+    return patterns(settings, config_hosts_setting,
+                    {default_config_hosts.begin(), default_config_hosts.end()}, "a host");
 }
 
 // How long a client is asked to wait: whole seconds, as Retry-After carries
@@ -572,8 +605,8 @@ config::Service::Settings config_settings(optional<Address::Port> port, vector<s
 // The data directory's cas/, where content is stored, and incoming/, made if
 // they are not there, with each directory in incoming/ read too.
 CombinedSource::Ptr open_data_store(const path& directory) {
-    const auto cas = directory / "cas";
-    const auto incoming = directory / "incoming";
+    const auto cas = directory / cas_directory_name;
+    const auto incoming = directory / incoming_directory_name;
     auto store = CombinedSource::create();
 
     create_directories(cas);
@@ -581,6 +614,18 @@ CombinedSource::Ptr open_data_store(const path& directory) {
     store->add(cas);
     store->add_subdirectories(incoming);
     return store;
+}
+
+// How folders are built: into objects no larger than the node takes, and
+// without the node's own directories, each named as it may be a symlink to
+// one outside directory.
+Build::Settings build_settings(const path& directory, size_t max_object_bytes,
+                               const vector<string>& excluded_xattrs) {
+    return {
+        max_object_bytes,
+        AttributeRecorder(excluded_xattrs),
+        {directory, directory / cas_directory_name, directory / incoming_directory_name},
+    };
 }
 
 // What kept holds, then what each of archives does, but for those that cannot
@@ -635,6 +680,7 @@ Node::Node(const SettingsFile& settings, const vector<string>& seeds)
 
 Node::~Node() {
     m_connections.close();
+    m_room.stop();
 }
 
 const Address& Node::local_address() const noexcept {
@@ -669,6 +715,7 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
     , m_pusher(m_store, sessions_of(m_connections),
                m_settings.connections.fulfiller.pipeline_depth)
     , m_hand_off(m_store, sessions_of(m_connections))
+    , m_room(m_settings.storage_stall_ms)
     , m_evictor(m_identity.id(), m_data_store, m_departures,
                 Evictor::Peers{
                     [this](const Identifier& identifier) {
@@ -678,7 +725,10 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
                 },
                 Evictor::free_space_in(m_data_dir), m_settings.evictor)
     , m_recorder(m_data_store, m_data_dir / database_file_name, m_identity.id(),
-                 m_service.own_endpoints(), m_settings.recorder) {
+                 m_service.own_endpoints(), m_settings.recorder)
+    , m_tasks(make_shared<AnnouncingStore>(m_data_store, m_identity.id(), m_room),
+              build_settings(m_data_dir, m_settings.service.max_object_bytes,
+                             m_settings.excluded_xattrs)) {
     m_service.set_config_port(m_config.local_address().port());
     lInfo << data_dir_setting << "=" << m_data_dir.string();
     lInfo << listen_address_setting << "=" << m_listen_address.host();
@@ -701,6 +751,10 @@ Node::PartSettings Node::_settings_of(SettingsReader& settings, const vector<str
         PeerConnection::slowest_in_time(parts.connections.limits);
     parts.evictor = evictor_settings(settings);
     parts.recorder = recorder_settings(settings);
+    parts.storage_stall_ms = settings.seconds(storage_stall_setting, parts.storage_stall_ms);
+    parts.excluded_xattrs =
+        patterns(settings, "backup.excluded_xattrs",
+                 {default_excluded_xattrs.begin(), default_excluded_xattrs.end()}, "a pattern");
     return parts;
 }
 

@@ -59,6 +59,7 @@ private:
     };
 
     struct Progress {
+        // cppcheck-suppress uninitMemberVarNoCtor
         Status status = Status::Waiting;
         std::optional<std::string> error;
         std::optional<Clock::time_point> finished_at;

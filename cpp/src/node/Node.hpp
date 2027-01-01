@@ -10,6 +10,7 @@
 #include "api/Service.hpp"
 #include "app/Registry.hpp"
 #include "app/Shipped.hpp"
+#include "backup/Tasks.hpp"
 #include "config/Service.hpp"
 #include "eviction/Evictor.hpp"
 #include "identity/NodeIdentity.hpp"
@@ -23,6 +24,7 @@
 #include "stats/Recorder.hpp"
 #include "storage/CombinedSource.hpp"
 #include "storage/Departures.hpp"
+#include "storage/Room.hpp"
 
 namespace node {
 
@@ -44,7 +46,7 @@ public:
     [[nodiscard]] const net::Address& local_address() const noexcept;
 
     // Closes the connections to the peers first, so that no part waits for a
-    // peer's answer as it stops.
+    // peer's answer as it stops, and has no build wait for room in storage.
     ~Node();
 
     Node(const Node&) = delete;
@@ -60,6 +62,8 @@ private:
         peer::Seeker::Settings seeker;
         eviction::Evictor::Settings evictor;
         stats::Recorder::Settings recorder;
+        storage::Room::Milliseconds storage_stall_ms = storage::Room::default_stall_ms;
+        std::vector<std::string> excluded_xattrs; // Those builds leave out, as patterns
     };
 
     // Each checked before the node makes anything.
@@ -95,9 +99,13 @@ private:
     peer::Seeker m_seeker;
     peer::Pusher m_pusher;
     peer::HandOff m_hand_off;
+    storage::Room m_room; // Hears from m_evictor whether storage is full
     eviction::Evictor m_evictor;
-    // Made last, as the lists it posts as it starts are for the parts above.
+    // Made after the parts above, as the lists it posts as it starts are for
+    // them.
     stats::Recorder m_recorder;
+    // Posts what it stores to the parts above, and its reports to m_config.
+    backup::Tasks m_tasks;
 
     Node(SettingsReader settings, const std::vector<std::string>& seeds);
 

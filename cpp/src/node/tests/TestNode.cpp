@@ -5,6 +5,7 @@
 #include <csignal>
 #include <cstddef>
 #include <cstdlib>
+#include <fcntl.h>
 #include <filesystem>
 #include <future>
 #include <map>
@@ -17,6 +18,7 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -29,6 +31,7 @@
 #include "http/ResponseCode.hpp"
 #include "identity/MessageSigner.hpp"
 #include "identity/NodeIdentity.hpp"
+#include "io/ExtendedAttributes.hpp"
 #include "io/tests/Fixtures.hpp"
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
@@ -44,8 +47,10 @@
 #include "storage/DataNotFound.hpp"
 #include "storage/DataStored.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/Zlib.hpp"
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
+#include "types/Json.hpp"
 
 using app::Shipped;
 using eviction::Evictor;
@@ -59,6 +64,7 @@ using http::Response;
 using http::ResponseCode;
 using identity::MessageSigner;
 using identity::NodeIdentity;
+using io::ExtendedAttributes;
 using logger::ILogOutput;
 using logger::Logger;
 using msg::Channel;
@@ -99,6 +105,7 @@ using std::chrono::milliseconds;
 using std::chrono::seconds;
 using std::chrono::steady_clock;
 using std::filesystem::create_directories;
+using std::filesystem::create_directory_symlink;
 using std::filesystem::exists;
 using std::filesystem::is_directory;
 using std::filesystem::is_regular_file;
@@ -112,9 +119,11 @@ using std::this_thread::sleep_for;
 using storage::DataNotFound;
 using storage::DataStored;
 using storage::Identifier;
+using storage::Zlib;
 using testing::Test;
 using testing::UnitTest;
 using types::Converter;
+using types::Json;
 
 // The tests only take these, which the node posts from other files, so
 // nothing here would make their messages' virtual to_string(), which next<>()
@@ -251,6 +260,9 @@ void ScopedVariable::_set(const optional<string>& value) const {
 
 // Settings the node cannot use, each a name and a value.
 constexpr array unusable_settings{
+    pair{"backup.excluded_xattrs", "user.*"},
+    pair{"backup.excluded_xattrs", R"(["user.\0x"])"},
+    pair{"backup.storage_stall_seconds", "0"},
     pair{"network.listen_port", "x"},
     pair{"network.listen_port", "65536"},
     pair{"network.listen_port", "-1"},
@@ -487,6 +499,79 @@ string config_page_request(const string& host) {
 string config_api_request(const string& host) {
     return "GET /config/api HTTP/1.1\r\nHost: " + host + "\r\nReferer: http://" + host
            + "/config/\r\nAuthorization: Basic YWRtaW46c2VjcmV0\r\nConnection: close\r\n\r\n";
+}
+
+// A request for the builds from a page of /config at host, as
+// config_api_request() makes one, that has body, or none.
+string builds_request(const string& method, const string& host, const string& body = "") {
+    return method + " /config/api/builds HTTP/1.1\r\nHost: " + host + "\r\nReferer: http://"
+           + host + "/config/\r\nAuthorization: Basic YWRtaW46c2VjcmV0\r\n"
+           + "Content-Type: application/json\r\nConnection: close\r\nContent-Length: "
+           + to_string(body.size()) + "\r\n\r\n" + body;
+}
+
+// Asks for folder to be built, on node's /config.
+void ask_to_build(const Node& node, const path& folder) {
+    const auto config = config_address_of(node);
+    const auto host = "127.0.0.1:" + to_string(config.port());
+    const Json request(Json::Object{{"directory", Json(folder.string())}});
+    const auto answer =
+        answer_to(config, builds_request("POST", host, request.to_string()));
+
+    ASSERT_EQ(answer.rfind("HTTP/1.1 202 ", 0), 0U) << answer;
+}
+
+// The one build node was asked for, as its /config reports it, once it is
+// finished. Throws runtime_error if the wait for that ends.
+Json finished_build(const Node& node) {
+    const auto config = config_address_of(node);
+    const auto host = "127.0.0.1:" + to_string(config.port());
+    const auto deadline = steady_clock::now() + log_timeout;
+
+    while (steady_clock::now() < deadline) {
+        const auto answer = answer_to(config, builds_request("GET", host));
+
+        if (0 == answer.rfind("HTTP/1.1 200 ", 0)) {
+            const auto report = Json::parse(body_of(answer));
+            const auto& builds = report.find("builds")->array();
+
+            if (!builds.empty() && !builds.front().find("finished_at")->is_null()) {
+                return builds.front();
+            }
+        }
+
+        sleep_for(retry_interval);
+    }
+
+    throw runtime_error("The build did not finish");
+}
+
+// More than any bundle the tests build is, decompressed.
+constexpr size_t max_bundle_bytes = 100'000;
+
+// The text of the bundle folder is built as by node, as its main port serves
+// it, decompressed.
+string built_bundle(const Node& node, const path& folder) {
+    ask_to_build(node, folder);
+
+    const auto build = finished_build(node);
+
+    EXPECT_EQ(build.find("status")->string(), "done") << build.to_string();
+
+    const auto body = body_of(
+        answer_to(node.local_address(), get("/data/" + build.find("bundle")->string())));
+
+    return Converter::text_of(Zlib::decompress(Converter::bytes_of(body), max_bundle_bytes)
+                                  .value_or(Zlib::Data()));
+}
+
+void set_attribute(const path& target, const string& name, string_view value) {
+    // open() takes the mode of a file it makes as C's variable arguments.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+    const auto descriptor = ::open(target.c_str(), O_RDONLY | O_CLOEXEC);
+
+    EXPECT_NO_THROW(ExtendedAttributes::set(descriptor, name, Converter::bytes_of(value)));
+    (void)::close(descriptor);
 }
 
 // A PUT of body to a value movie's store keeps, from its page at host,
@@ -1522,6 +1607,113 @@ TEST_F(NodeTest, StopsPromptlyWhileAPeerLeavesAPushUnanswered) {
     ASSERT_TRUE(connected.next<Connections::PeersConnected>(log_timeout).has_value());
     Channel::post(DataStored{identifier, nullopt, string_view(hello).size()});
     (void)next_request(*connection, "PUT /data/" + identifier.to_string());
+
+    const auto stopping = steady_clock::now();
+
+    node.reset();
+
+    EXPECT_LT(steady_clock::now() - stopping, most);
+}
+
+// A folder asked for on /config is built, and its content is served.
+TEST_F(NodeTest, BuildsAFolder) {
+    const ScratchDirectory folder;
+    auto values = loopback(data_dir());
+
+    write_file(folder.directory() / "greeting.txt", hello);
+    values["storage.min_free_bytes"] = "0";
+
+    const auto node = node_of(settings_of(values));
+    const auto bundle = built_bundle(*node, folder.directory());
+
+    EXPECT_NE(bundle.find("greeting.txt"), string::npos) << bundle;
+    EXPECT_NE(bundle.find(hello_hash), string::npos) << bundle;
+    EXPECT_EQ(body_of(answer_to(node->local_address(), get_hello())), hello);
+    EXPECT_TRUE(is_regular_file(cas_file(Identifier("sha256", hello_hash))));
+}
+
+// Even those that are symlinks to directories outside the data directory.
+TEST_F(NodeTest, LeavesItsOwnDirectoriesOutOfABuild) {
+    const auto own = data_dir() / "node-data";
+    auto values = loopback(own);
+
+    write_file(data_dir() / "greeting.txt", hello);
+    create_directories(own);
+
+    for (const auto* const name : {"cas", "incoming"}) {
+        const auto elsewhere = data_dir() / (string("linked-") + name);
+
+        create_directories(elsewhere);
+        create_directory_symlink(elsewhere, own / name);
+    }
+
+    values["storage.min_free_bytes"] = "0";
+
+    const auto node = node_of(settings_of(values));
+    const auto bundle = built_bundle(*node, data_dir());
+
+    EXPECT_NE(bundle.find("greeting.txt"), string::npos) << bundle;
+    EXPECT_EQ(bundle.find("node-data"), string::npos) << bundle;
+    EXPECT_EQ(bundle.find("linked-"), string::npos) << bundle;
+}
+
+TEST_F(NodeTest, LeavesExtendedAttributesOutOfABuildAsItsSettingSays) {
+    const ScratchDirectory folder;
+    const auto file = folder.directory() / "greeting.txt";
+    auto values = loopback(data_dir());
+
+    write_file(file, hello);
+    set_attribute(file, "user.kept", "a");
+    set_attribute(file, "user.local.mark", "b");
+    values["backup.excluded_xattrs"] = "['user.local.*']";
+    values["storage.min_free_bytes"] = "0";
+
+    const auto node = node_of(settings_of(values));
+    const auto bundle = built_bundle(*node, folder.directory());
+
+    EXPECT_NE(bundle.find("user.kept"), string::npos) << bundle;
+    EXPECT_EQ(bundle.find("user.local.mark"), string::npos) << bundle;
+}
+
+// A build waits no longer than backup.storage_stall_seconds for room.
+TEST_F(NodeTest, GivesUpOnABuildWhenStorageStaysFullAsItsSettingSays) {
+    const ScratchDirectory folder;
+    auto values = loopback(data_dir());
+
+    write_file(folder.directory() / "greeting.txt", hello);
+    values["backup.storage_stall_seconds"] = "0.01";
+    values["storage.max_storage_bytes"] = "1";
+
+    const auto node = node_of(settings_of(values));
+
+    ask_to_build(*node, folder.directory());
+
+    const auto build = finished_build(*node);
+
+    EXPECT_EQ(build.find("status")->string(), "failed") << build.to_string();
+    EXPECT_NE(build.to_string().find("backup.storage_stall_seconds"), string::npos)
+        << build.to_string();
+}
+
+// A build that waits for room, for up to an hour, does not keep the node from
+// stopping.
+TEST_F(NodeTest, StopsPromptlyWhileABuildWaitsForRoom) {
+#ifdef LIBRANET_SANITIZED
+    constexpr auto most = seconds(10);
+#else
+    constexpr auto most = seconds(2);
+#endif
+    const ScratchDirectory folder;
+    auto values = loopback(data_dir());
+
+    write_file(folder.directory() / "greeting.txt", hello);
+    values["logging.level"] = "DEBUG";
+    values["storage.max_storage_bytes"] = "1";
+
+    auto node = make_unique<Node>(settings_of(values));
+
+    ask_to_build(*node, folder.directory());
+    ASSERT_TRUE(logged_eventually("Waiting for room in storage"));
 
     const auto stopping = steady_clock::now();
 
