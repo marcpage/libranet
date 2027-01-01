@@ -6,11 +6,14 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 
 #include "bundle/Bundle.hpp"
 #include "bundle/EntryPath.hpp"
 #include "bundle/Layers.hpp"
 #include "bundle/PartWriter.hpp"
+#include "bundle/Protection.hpp"
+#include "bundle/Reader.hpp"
 #include "bundle/StoredDirectory.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
@@ -22,9 +25,12 @@ using bundle::Bundle;
 using bundle::EntryPath;
 using bundle::Layers;
 using bundle::PartWriter;
+using bundle::Protection;
+using bundle::Reader;
 using bundle::StoredDirectory;
 using std::all_of;
 using std::get;
+using std::holds_alternative;
 using std::logic_error;
 using std::make_shared;
 using std::nullopt;
@@ -42,6 +48,7 @@ using types::Megabyte;
 namespace {
 
 constexpr size_t max_object_bytes = 4096;
+constexpr Protection::Credentials credentials{"", "password"};
 constexpr size_t few_files = 3;
 // Too many for one object, as their parts' hashes do not compress.
 constexpr size_t many_files = 500;
@@ -119,6 +126,17 @@ Layers::Entries read_back(const IDataSource& store, const Identifier& identifier
     return Layers::resolve(stored(store, identifier), load).entries();
 }
 
+// Whether the bundle stored under identifier is read only with credentials.
+bool is_protected(const Reader& reader, const Identifier& identifier) {
+    const auto unopened = reader.read_stored(identifier);
+    const auto opened = reader.read_stored(identifier, credentials);
+
+    return unopened
+           && holds_alternative<Bundle::PasswordProtected>(unopened->contents())
+           && opened
+           && holds_alternative<Bundle::Directory>(opened->contents());
+}
+
 // The entries of directory that are not hidden.
 Layers::Entries visible(const Bundle::Directory& directory) {
     Layers::Entries entries;
@@ -154,6 +172,39 @@ TEST(StoredDirectoryTest, SplitsAsThePythonNodeDoes) {
 
     EXPECT_EQ(result.identifier().to_string(), python_bundle);
     EXPECT_EQ(result.chunk_count(), python_chunks);
+}
+
+TEST(StoredDirectoryTest, OneThatFitsIsStoredProtected) {
+    const auto store = make_shared<MemorySource>();
+    const PartWriter writer(store, max_object_bytes);
+    const auto directory = files(few_files);
+
+    const auto result = StoredDirectory::store(directory, writer, credentials.password);
+    const Reader reader(store, {});
+    const auto read = reader.read_stored(result.identifier(), credentials);
+
+    EXPECT_EQ(result.chunk_count(), 0U);
+    EXPECT_TRUE(is_protected(reader, result.identifier()));
+    EXPECT_EQ(read ? get<Bundle::Directory>(read->contents()).entries : Bundle::Entries(),
+              directory.entries);
+}
+
+TEST(StoredDirectoryTest, EachChunkIsStoredProtected) {
+    const auto store = make_shared<MemorySource>();
+    const PartWriter writer(store, max_object_bytes);
+    const auto directory = files(many_files);
+
+    const auto result = StoredDirectory::store(directory, writer, credentials.password);
+    const auto held = store->held();
+    const Reader reader(store, {});
+
+    EXPECT_GT(result.chunk_count(), 1U);
+    EXPECT_EQ(held.size(), result.chunk_count() + 1);
+
+    for (const auto& object : held) {
+        EXPECT_LE(object.size, max_object_bytes);
+        EXPECT_TRUE(is_protected(reader, object.identifier));
+    }
 }
 
 TEST(StoredDirectoryTest, OneSplitKeepsAllButItsEntries) {

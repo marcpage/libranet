@@ -159,14 +159,16 @@ Data key_of(Derivation derivation, const Credentials& credentials) {
 
 // MARK: Contents
 
+// The one cipher that every scheme read or written names.
+IEncryptKey::Ptr cipher_under(const Data& key) {
+    return IEncryptKey::Aes(key, IEncryptKey::AesMode::Cbc, IEncryptKey::AesPadding::Pkcs7);
+}
+
 // Throws invalid_argument when key does not decrypt ciphertext to what is
 // padded as it should be, as nearly no wrong key does.
 string decrypted(const Data& ciphertext, const Data& key, const Data& initialization_vector) {
-    const auto cipher =
-        IEncryptKey::Aes(key, IEncryptKey::AesMode::Cbc, IEncryptKey::AesPadding::Pkcs7);
-
     try {
-        return cipher->decrypt(ciphertext, initialization_vector);
+        return cipher_under(key)->decrypt(ciphertext, initialization_vector);
     } catch (const runtime_error&) {
         throw invalid_argument("The username or password does not open the bundle");
     }
@@ -190,6 +192,18 @@ bool is_json(string_view text) {
 } // namespace
 
 namespace bundle {
+
+string Protection::protect(string_view content, string_view password) {
+    auto key = sha256_key({"", password});
+    const Wiper wiper(key);
+    // At a level that never changes, or the same content would not encrypt to
+    // the same bytes.
+    const auto compressed = Zlib::compress(Converter::bytes_of(content), Zlib::max_level);
+    const auto ciphertext =
+        cipher_under(key)->encrypt(Converter::text_of(compressed), Data(block_size));
+
+    return Converter::text_of(ciphertext) + separator + string(sha256_scheme);
+}
 
 Protection Protection::parse(string_view data) {
     const auto content = without_nonce(data);

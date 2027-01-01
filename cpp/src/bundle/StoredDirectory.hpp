@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
+#include <string_view>
 
 #include "Bundle.hpp"
 #include "Layers.hpp"
@@ -17,12 +19,15 @@ namespace bundle {
 // cppcheck-suppress noConstructor
 class StoredDirectory {
 public:
-    // Throws std::logic_error for a directory needing more than max_extensions,
-    // its chunks and its own, before anything is stored, and for one with an
-    // entry that does not fit in an object even alone, which leaves the chunks
+    // Protects it, and each of its chunks, with password when there is one, as
+    // Protection::protect() does, but not the parts its entries name. Throws
+    // std::logic_error for a directory needing more than max_extensions, its
+    // chunks and its own, before anything is stored, and for one with an entry
+    // that does not fit in an object even alone, which leaves the chunks
     // before it stored.
     [[nodiscard]] static StoredDirectory
     store(Bundle::Directory directory, const PartWriter& writer,
+          std::optional<std::string_view> password = std::nullopt,
           std::size_t max_extensions = Layers::max_extensions);
 
     // Of the bundle it is read back by.

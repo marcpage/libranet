@@ -129,6 +129,18 @@ TEST(ProtectionTest, OpensWithAPassword) {
               bundle_json);
 }
 
+TEST(ProtectionTest, ProtectsAsThePythonNodeDoes) {
+    EXPECT_EQ(Protection::protect(bundle_json, password),
+              stored(bytes(password_ciphertext), sha256_scheme));
+    EXPECT_EQ(Protection::protect(bundle_json, binary_password),
+              stored(bytes(binary_password_ciphertext), sha256_scheme));
+}
+
+TEST(ProtectionTest, OpensWhatItProtects) {
+    EXPECT_EQ(opened(Protection::protect(bundle_json, password), {"", password}), bundle_json);
+    EXPECT_EQ(opened(Protection::protect("", ""), {"", ""}), "");
+}
+
 // The username plays no part in the key.
 TEST(ProtectionTest, UsernameIsNotUsedWithAPasswordAlone) {
     EXPECT_EQ(opened(stored(bytes(password_ciphertext), sha256_scheme), {"alice", password}),

@@ -4,12 +4,14 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "bundle/Bundle.hpp"
 #include "bundle/EntryPath.hpp"
 #include "bundle/Layers.hpp"
 #include "bundle/PartWriter.hpp"
+#include "bundle/Protection.hpp"
 #include "bundle/Reader.hpp"
 #include "bundle/StoredVersion.hpp"
 #include "bundle/Superseded.hpp"
@@ -22,6 +24,7 @@ using bundle::Bundle;
 using bundle::EntryPath;
 using bundle::Layers;
 using bundle::PartWriter;
+using bundle::Protection;
 using bundle::Reader;
 using bundle::StoredVersion;
 using bundle::Superseded;
@@ -35,6 +38,7 @@ using std::runtime_error;
 using std::shared_ptr;
 using std::size_t;
 using std::string;
+using std::string_view;
 using std::to_string;
 using storage::IDataSource;
 using storage::Identifier;
@@ -66,6 +70,16 @@ constexpr size_t python_split_layer_extensions = 81;
 constexpr auto python_layer =
     "sha256/cb1f49abb8d19304ff7430b1701a9e148e6e4a3de4f859c7356e2ec89f7a853a";
 constexpr size_t python_layer_extensions = 82;
+
+// What it names them when each is protected with binary_password, which is not
+// text, as a backup's is not.
+constexpr string_view binary_password("\xff\0secret", 8);
+constexpr auto python_protected_whole =
+    "sha256/aa67f7fa00aaad79ea97249924205c6f9e767d1732df165333b511c9c5071096";
+constexpr auto python_protected_split_layer =
+    "sha256/6ece8135839a66dc53d61418c52bcf62a23fad3b1374fcac6c9e845ffc5874f9";
+constexpr auto python_protected_layer =
+    "sha256/25f92254cb257d043efbf3349ec258f78e4f3d1986dd0f809da92f4b2388ee19";
 
 // The name of a part, a different one for each number.
 string part(size_t number) {
@@ -133,13 +147,18 @@ Bundle::Directory bundle_of(const IDataSource::Ptr& store, const StoredVersion& 
     return get<Bundle::Directory>(found->contents());
 }
 
-// Versions of a directory, each stored over the last.
+// Versions of a directory, each stored over the last, and protected with
+// password when there is one, which must outlive this.
 class History {
 public:
+    explicit History(optional<string_view> password = nullopt)
+        : m_password(password) {}
+
     // Stores entries as the next version.
     StoredVersion add(const Layers::Entries& entries, size_t most_layers = max_layers) {
         auto stored =
-            StoredVersion::store(version_of(entries, m_last), m_last, m_writer, most_layers);
+            StoredVersion::store(version_of(entries, m_last), m_last, m_writer, most_layers,
+                                 m_password);
 
         m_last = stored.expanded(entries);
         return stored;
@@ -158,7 +177,13 @@ public:
     // It with its extensions overlaid. Throws std::runtime_error when any of
     // it is not held.
     [[nodiscard]] Superseded read_back(const StoredVersion& stored) const {
-        auto found = Superseded::read(Reader(m_store, {}), stored.identifier());
+        optional<Protection::Credentials> credentials;
+
+        if (m_password) {
+            credentials = Protection::Credentials{"", *m_password};
+        }
+
+        auto found = Superseded::read(Reader(m_store, {}), stored.identifier(), credentials);
 
         if (!found) {
             throw runtime_error("Not held: " + stored.identifier().to_string());
@@ -171,6 +196,7 @@ private:
     shared_ptr<MemorySource> m_store = make_shared<MemorySource>();
     PartWriter m_writer{m_store, max_object_bytes};
     optional<Superseded> m_last;
+    optional<string_view> m_password;
 };
 
 } // namespace
@@ -198,6 +224,35 @@ TEST(StoredVersionTest, StoresWhatThePythonNodeDoes) {
     EXPECT_EQ(layer.identifier().to_string(), python_layer);
     EXPECT_EQ(layer.layering(),
               (Layering{{python_split_layer, python_whole}, python_layer_extensions}));
+}
+
+TEST(StoredVersionTest, ProtectsWhatThePythonNodeDoes) {
+    History history(binary_password);
+
+    const auto whole = history.add(files(many_files));
+    const auto split_layer = history.add(files(many_files, changed));
+    const auto layer = history.add(edited_files(many_files, changed));
+
+    EXPECT_EQ(whole.identifier().to_string(), python_protected_whole);
+    EXPECT_EQ(whole.layering(), (Layering{{}, python_whole_extensions}));
+    EXPECT_EQ(split_layer.identifier().to_string(), python_protected_split_layer);
+    EXPECT_EQ(split_layer.layering(),
+              (Layering{{python_protected_whole}, python_split_layer_extensions}));
+    EXPECT_EQ(layer.identifier().to_string(), python_protected_layer);
+    EXPECT_EQ(layer.layering(),
+              (Layering{{python_protected_split_layer, python_protected_whole},
+                        python_layer_extensions}));
+}
+
+TEST(StoredVersionTest, ProtectedReadsBackAsItIsExpanded) {
+    const auto entries = edited_files(many_files, changed);
+    History history(binary_password);
+
+    (void)history.add(files(many_files));
+
+    const auto stored = history.add(entries);
+
+    EXPECT_EQ(history.read_back(stored).to_json(), stored.expanded(entries).to_json());
 }
 
 TEST(StoredVersionTest, LayerHoldsOnlyWhatDiffers) {

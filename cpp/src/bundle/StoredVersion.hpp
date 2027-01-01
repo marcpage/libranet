@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <string_view>
 
 #include "Bundle.hpp"
 #include "Layers.hpp"
@@ -20,12 +21,16 @@ public:
     // stored whole when superseded is none, is stored encrypted, as a layer
     // would show its key, or sits where that is not known, and when a layer
     // would lie more than max_layers above the last bundle stored whole, or
-    // reach more extensions than a reader follows. Throws
-    // std::invalid_argument for a version that hides a path or has extensions,
-    // and as StoredDirectory::store() does.
+    // reach more extensions than a reader follows. Protected with password
+    // when there is one, as StoredDirectory::store() does; superseded must be
+    // protected alike, since a reader opens a layer and what it extends with
+    // one password. Throws std::invalid_argument for a version that hides a
+    // path or has extensions, and as StoredDirectory::store() does.
     [[nodiscard]] static StoredVersion store(const Bundle::Directory& version,
                                              const std::optional<Superseded>& superseded,
-                                             const PartWriter& writer, std::size_t max_layers);
+                                             const PartWriter& writer, std::size_t max_layers,
+                                             std::optional<std::string_view> password =
+                                                 std::nullopt);
 
     [[nodiscard]] const storage::Identifier& identifier() const noexcept;
     [[nodiscard]] const Superseded::Layering& layering() const noexcept;
