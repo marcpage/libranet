@@ -65,6 +65,9 @@ public:
     // How many bytes there are to read in all, where the file records it.
     [[nodiscard]] std::optional<std::uint64_t> size() const noexcept;
 
+    // Those the store lacks of the parts still to be read, each once.
+    [[nodiscard]] storage::IDataSource::Identifiers missing_parts() const;
+
     // Whether the first part is here by deadline, or there is none to wait
     // for, so that a request can be refused before any of its answer is sent.
     // Throws what read_some() throws, but for a part that did not come.

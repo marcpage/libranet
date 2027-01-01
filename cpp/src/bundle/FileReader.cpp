@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <iterator>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -164,6 +165,21 @@ FileReader::FileReader(const Bundle::File& file, const optional<Span>& span,
 
 optional<uint64_t> FileReader::size() const noexcept {
     return m_size;
+}
+
+IDataSource::Identifiers FileReader::missing_parts() const {
+    std::set<Identifier> seen;
+    IDataSource::Identifiers missing;
+
+    for (auto index = m_next_piece; index < m_pieces.size(); ++index) {
+        const auto& identifier = m_pieces.at(index).identifier;
+
+        if (seen.insert(identifier).second && !m_store->has(identifier)) {
+            missing.push_back(identifier);
+        }
+    }
+
+    return missing;
 }
 
 bool FileReader::await_first_part(Clock::time_point deadline) {
