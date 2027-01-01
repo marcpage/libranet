@@ -146,19 +146,6 @@ optional<Earlier> earlier_of(const BuildRecord& record, const Reader& reader,
     return Earlier{*expanded, !record.is_protected() && !password};
 }
 
-// Those of a build, which hides no path.
-Layers::Entries visible_entries(const Bundle::Entries& entries) {
-    Layers::Entries visible;
-
-    for (const auto& [path, entry] : entries) {
-        if (entry) {
-            visible.emplace_hint(visible.end(), path, *entry);
-        }
-    }
-
-    return visible;
-}
-
 // Records bundle in file, unless something that is not a record was put there
 // since it was read, for which it throws BuildRecord::Unusable.
 void save_record(const path& file, Superseded bundle, bool is_protected) {
@@ -196,7 +183,7 @@ Built build_folder(const BuildRequest& request, const IDataSource::Ptr& store,
         lWarn << "Left" << path << "out of the build of" << folder + ":" << reason;
     }
 
-    auto version = visible_entries(build.entries);
+    auto version = Layers::visible(build.entries);
     Built built;
 
     built.skipped = build.skipped.size();

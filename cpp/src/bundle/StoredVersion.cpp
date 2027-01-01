@@ -41,21 +41,11 @@ struct StoredLayer {
 
 // Throws invalid_argument for a version that extends another, or hides a path.
 Layers::Entries entries_of(const Bundle::Directory& version) {
-    Layers::Entries entries;
-
     if (!version.extensions.empty()) {
         throw invalid_argument("A new version must hold every entry, not extend a bundle");
     }
 
-    for (const auto& [path, entry] : version.entries) {
-        if (!entry) {
-            throw invalid_argument("A new version must not hide a path: " + path.to_string());
-        }
-
-        entries.emplace_hint(entries.end(), path, *entry);
-    }
-
-    return entries;
+    return Layers::all_visible(version.entries, "A new version");
 }
 
 // Where a layer over superseded sits when it is not split. It lists as its
