@@ -10,7 +10,7 @@
 
 #include <openssl/crypto.h>
 
-#include "PartPath.hpp"
+#include "Cipher.hpp"
 #include "crypto/IEncryptKey.hpp"
 #include "crypto/IHasher.hpp"
 #include "crypto/IPasswordHasher.hpp"
@@ -20,7 +20,7 @@
 #include "types/Json.hpp"
 #include "unicode/Nfc.hpp"
 
-using bundle::PartPath;
+using bundle::Cipher;
 using bundle::Protection;
 using crypto::IEncryptKey;
 using crypto::IHasher;
@@ -54,7 +54,7 @@ constexpr char separator = '\0';
 constexpr string_view descriptor_prefix = "PW-";
 constexpr string_view sha256_scheme = "PW-SHA256-AES256-CBC";
 constexpr string_view argon2id_scheme = "PW-ARGON2ID-AES256-CBC";
-constexpr auto initialization_vector_prefix = PartPath::initialization_vector_prefix;
+constexpr auto initialization_vector_prefix = Cipher::initialization_vector_prefix;
 
 // An AES block, and so an IV; and an AES-256 key.
 constexpr auto block_size = IEncryptKey::aes_block_size;
@@ -110,17 +110,6 @@ Derivation derivation_of(string_view scheme) {
                            + " or " + string(argon2id_scheme));
 }
 
-// The IV that option, "-IV:" and its hex, names, or all zeros when there is
-// no option. Throws invalid_argument for hex that is not an IV's.
-Data initialization_vector_of(string_view option) {
-    if (option.empty()) {
-        return Data(block_size);
-    }
-
-    return Converter::bytes_of_hex(option.substr(initialization_vector_prefix.size()), block_size,
-                                   "A password-protected bundle's IV");
-}
-
 // MARK: Keys
 
 // One SHA-256 of the password's bytes, as they are (BundleSpecification §6.2).
@@ -160,16 +149,11 @@ Data key_of(Derivation derivation, const Credentials& credentials) {
 
 // MARK: Contents
 
-// The one cipher that every scheme read or written names.
-IEncryptKey::Ptr cipher_under(const Data& key) {
-    return IEncryptKey::Aes(key, IEncryptKey::AesMode::Cbc, IEncryptKey::AesPadding::Pkcs7);
-}
-
 // Throws invalid_argument when key does not decrypt ciphertext to what is
 // padded as it should be, as nearly no wrong key does.
 string decrypted(const Data& ciphertext, const Data& key, const Data& initialization_vector) {
     try {
-        return cipher_under(key)->decrypt(ciphertext, initialization_vector);
+        return Cipher::under(key)->decrypt(ciphertext, initialization_vector);
     } catch (const runtime_error& error) {
         lDebug << "Could not decrypt a protected bundle:" << error.what();
         throw invalid_argument("The username or password does not open the bundle");
@@ -203,7 +187,7 @@ string Protection::protect(string_view content, string_view password) {
     // the same bytes.
     const auto compressed = Zlib::compress(Converter::bytes_of(content), Zlib::max_level);
     const auto ciphertext =
-        cipher_under(key)->encrypt(Converter::text_of(compressed), Data(block_size));
+        Cipher::under(key)->encrypt(Converter::text_of(compressed), Data(block_size));
 
     return Converter::text_of(ciphertext) + separator + string(sha256_scheme);
 }
@@ -219,7 +203,8 @@ Protection Protection::parse(string_view data) {
     const auto descriptor = content.substr(end + 1);
     const auto scheme = descriptor.substr(0, descriptor.find(initialization_vector_prefix));
     const auto derivation = derivation_of(scheme);
-    auto initialization_vector = initialization_vector_of(descriptor.substr(scheme.size()));
+    auto initialization_vector = Cipher::initialization_vector_of(
+        descriptor.substr(scheme.size()), "A password-protected bundle's IV");
 
     // Checked here, so that no key is derived for what none can decrypt.
     if (0 == end || end % block_size != 0) {
