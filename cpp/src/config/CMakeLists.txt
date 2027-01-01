@@ -1,6 +1,7 @@
 add_library(libranet_config STATIC
     ApplicationsHandler.cpp
     BackupHandler.cpp
+    BackupJobHandler.cpp
     BackupReports.cpp
     ConnectHandler.cpp
     Credential.cpp
@@ -34,6 +35,7 @@ if(BUILD_TESTING)
     add_executable(config_tests
         tests/TestApplicationsHandler.cpp
         tests/TestBackupHandler.cpp
+        tests/TestBackupJobHandler.cpp
         tests/TestBackupReports.cpp
         tests/TestConnectHandler.cpp
         tests/TestCredential.cpp

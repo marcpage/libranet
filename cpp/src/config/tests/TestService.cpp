@@ -32,7 +32,11 @@
 #include "net/ISocket.hpp"
 #include "net/tests/Fixtures.hpp"
 #include "peer/Connections.hpp"
+#include "protocol/BackupRequest.hpp"
 #include "protocol/BuildRequest.hpp"
+#include "protocol/JobRemoved.hpp"
+#include "protocol/JobsState.hpp"
+#include "protocol/RunRequested.hpp"
 #include "protocol/TasksState.hpp"
 #include "storage/DataNotFound.hpp"
 #include "storage/IDataSource.hpp"
@@ -62,7 +66,11 @@ using msg::Channel;
 using net::Address;
 using net::ISocket;
 using peer::Connections;
+using protocol::BackupRequest;
 using protocol::BuildRequest;
+using protocol::JobRemoved;
+using protocol::JobsState;
+using protocol::RunRequested;
 using protocol::TasksState;
 using std::any_of;
 using std::async;
@@ -100,8 +108,11 @@ using types::Megabyte;
 // here would make their messages' virtual to_string(), which next<>() casts
 // to.
 template class msg::Message<Connections::DialRequested>;
+template class msg::Message<BackupRequest>;
 template class msg::Message<BuildRequest>;
 template class msg::Message<DataNotFound>;
+template class msg::Message<JobRemoved>;
+template class msg::Message<RunRequested>;
 
 namespace {
 
@@ -483,6 +494,10 @@ TEST_F(ConfigServiceTest, ListsItsEndpoints) {
         "DELETE /config/api/applications/{name}",
         "GET /config/api/builds",
         "POST /config/api/builds",
+        "GET /config/api/backups",
+        "POST /config/api/backups",
+        "DELETE /config/api/backups/{job_id}",
+        "POST /config/api/backups/{job_id}/run",
     };
     const auto answer = answer_to(address(), get("/config/api"));
 
@@ -762,6 +777,60 @@ TEST_F(ConfigServiceTest, TakesABuildAndListsThoseReported) {
     EXPECT_EQ(body_of(listed), R"({"builds":[]})") << listed;
 }
 
+// Nothing here keeps the jobs, and so nothing reports them until the test does.
+TEST_F(ConfigServiceTest, TakesABackupJobAndListsThoseReported) {
+    Channel requests(BackupRequest::name);
+    const auto unreported = answer_to(address(), get("/config/api/backups"));
+
+    EXPECT_TRUE(has_status(unreported, "503 Service Unavailable")) << unreported;
+    EXPECT_TRUE(is_signed_by_node(unreported)) << unreported;
+
+    const auto accepted = answer_to(address(), post_with("/config/api/backups",
+                                                         R"({"directory": "/nosuch/site"})",
+                                                         string(from_config_page)
+                                                             + authorization(admin)));
+
+    EXPECT_TRUE(has_status(accepted, "202 Accepted")) << accepted;
+    EXPECT_TRUE(is_signed_by_node(accepted)) << accepted;
+    EXPECT_TRUE(requests.next<BackupRequest>(wait_timeout).has_value());
+
+    Channel::post(JobsState{});
+
+    const auto deadline = steady_clock::now() + wait_timeout;
+    auto listed = answer_to(address(), get("/config/api/backups"));
+
+    while (!has_status(listed, "200 OK") && steady_clock::now() < deadline) {
+        listed = answer_to(address(), get("/config/api/backups"));
+    }
+
+    EXPECT_EQ(body_of(listed), R"({"jobs":[]})") << listed;
+}
+
+TEST_F(ConfigServiceTest, TakesWhatIsAskedOfABackupJob) {
+    const string path = "/config/api/backups/7a85694611102783";
+    Channel runs(RunRequested::name);
+    Channel removals(JobRemoved::name);
+    const auto run = answer_to(address(), request_of("POST", path + "/run"));
+    const auto removed = answer_to(address(), request_of("DELETE", path));
+
+    EXPECT_TRUE(has_status(run, "202 Accepted")) << run;
+    EXPECT_TRUE(is_signed_by_node(run)) << run;
+    EXPECT_TRUE(runs.next<RunRequested>(wait_timeout).has_value());
+    EXPECT_TRUE(has_status(removed, "202 Accepted")) << removed;
+    EXPECT_TRUE(is_signed_by_node(removed)) << removed;
+    EXPECT_TRUE(removals.next<JobRemoved>(wait_timeout).has_value());
+}
+
+TEST_F(ConfigServiceTest, AskingForABackupIsBehindTheGuard) {
+    const Channel runs(RunRequested::name);
+    const auto answer = answer_to(address(),
+                                  request_with("POST", "/config/api/backups/7a85694611102783/run",
+                                               from_config_page));
+
+    EXPECT_TRUE(has_status(answer, "401 Unauthorized")) << answer;
+    EXPECT_TRUE(runs.empty());
+}
+
 TEST_F(ConfigServiceTest, AskingForABuildIsBehindTheGuard) {
     const Channel requests(BuildRequest::name);
     const auto answer = answer_to(address(), post_with("/config/api/builds",
@@ -840,7 +909,6 @@ TEST_F(ConfigServiceTest, SaysWhatTheNodeDoesNotOfferYet) {
              Asked{"POST", "/config/api/karma/payments", "This node does not offer Karma yet."},
              Asked{"POST", "/config/api/users", "This node does not offer users yet."},
              Asked{"POST", "/config/api/exports", "This node does not offer exports yet."},
-             Asked{"POST", "/config/api/backups/job/run", "This node does not offer backups yet."},
              Asked{"GET", "/config/api/restores?x=1", "This node does not offer restores yet."},
          }) {
         const auto answer = answer_to(address(), request_of(asked.method, asked.target));

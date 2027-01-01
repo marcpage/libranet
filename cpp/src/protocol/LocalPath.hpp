@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -19,6 +20,10 @@ public:
     // the bundle and the path a restore names: 16 hex digits, the same as the
     // Python node gives it.
     [[nodiscard]] static std::string request_id(const std::vector<std::string_view>& parts);
+
+    // The id text spells in hex digits of either case, as request_id() gives
+    // it, or nothing for text that spells none.
+    [[nodiscard]] static std::optional<std::string> try_parse_request_id(std::string_view text);
 
     [[nodiscard]] const std::string& to_string() const noexcept;
 

@@ -14,7 +14,9 @@
 #include "msg/Channel.hpp"
 #include "msg/Message.hpp"
 #include "net/Address.hpp"
+#include "protocol/BackupRequest.hpp"
 #include "protocol/BuildRequest.hpp"
+#include "protocol/JobsState.hpp"
 #include "protocol/TasksState.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
@@ -26,7 +28,9 @@ using http::Request;
 using http::Response;
 using msg::Channel;
 using net::Address;
+using protocol::BackupRequest;
 using protocol::BuildRequest;
+using protocol::JobsState;
 using protocol::TasksState;
 using std::string;
 using std::string_view;
@@ -41,6 +45,7 @@ using namespace std::chrono_literals;
 // The tests take these, which the handler posts from another file, so nothing
 // here would make their messages' virtual to_string(), which next<>() casts
 // to.
+template class msg::Message<BackupRequest>;
 template class msg::Message<BuildRequest>;
 
 namespace {
@@ -53,12 +58,16 @@ constexpr milliseconds poll_ms = 1ms;
 constexpr milliseconds retry_after_ms = 6500ms;
 
 constexpr string_view builds = "/config/api/builds";
+constexpr string_view jobs = "/config/api/backups";
 constexpr string_view json = "application/json";
 constexpr string_view invalid_request = "https://libranet.org/problems/invalid-request";
 constexpr string_view about_blank = "about:blank";
 
 // One build, as backup::Tasks reports it.
 constexpr string_view one_build = R"([{"build_id": "0123456789abcdef", "status": "waiting"}])";
+
+// One job, as backup::Schedule reports it.
+constexpr string_view one_job = R"([{"job_id": "0123456789abcdef", "status": "waiting"}])";
 
 // Of a folder that is not there.
 constexpr string_view a_request = R"({"directory": "/nosuch/site"})";
@@ -69,38 +78,49 @@ Json problem_of(const Response& response) {
     return Json::parse(response.body());
 }
 
+// What handler answers a request from a client on this machine with.
+Response answer_of(const BackupHandler& handler, string_view method, string_view target,
+                   string body = "", string_view content_type = "") {
+    constexpr Address::Port client_port = 50'000;
+    constexpr Address::Port config_port = 8'180;
+    const ConnectionInfo connection(Address("127.0.0.1", client_port),
+                                    Address("127.0.0.1", config_port));
+    Response response;
+
+    handler(Request::make(method, string(target), std::move(body), content_type), response,
+            connection);
+    return response;
+}
+
+// Posts state, and waits until reports has one of its kind, as last_report
+// gives it.
+template<typename State, typename LastReport>
+void report_to(const BackupReports& reports, const State& state, LastReport last_report) {
+    const auto deadline = steady_clock::now() + patience_ms;
+
+    Channel::post(state);
+
+    while (!(reports.*last_report)() && steady_clock::now() < deadline) {
+        sleep_for(poll_ms);
+    }
+
+    ASSERT_TRUE((reports.*last_report)().has_value());
+}
+
 // Each test has the handler of builds, and hears what is asked for.
 class BackupHandlerTest : public Test {
 protected:
-    // What a request from a client on this machine is answered with.
     [[nodiscard]] Response answer(string_view method, string_view target, string body = "",
                                   string_view content_type = "") const {
-        constexpr Address::Port client_port = 50'000;
-        constexpr Address::Port config_port = 8'180;
-        const ConnectionInfo connection(Address("127.0.0.1", client_port),
-                                        Address("127.0.0.1", config_port));
-        Response response;
-
-        m_handler(Request::make(method, string(target), std::move(body), content_type), response,
-                  connection);
-        return response;
+        return answer_of(m_handler, method, target, std::move(body), content_type);
     }
 
     [[nodiscard]] Response post(string_view body) const {
         return answer("POST", builds, string(body), json);
     }
 
-    // Posts state, and waits until it is the last report.
     void report(const TasksState& state) const {
-        const auto deadline = steady_clock::now() + patience_ms;
-
-        Channel::post(state);
-
-        while (!m_reports.tasks() && steady_clock::now() < deadline) {
-            sleep_for(poll_ms);
-        }
-
-        ASSERT_TRUE(m_reports.tasks().has_value());
+        report_to(m_reports, state, &BackupReports::tasks);
     }
 
     [[nodiscard]] bool is_nothing_asked_for() const {
@@ -115,6 +135,35 @@ private:
     BackupReports m_reports;
     Channel m_asked{BuildRequest::name};
     BackupHandler m_handler = BackupHandler::for_builds(m_reports, retry_after_ms);
+};
+
+// Each test has the handler of backup jobs, and hears what is asked for.
+class BackupHandlerOfJobsTest : public Test {
+protected:
+    [[nodiscard]] Response get() const {
+        return answer_of(m_handler, "GET", jobs);
+    }
+
+    [[nodiscard]] Response post(string_view body) const {
+        return answer_of(m_handler, "POST", jobs, string(body), json);
+    }
+
+    void report(const JobsState& state) const {
+        report_to(m_reports, state, &BackupReports::jobs);
+    }
+
+    [[nodiscard]] bool is_nothing_asked_for() const {
+        return m_asked.empty();
+    }
+
+    [[nodiscard]] std::optional<BackupRequest> asked_for() {
+        return m_asked.next<BackupRequest>(patience_ms);
+    }
+
+private:
+    BackupReports m_reports;
+    Channel m_asked{BackupRequest::name};
+    BackupHandler m_handler = BackupHandler::for_jobs(m_reports, retry_after_ms);
 };
 
 } // namespace
@@ -226,6 +275,54 @@ TEST_F(BackupHandlerTest, HasNothingBeneathItsPath) {
     for (const auto* const target : {"/config/api/builds/", "/config/api/builds/x"}) {
         EXPECT_EQ(answer("GET", target).status_code(), 404) << target;
         EXPECT_EQ(answer("POST", target, string(a_request), json).status_code(), 404) << target;
+    }
+
+    EXPECT_TRUE(is_nothing_asked_for());
+}
+
+TEST_F(BackupHandlerOfJobsTest, ListsEachReported) {
+    report(JobsState{Json::parse(one_job).array()});
+
+    const auto response = get();
+
+    ASSERT_EQ(response.status_code(), 200) << response.body();
+    EXPECT_EQ(Json::parse(response.body()), Json::parse(R"({"jobs": )" + string(one_job) + "}"));
+}
+
+TEST_F(BackupHandlerOfJobsTest, HasTheClientAskAgainBeforeTheFirstReport) {
+    const auto response = get();
+
+    ASSERT_EQ(response.status_code(), 503) << response.body();
+    EXPECT_EQ(response.headers().get("Retry-After", ""), "7");
+}
+
+TEST_F(BackupHandlerOfJobsTest, PostsTheJobAskedForAndGivesItsId) {
+    const auto response = post(R"({"directory": "/nosuch/site", "interval_seconds": 900})");
+
+    ASSERT_EQ(response.status_code(), 202) << response.body();
+
+    const auto asked = asked_for();
+
+    ASSERT_TRUE(asked.has_value());
+    EXPECT_EQ(asked->directory().to_string(), "/nosuch/site");
+    EXPECT_EQ(asked->interval_ms(), 900s);
+    EXPECT_EQ(Json::parse(response.body()), Json(Json::Object{{"job_id", Json(asked->job_id())}}));
+}
+
+TEST_F(BackupHandlerOfJobsTest, RefusesAJobThatCannotBeUsed) {
+    const auto response = post(R"({"directory": "/nosuch/site", "interval_seconds": 0})");
+
+    ASSERT_EQ(response.status_code(), 400) << response.body();
+    EXPECT_EQ(problem_of(response).at("type").string(), invalid_request);
+    EXPECT_TRUE(is_nothing_asked_for());
+}
+
+TEST_F(BackupHandlerOfJobsTest, GivesAnErrorReportedInPlaceOfEitherAnswer) {
+    report(JobsState{{}, "backup_jobs.json is not JSON"});
+
+    for (const auto& response : {get(), post(a_request)}) {
+        ASSERT_EQ(response.status_code(), 500) << response.body();
+        EXPECT_EQ(problem_of(response).at("detail").string(), "backup_jobs.json is not JSON");
     }
 
     EXPECT_TRUE(is_nothing_asked_for());

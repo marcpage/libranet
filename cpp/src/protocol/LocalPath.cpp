@@ -1,6 +1,7 @@
 #include "LocalPath.hpp"
 
 #include <cstddef>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -8,13 +9,19 @@
 #include <vector>
 
 #include "crypto/IHasher.hpp"
+#include "types/Constants.hpp"
+#include "types/Converter.hpp"
 
 using crypto::IHasher;
 using std::invalid_argument;
+using std::nullopt;
+using std::optional;
 using std::size_t;
 using std::string;
 using std::string_view;
 using std::vector;
+using types::Converter;
+using types::hex_digits_either_case;
 
 namespace {
 
@@ -78,6 +85,15 @@ string LocalPath::request_id(const vector<string_view>& parts) {
     }
 
     return hasher->hex_digest().substr(0, request_id_size);
+}
+
+optional<string> LocalPath::try_parse_request_id(string_view text) {
+    if (request_id_size != text.size()
+        || string_view::npos != text.find_first_not_of(hex_digits_either_case)) {
+        return nullopt;
+    }
+
+    return Converter::lower_case(text);
 }
 
 const string& LocalPath::to_string() const noexcept {

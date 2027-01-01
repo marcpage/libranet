@@ -109,4 +109,11 @@ string BackupRequest::to_string() const {
     return to_json().to_string();
 }
 
+BackupRequest::operator string() const {
+    const auto text = "backup job " + job_id() + " of " + m_directory.to_string();
+
+    return m_interval_ms ? text + ", every " + std::to_string(m_interval_ms->count()) + " ms"
+                         : text;
+}
+
 } // namespace protocol

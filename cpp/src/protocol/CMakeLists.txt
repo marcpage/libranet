@@ -31,11 +31,13 @@ if(BUILD_TESTING)
         tests/TestDialRequest.cpp
         tests/TestExportRequest.cpp
         tests/TestHostName.cpp
+        tests/TestJobRemoved.cpp
         tests/TestJobsState.cpp
         tests/TestLocalPath.cpp
         tests/TestNodeList.cpp
         tests/TestOnConflict.cpp
         tests/TestRestoreRequest.cpp
+        tests/TestRunRequested.cpp
         tests/TestSearchResults.cpp
         tests/TestSeekList.cpp
         tests/TestTasksState.cpp

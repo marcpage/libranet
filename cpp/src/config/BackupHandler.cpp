@@ -18,6 +18,7 @@
 #include "http/ResponseCode.hpp"
 #include "logger/Logger.hpp"
 #include "msg/Channel.hpp"
+#include "protocol/BackupRequest.hpp"
 #include "protocol/BuildRequest.hpp"
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
@@ -34,6 +35,7 @@ using http::Response;
 using http::ResponseCode;
 using http::retry_after_header;
 using msg::Channel;
+using protocol::BackupRequest;
 using protocol::BuildRequest;
 using std::initializer_list;
 using std::invalid_argument;
@@ -80,6 +82,31 @@ BackupHandler BackupHandler::for_builds(const BackupReports& reports,
         lInfo << "Asked for" << string(asked);
         Channel::post(asked);
         return asked.build_id();
+    };
+    return {std::move(work), retry_after_ms};
+}
+
+BackupHandler BackupHandler::for_jobs(const BackupReports& reports, Milliseconds retry_after_ms) {
+    Work work;
+
+    work.path = jobs_path;
+    work.list_key = "jobs";
+    work.id_key = "job_id";
+    work.last_report = [&reports]() -> optional<Report> {
+        auto jobs = reports.jobs();
+
+        if (!jobs) {
+            return nullopt;
+        }
+
+        return Report{std::move(jobs->jobs), std::move(jobs->error)};
+    };
+    work.post = [](string_view body) {
+        const auto asked = BackupRequest::parse(body);
+
+        lInfo << "Asked for" << string(asked);
+        Channel::post(asked);
+        return asked.job_id();
     };
     return {std::move(work), retry_after_ms};
 }
