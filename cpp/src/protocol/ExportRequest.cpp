@@ -8,38 +8,19 @@
 
 #include "LocalPath.hpp"
 #include "OnConflict.hpp"
+#include "RequestPassword.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Json.hpp"
 
 using protocol::LocalPath;
 using protocol::OnConflict;
+using protocol::RequestPassword;
 using std::invalid_argument;
-using std::nullopt;
 using std::optional;
 using std::string;
 using std::string_view;
 using storage::Identifier;
 using types::Json;
-
-namespace {
-
-// The password request gives, or none when it is left out or null. Throws
-// invalid_argument for one that is not a string.
-optional<string> password_in(const Json& request) {
-    const auto* const password = request.find("password");
-
-    if (nullptr == password || password->is_null()) {
-        return nullopt;
-    }
-
-    if (!password->is_string()) {
-        throw invalid_argument("An export's \"password\" must be a string");
-    }
-
-    return password->string();
-}
-
-} // namespace
 
 namespace protocol {
 
@@ -57,7 +38,7 @@ ExportRequest ExportRequest::parse(string_view text) {
     return ExportRequest(Identifier::parse(bundle->string()),
                          LocalPath::parse(archive->string()),
                          OnConflict::behavior_in(request),
-                         password_in(request));
+                         RequestPassword::password_in(request, "An export"));
 }
 
 ExportRequest::ExportRequest(Identifier bundle,
@@ -67,13 +48,9 @@ ExportRequest::ExportRequest(Identifier bundle,
     : m_bundle(std::move(bundle))
     , m_archive(std::move(archive))
     , m_on_conflict(on_conflict)
-    , m_password(std::move(password)) {
+    , m_password(RequestPassword::not_empty(std::move(password))) {
     if ("/" == m_archive.to_string()) {
         throw invalid_argument("An export's \"archive\" must not be the root");
-    }
-
-    if (m_password && m_password->empty()) {
-        throw invalid_argument("A password must not be empty; leave it out for none");
     }
 }
 
