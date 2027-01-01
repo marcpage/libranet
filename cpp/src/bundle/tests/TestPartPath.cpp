@@ -134,6 +134,19 @@ TEST(PartPathTest, NamesTheCiphertext) {
     EXPECT_EQ(path.to_string(), path_with(cipher));
 }
 
+// The Python node encrypts each to the same ciphertext.
+TEST(PartPathTest, EncryptsAsThePythonNodeDoes) {
+    const auto compressed = PartPath::parse(compressed_path);
+    const auto as_it_is = PartPath::encrypt(Converter::bytes_of(part));
+    const auto smaller = PartPath::encrypt(
+        compressed.open(bytes(compressed_ciphertext), compressed_part_size));
+
+    EXPECT_EQ(as_it_is.path.to_string(), path_with(cipher));
+    EXPECT_EQ(as_it_is.ciphertext, bytes(part_ciphertext));
+    EXPECT_EQ(smaller.path.to_string(), compressed_path);
+    EXPECT_EQ(smaller.ciphertext, bytes(compressed_ciphertext));
+}
+
 TEST(PartPathTest, MayNameAnIv) {
     EXPECT_EQ(PartPath::parse(vector_path).to_string(), vector_path);
 }

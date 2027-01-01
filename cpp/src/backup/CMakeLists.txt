@@ -1,5 +1,6 @@
 add_library(libranet_backup STATIC
     Build.cpp
+    Export.cpp
     Worker.cpp
 )
 add_library(libranet::backup ALIAS libranet_backup)
@@ -8,6 +9,7 @@ target_link_libraries(libranet_backup PUBLIC
     libranet::bundle
     libranet::io
     libranet::logger
+    libranet::msg
     libranet::protocol
     libranet::storage
     libranet::types
@@ -17,6 +19,7 @@ target_link_libraries(libranet_backup PUBLIC
 if(BUILD_TESTING)
     add_executable(backup_tests
         tests/TestBuild.cpp
+        tests/TestExport.cpp
         tests/TestWorker.cpp
     )
     target_link_libraries(backup_tests PRIVATE libranet::backup GTest::gtest_main)
