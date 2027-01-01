@@ -147,9 +147,8 @@ optional<Identifier> identifier_of(DataPath path, const Request& request, Respon
     try {
         return Identifier(std::move(path.algorithm), std::move(path.hash));
     } catch (const invalid_argument& error) {
-        Refusals::answer(
-            Problem(Problem::Type::InvalidContentAddress, Status::BadRequest, error.what()),
-            request, connection, response);
+        Refusals::answer_invalid(Problem::Type::InvalidContentAddress, error, request, connection,
+                                 response);
         return nullopt;
     }
 }

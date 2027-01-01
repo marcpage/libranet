@@ -174,8 +174,8 @@ void ApplicationsHandler::operator()(const Request& request, Response& response,
     try {
         answer_path(*m_registry, request, response, connection);
     } catch (const invalid_argument& error) {
-        Refusals::answer(Problem(Problem::Type::InvalidRequest, Status::BadRequest, error.what()),
-                         request, connection, response);
+        Refusals::answer_invalid(Problem::Type::InvalidRequest, error, request, connection,
+                                 response);
     } catch (const Registry::Unreadable& error) {
         lErr << "Could not answer" << Refusals::description_of(request, connection)
              << error.what();

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdexcept>
 #include <string>
 
 #include "ConnectionInfo.hpp"
@@ -20,6 +21,10 @@ public:
     // refused, and logs it.
     static void answer(const http::Problem& problem, const http::Request& request,
                        const ConnectionInfo& connection, http::Response& response);
+    // Answers 400 as above, with a problem of type, saying what error does.
+    static void answer_invalid(http::Problem::Type type, const std::invalid_argument& error,
+                               const http::Request& request, const ConnectionInfo& connection,
+                               http::Response& response);
     // Whether request, on connection, says its body is JSON. When it does not,
     // it has been answered 415. A page of another site can send a form's types
     // without asking this node first, and JSON it cannot (HttpApi §2.3.3).

@@ -220,8 +220,8 @@ void BackupHandler::_answer_post(const Request& request, Response& response,
 
         response.answer(Status::Accepted, json_content_type, accepted.to_string());
     } catch (const invalid_argument& error) {
-        Refusals::answer(Problem(Problem::Type::InvalidRequest, Status::BadRequest, error.what()),
-                         request, connection, response);
+        Refusals::answer_invalid(Problem::Type::InvalidRequest, error, request, connection,
+                                 response);
     }
 }
 

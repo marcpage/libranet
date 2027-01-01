@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <stdexcept>
 
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
@@ -14,6 +15,7 @@ using http::Request;
 using http::Response;
 using http::ResponseCode;
 using net::Address;
+using std::invalid_argument;
 using types::Json;
 using web::ConnectionInfo;
 using web::Refusals;
@@ -43,6 +45,19 @@ TEST(RefusalsTest, AnswerIsTheProblem) {
 
     EXPECT_EQ(response.status_code(), 403);
     EXPECT_EQ(Json::parse(response.body()).at("detail").string(), "Not for you.");
+}
+
+TEST(RefusalsTest, InvalidRequestIsAnsweredWithWhatIsWrongWithIt) {
+    Response response;
+
+    Refusals::answer_invalid(Problem::Type::InvalidRequest, invalid_argument("No such thing"),
+                             Request::make("POST", "/"), connection(), response);
+
+    const auto problem = Json::parse(response.body());
+
+    EXPECT_EQ(response.status_code(), 400);
+    EXPECT_EQ(problem.at("type").string(), "https://libranet.org/problems/invalid-request");
+    EXPECT_EQ(problem.at("detail").string(), "No such thing");
 }
 
 TEST(RefusalsTest, JsonIsAcceptedUnanswered) {

@@ -1,5 +1,6 @@
 #include "Refusals.hpp"
 
+#include <stdexcept>
 #include <string>
 
 #include "ConnectionInfo.hpp"
@@ -18,6 +19,7 @@ using http::Problem;
 using http::Request;
 using http::Response;
 using http::ResponseCode;
+using std::invalid_argument;
 using std::string;
 using types::Converter;
 
@@ -45,6 +47,13 @@ void Refusals::answer(const Problem& problem, const Request& request,
                       const ConnectionInfo& connection, Response& response) {
     lDebug << "Refused" << description_of(request, connection) << problem.detail();
     problem.answer(response);
+}
+
+void Refusals::answer_invalid(Problem::Type type, const invalid_argument& error,
+                              const Request& request, const ConnectionInfo& connection,
+                              Response& response) {
+    answer(Problem(type, ResponseCode::Status::BadRequest, error.what()), request, connection,
+           response);
 }
 
 bool Refusals::accept_json_or_answer(const Request& request, const ConnectionInfo& connection,

@@ -62,8 +62,8 @@ optional<DialRequest> asked_for(const Request& request, Response& response,
     try {
         return DialRequest::parse(request.body());
     } catch (const invalid_argument& error) {
-        Refusals::answer(Problem(Problem::Type::InvalidRequest, Status::BadRequest, error.what()),
-                         request, connection, response);
+        Refusals::answer_invalid(Problem::Type::InvalidRequest, error, request, connection,
+                                 response);
         return nullopt;
     }
 }

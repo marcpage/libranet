@@ -102,9 +102,8 @@ optional<Identifier> identifier_of(string_view text, const Request& request, Res
     try {
         return Identifier::parse(text);
     } catch (const invalid_argument& error) {
-        Refusals::answer(
-            Problem(Problem::Type::InvalidContentAddress, Status::BadRequest, error.what()),
-            request, connection, response);
+        Refusals::answer_invalid(Problem::Type::InvalidContentAddress, error, request, connection,
+                                 response);
         return nullopt;
     }
 }

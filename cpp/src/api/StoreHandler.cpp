@@ -308,8 +308,8 @@ void StoreHandler::operator()(const Request& request, Response& response,
             Problem(Problem::Type::ContentTooLarge, Status::PayloadTooLarge, error.what()),
             request, connection, response);
     } catch (const invalid_argument& error) {
-        Refusals::answer(Problem(Problem::Type::InvalidRequest, Status::BadRequest, error.what()),
-                         request, connection, response);
+        Refusals::answer_invalid(Problem::Type::InvalidRequest, error, request, connection,
+                                 response);
     } catch (const runtime_error& error) {
         // Not said in the answer, as it names the file, and any client may
         // ask.
