@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -19,6 +20,10 @@ using std::u32string;
 using std::uint16_t;
 using std::uint32_t;
 using std::uint64_t;
+using std::chrono::microseconds;
+using std::chrono::nanoseconds;
+using std::chrono::system_clock;
+using std::chrono::time_point;
 using types::Converter;
 
 namespace {
@@ -334,4 +339,12 @@ TEST(ConverterTest, NextHex4RefusesWhatIsNot) {
     EXPECT_TRUE(hex4_refused("20ac", 1));
     EXPECT_TRUE(hex4_refused("20ac", 4));
     EXPECT_TRUE(hex4_refused("20ac", 5));
+}
+
+TEST(ConverterTest, UnixSecondsAreToTheMicrosecond) {
+    const time_point<system_clock, microseconds> when(microseconds(1'500'000));
+    const time_point<system_clock, nanoseconds> later(nanoseconds(1'500'000'999));
+
+    EXPECT_DOUBLE_EQ(Converter::unix_seconds(when), 1.5);
+    EXPECT_DOUBLE_EQ(Converter::unix_seconds(later), 1.5);
 }

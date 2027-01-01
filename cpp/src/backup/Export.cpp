@@ -25,6 +25,7 @@
 #include "storage/DataNotFound.hpp"
 #include "storage/IDataSource.hpp"
 #include "types/Constants.hpp"
+#include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 using backup::Export;
@@ -44,7 +45,6 @@ using std::size_t;
 using std::string;
 using std::string_view;
 using std::vector;
-using std::chrono::duration;
 using std::chrono::system_clock;
 using std::filesystem::exists;
 using std::filesystem::path;
@@ -52,15 +52,11 @@ using std::filesystem::symlink_status;
 using storage::ArchiveWriter;
 using storage::DataNotFound;
 using storage::IDataSource;
+using types::Converter;
 using types::Json;
 using types::max_decompressed_content_size;
 
 namespace {
-
-// In seconds since 1970, as the Python node reports it.
-Json unix_time_of(const Export::Time& time) {
-    return duration<double>(time.time_since_epoch()).count();
-}
 
 optional<Protection::Credentials> credentials_in(const ExportRequest& request) {
     const auto& password = request.password();
@@ -118,8 +114,8 @@ Json Export::report() const {
         {"on_conflict", OnConflict::to_string(m_request.on_conflict())},
         {"status", Json(_text(m_status))},
         {"error", m_error ? Json(*m_error) : Json()},
-        {"requested_at", unix_time_of(m_requested_at)},
-        {"finished_at", m_finished_at ? unix_time_of(*m_finished_at) : Json()},
+        {"requested_at", Converter::unix_seconds(m_requested_at)},
+        {"finished_at", m_finished_at ? Converter::unix_seconds(*m_finished_at) : Json()},
         {"objects", static_cast<int64_t>(m_objects)},
     };
 }

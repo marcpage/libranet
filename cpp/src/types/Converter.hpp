@@ -2,6 +2,7 @@
 
 #include <cctype>
 #include <charconv>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -37,6 +38,11 @@ public:
     // std::out_of_range for a number too large for Number.
     template<typename Number>
     [[nodiscard]] static Number parse_decimal(std::string_view text);
+    // Since 1970, with a fraction, as the Python node gives a time. To the
+    // microsecond, as a double tells today's apart, but not its nanoseconds.
+    template<typename Duration>
+    [[nodiscard]] static double
+    unix_seconds(std::chrono::time_point<std::chrono::system_clock, Duration> time);
     // What the four hex digits at cursor in text spell. Moves cursor past
     // them, or throws std::invalid_argument if there are not four.
     [[nodiscard]] static std::uint32_t next_hex4(std::string_view text, std::size_t& cursor);
@@ -75,6 +81,14 @@ Number Converter::parse_decimal(std::string_view text) {
     }
 
     return number;
+}
+
+template<typename Duration>
+double Converter::unix_seconds(std::chrono::time_point<std::chrono::system_clock, Duration> time) {
+    const auto since_epoch =
+        std::chrono::floor<std::chrono::microseconds>(time.time_since_epoch());
+
+    return std::chrono::duration<double>(since_epoch).count();
 }
 
 } // namespace types

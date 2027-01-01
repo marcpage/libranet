@@ -31,6 +31,7 @@
 #include "protocol/RunRequested.hpp"
 #include "storage/AnnouncingStore.hpp"
 #include "types/Check.hpp"
+#include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 using backup::Backup;
@@ -66,6 +67,7 @@ using std::chrono::system_clock;
 using std::filesystem::path;
 using storage::AnnouncingStore;
 using types::Check;
+using types::Converter;
 using types::Json;
 
 // The thread takes these events, which other files post, so nothing here would
@@ -77,11 +79,6 @@ template class msg::Message<RunRequested>;
 namespace {
 
 using Seconds = duration<double>;
-
-// As the Python node gives a time: seconds since 1970, with a fraction.
-Json seconds_of(JobsFile::Time when) {
-    return Seconds(when.time_since_epoch()).count();
-}
 
 JobsFile::Time now() {
     return JobsFile::Time(
@@ -400,6 +397,7 @@ void Schedule::_post_report() const {
 
 Json Schedule::_report_on(const string& job_id, const JobsFile::Job& job) const {
     const auto& progress = *m_progress.at(job_id);
+    const auto& checked_at = progress.checked_at;
     const auto& latest = job.latest;
 
     return Json::Object{
@@ -408,9 +406,9 @@ Json Schedule::_report_on(const string& job_id, const JobsFile::Job& job) const 
         {"interval_seconds", Seconds(_interval_of(job)).count()},
         {"status", Json(_name_of(progress.status))},
         {"error", progress.error ? Json(*progress.error) : Json()},
-        {"checked_at", progress.checked_at ? seconds_of(*progress.checked_at) : Json()},
+        {"checked_at", checked_at ? Converter::unix_seconds(*checked_at) : Json()},
         {"bundle", latest ? Json(latest->bundle.to_string()) : Json()},
-        {"backed_up_at", latest ? seconds_of(latest->made_at) : Json()},
+        {"backed_up_at", latest ? Converter::unix_seconds(latest->made_at) : Json()},
         {"skipped", latest ? static_cast<int64_t>(latest->skipped_count) : 0},
     };
 }

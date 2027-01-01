@@ -27,6 +27,7 @@
 #include "protocol/BuildRequest.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 using backup::Build;
@@ -52,11 +53,10 @@ using std::scoped_lock;
 using std::size_t;
 using std::string;
 using std::string_view;
-using std::chrono::duration;
-using std::chrono::microseconds;
 using std::filesystem::path;
 using storage::IDataSource;
 using storage::Identifier;
+using types::Converter;
 using types::Json;
 
 namespace {
@@ -76,12 +76,6 @@ struct Earlier {
     // with one password.
     bool is_alike = false;
 };
-
-// As the Python node gives a time: seconds since 1970, with a fraction. A
-// double tells today's microseconds apart, but not its nanoseconds.
-Json seconds_of(Build::Clock::time_point when) {
-    return duration<double>(std::chrono::floor<microseconds>(when.time_since_epoch())).count();
-}
 
 // Whether password opens the bundle name names, which is protected.
 bool is_opened_by(const Reader& reader, const Reader::Name& name, string_view password) {
@@ -267,8 +261,8 @@ Json Build::report() const {
         {"protected", m_request.password().has_value()},
         {"status", Json(_name_of(status))},
         {"error", error ? Json(*error) : Json()},
-        {"requested_at", seconds_of(m_requested_at)},
-        {"finished_at", finished_at ? seconds_of(*finished_at) : Json()},
+        {"requested_at", Converter::unix_seconds(m_requested_at)},
+        {"finished_at", finished_at ? Converter::unix_seconds(*finished_at) : Json()},
         {"bundle", bundle ? Json(bundle->to_string()) : Json()},
         {"previous", previous ? Json(previous->to_string()) : Json()},
         {"skipped", static_cast<int64_t>(skipped)},

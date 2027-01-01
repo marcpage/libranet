@@ -16,6 +16,7 @@
 #include "io/SafeWriteFile.hpp"
 #include "protocol/BackupRequest.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 using backup::JobsFile;
@@ -37,6 +38,7 @@ using std::chrono::duration;
 using std::filesystem::exists;
 using std::filesystem::path;
 using storage::Identifier;
+using types::Converter;
 using types::Json;
 
 namespace {
@@ -182,7 +184,7 @@ Json json_of(const optional<JobsFile::Latest>& latest) {
 
     return Json::Object{
         {bundle_member, latest->bundle.to_string()},
-        {made_at_member, Seconds(latest->made_at.time_since_epoch()).count()},
+        {made_at_member, Converter::unix_seconds(latest->made_at)},
         {digest_member, latest->entries_digest},
         {skipped_member, static_cast<int64_t>(latest->skipped_count)},
         {layering_member, json_of(latest->layering)},
