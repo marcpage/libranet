@@ -59,7 +59,7 @@ optional<Milliseconds> interval_of(const Json& json) {
 namespace protocol {
 
 BackupRequest BackupRequest::parse(string_view text) {
-    return from_json(Json::parse(text));
+    return from_json(Json::parse_utf8(text, "A backup"));
 }
 
 BackupRequest BackupRequest::from_json(const Json& json) {

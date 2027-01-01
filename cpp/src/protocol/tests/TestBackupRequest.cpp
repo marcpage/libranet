@@ -54,6 +54,10 @@ TEST(BackupRequestTest, RequestIsReadFromJson) {
     EXPECT_EQ(request.interval_ms(), Milliseconds(900'000));
 }
 
+TEST(BackupRequestTest, TextThatIsNotUtf8IsRefused) {
+    EXPECT_EQ(refusal_of("{\"directory\": \"/home/\xff\"}"), "A backup must be text in UTF-8");
+}
+
 TEST(BackupRequestTest, IntervalMayBeLeftOut) {
     EXPECT_EQ(BackupRequest::parse(R"({"directory": "/home/me"})").interval_ms(), nullopt);
     EXPECT_EQ(BackupRequest::parse(every("null")).interval_ms(), nullopt);
