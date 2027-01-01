@@ -2,7 +2,8 @@
 // what is not password-protected, and open() what the password does not open,
 // with std::invalid_argument; anything else they do with an input, such as
 // crash, hang, or throw something else, is a fault. So is giving anything but
-// the JSON that was encrypted, or what a zlib stream that was holds.
+// the JSON that was encrypted, or what a zlib stream that was holds, or not
+// opening what protect() gives.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -92,6 +93,15 @@ void check_open(const string& input) {
     }
 }
 
+void check_protect(const string& input) {
+    const auto content = opened(Protection::protect(input, password));
+
+    if (!content || input != *content) {
+        cerr << "Protection did not open what it protected\n";
+        abort();
+    }
+}
+
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
@@ -107,5 +117,6 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     (void)opened(input + '\0' + string(scheme));
     (void)opened(block + '\0' + string(scheme) + input);
     check_open(input);
+    check_protect(input);
     return 0;
 }

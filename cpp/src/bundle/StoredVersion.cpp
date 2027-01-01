@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <optional>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -25,6 +26,7 @@ using std::logic_error;
 using std::nullopt;
 using std::optional;
 using std::size_t;
+using std::string_view;
 using storage::Identifier;
 
 namespace {
@@ -79,7 +81,7 @@ optional<Layering> layering_over(const Superseded& superseded, size_t max_layers
 // None when the layer may not be written, or cannot be stored.
 optional<StoredLayer> store_layer(const Bundle::Directory& version, const Layers::Entries& entries,
                                   const Superseded& superseded, const PartWriter& writer,
-                                  size_t max_layers) {
+                                  size_t max_layers, optional<string_view> password) {
     auto layering = layering_over(superseded, max_layers);
 
     if (!layering) {
@@ -99,7 +101,8 @@ optional<StoredLayer> store_layer(const Bundle::Directory& version, const Layers
         Layers::max_extensions - layering->extension_count + layering->beneath.size();
 
     try {
-        const auto stored = StoredDirectory::store(std::move(layer), writer, max_extensions);
+        const auto stored =
+            StoredDirectory::store(std::move(layer), writer, password, max_extensions);
 
         layering->extension_count += stored.chunk_count();
         return StoredLayer{stored.identifier(), *std::move(layering)};
@@ -115,18 +118,19 @@ namespace bundle {
 
 StoredVersion StoredVersion::store(const Bundle::Directory& version,
                                    const optional<Superseded>& superseded,
-                                   const PartWriter& writer, size_t max_layers) {
+                                   const PartWriter& writer, size_t max_layers,
+                                   optional<string_view> password) {
     const auto entries = entries_of(version);
 
     if (superseded) {
-        auto layer = store_layer(version, entries, *superseded, writer, max_layers);
+        auto layer = store_layer(version, entries, *superseded, writer, max_layers, password);
 
         if (layer) {
             return {std::move(layer->identifier), std::move(layer->layering)};
         }
     }
 
-    const auto whole = StoredDirectory::store(version, writer);
+    const auto whole = StoredDirectory::store(version, writer, password);
 
     return {whole.identifier(), {{}, whole.chunk_count()}};
 }

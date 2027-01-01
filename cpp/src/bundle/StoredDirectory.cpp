@@ -3,25 +3,31 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "Bundle.hpp"
 #include "PartWriter.hpp"
+#include "Protection.hpp"
 #include "storage/Identifier.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 using bundle::Bundle;
 using bundle::PartWriter;
+using bundle::Protection;
 using bundle::StoredDirectory;
 using std::get;
 using std::logic_error;
 using std::min;
+using std::optional;
 using std::size_t;
 using std::string;
+using std::string_view;
 using std::to_string;
 using std::uint64_t;
 using std::vector;
@@ -103,12 +109,16 @@ void check_extensions(size_t chunk_count, size_t extension_count, size_t max_ext
     }
 }
 
-PartWriter::Data bytes_of(const Json& bundle) {
-    return Converter::bytes_of(bundle.to_ascii_string());
+// What is stored for bundle, protected when there is a password.
+PartWriter::Data bytes_of(const Json& bundle, optional<string_view> password) {
+    const auto text = bundle.to_ascii_string();
+
+    return Converter::bytes_of(password ? Protection::protect(text, *password) : text);
 }
 
 // Stores each chunk as a directory bundle, and names them in order.
-Bundle::CasPaths store_chunks(Chunks chunks, const PartWriter& writer) {
+Bundle::CasPaths store_chunks(Chunks chunks, const PartWriter& writer,
+                              optional<string_view> password) {
     Bundle::CasPaths paths;
 
     for (auto& chunk : chunks) {
@@ -116,7 +126,7 @@ Bundle::CasPaths store_chunks(Chunks chunks, const PartWriter& writer) {
 
         directory.entries = std::move(chunk);
         paths.push_back(
-            writer.store(bytes_of(Bundle(std::move(directory)).to_json())).to_string());
+            writer.store(bytes_of(Bundle(std::move(directory)).to_json(), password)).to_string());
     }
 
     return paths;
@@ -127,12 +137,12 @@ Bundle::CasPaths store_chunks(Chunks chunks, const PartWriter& writer) {
 namespace bundle {
 
 StoredDirectory StoredDirectory::store(Bundle::Directory directory, const PartWriter& writer,
-                                       size_t max_extensions) {
+                                       optional<string_view> password, size_t max_extensions) {
     check_extensions(0, directory.extensions.size(), max_extensions);
 
     const Bundle whole(std::move(directory));
     const auto encoded = whole.to_json();
-    const auto identifier = writer.try_store(bytes_of(encoded));
+    const auto identifier = writer.try_store(bytes_of(encoded, password));
 
     if (identifier) {
         return {*identifier, 0};
@@ -149,12 +159,12 @@ StoredDirectory StoredDirectory::store(Bundle::Directory directory, const PartWr
     // its entries did.
     Bundle::Directory top;
 
-    top.extensions = store_chunks(std::move(chunks), writer);
+    top.extensions = store_chunks(std::move(chunks), writer, password);
     top.extensions.insert(top.extensions.end(), split_up.extensions.begin(),
                           split_up.extensions.end());
     top.versions = split_up.versions;
     top.properties = split_up.properties;
-    return {writer.store(bytes_of(Bundle(std::move(top)).to_json())), chunk_count};
+    return {writer.store(bytes_of(Bundle(std::move(top)).to_json(), password)), chunk_count};
 }
 
 const Identifier& StoredDirectory::identifier() const noexcept {
