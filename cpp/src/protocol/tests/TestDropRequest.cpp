@@ -1,6 +1,5 @@
 #include <gtest/gtest.h>
 #include <cstddef>
-#include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -18,7 +17,6 @@ using std::get;
 using std::holds_alternative;
 using std::invalid_argument;
 using std::monostate;
-using std::numeric_limits;
 using std::string;
 using std::string_view;
 using storage::Identifier;
@@ -26,7 +24,7 @@ using types::Converter;
 
 namespace {
 
-using Seconds = DropRequest::Seconds;
+using Milliseconds = DropRequest::Milliseconds;
 
 constexpr auto person =
     "sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -60,7 +58,7 @@ TEST(DropRequestTest, DropOfTextIsReadFromJson) {
 
     EXPECT_EQ(request.target(), "user:alice");
     EXPECT_EQ(request.content(), Converter::bytes_of("h\u00e9llo"));
-    EXPECT_EQ(request.seconds(), Seconds(5));
+    EXPECT_EQ(request.search_ms(), Milliseconds(5'000));
     EXPECT_EQ(request.minimum_bits(), 16);
     EXPECT_TRUE(holds_alternative<monostate>(request.encryption()));
 }
@@ -71,7 +69,7 @@ TEST(DropRequestTest, DropOfBase64IsOfTheBytesItEncodes) {
     const DropRequest::Content expected{byte{0x00}, byte{0xFF}, byte{0x80}};
 
     EXPECT_EQ(request.content(), expected);
-    EXPECT_EQ(request.seconds(), Seconds(0.5));
+    EXPECT_EQ(request.search_ms(), Milliseconds(500));
 }
 
 TEST(DropRequestTest, MinimumBitsIsZeroWhenLeftOut) {
@@ -116,15 +114,18 @@ TEST(DropRequestTest, SecondsThatAreNotANumberAreRefused) {
     EXPECT_EQ(refusal_of(R"({"target": "t", "text": "x", "seconds": true})"), not_a_number);
 }
 
-TEST(DropRequestTest, SecondsThatAreNegativeOrNotFiniteAreRefused) {
+TEST(DropRequestTest, SecondsThatAreOutOfRangeAreRefused) {
+    const string out_of_range = R"(A drop's "seconds" must be from 0 to 1000000000)";
     const auto content = Converter::bytes_of("x");
 
     EXPECT_EQ(refusal_of(R"({"target": "t", "text": "x", "seconds": -0.5})"),
-              R"(A drop's "seconds" must be finite, and not negative)");
+              out_of_range);
+    EXPECT_EQ(refusal_of(R"({"target": "t", "text": "x", "seconds": -0.0001})"), out_of_range);
+    EXPECT_EQ(refusal_of(R"({"target": "t", "text": "x", "seconds": 1e300})"), out_of_range);
     EXPECT_FALSE(refusal_of(R"({"target": "t", "text": "x", "seconds": 1e999})").empty());
-    EXPECT_THROW(DropRequest("t", content, Seconds(numeric_limits<double>::infinity())),
+    EXPECT_THROW(DropRequest("t", content, Milliseconds(-1)),
                  invalid_argument);
-    EXPECT_THROW(DropRequest("t", content, Seconds(numeric_limits<double>::quiet_NaN())),
+    EXPECT_THROW(DropRequest("t", content, Milliseconds::max()),
                  invalid_argument);
     EXPECT_EQ(refusal_of(R"({"target": "t", "text": "x", "seconds": 0})"), "");
 }
@@ -211,7 +212,7 @@ TEST(DropRequestTest, EncryptionByAShortPasswordIsRefusedWithoutGivingIt) {
         refusal_of(encrypting(R"({"username": "alice", "password": "secret"})"));
 
     EXPECT_EQ(refusal, "A new password must be at least 8 characters");
-    EXPECT_THROW(DropRequest("t", Converter::bytes_of("x"), Seconds(1), 0,
+    EXPECT_THROW(DropRequest("t", Converter::bytes_of("x"), Milliseconds(1), 0,
                              Credentials("alice", "secret")),
                  invalid_argument);
 }
@@ -219,13 +220,13 @@ TEST(DropRequestTest, EncryptionByAShortPasswordIsRefusedWithoutGivingIt) {
 TEST(DropRequestTest, TextForTheLogLeavesOutTheContentAndPassword) {
     const auto content = Converter::bytes_of("hello");
 
-    EXPECT_EQ(string(DropRequest("user:alice", content, Seconds(5), 16)),
-              "drop of 5 bytes at user:alice, searching 5.0 s and for 16 bits");
-    EXPECT_EQ(string(DropRequest("t", content, Seconds(0.5), 0, Identifier::parse(person))),
-              "drop of 5 bytes at t, searching 0.5 s and for 0 bits, encrypted for "
+    EXPECT_EQ(string(DropRequest("user:alice", content, Milliseconds(5'000), 16)),
+              "drop of 5 bytes at user:alice, searching 5000 ms and for 16 bits");
+    EXPECT_EQ(string(DropRequest("t", content, Milliseconds(500), 0, Identifier::parse(person))),
+              "drop of 5 bytes at t, searching 500 ms and for 0 bits, encrypted for "
                   + string(person));
-    EXPECT_EQ(string(DropRequest("t", content, Seconds(5), 0,
+    EXPECT_EQ(string(DropRequest("t", content, Milliseconds(5'000), 0,
                                  Credentials("alice", "correct horse"))),
-              "drop of 5 bytes at t, searching 5.0 s and for 0 bits, "
+              "drop of 5 bytes at t, searching 5000 ms and for 0 bits, "
               "encrypted by the credentials of alice");
 }

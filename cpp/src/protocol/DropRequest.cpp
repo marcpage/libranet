@@ -1,5 +1,6 @@
 #include "DropRequest.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
@@ -21,19 +22,30 @@ using protocol::DropRequest;
 using protocol::RequestPassword;
 using std::get_if;
 using std::invalid_argument;
-using std::isfinite;
+using std::llround;
 using std::monostate;
 using std::size_t;
 using std::string;
 using std::string_view;
+using std::chrono::duration;
+using std::chrono::duration_cast;
 using storage::Identifier;
 using types::Converter;
 using types::Json;
 
 namespace {
 
+using Milliseconds = DropRequest::Milliseconds;
+using Seconds = duration<double>;
+
 constexpr auto no_target = "A drop must be a JSON object whose \"target\" is a string, not empty";
 constexpr auto not_base64 = "A drop's \"base64\" is not base64";
+
+string seconds_out_of_range() {
+    const auto longest = duration_cast<std::chrono::seconds>(DropRequest::max_search_ms);
+
+    return "A drop's \"seconds\" must be from 0 to " + std::to_string(longest.count());
+}
 
 // The member of request named key, or null when it is left out or null.
 const Json* given(const Json& request, string_view key) {
@@ -86,14 +98,22 @@ DropRequest::Content content_of(const Json& request) {
                            "a string");
 }
 
-DropRequest::Seconds seconds_of(const Json& request) {
+// To the nearest millisecond.
+Milliseconds search_time_of(const Json& request) {
     const auto* const seconds = request.find("seconds");
 
     if (nullptr == seconds || !seconds->is_number()) {
         throw invalid_argument("A drop's \"seconds\" must be a number");
     }
 
-    return DropRequest::Seconds(seconds->real());
+    const Seconds asked(seconds->real());
+
+    // Checked before it is rounded, which could bring it into range or overflow.
+    if (asked < Seconds::zero() || asked > Seconds(DropRequest::max_search_ms)) {
+        throw invalid_argument(seconds_out_of_range());
+    }
+
+    return Milliseconds(llround(duration<double, Milliseconds::period>(asked).count()));
 }
 
 // A negative number is given as one too large, which the constructor refuses.
@@ -158,26 +178,26 @@ DropRequest DropRequest::parse(string_view text) {
     // One at a time, as what is wrong first is what is said to be wrong.
     auto target = target_of(request);
     auto content = content_of(request);
-    const auto seconds = seconds_of(request);
+    const auto search_ms = search_time_of(request);
     const auto minimum_bits = minimum_bits_of(request);
 
-    return DropRequest(std::move(target), std::move(content), seconds, minimum_bits,
+    return DropRequest(std::move(target), std::move(content), search_ms, minimum_bits,
                        encryption_of(request));
 }
 
-DropRequest::DropRequest(string target, Content content, Seconds seconds, size_t minimum_bits,
-                         Encryption encryption)
+DropRequest::DropRequest(string target, Content content, Milliseconds search_ms,
+                         size_t minimum_bits, Encryption encryption)
     : m_target(std::move(target))
     , m_content(std::move(content))
-    , m_seconds(seconds)
+    , m_search_ms(search_ms)
     , m_minimum_bits(minimum_bits)
     , m_encryption(std::move(encryption)) {
     if (m_target.empty()) {
         throw invalid_argument(no_target);
     }
 
-    if (!isfinite(m_seconds.count()) || m_seconds < Seconds::zero()) {
-        throw invalid_argument("A drop's \"seconds\" must be finite, and not negative");
+    if (m_search_ms < Milliseconds::zero() || m_search_ms > max_search_ms) {
+        throw invalid_argument(seconds_out_of_range());
     }
 
     if (m_minimum_bits > max_minimum_bits) {
@@ -198,8 +218,8 @@ const DropRequest::Content& DropRequest::content() const noexcept {
     return m_content;
 }
 
-DropRequest::Seconds DropRequest::seconds() const noexcept {
-    return m_seconds;
+DropRequest::Milliseconds DropRequest::search_ms() const noexcept {
+    return m_search_ms;
 }
 
 size_t DropRequest::minimum_bits() const noexcept {
@@ -212,7 +232,7 @@ const DropRequest::Encryption& DropRequest::encryption() const noexcept {
 
 DropRequest::operator string() const {
     auto text = "drop of " + std::to_string(m_content.size()) + " bytes at " + m_target
-                + ", searching " + Json(m_seconds.count()).to_string() + " s and for "
+                + ", searching " + std::to_string(m_search_ms.count()) + " ms and for "
                 + std::to_string(m_minimum_bits) + " bits";
 
     if (const auto* const person = get_if<Identifier>(&m_encryption)) {

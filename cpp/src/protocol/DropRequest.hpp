@@ -8,6 +8,7 @@
 
 #include "Credentials.hpp"
 #include "storage/Identifier.hpp"
+#include "types/SharedSettings.hpp"
 
 namespace protocol {
 
@@ -18,10 +19,11 @@ namespace protocol {
 class DropRequest {
 public:
     using Content = storage::Identifier::Data;
-    using Seconds = std::chrono::duration<double>;
+    using Milliseconds = std::chrono::milliseconds;
     // None, or for the person of an id, or by a username and password.
     using Encryption = std::variant<std::monostate, storage::Identifier, Credentials>;
 
+    static constexpr Milliseconds max_search_ms = types::longest_duration;
     // As many as a SHA-256 hash has.
     static constexpr std::size_t max_minimum_bits = 256;
 
@@ -30,17 +32,17 @@ public:
     // text that is not such an object in UTF-8, or that the constructor refuses.
     [[nodiscard]] static DropRequest parse(std::string_view text);
 
-    // Throws std::invalid_argument for an empty target, seconds that are
-    // negative or not finite, minimum_bits over max_minimum_bits, or a password
-    // that RequestPassword::check_new() refuses. What a node's settings allow
-    // is for the caller to check.
-    DropRequest(std::string target, Content content, Seconds seconds,
+    // Throws std::invalid_argument for an empty target, a search_ms that is
+    // negative or over max_search_ms, minimum_bits over max_minimum_bits, or a
+    // password that RequestPassword::check_new() refuses. What a node's
+    // settings allow is for the caller to check.
+    DropRequest(std::string target, Content content, Milliseconds search_ms,
                 std::size_t minimum_bits = 0, Encryption encryption = {});
 
     [[nodiscard]] const std::string& target() const noexcept;
     // Before it is encrypted.
     [[nodiscard]] const Content& content() const noexcept;
-    [[nodiscard]] Seconds seconds() const noexcept;
+    [[nodiscard]] Milliseconds search_ms() const noexcept;
     [[nodiscard]] std::size_t minimum_bits() const noexcept;
     // Its username is as Credentials gives it: not checked.
     [[nodiscard]] const Encryption& encryption() const noexcept;
@@ -51,7 +53,7 @@ public:
 private:
     std::string m_target;
     Content m_content;
-    Seconds m_seconds;
+    Milliseconds m_search_ms;
     // As above.
     // cppcheck-suppress uninitMemberVarNoCtor
     std::size_t m_minimum_bits;

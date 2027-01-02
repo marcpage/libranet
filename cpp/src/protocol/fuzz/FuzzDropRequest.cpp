@@ -5,6 +5,7 @@
 // read back as the same request, within its limits, and its password must
 // change nothing in its text for the log.
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -33,10 +34,13 @@ using std::optional;
 using std::size_t;
 using std::string;
 using std::uint8_t;
+using std::chrono::duration;
 using storage::Identifier;
 using types::Json;
 
 namespace {
+
+using Seconds = duration<double>;
 
 Json encrypt_of(const DropRequest& request) {
     if (const auto* const person = get_if<Identifier>(&request.encryption())) {
@@ -57,7 +61,7 @@ string written(const DropRequest& request) {
     const Json json(Json::Object{
         {"target", Json(request.target())},
         {"base64", Json(Base64::encode(request.content()))},
-        {"seconds", Json(request.seconds().count())},
+        {"seconds", Json(Seconds(request.search_ms()).count())},
         {"minimum_bits", Json(static_cast<int64_t>(request.minimum_bits()))},
         {"encrypt", encrypt_of(request)},
     });
@@ -72,7 +76,7 @@ void check_log_text(const DropRequest& request) {
         return;
     }
 
-    const DropRequest other(request.target(), request.content(), request.seconds(),
+    const DropRequest other(request.target(), request.content(), request.search_ms(),
                             request.minimum_bits(),
                             Credentials(credentials->username(), credentials->password() + "x"));
 
@@ -102,7 +106,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         abort();
     }
 
-    if (request->target().empty() || request->seconds() < DropRequest::Seconds::zero()
+    if (request->target().empty() || request->search_ms() < DropRequest::Milliseconds::zero()
+        || request->search_ms() > DropRequest::max_search_ms
         || request->minimum_bits() > DropRequest::max_minimum_bits) {
         cerr << "DropRequest took what is out of its limits: " << text << '\n';
         abort();
