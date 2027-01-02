@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -31,6 +32,7 @@
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/SearchAnswered.hpp"
+#include "storage/ShunnedContent.hpp"
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
@@ -55,6 +57,7 @@ using std::any_of;
 using std::invalid_argument;
 using std::make_shared;
 using std::make_unique;
+using std::map;
 using std::mutex;
 using std::pair;
 using std::scoped_lock;
@@ -75,6 +78,7 @@ using storage::DataNotFound;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::SearchAnswered;
+using storage::ShunnedContent;
 using testing::Test;
 using types::Converter;
 
@@ -891,6 +895,37 @@ TEST_F(ServiceTest, ReadsBundlesAsItsSettingsSay) {
         EXPECT_LT(steady_clock::now() - asked, most) << target;
         EXPECT_TRUE(has_status(answer, "503 Service Unavailable")) << target << answer;
         EXPECT_EQ(asked_for(not_found), (vector<string>{first, second})) << target;
+    }
+}
+
+// Of an application whose file has a part shunned, all that is wrong is that
+// it cannot be served, as on the Python node.
+TEST_F(ServiceTest, ReadsNothingShunned) {
+    const ScratchDirectory directory;
+    const auto store = make_shared<MemorySource>();
+    const NodeIdentity identity(directory.path() / "node-key.pem", *store);
+    const auto part = put_text(*store, "a shunned part");
+    const auto bundle = put_file(*store, "index.html", "the movies");
+    const auto lacking = put_text(*store, R"({"contents": {"index.html": {"contents": [")"
+                                              + part.to_string() + R"("]}}})");
+    const Registry applications(directory.path(), {{"movie", bundle}, {"wiki", lacking}});
+    Settings settings;
+
+    settings.shunned = make_shared<ShunnedContent>(vector{bundle, part});
+
+    const Service service(identity, applications, store, directory.path(), loopback(), settings);
+    const map<string, string_view> statuses{
+        {"/movie/", "404 Not Found"},
+        {"/data/" + bundle.to_string() + "/index.html", "404 Not Found"},
+        {"/data/signed/" + bundle.to_string(), "404 Not Found"},
+        {"/wiki/", "500 Internal Server Error"},
+        {"/data/" + lacking.to_string() + "/index.html", "400 Bad Request"},
+    };
+
+    for (const auto& [target, status] : statuses) {
+        const auto answer = answer_to(service.local_address(), get(target));
+
+        EXPECT_TRUE(has_status(answer, status)) << target << answer;
     }
 }
 

@@ -1,9 +1,11 @@
 #include <gtest/gtest.h>
 #include <chrono>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "api/SignedContent.hpp"
 #include "bundle/FileReader.hpp"
@@ -19,6 +21,7 @@
 #include "storage/DataRequested.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/ShunnedContent.hpp"
 #include "storage/Zlib.hpp"
 #include "storage/tests/Fixtures.hpp"
 #include "types/Constants.hpp"
@@ -34,15 +37,18 @@ using http::Response;
 using http::ResponseCode;
 using msg::Channel;
 using std::invalid_argument;
+using std::make_shared;
 using std::optional;
 using std::string;
 using std::string_view;
+using std::vector;
 using storage::Arrivals;
 using storage::DataDir;
 using storage::DataNotFound;
 using storage::DataRequested;
 using storage::IDataSource;
 using storage::Identifier;
+using storage::ShunnedContent;
 using storage::Zlib;
 using testing::Test;
 using types::Converter;
@@ -263,6 +269,36 @@ TEST_F(SignedContentTest, NothingIsWaitedForPastTheDeadlineGiven) {
     EXPECT_EQ(read.status_code(), 503);
     EXPECT_EQ(answered.status_code(), 503);
     EXPECT_LT(SignedContent::Clock::now(), now + patience);
+}
+
+// Held or not, neither is waited for.
+TEST_F(SignedContentTest, ShunnedContentAndSignersKeyAreNotFound) {
+    constexpr auto patience = 30s;
+    const auto identifier = put(bundle());
+    auto settings = waiting(patience, patience);
+
+    hold_the_key();
+    settings.shunned = make_shared<ShunnedContent>(
+        vector{identifier, identifier_of("not held"), signer()});
+
+    const SignedContent shunning(store(), arrivals(), max_decompressed_content_size, settings);
+    const auto deadline = shunning.deadline_from_now();
+    const Channel not_found(DataNotFound::name);
+
+    for (const auto& shunned : {identifier, identifier_of("not held")}) {
+        Response response;
+
+        EXPECT_FALSE(shunning.read(shunned, deadline, response).has_value());
+        EXPECT_EQ(response.status_code(), 404);
+    }
+
+    Response response;
+
+    shunning.answer(identifier_of("an encrypted block"), bundle(), deadline, response);
+
+    EXPECT_EQ(response.status_code(), 404);
+    EXPECT_LT(SignedContent::Clock::now(), deadline);
+    EXPECT_TRUE(not_found.empty());
 }
 
 TEST_F(SignedContentTest, NeedsAStoreAndTimesToWaitAndRetryAfter) {

@@ -26,21 +26,22 @@ public:
     // time.
     SignedContent(storage::IDataSource::Ptr store, storage::Arrivals& arrivals,
                   std::size_t max_decompressed_content_bytes,
-                  const bundle::FileReader::Settings& part_settings);
+                  bundle::FileReader::Settings part_settings);
 
     // Until when a request that came now waits.
     [[nodiscard]] Clock::time_point deadline_from_now() const;
 
     // What the block identifier names holds, decompressed, without a drop's
     // nonce (HttpApi §9); or nothing, having answered 503 when it does not
-    // come by deadline, or 400 when it cannot be read. Throws what the store
-    // throws, and std::bad_alloc if zlib runs out of memory.
+    // come by deadline, 404 when it is shunned, or 400 when it cannot be
+    // read. Throws what the store throws, and std::bad_alloc if zlib runs out
+    // of memory.
     [[nodiscard]] std::optional<std::string> read(const storage::Identifier& identifier,
                                                   Clock::time_point deadline,
                                                   http::Response& response) const;
     // Answers with who signed the bundle in text, which the block identifier
     // names held, and what it signs; or 503 when the signer's key does not
-    // come by deadline, or 400 when text is no signed bundle, or does not
+    // come by deadline, 404 when that is shunned, or 400 when text is no signed bundle, or does not
     // check. Throws what the store throws.
     void answer(const storage::Identifier& identifier, std::string_view text,
                 Clock::time_point deadline, http::Response& response) const;

@@ -32,6 +32,7 @@
 #include "storage/Arrivals.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/SearchAnswers.hpp"
+#include "storage/ShunnedContent.hpp"
 #include "types/Constants.hpp"
 #include "web/Server.hpp"
 #include "web/ServerThread.hpp"
@@ -55,6 +56,8 @@ public:
         std::size_t max_search_results = storage::SearchAnswers::default_max_identifiers;
         // storage.search_cache_ttl_seconds
         Milliseconds search_cache_ttl_ms = default_search_cache_ttl_ms;
+        // Not read into, nor waited for. With none, nothing is shunned.
+        storage::ShunnedContent::Ptr shunned = nullptr;
         // Told to a client asking for content the node will look for.
         Milliseconds retry_after_ms = DataHandler::default_retry_after_ms;
         // With no function, the node always looks for content it does not

@@ -138,6 +138,7 @@ FileReader::Settings part_settings_of(const Service::Settings& settings) {
     part_settings.retry_after_ms = settings.retry_after_ms;
     part_settings.read_ahead_parts = settings.read_ahead_parts;
     part_settings.max_part_bytes = settings.max_decompressed_content_bytes;
+    part_settings.shunned = settings.shunned;
     return part_settings;
 }
 

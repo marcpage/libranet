@@ -252,15 +252,18 @@ void check_outlasts_searches(const char* setting, Milliseconds hold_ms, size_t p
 }
 
 // The settings with the web server asking fetch whether it looks for content
-// it does not hold, and departures what the node is handing off.
+// it does not hold, departures what the node is handing off, and shunned what
+// it will not hold.
 Service::Settings with_functions(Service::Settings settings, const Fetch& fetch,
-                                 const Departures::Ptr& departures) {
+                                 const Departures::Ptr& departures,
+                                 ShunnedContent::Ptr shunned) {
     settings.is_held_off = [&fetch](const Identifier& identifier) {
         return fetch.is_held_off(identifier);
     };
     settings.is_departing = [departures](const Identifier& identifier) {
         return departures->includes(identifier);
     };
+    settings.shunned = std::move(shunned);
     return settings;
 }
 
@@ -641,7 +644,8 @@ Recorder::Settings recorder_settings(SettingsReader& settings) {
 config::Service::Settings config_settings(optional<Address::Port> port, vector<string> hosts,
                                           Milliseconds report_time_ms,
                                           const Connections::Settings& connections,
-                                          const Service::Settings& service) {
+                                          const Service::Settings& service,
+                                          ShunnedContent::Ptr shunned) {
     config::Service::Settings settings;
 
     settings.port = port;
@@ -654,6 +658,7 @@ config::Service::Settings config_settings(optional<Address::Port> port, vector<s
     settings.part_settings.retry_after_ms = service.retry_after_ms;
     settings.part_settings.read_ahead_parts = service.read_ahead_parts;
     settings.part_settings.max_part_bytes = service.max_decompressed_content_bytes;
+    settings.part_settings.shunned = std::move(shunned);
     return settings;
 }
 
@@ -789,7 +794,7 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
     , m_departures(make_shared<Departures>())
     , m_registry(m_data_dir, m_shipped.bundles())
     , m_service(m_identity, m_registry, m_store, m_data_dir, m_listen_address,
-                with_functions(m_settings.service, m_fetch, m_departures))
+                with_functions(m_settings.service, m_fetch, m_departures, m_shunned))
     , m_connections(m_identity, m_service.own_endpoints(), m_store,
                     MessageVerifier(make_shared<KnownKeys>(m_store), m_settings.service.window),
                     m_settings.connections)
@@ -797,7 +802,7 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
                Address(m_listen_address.host(), m_service.local_address().port()),
                m_service.own_endpoints(),
                config_settings(m_config_port, m_config_hosts, m_settings.dial_report_time_ms,
-                               m_settings.connections, m_settings.service))
+                               m_settings.connections, m_settings.service, m_shunned))
     , m_seeker(m_fetch, sessions_of(m_connections), m_settings.seeker)
     , m_pusher(m_store, sessions_of(m_connections),
                m_settings.connections.fulfiller.pipeline_depth)

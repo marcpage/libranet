@@ -223,6 +223,14 @@ void FileReader::_add_pieces(const Bundle::File& file, const Bundle::Sizes& size
 // then still the next, so that a reader that failed never seems to end.
 bool FileReader::_load_next_part(Clock::time_point deadline) {
     const auto& piece = m_pieces.at(m_next_piece);
+
+    // Which does not say that it is shunned, as no one else may be told
+    // (HttpApi §5.5).
+    if (_is_shunned(Reader::identifier_of(piece.name))) {
+        throw runtime_error("A part is not stored here, and is not looked for: "
+                            + Reader::identifier_of(piece.name).to_string());
+    }
+
     const auto body = _fetch(Reader::identifier_of(piece.name), deadline);
 
     if (!body) {
@@ -289,8 +297,8 @@ optional<FileReader::Data> FileReader::_fetch(const Identifier& identifier,
 }
 
 // Asks for each part the store lacks of the next piece's and those read ahead,
-// and posts each as requested the first time it is one of them, held or not,
-// so that none of a file being read is let go of.
+// but for what is shunned, and posts each as requested the first time it is one
+// of them, held or not, so that none of a file being read is let go of.
 void FileReader::_request_ahead() {
     const auto after_next = m_pieces.size() - m_next_piece - 1;
     const auto stop = m_next_piece + 1 + min(m_settings.read_ahead_parts, after_next);
@@ -303,10 +311,14 @@ void FileReader::_request_ahead() {
             m_requested_pieces = index + 1;
         }
 
-        if (!m_store->has(identifier)) {
+        if (!_is_shunned(identifier) && !m_store->has(identifier)) {
             (void)_request_part(identifier);
         }
     }
+}
+
+bool FileReader::_is_shunned(const Identifier& identifier) const {
+    return m_settings.shunned && m_settings.shunned->includes(identifier);
 }
 
 // Has the node look for what identifier names, unless it was asked to too

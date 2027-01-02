@@ -25,6 +25,7 @@
 #include "storage/DataRequested.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/ShunnedContent.hpp"
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 #include "web/BundlePaths.hpp"
@@ -58,6 +59,7 @@ using storage::DataNotFound;
 using storage::DataRequested;
 using storage::IDataSource;
 using storage::Identifier;
+using storage::ShunnedContent;
 using testing::Test;
 using types::Converter;
 using web::BundlePaths;
@@ -126,6 +128,7 @@ protected:
         FileReader::Settings parts;
 
         parts.part_wait_ms = 0ms;
+        parts.shunned = m_shunned;
         m_store = std::move(store);
         m_paths = make_unique<BundlePaths>(m_store, m_arrivals, Reader::Limits{}, parts);
     }
@@ -135,6 +138,10 @@ protected:
 
         m_store->put(identifier, Converter::bytes_of(content));
         return identifier;
+    }
+
+    void shun(const Identifier& identifier) const {
+        m_shunned->shun(identifier);
     }
 
     [[nodiscard]] Reader::ContentsPtr contents(const Reader::Name& bundle) {
@@ -166,6 +173,7 @@ protected:
 
 private:
     Arrivals m_arrivals;
+    ShunnedContent::Ptr m_shunned = make_shared<ShunnedContent>();
     IDataSource::Ptr m_store;
     unique_ptr<BundlePaths> m_paths;
     Response m_response;
@@ -250,6 +258,50 @@ TEST_F(BundlePathsTest, WhatTheStoreLacksIsLookedForAndUnavailable) {
 }
 
 // NOLINTEND(bugprone-unchecked-optional-access)
+
+TEST_F(BundlePathsTest, ShunnedBundleIsNotFoundThoughItWasRead) {
+    const auto bundle = put(R"({"contents": {}})");
+
+    EXPECT_NE(contents(bundle), nullptr);
+
+    shun(bundle);
+
+    const Channel requested(DataRequested::name);
+    const Channel not_found(DataNotFound::name);
+
+    EXPECT_EQ(contents(bundle), nullptr);
+    EXPECT_EQ(response().status_code(), 404);
+    EXPECT_TRUE(requested.empty());
+    EXPECT_TRUE(not_found.empty());
+}
+
+TEST_F(BundlePathsTest, BundleWithAShunnedExtensionIsNotFoundThoughItWasRead) {
+    const auto extension = put(R"({"contents": {}})");
+    const auto bundle =
+        put(R"({"contents": {}, "extensions": [")" + extension.to_string() + R"("]})");
+
+    EXPECT_NE(contents(bundle), nullptr);
+
+    shun(extension);
+
+    const Channel not_found(DataNotFound::name);
+
+    EXPECT_EQ(contents(bundle), nullptr);
+    EXPECT_EQ(response().status_code(), 404);
+    EXPECT_TRUE(not_found.empty());
+}
+
+// The list is the node's own (HttpApi §5.5).
+TEST_F(BundlePathsTest, FileWithAShunnedPartIsUnusableWithoutSayingWhy) {
+    shun(put(text));
+
+    try {
+        (void)sent(text_file());
+        FAIL() << "The file was sent";
+    } catch (const BundlePaths::Unusable& error) {
+        EXPECT_EQ(string_view(error.what()).find("shun"), string_view::npos) << error.what();
+    }
+}
 
 TEST_F(BundlePathsTest, FileIsSentFromItsParts) {
     EXPECT_EQ(sent(text_file()), "");

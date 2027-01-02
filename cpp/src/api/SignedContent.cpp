@@ -22,6 +22,7 @@
 #include "storage/DataRequested.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/ShunnedContent.hpp"
 #include "types/Check.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
@@ -49,6 +50,7 @@ using storage::Arrivals;
 using storage::DataRequested;
 using storage::IDataSource;
 using storage::Identifier;
+using storage::ShunnedContent;
 using types::app_wait_setting;
 using types::Check;
 using types::Converter;
@@ -67,15 +69,22 @@ struct Wait {
     Arrivals* arrivals = nullptr;
     Milliseconds retry_after_ms;
     SignedContent::Clock::time_point deadline;
+    ShunnedContent::Ptr shunned;
 };
 
 // What read, which needs what identifier names, gives, once it gives
 // something; or nothing when that is not stored by the wait's deadline, having
-// answered 503 (HttpApi §5.2).
+// answered 503 (HttpApi §5.2), or is shunned, having answered 404 (§5.5).
 template<typename Read>
 auto read_once_stored(const Identifier& identifier, const Wait& wait, Response& response,
                       const Read& read) {
-    auto result = read();
+    decltype(read()) result;
+
+    if (BundlePaths::answer_if_shunned(wait.shunned, {identifier}, response)) {
+        return result;
+    }
+
+    result = read();
 
     while (!result
            && BundlePaths::await_all(*wait.store, *wait.arrivals, wait.retry_after_ms, {identifier},
@@ -117,11 +126,11 @@ namespace api {
 
 SignedContent::SignedContent(IDataSource::Ptr store, Arrivals& arrivals,
                              size_t max_decompressed_content_bytes,
-                             const FileReader::Settings& part_settings)
+                             FileReader::Settings part_settings)
     : m_store(Check::present(std::move(store), "A SignedContent's store"))
     , m_arrivals(&arrivals)
     , m_max_decompressed_content_bytes(max_decompressed_content_bytes)
-    , m_part_settings(part_settings) {
+    , m_part_settings(std::move(part_settings)) {
     (void)Check::at_least(m_part_settings.part_wait_ms, Milliseconds::zero(), app_wait_setting);
     (void)Check::at_least(m_part_settings.retry_after_ms, Milliseconds::zero(),
                           retry_after_setting);
@@ -135,7 +144,13 @@ optional<string> SignedContent::read(const Identifier& identifier, Clock::time_p
                                      Response& response) const {
     Channel::post(DataRequested{identifier});
 
-    const Wait wait{m_store, m_arrivals, m_part_settings.retry_after_ms, deadline};
+    const Wait wait{
+        m_store,
+        m_arrivals,
+        m_part_settings.retry_after_ms,
+        deadline,
+        m_part_settings.shunned,
+    };
     const auto body = read_once_stored(identifier, wait, response, [this, &identifier] {
         return m_store->get(identifier);
     });
@@ -166,7 +181,13 @@ void SignedContent::answer(const Identifier& identifier, string_view text,
     }
 
     try {
-        const Wait wait{m_store, m_arrivals, m_part_settings.retry_after_ms, deadline};
+        const Wait wait{
+            m_store,
+            m_arrivals,
+            m_part_settings.retry_after_ms,
+            deadline,
+            m_part_settings.shunned,
+        };
         const auto contents =
             read_once_stored(bundle->signer(), wait, response,
                              [this, &bundle] { return bundle->contents(*m_store); });

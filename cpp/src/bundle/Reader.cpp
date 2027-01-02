@@ -19,6 +19,7 @@
 #include "crypto/IHasher.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/ShunnedContent.hpp"
 #include "types/Check.hpp"
 #include "types/Converter.hpp"
 #include "types/SharedSettings.hpp"
@@ -30,6 +31,7 @@ using bundle::Protection;
 using bundle::Reader;
 using crypto::IHasher;
 using std::back_inserter;
+using std::copy_if;
 using std::count;
 using std::find_if;
 using std::get;
@@ -48,6 +50,7 @@ using std::transform;
 using std::visit;
 using storage::IDataSource;
 using storage::Identifier;
+using storage::ShunnedContent;
 using types::Check;
 using types::Converter;
 using types::max_bundle_bytes_setting;
@@ -139,11 +142,16 @@ optional<Bundle> stored_bundle(const IDataSource& store, const Reader::Name& nam
 }
 
 // The entries of top with its extensions, read from store, overlaid, or the
-// extensions store lacks.
+// extensions store lacks. Each extension looked for is added to identifiers.
 Reader::Result read_directory(const IDataSource& store, const Bundle::Directory& top,
-                              const optional<Credentials>& credentials, size_t limit) {
-    const auto layers = Layers::resolve(top, [&store, &credentials, limit](const string& path) {
-        return stored_bundle(store, Reader::parse_name(path), credentials, limit);
+                              const optional<Credentials>& credentials, size_t limit,
+                              IDataSource::Identifiers& identifiers) {
+    const auto layers = Layers::resolve(
+        top, [&store, &credentials, limit, &identifiers](const string& path) {
+        const auto name = Reader::parse_name(path);
+
+        identifiers.push_back(Reader::identifier_of(name));
+        return stored_bundle(store, name, credentials, limit);
     });
     const auto& lacked = layers.missing();
 
@@ -183,8 +191,13 @@ optional<Bundle> top_bundle(const IDataSource& store, const Reader::Name& name,
     return bundle;
 }
 
+// What Reader::read() gives of the bundle store holds that name names. Each
+// bundle looked for is added to identifiers.
 Reader::Result read_bundle(const IDataSource& store, const Reader::Name& name,
-                           const optional<Credentials>& credentials, size_t limit) {
+                           const optional<Credentials>& credentials, size_t limit,
+                           IDataSource::Identifiers& identifiers) {
+    identifiers.push_back(Reader::identifier_of(name));
+
     const auto bundle = top_bundle(store, name, credentials, limit);
 
     if (!bundle) {
@@ -194,7 +207,7 @@ Reader::Result read_bundle(const IDataSource& store, const Reader::Name& name,
     const auto& contents = bundle->contents();
 
     if (const auto* directory = get_if<Bundle::Directory>(&contents)) {
-        return read_directory(store, *directory, credentials, limit);
+        return read_directory(store, *directory, credentials, limit, identifiers);
     }
 
     if (const auto* file = get_if<Bundle::File>(&contents)) {
@@ -240,9 +253,10 @@ IDataSource::Data Reader::content_of(const Name& name, const IDataSource::Data& 
     return nullptr == encrypted ? *std::move(content) : encrypted->open(*content, limit);
 }
 
-Reader::Reader(IDataSource::Ptr store, Limits limits)
+Reader::Reader(IDataSource::Ptr store, Limits limits, ShunnedContent::Ptr shunned)
     : m_store(Check::present(std::move(store), "A bundle reader's store"))
-    , m_limits(limits) {
+    , m_limits(limits)
+    , m_shunned(std::move(shunned)) {
     (void)Check::positive(m_limits.max_bundle_bytes, max_bundle_bytes_setting);
     (void)Check::positive(m_limits.max_cached_bundles, max_cached_bundles_setting);
 }
@@ -252,14 +266,23 @@ Reader::Result Reader::read(const Name& name, const optional<Credentials>& crede
     auto cached = _find_cached(cache_key);
 
     if (cached) {
-        return cached;
+        auto shunned = _shunned_among(cached->identifiers);
+
+        return shunned.empty() ? Result(std::move(cached->contents)) : std::move(shunned);
     }
 
     // Read without the lock held, so that a slow read does not hold up others.
-    auto result = read_bundle(*m_store, name, credentials, m_limits.max_bundle_bytes);
+    IDataSource::Identifiers identifiers;
+    auto result =
+        read_bundle(*m_store, name, credentials, m_limits.max_bundle_bytes, identifiers);
+    auto shunned = _shunned_among(identifiers);
+
+    if (!shunned.empty()) {
+        return shunned;
+    }
 
     if (const auto* contents = get_if<ContentsPtr>(&result)) {
-        _cache(cache_key, *contents);
+        _cache({cache_key, *contents, std::move(identifiers)});
     }
 
     return result;
@@ -270,30 +293,42 @@ optional<Bundle> Reader::read_stored(const Name& name,
     return top_bundle(*m_store, name, credentials, m_limits.max_bundle_bytes);
 }
 
-Reader::ContentsPtr Reader::_find_cached(const string& cache_key) {
+optional<Reader::Cached> Reader::_find_cached(const string& cache_key) {
     const scoped_lock lock(m_mutex);
     const auto found =
         find_if(m_cached.begin(), m_cached.end(),
                 [&cache_key](const auto& cached) { return cached.cache_key == cache_key; });
 
     if (found == m_cached.end()) {
-        return nullptr;
+        return nullopt;
     }
 
     m_cached.splice(m_cached.begin(), m_cached, found);
-    return found->contents;
+    return *found;
 }
 
-void Reader::_cache(const string& cache_key, ContentsPtr contents) {
+void Reader::_cache(Cached newest) {
     const scoped_lock lock(m_mutex);
 
     // Another thread may have read it at the same time.
-    m_cached.remove_if([&cache_key](const auto& cached) { return cached.cache_key == cache_key; });
-    m_cached.push_front({cache_key, std::move(contents)});
+    m_cached.remove_if(
+        [&newest](const auto& cached) { return cached.cache_key == newest.cache_key; });
+    m_cached.push_front(std::move(newest));
 
     if (m_cached.size() > m_limits.max_cached_bundles) {
         m_cached.pop_back();
     }
+}
+
+Reader::Missing Reader::_shunned_among(const IDataSource::Identifiers& identifiers) const {
+    Missing shunned;
+
+    if (m_shunned) {
+        copy_if(identifiers.begin(), identifiers.end(), back_inserter(shunned),
+                [this](const Identifier& identifier) { return m_shunned->includes(identifier); });
+    }
+
+    return shunned;
 }
 
 } // namespace bundle
