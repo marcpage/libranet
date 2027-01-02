@@ -16,6 +16,7 @@ add_library(libranet_storage STATIC
     SearchAnswers.cpp
     ShunnedContent.cpp
     StorageGate.cpp
+    UnshunnedSource.cpp
     Zlib.cpp
 )
 add_library(libranet::storage ALIAS libranet_storage)
@@ -59,6 +60,7 @@ if(BUILD_TESTING)
         tests/TestShunnedContent.cpp
         tests/TestStorageFull.cpp
         tests/TestStorageGate.cpp
+        tests/TestUnshunnedSource.cpp
         tests/TestZlib.cpp
     )
     target_link_libraries(storage_tests PRIVATE

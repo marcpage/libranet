@@ -51,6 +51,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/ShunnedContent.hpp"
+#include "storage/UnshunnedSource.hpp"
 #include "types/SharedSettings.hpp"
 #include "web/Server.hpp"
 
@@ -106,6 +107,7 @@ using storage::Departures;
 using storage::IDataSource;
 using storage::Identifier;
 using storage::ShunnedContent;
+using storage::UnshunnedSource;
 using types::app_wait_setting;
 using types::backup_interval_setting;
 using types::broadcast_hold_setting;
@@ -785,23 +787,24 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
     , m_store(with_read_only_content(m_data_store, m_archives, m_shipped))
     , m_identity(m_data_dir / key_file_name, *m_store)
     , m_shunned(make_shared<ShunnedContent>())
-    , m_fetch(m_store, sessions_of(m_connections), m_settings.fetch)
+    , m_unshunned(make_shared<UnshunnedSource>(m_store, m_shunned))
+    , m_fetch(m_unshunned, sessions_of(m_connections), m_settings.fetch)
     , m_departures(make_shared<Departures>())
     , m_registry(m_data_dir, m_shipped.bundles())
-    , m_service(m_identity, m_registry, m_store, m_data_dir, m_listen_address,
+    , m_service(m_identity, m_registry, m_unshunned, m_store, m_data_dir, m_listen_address,
                 with_functions(m_settings.service, m_fetch, m_departures))
-    , m_connections(m_identity, m_service.own_endpoints(), m_store,
+    , m_connections(m_identity, m_service.own_endpoints(), m_unshunned, m_store,
                     MessageVerifier(make_shared<KnownKeys>(m_store), m_settings.service.window),
                     m_settings.connections)
-    , m_config(m_identity, m_registry, m_store, m_data_dir,
+    , m_config(m_identity, m_registry, m_unshunned, m_data_dir,
                Address(m_listen_address.host(), m_service.local_address().port()),
                m_service.own_endpoints(),
                config_settings(m_config_port, m_config_hosts, m_settings.dial_report_time_ms,
                                m_settings.connections, m_settings.service))
     , m_seeker(m_fetch, sessions_of(m_connections), m_settings.seeker)
-    , m_pusher(m_store, sessions_of(m_connections),
+    , m_pusher(m_unshunned, sessions_of(m_connections),
                m_settings.connections.fulfiller.pipeline_depth)
-    , m_hand_off(m_store, sessions_of(m_connections))
+    , m_hand_off(m_unshunned, sessions_of(m_connections))
     , m_storage_gate(m_settings.storage_stall_ms)
     , m_evictor(m_identity.id(), m_data_store, m_departures,
                 Evictor::Peers{
