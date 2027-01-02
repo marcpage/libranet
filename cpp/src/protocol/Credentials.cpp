@@ -16,7 +16,10 @@ using types::Json;
 namespace protocol {
 
 Credentials Credentials::parse(string_view text) {
-    const auto json = Json::parse_utf8(text, "Credentials");
+    return from_json(Json::parse_utf8(text, "Credentials"));
+}
+
+Credentials Credentials::from_json(const Json& json) {
     const auto* const username = json.find("username");
     const auto* const password = json.find("password");
 

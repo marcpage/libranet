@@ -3,6 +3,8 @@
 #include <string>
 #include <string_view>
 
+#include "types/Json.hpp"
+
 namespace protocol {
 
 // {"username": "<username>", "password": "<password>"}: what a person signs in
@@ -12,6 +14,8 @@ public:
     // Throws std::invalid_argument, saying why but never giving the password,
     // for text that is not such an object in UTF-8, or an empty password.
     [[nodiscard]] static Credentials parse(std::string_view text);
+    // As parse() does.
+    [[nodiscard]] static Credentials from_json(const types::Json& json);
 
     // Throws std::invalid_argument for an empty password.
     Credentials(std::string username, std::string password);

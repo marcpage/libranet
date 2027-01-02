@@ -12,6 +12,7 @@ target_link_libraries(libranet_people
         libranet::storage
         libranet::types
     PRIVATE
+        libranet::types
         libranet::unicode
 )
 
