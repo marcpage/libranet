@@ -5,6 +5,7 @@
 #include <exception>
 #include <filesystem>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -20,6 +21,7 @@
 #include "storage/DataAlreadyHeld.hpp"
 #include "storage/DataDeleted.hpp"
 #include "storage/DataNotStored.hpp"
+#include "storage/DataShunned.hpp"
 #include "storage/DataStored.hpp"
 #include "storage/Departures.hpp"
 #include "storage/IDataSource.hpp"
@@ -35,6 +37,8 @@ using msg::Channel;
 using msg::IMessage;
 using msg::Timer;
 using msg::value_of;
+using std::back_inserter;
+using std::copy_if;
 using std::exception;
 using std::find;
 using std::function;
@@ -44,6 +48,7 @@ using std::max;
 using std::min;
 using std::nullopt;
 using std::optional;
+using std::remove_if;
 using std::string;
 using std::to_string;
 using std::uintmax_t;
@@ -53,6 +58,7 @@ using std::filesystem::space;
 using storage::DataAlreadyHeld;
 using storage::DataDeleted;
 using storage::DataNotStored;
+using storage::DataShunned;
 using storage::DataStored;
 using storage::Departures;
 using storage::IDataSource;
@@ -70,6 +76,7 @@ using types::stored_grace_setting;
 // value_of() casts to.
 template class msg::Message<DataAlreadyHeld>;
 template class msg::Message<DataNotStored>;
+template class msg::Message<DataShunned>;
 template class msg::Message<DataStored>;
 template class msg::Message<Evictor::Candidates>;
 template class msg::Message<Timer::Tick>;
@@ -249,6 +256,7 @@ Evictor::Evictor(Identifier own_id, IDataSource::Ptr store, Departures::Ptr depa
                     Candidates::name,
                     DataAlreadyHeld::name,
                     DataNotStored::name,
+                    DataShunned::name,
                     DataStored::name,
                     HandedOff::name,
                     check_due,
@@ -272,6 +280,8 @@ void Evictor::_handle(const IMessage::Ptr& message) {
     } else if (const auto* const already_held = value_of<DataAlreadyHeld>(message)) {
         // Whoever sent it may have deleted its own copy.
         m_stored_at[already_held->identifier.to_string()] = m_clock();
+    } else if (const auto* const shunned = value_of<DataShunned>(message)) {
+        _handle_shunned(shunned->identifier);
     } else if (nullptr != value_of<DataNotStored>(message)
                || nullptr != value_of<Timer::Tick>(message)) {
         _check();
@@ -297,6 +307,41 @@ void Evictor::_handle_stored(const DataStored& stored) {
     _check();
 }
 
+// Deletes identifier, if it is held, offering it to no peer, unless it is a
+// key to be kept.
+void Evictor::_handle_shunned(const Identifier& identifier) {
+    const auto name = identifier.to_string();
+
+    if (contains(kept_keys(m_peers, m_own_id), identifier)) {
+        lInfo << name << "is shunned, but signatures are checked against it, so it is kept";
+        return;
+    }
+
+    const auto body = m_store->get(identifier);
+
+    if (!m_store->remove(identifier)) {
+        return;
+    }
+
+    lInfo << "Deleted" << name + ", which is shunned";
+
+    // What may still name it would have it counted as deleted again.
+    m_handing_off.erase(name);
+    m_departing.erase(name);
+    m_candidates.erase(remove_if(m_candidates.begin(), m_candidates.end(),
+                                 [&identifier](const Held& held) {
+        return held.identifier == identifier;
+    }),
+                       m_candidates.end());
+
+    if (m_candidates_asked_at) {
+        m_shunned.insert(name);
+    }
+
+    _forget({identifier, body ? body->size() : 0});
+    _evict();
+}
+
 // Checks storage, with new hand-offs, and a new list, allowed again.
 void Evictor::_check() {
     m_hand_offs_held_off = false;
@@ -304,13 +349,18 @@ void Evictor::_check() {
     _evict();
 }
 
-// Works through candidates, the list asked for. One that is empty leaves
-// nothing to let go of until the next check.
+// Works through candidates, the list asked for, but for what was shunned since
+// it was. One that is empty leaves nothing to let go of until the next check.
 void Evictor::_take_candidates(const Candidates& candidates) {
     m_candidates_asked_at.reset();
-    m_candidates.assign(candidates.objects.begin(), candidates.objects.end());
+    m_candidates.clear();
+    copy_if(candidates.objects.begin(), candidates.objects.end(), back_inserter(m_candidates),
+            [this](const Held& held) {
+        return 0 == m_shunned.count(held.identifier.to_string());
+    });
+    m_shunned.clear();
 
-    if (!m_candidates.empty()) {
+    if (!candidates.objects.empty()) {
         _evict();
         return;
     }
@@ -327,14 +377,18 @@ void Evictor::_take_candidates(const Candidates& candidates) {
 }
 
 // Deletes what a peer took, unless it is to be kept now, and carries on.
-// What no peer took holds off new hand-offs until the next check.
+// What no peer took holds off new hand-offs until the next check. What was
+// shunned meanwhile is deleted already.
 void Evictor::_handle_handed_off(const HandedOff& handed_off) {
     const auto& held = handed_off.held;
     const auto name = held.identifier.to_string();
     // Lasts until held is deleted, or kept.
     const auto departure = m_departing.extract(name);
 
-    m_handing_off.erase(name);
+    if (0 == m_handing_off.erase(name) && !m_store->has(held.identifier)) {
+        lDebug << name << "was deleted while it was handed off";
+        return;
+    }
 
     if (!handed_off.holder) {
         lInfo << "No peer took" << held.identifier.to_string() + ", so it is kept for now";

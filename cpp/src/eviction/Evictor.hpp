@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -25,7 +26,8 @@
 namespace eviction {
 
 // Keeps the node within its storage limits (HighLevelDesign §4.5), handing
-// content off to peers before deleting it.
+// content off to peers before deleting it. What is shunned it deletes at once
+// (§4.11).
 class Evictor {
 public:
     using Clock = std::chrono::steady_clock;
@@ -146,6 +148,7 @@ private:
     std::map<std::string, Departure> m_departing;           // As m_handing_off
     std::deque<Held> m_candidates;                          // The list, as left
     std::optional<Clock::time_point> m_candidates_asked_at; // While asking
+    std::set<std::string> m_shunned;                        // Deleted while asking
     bool m_may_ask_candidates = false;                      // Since the last ask
     bool m_hand_offs_held_off = false;                      // Until the next check
     bool m_warned_over_limits = false;                      // Until back within them
@@ -157,6 +160,7 @@ private:
 
     void _handle(const msg::IMessage::Ptr& message);
     void _handle_stored(const storage::DataStored& stored);
+    void _handle_shunned(const storage::Identifier& identifier);
     void _check();
     void _take_candidates(const Candidates& candidates);
     void _handle_handed_off(const HandedOff& handed_off);
