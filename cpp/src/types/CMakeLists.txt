@@ -2,6 +2,7 @@ add_library(libranet_types STATIC
     Converter.cpp
     Integer.cpp
     Json.cpp
+    Turns.cpp
 )
 add_library(libranet::types ALIAS libranet_types)
 target_include_directories(libranet_types PUBLIC ${PROJECT_SOURCE_DIR}/src)
@@ -15,6 +16,7 @@ if(BUILD_TESTING)
         tests/TestExpiringSet.cpp
         tests/TestInteger.cpp
         tests/TestJson.cpp
+        tests/TestTurns.cpp
     )
     target_link_libraries(types_tests PRIVATE libranet::types GTest::gtest_main)
     gtest_discover_tests(types_tests)
