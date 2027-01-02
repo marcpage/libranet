@@ -50,6 +50,7 @@
 #include "storage/Departures.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/ShunnedContent.hpp"
 #include "types/SharedSettings.hpp"
 #include "web/Server.hpp"
 
@@ -104,6 +105,7 @@ using storage::CombinedSource;
 using storage::Departures;
 using storage::IDataSource;
 using storage::Identifier;
+using storage::ShunnedContent;
 using types::app_wait_setting;
 using types::backup_interval_setting;
 using types::broadcast_hold_setting;
@@ -782,6 +784,7 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
     , m_data_store(open_data_store(m_data_dir))
     , m_store(with_read_only_content(m_data_store, m_archives, m_shipped))
     , m_identity(m_data_dir / key_file_name, *m_store)
+    , m_shunned(make_shared<ShunnedContent>())
     , m_fetch(m_store, sessions_of(m_connections), m_settings.fetch)
     , m_departures(make_shared<Departures>())
     , m_registry(m_data_dir, m_shipped.bundles())

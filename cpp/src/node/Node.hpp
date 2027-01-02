@@ -31,6 +31,7 @@
 #include "stats/Recorder.hpp"
 #include "storage/CombinedSource.hpp"
 #include "storage/Departures.hpp"
+#include "storage/ShunnedContent.hpp"
 #include "storage/StorageGate.hpp"
 
 namespace node {
@@ -102,6 +103,7 @@ private:
     // gone before them, uses it.
     storage::CombinedSource::Ptr m_store; // m_data_store, the archives, then what the node ships
     identity::NodeIdentity m_identity;
+    storage::ShunnedContent::Ptr m_shunned;
     peer::Fetch m_fetch;
     storage::Departures::Ptr m_departures; // What m_evictor hands off, which m_service refuses
     app::Registry m_registry;
