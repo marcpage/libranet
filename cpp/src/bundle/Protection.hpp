@@ -26,6 +26,42 @@ public:
         std::string_view password;
     };
 
+    // All zeros, so that the same content is stored the same each time, or
+    // random, and named beside it (BundleSpecification §6.3).
+    enum class InitializationVector : std::uint8_t {
+        Zeros,
+        Random,
+    };
+
+    // Derived once, for any number of bundles, and wiped from memory as it
+    // goes.
+    class Key {
+    public:
+        // Derivation::Argon2id takes 64 MiB, and a good part of a second, and
+        // throws std::invalid_argument for credentials that are not UTF-8.
+        Key(Derivation derivation, const Credentials& credentials);
+        ~Key();
+
+        // What content is stored as, protected with this key.
+        [[nodiscard]] std::string
+        protect(std::string_view content,
+                InitializationVector initialization_vector = InitializationVector::Zeros) const;
+        // As Protection::open(). Also throws std::invalid_argument for a
+        // protection that needs a key of another derivation.
+        [[nodiscard]] std::string open(const Protection& protection, std::size_t limit) const;
+
+        Key(Key&&) noexcept = default;
+
+        Key(const Key&) = delete;
+        Key& operator=(const Key&) = delete;
+        // It would let go of the key it replaces without wiping it.
+        Key& operator=(Key&&) = delete;
+
+    private:
+        Derivation m_derivation;
+        std::vector<std::byte> m_key; // Empty once moved from
+    };
+
     // Protects content, as a bundle's JSON, with Derivation::Sha256, which is
     // safe only for a password too random to be guessed. The same each time,
     // and as the Python node's, so that it is stored once.
@@ -38,8 +74,7 @@ public:
 
     // The bundle's JSON, or whatever else was protected, once decompressed.
     // Throws std::invalid_argument when credentials do not open it, or it
-    // decompresses to more than limit bytes. Derivation::Argon2id takes 64
-    // MiB, and a good part of a second, each time.
+    // decompresses to more than limit bytes. It derives a Key each time.
     [[nodiscard]] std::string open(const Credentials& credentials, std::size_t limit) const;
 
 private:
