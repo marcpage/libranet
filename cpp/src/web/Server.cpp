@@ -95,7 +95,7 @@ using web::Server;
 
 namespace {
 
-using Handlers = unordered_map<string, Server::RequestHandler>;
+using Handlers = unordered_map<string, Server::Registered>;
 using Reason = Request::Refused::Reason;
 using Status = ResponseCode::Status;
 // Header names, each with its value.
@@ -155,15 +155,45 @@ Problem problem_of(Reason reason, size_t max_bytes) {
     return unreadable();
 }
 
-// The next request on the connection, which reader reads from client, or
-// nothing if the connection ended before it was all sent, as a client's does
-// once it is done.
+// The handler in handlers, by path, that has uri: the one at uri itself, or
+// else the one at the longest path uri is under; file_not_found, taking a body
+// of max_body_bytes, when none has it.
+Server::Registered handler_for(const Handlers& handlers, string_view uri, size_t max_body_bytes) {
+    const string uri_text(uri);
+    const auto found_handler = handlers.find(uri_text);
+
+    if (found_handler != handlers.end()) {
+        return found_handler->second;
+    }
+
+    const auto path = uri.substr(0, uri.find('?'));
+    string best_prefix;
+    Server::Registered best_handler{file_not_found, max_body_bytes};
+
+    for (const auto& [prefix, registered] : handlers) {
+        if (Url::is_at_or_beneath(path, prefix) && prefix.size() > best_prefix.size()) {
+            best_prefix = prefix;
+            best_handler = registered;
+        }
+    }
+
+    return best_handler;
+}
+
+// The next request on the connection, which reader reads from client, with no
+// larger a body than its handler in handlers takes, or nothing if the
+// connection ended before it was all sent, as a client's does once it is done.
 optional<Received> read_request(MeteredReader& reader, PacedSocket& client,
-                                const Server::Limits& limits) {
+                                const Server::Limits& limits, const Handlers& handlers) {
+    auto max_body_bytes = limits.max_body_bytes;
+
     try {
         auto request = Request::read(reader, {limits.max_head_bytes, limits.max_body_bytes},
-                                     [&client] {
+                                     [&](const Request& head) {
+            max_body_bytes =
+                handler_for(handlers, head.uri(), limits.max_body_bytes).max_body_bytes;
             client.start_body();
+            return max_body_bytes;
         });
 
         if (!request) {
@@ -176,7 +206,7 @@ optional<Received> read_request(MeteredReader& reader, PacedSocket& client,
         return Received{
             refused.request(),
             !refused.request().method().empty(),
-            problem_of(refused.reason(), limits.max_body_bytes),
+            problem_of(refused.reason(), max_body_bytes),
         };
     }
 }
@@ -362,31 +392,6 @@ optional<string> network_of(const Address& address) {
     return ip_address->network().to_string();
 }
 
-// The handler in handlers, by path, that has uri: the one at uri itself, or
-// else the one at the longest path uri is under; file_not_found when none has
-// it.
-Server::RequestHandler handler_for(const Handlers& handlers, string_view uri) {
-    const string uri_text(uri);
-    const auto found_handler = handlers.find(uri_text);
-
-    if (found_handler != handlers.end()) {
-        return found_handler->second;
-    }
-
-    const auto path = uri.substr(0, uri.find('?'));
-    string best_prefix;
-    Server::RequestHandler best_handler = file_not_found;
-
-    for (const auto& [prefix, handler] : handlers) {
-        if (Url::is_at_or_beneath(path, prefix) && prefix.size() > best_prefix.size()) {
-            best_prefix = prefix;
-            best_handler = handler;
-        }
-    }
-
-    return best_handler;
-}
-
 // The next piece of a body read as it is sent, of at most size bytes, or
 // nothing if the reader ends or throws, which is logged.
 string next_piece(IReader& reader, size_t size) {
@@ -429,7 +434,7 @@ bool send_body(PacedSocket& client, const ConnectionInfo::Body& body) {
 bool answer_next(const Server::Limits& limits, const Handlers& handlers,
                  const HeaderValues& every_answer, PacedSocket& client, MeteredReader& reader,
                  ConnectionInfo& connection) {
-    const auto received = read_request(reader, client, limits);
+    const auto received = read_request(reader, client, limits, handlers);
 
     if (!received.has_value()) {
         return false;
@@ -442,8 +447,10 @@ bool answer_next(const Server::Limits& limits, const Handlers& handlers,
     if (received->refusal.has_value()) {
         received->refusal->answer(response);
     } else {
-        respond(handler_for(handlers, received->request.uri()), received->request, response,
-                connection);
+        const auto registered =
+            handler_for(handlers, received->request.uri(), limits.max_body_bytes);
+
+        respond(registered.handler, received->request, response, connection);
     }
 
     for (const auto& [name, value] : every_answer) {
@@ -480,8 +487,11 @@ Server::Server(Address address, const Limits& limits)
     , m_listener(ISocket::bind(m_address))
     , m_wake_address(wake_address(m_listener)) {}
 
-void Server::register_handler(string_view path, RequestHandler handler) {
-    m_handlers[string(path)] = std::move(handler);
+void Server::register_handler(string_view path, RequestHandler handler,
+                              optional<size_t> max_body_bytes) {
+    m_handlers.insert_or_assign(
+        string(path),
+        Registered{std::move(handler), max_body_bytes.value_or(m_limits.max_body_bytes)});
 }
 
 void Server::set_header_on_every_answer(string name, string value) {

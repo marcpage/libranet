@@ -104,6 +104,18 @@ TEST(ServerThreadTest, HoldsTheServerToItsLimits) {
                  invalid_argument);
 }
 
+TEST(ServerThreadTest, HoldsAHandlerToTheLargestBodyItTakes) {
+    ServerThread server("test server", any_port());
+
+    server.register_handler("/hello", answer_hello, 0);
+    server.start();
+
+    const auto answer = answer_to(server.local_address(),
+                                  "POST /hello HTTP/1.1\r\nContent-Length: 1\r\n\r\n");
+
+    EXPECT_EQ(answer.find("HTTP/1.1 413 Payload Too Large\r\n"), 0U) << answer;
+}
+
 TEST(ServerThreadTest, StopEndsEachConnection) {
     ServerThread server("test server", any_port());
 

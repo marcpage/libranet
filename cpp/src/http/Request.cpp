@@ -1,6 +1,5 @@
 #include "Request.hpp"
 
-#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -19,7 +18,6 @@ using http::Headers;
 using http::Request;
 using io::LimitExceeded;
 using io::MeteredReader;
-using std::function;
 using std::invalid_argument;
 using std::make_shared;
 using std::nullopt;
@@ -65,7 +63,7 @@ const Request& Request::Refused::request() const noexcept {
 }
 
 optional<Request> Request::read(MeteredReader& reader, const Limits& limits,
-                                const function<void()>& on_head) {
+                                const OnHead& on_head) {
     Request request;
     // Why the request is refused if what is read next is past its limit.
     auto past_limit = Refused::Reason::LineTooLong;
@@ -87,12 +85,8 @@ optional<Request> Request::read(MeteredReader& reader, const Limits& limits,
         request.m_headers = std::move(*headers);
         past_limit = Refused::Reason::BodyTooLarge;
 
-        if (on_head) {
-            on_head();
-        }
-
-        auto body =
-            Headers::read_body(reader, request.m_headers.body_length(limits.max_body_bytes));
+        const auto max_body_bytes = on_head ? on_head(request) : limits.max_body_bytes;
+        auto body = Headers::read_body(reader, request.m_headers.body_length(max_body_bytes));
 
         if (!body) {
             return nullopt;

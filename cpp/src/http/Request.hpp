@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -17,6 +18,7 @@ namespace http {
 class Request {
 public:
     using Limits = Headers::Limits;
+    using OnHead = std::function<std::size_t(const Request& head)>;
 
     // A request read() turned down.
     class Refused : public std::invalid_argument {
@@ -42,10 +44,11 @@ public:
 
     // The next request sent, or nothing if the input ends before the whole of
     // it. Throws Refused. on_head, if given, is called once its line and
-    // headers are read, before its body is.
+    // headers are read, before its body is, and gives the most bytes its body
+    // may have, in place of limits.max_body_bytes.
     [[nodiscard]] static std::optional<Request> read(io::MeteredReader& reader,
                                                      const Limits& limits,
-                                                     const std::function<void()>& on_head = {});
+                                                     const OnHead& on_head = {});
 
     // A request with a Content-Type only where content_type is not empty.
     [[nodiscard]] static Request make(std::string_view method, std::string target,

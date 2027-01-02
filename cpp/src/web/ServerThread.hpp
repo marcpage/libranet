@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -18,7 +20,8 @@ public:
     ~ServerThread();
 
     // These are Server's, the first two for before start().
-    void register_handler(std::string_view path, Server::RequestHandler handler);
+    void register_handler(std::string_view path, Server::RequestHandler handler,
+                          std::optional<std::size_t> max_body_bytes = std::nullopt);
     void set_header_on_every_answer(std::string name, std::string value);
     [[nodiscard]] net::Address local_address() const;
 

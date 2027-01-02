@@ -101,8 +101,7 @@ constexpr size_t read_size = 4'096;
 // The problem details (HttpApi §17) the server answers with: to a request
 // it cannot read, for a path with no handler, when a handler throws, to a
 // request line or headers past the limit, to a body sent with a
-// Transfer-Encoding, and to a body past the limit, by default and of 4
-// bytes.
+// Transfer-Encoding, and to a body past the default limit.
 constexpr string_view bad_request =
     R"({"detail":"The request could not be read.","status":400,)"
     R"("title":"Bad Request","type":"about:blank"})";
@@ -125,10 +124,14 @@ constexpr string_view too_large =
     R"({"detail":"The request's body is larger than 1048576 bytes, the most the server takes.",)"
     R"("status":413,"title":"Content too large",)"
     R"("type":"https://libranet.org/problems/content-too-large"})";
-constexpr string_view too_large_past_4 =
-    R"({"detail":"The request's body is larger than 4 bytes, the most the server takes.",)"
-    R"("status":413,"title":"Content too large",)"
-    R"("type":"https://libranet.org/problems/content-too-large"})";
+
+// The problem details for a body past a limit of max_bytes.
+string too_large_past(size_t max_bytes) {
+    return R"({"detail":"The request's body is larger than )" + to_string(max_bytes)
+           + R"( bytes, the most the server takes.",)"
+             R"("status":413,"title":"Content too large",)"
+             R"("type":"https://libranet.org/problems/content-too-large"})";
+}
 
 // The id of a node, the identifier of its public key (HttpApi §11.2): here
 // the SHA-256 of nothing.
@@ -249,6 +252,11 @@ Server::RequestHandler answer_with(string body) {
                                     ConnectionInfo& /*connection*/) {
         response.set_body(body);
     };
+}
+
+// A handler that answers with the request's body.
+void echo(const Request& request, Response& response, ConnectionInfo& /*connection*/) {
+    response.set_body(string(request.body()));
 }
 
 // A reader of the text it is given, at most max_chunk bytes a read, which
@@ -963,16 +971,46 @@ TEST_F(ServerTest, BodyPastTheLimitIsPayloadTooLarge) {
 
     limits.max_body_bytes = max_bytes;
     limit(limits);
-    server().register_handler("/echo", [](const Request& request, Response& response,
-                                          ConnectionInfo& /*connection*/) {
-        response.set_body(string(request.body()));
-    });
+    server().register_handler("/echo", echo);
     start();
 
     EXPECT_EQ(ask(address(), "POST /echo HTTP/1.1\r\nContent-Length: 4\r\n\r\nabcd"),
               answer("200 OK", "/echo", "abcd"));
     EXPECT_EQ(ask_until_closed(address(), "POST /echo HTTP/1.1\r\nContent-Length: 5\r\n\r\n"),
-              refusal("413 Payload Too Large", "/echo", too_large_past_4));
+              refusal("413 Payload Too Large", "/echo", too_large_past(max_bytes)));
+}
+
+// A handler registered with the largest body it takes is held to that, more
+// or less than the limit, at its path and beneath it, and no other handler is.
+TEST_F(ServerTest, HandlerTakesBodiesUpToItsOwnLimit) {
+    constexpr size_t max_bytes = 4;
+    constexpr size_t larger = 6;
+    constexpr size_t smaller = 2;
+    Server::Limits limits;
+
+    limits.max_body_bytes = max_bytes;
+    limit(limits);
+    server().register_handler("/echo", echo);
+    server().register_handler("/echo/large", echo, larger);
+    server().register_handler("/echo/small", echo, smaller);
+    start();
+
+    const auto connection = connect_when_listening(address());
+
+    connection->send_all("POST /echo/large HTTP/1.1\r\nContent-Length: 6\r\n\r\nabcdef");
+    EXPECT_EQ(read_answer(*connection), answer("200 OK", "/echo/large", "abcdef"));
+    connection->send_all("POST /echo/large/x?y HTTP/1.1\r\nContent-Length: 6\r\n\r\nabcdef");
+    EXPECT_EQ(read_answer(*connection), answer("200 OK", "/echo/large/x?y", "abcdef"));
+    connection->send_all("POST /echo HTTP/1.1\r\nContent-Length: 5\r\n\r\n");
+    EXPECT_EQ(read_all(*connection),
+              refusal("413 Payload Too Large", "/echo", too_large_past(max_bytes)));
+
+    EXPECT_EQ(
+        ask_until_closed(address(), "POST /echo/large HTTP/1.1\r\nContent-Length: 7\r\n\r\n"),
+        refusal("413 Payload Too Large", "/echo/large", too_large_past(larger)));
+    EXPECT_EQ(
+        ask_until_closed(address(), "POST /echo/small HTTP/1.1\r\nContent-Length: 3\r\n\r\n"),
+        refusal("413 Payload Too Large", "/echo/small", too_large_past(smaller)));
 }
 
 // A body sent in chunks has no length to say where the next request starts.

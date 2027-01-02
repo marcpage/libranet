@@ -225,14 +225,42 @@ TEST(RequestTest, ReadCallsOnHeadBeforeTheBody) {
     size_t calls = 0;
     size_t head_bytes = 0;
 
-    const auto request = Request::read(reader, Request::Limits{}, [&] {
+    const auto request = Request::read(reader, Request::Limits{}, [&](const Request& /*head*/) {
         ++calls;
         head_bytes = reader.bytes_read();
+        return Request::Limits{}.max_body_bytes;
     });
 
     ASSERT_TRUE(request.has_value());
     EXPECT_EQ(calls, 1U);
     EXPECT_EQ(head_bytes, string("POST /x HTTP/1.1\r\nContent-Length: 4\r\n\r\n").size());
+}
+
+// What a request asks for may decide how large a body it may have.
+TEST(RequestTest, ReadTakesALargerBodyWhereOnHeadAllowsIt) {
+    const string body = "hello";
+    auto reader = connection_of("POST /x HTTP/1.1\r\nContent-Length: 5\r\n\r\n" + body);
+    string uri;
+
+    const auto request = Request::read(reader, {Request::Limits{}.max_head_bytes, body.size() - 1},
+                                       [&](const Request& head) {
+        uri = head.uri();
+        return body.size();
+    });
+
+    ASSERT_TRUE(request.has_value());
+    EXPECT_EQ(request->body(), body);
+    EXPECT_EQ(uri, "/x");
+}
+
+TEST(RequestTest, ReadRefusesASmallerBodyWhereOnHeadDoes) {
+    const string body = "hello";
+    auto reader = connection_of("POST /x HTTP/1.1\r\nContent-Length: 5\r\n\r\n" + body);
+    const auto smaller = [&body](const Request& /*head*/) {
+        return body.size() - 1;
+    };
+
+    EXPECT_THROW((void)Request::read(reader, Request::Limits{}, smaller), Request::Refused);
 }
 
 TEST(RequestTest, ReadOfABodyLongerThanOnePiece) {
