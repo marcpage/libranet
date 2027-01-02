@@ -34,8 +34,8 @@ using types::Converter;
 
 namespace {
 
-// The number text, what the setting name is given as, is, or nothing when it is
-// not all one finite number.
+// The number text, what the setting name is given as, is, or nothing when it
+// is not all one finite number.
 optional<double> finite_number(const string& name, const string& text) {
     size_t used = 0;
 

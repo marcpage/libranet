@@ -16,13 +16,12 @@ public:
     // absolute path, or has a ".." segment or a NUL.
     [[nodiscard]] static LocalPath parse(std::string_view text);
 
-    // What a request is known by, from the parts that make it unique, such as
-    // the bundle and the path a restore names: 16 hex digits, the same as the
-    // Python node gives it.
+    // The id of a request, from the parts that make it unique, such as the
+    // bundle and the path of a restore: 16 hex digits, the same as the Python
+    // node gives it.
     [[nodiscard]] static std::string request_id(const std::vector<std::string_view>& parts);
 
-    // The id text spells in hex digits of either case, as request_id() gives
-    // it, or nothing for text that spells none.
+    // Takes hex digits of either case. None for text that is no id.
     [[nodiscard]] static std::optional<std::string> try_parse_request_id(std::string_view text);
 
     [[nodiscard]] const std::string& to_string() const noexcept;

@@ -27,13 +27,12 @@
 
 namespace backup {
 
-// A bundle being restored into a folder, as a request asked
-// (BackupSpecification §5), in passes, since the store may lack some of it.
-// Each pass restores all that it can. One thread may run it while others call
-// anything else.
+// A bundle being restored into a folder (BackupSpecification §5), in passes,
+// since the store may lack some of it: each restores all that it can. One
+// thread may run it while others call anything else.
 class Restore {
 public:
-    // What its waiting is timed by. What it reports is in the system's time.
+    // Times its waiting. What it reports is in the system's time.
     using Clock = std::chrono::steady_clock;
     using Time = std::chrono::system_clock::time_point;
     using Milliseconds = std::chrono::milliseconds;
@@ -68,25 +67,22 @@ public:
     // Has it reported as running, before it is run.
     void mark_running();
     // Makes a pass, and returns what is now to be asked for. secret is read
-    // only for a bundle that is protected. An entry that cannot be restored is
-    // logged and left out. What fails is logged and reported, not thrown.
+    // only for a protected bundle. An entry that cannot be restored is logged
+    // and left out. What fails is logged and reported, not thrown.
     [[nodiscard]] Identifiers run(const storage::IDataSource::Ptr& store,
                                   identity::BackupSecret& secret, const Settings& settings,
                                   Clock::time_point now);
 
-    // Ends the pass under way, and any later one, as failed: at the next part of
-    // a file, without putting that file in place, writing another entry, or
-    // logging any as left out.
+    // Fails the pass under way, at the next part of a file, which is not put
+    // in place, and any later pass.
     void stop() noexcept;
 
-    // Has it carry on at once, as request now asks, asking for all it lacks.
-    // False, with nothing changed, unless it is under way or gave up waiting,
-    // as it can then only be started over, as another.
+    // Has it carry on at once, as request asks. False, with nothing changed,
+    // unless it is under way or gave up waiting: another must then be made.
     [[nodiscard]] bool ask_again(const protocol::RestoreRequest& request, Clock::time_point now);
-    // Tells it that the store now holds identifier. Whether it waited for it.
+    // Called when the store holds identifier. Whether it waited for that.
     bool note_arrival(const storage::Identifier& identifier, Clock::time_point now);
-    // When its next pass is due. None while it runs, and once it is done or has
-    // failed.
+    // None while it runs, and once it is done or has failed.
     [[nodiscard]] std::optional<Clock::time_point> due_at() const;
 
     // As GET /config/api/restores serves it.
@@ -94,7 +90,6 @@ public:
 
     ~Restore() = default;
 
-    // A mutex is neither copied nor moved.
     Restore(const Restore&) = delete;
     Restore& operator=(const Restore&) = delete;
     Restore(Restore&&) = delete;
@@ -121,9 +116,9 @@ private:
     // Used only by the thread that runs it.
     bool m_has_written = false;
     bool m_has_read_bundle = false;
-    // The entries neither restored nor left out, once the bundle is read.
+    // Neither restored nor left out yet, once the bundle is read.
     Entries m_pending;
-    // The bundle, to be recorded beside the folder. None unless read and plain.
+    // To record beside the folder. None unless read and not protected.
     std::optional<bundle::ExpandedBundle> m_expanded;
     // What each entry the last pass could not restore lacked.
     std::map<bundle::EntryPath, Identifiers> m_missing_by_entry;

@@ -81,6 +81,47 @@ private:
     }
 };
 
+// What a directory bundle needs besides itself.
+struct DirectoryNeeds {
+    IdentifierSet extensions;
+    // Those the store lacks. Until there are none, parts are not looked for.
+    IdentifierSet missing_extensions;
+    IdentifierSet parts;
+};
+
+// Reads the extensions of directory with reader, opened with credentials.
+// Throws invalid_argument for one that cannot be read.
+DirectoryNeeds needs_of(const Bundle::Directory& directory, const Reader& reader,
+                        const optional<Credentials>& credentials) {
+    DirectoryNeeds needs;
+    const auto layers = Layers::resolve(
+        directory, [&needs, &reader, &credentials](const string& path) {
+        const auto extension = Reader::parse_name(path);
+
+        needs.extensions.insert(Reader::identifier_of(extension));
+        return reader.read_stored(extension, credentials);
+    });
+
+    for (const auto& path : layers.missing()) {
+        needs.missing_extensions.insert(Reader::identifier_of(Reader::parse_name(path)));
+    }
+
+    if (!needs.missing_extensions.empty()) {
+        return needs;
+    }
+
+    PartCollector part_collector;
+
+    part_collector.add_attributes(directory.properties);
+
+    for (const auto& [path, entry] : layers.entries()) {
+        visit(part_collector, entry);
+    }
+
+    needs.parts = part_collector.identifiers();
+    return needs;
+}
+
 NeededObjects::Identifiers vector_of(const IdentifierSet& identifiers) {
     return {identifiers.begin(), identifiers.end()};
 }
@@ -110,50 +151,35 @@ NeededObjects NeededObjects::of(const Reader::Name& name, const IDataSource::Ptr
                                + identifier.to_string());
     }
 
-    IdentifierSet needed{identifier};
-    IdentifierSet missing;
-    PartCollector part_collector;
+    DirectoryNeeds needs;
 
     try {
         if (const auto* directory = get_if<Bundle::Directory>(&contents)) {
-            const auto layers = Layers::resolve(*directory, [&](const string& path) {
-                const auto extension = Reader::parse_name(path);
-
-                needed.insert(Reader::identifier_of(extension));
-                return reader.read_stored(extension, credentials);
-            });
-
-            for (const auto& path : layers.missing()) {
-                missing.insert(Reader::identifier_of(Reader::parse_name(path)));
-            }
-
-            if (!missing.empty()) {
-                return {{}, vector_of(missing)};
-            }
-
-            part_collector.add_attributes(directory->properties);
-
-            for (const auto& [path, entry] : layers.entries()) {
-                visit(part_collector, entry);
-            }
+            needs = needs_of(*directory, reader, credentials);
         } else if (const auto* file = get_if<Bundle::File>(&contents)) {
+            PartCollector part_collector;
+
             part_collector(*file);
+            needs.parts = part_collector.identifiers();
         }
     } catch (const invalid_argument& error) {
         throw invalid_argument("Cannot tell what the bundle " + identifier.to_string()
                                + " needs: " + error.what());
     }
 
-    const auto& found = part_collector.identifiers();
+    auto missing = needs.missing_extensions;
 
-    copy_if(found.begin(), found.end(), inserter(missing, missing.end()),
+    copy_if(needs.parts.begin(), needs.parts.end(), inserter(missing, missing.end()),
             [&store](const auto& part) { return !store->has(part); });
 
     if (!missing.empty()) {
         return {{}, vector_of(missing)};
     }
 
-    needed.insert(found.begin(), found.end());
+    IdentifierSet needed{identifier};
+
+    needed.insert(needs.extensions.begin(), needs.extensions.end());
+    needed.insert(needs.parts.begin(), needs.parts.end());
     return {vector_of(needed), {}};
 }
 

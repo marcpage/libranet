@@ -24,10 +24,10 @@
 
 namespace backup {
 
-// Keeps the folder of each backup job backed up, looking at one at a time.
-// Every job is posted as protocol::JobsState at the start and whenever one
-// changes. A jobs file that cannot be read is logged, and posted in place of
-// the jobs, and then nothing is backed up and every request is refused.
+// Keeps the folder of each backup job backed up, one at a time, and posts
+// protocol::JobsState at the start and whenever a job changes. When the jobs
+// file cannot be read, that is logged and posted, nothing is backed up, and
+// every request is refused.
 class Schedule {
 public:
     using Milliseconds = std::chrono::milliseconds;
@@ -41,15 +41,13 @@ public:
         Milliseconds interval_ms = default_interval_ms;
     };
 
-    // Backs up into store, which nothing else should use, as it is stopped
-    // with this. Nothing else may save the jobs in data_dir. Throws
-    // std::invalid_argument for no store or secret, and unless the interval is
-    // more than zero.
+    // Nothing else may save the jobs in data_dir, or use store, which is
+    // stopped with this. Throws std::invalid_argument for no store or secret,
+    // and unless the interval is more than zero.
     Schedule(std::shared_ptr<storage::AnnouncingStore> store, const std::filesystem::path& data_dir,
              std::shared_ptr<identity::BackupSecret> secret, Settings settings);
-    // Ends the backup under way at the next object it stores, and starts no
-    // more. One waiting for room waits on, unless store's StorageGate is
-    // stopped first.
+    // Ends the backup under way at the next object it stores. One waiting for
+    // room waits on, unless store's StorageGate is stopped first.
     ~Schedule();
 
     // Its threads hold this object, so it is neither copied nor moved.
@@ -105,8 +103,7 @@ private:
     Worker m_worker;
     msg::AsyncChannel m_channel;
 
-    // The jobs in m_jobs_file, with m_progress filled in for them, or none, and
-    // m_load_error.
+    // The jobs in the file, or none. Sets m_progress, or else m_load_error.
     [[nodiscard]] JobsFile::Jobs _load_jobs();
 
     void _configure(const protocol::BackupRequest& request);

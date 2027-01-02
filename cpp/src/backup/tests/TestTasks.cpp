@@ -89,7 +89,8 @@ using types::Converter;
 using types::Json;
 
 // The tests take these, which the tasks post from another file, so nothing
-// here would make their messages' virtual to_string(), which next<>() casts to.
+// here would make their messages' virtual to_string(), which next<>() casts
+// to.
 template class msg::Message<DataNotFound>;
 template class msg::Message<TasksState>;
 
@@ -202,7 +203,8 @@ string text_of(const Json::Array& tasks, const string& member) {
     return text;
 }
 
-// Each test has folders to build, and a bundle to export, and hears what the tasks report.
+// Each test has folders to build, and a bundle to export, and hears what the
+// tasks report.
 class TasksTest : public Test {
 protected:
     void SetUp() override {
@@ -757,7 +759,9 @@ TEST_F(TasksTest, LogsWhatIsAskedFor) {
 
     EXPECT_TRUE(is_logged_by(build_first, "Building " + folder("first").string()));
     EXPECT_TRUE(is_logged_by(export_bundle, "Exporting " + bundle + " to " + archive));
+}
 
+TEST_F(TasksTest, LogsTheRestoresAskedFor) {
     const auto restored = Identifier::of(Converter::bytes_of(folder_bundle_text())).to_string()
                           + " into " + folder("restored").string();
 

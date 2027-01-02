@@ -39,6 +39,7 @@ using std::nullopt;
 using std::optional;
 using std::ptrdiff_t;
 using std::runtime_error;
+using std::set;
 using std::size_t;
 using std::string;
 using std::to_string;
@@ -141,7 +142,7 @@ optional<uint64_t> FileReader::size() const noexcept {
 }
 
 IDataSource::Identifiers FileReader::missing_parts() const {
-    std::set<Identifier> seen;
+    set<Identifier> seen;
     IDataSource::Identifiers missing;
 
     for (auto index = m_next_piece; index < m_pieces.size(); ++index) {

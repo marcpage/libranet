@@ -31,6 +31,7 @@ using crypto::IHasher;
 using std::byte;
 using std::inserter;
 using std::invalid_argument;
+using std::is_sorted;
 using std::make_shared;
 using std::nullopt;
 using std::optional;
@@ -189,7 +190,7 @@ TEST(NeededObjectsTest, ObjectsAreListedOnceInOrder) {
     const auto& identifiers = needed.identifiers();
 
     EXPECT_EQ(identifiers.size(), 3);
-    EXPECT_TRUE(std::is_sorted(identifiers.begin(), identifiers.end()));
+    EXPECT_TRUE(is_sorted(identifiers.begin(), identifiers.end()));
 }
 
 TEST(NeededObjectsTest, ExtensionsAreNeededButNotWhatIsHiddenInThem) {

@@ -32,7 +32,8 @@ public:
     static constexpr std::size_t default_min_bits = 24;
 
     // Throws std::invalid_argument for a ttl_ms not more than zero, or a
-    // function missing. An answer names no more than max_identifiers, the best.
+    // function missing. An answer names no more than max_identifiers, the
+    // best.
     SearchAnswers(FindHeld find_held, std::size_t min_bits, Milliseconds ttl_ms,
                   ClockFunction clock = &Clock::now,
                   std::size_t max_identifiers = default_max_identifiers);

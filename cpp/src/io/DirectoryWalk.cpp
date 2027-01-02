@@ -45,8 +45,8 @@ using std::filesystem::read_symlink;
 
 namespace {
 
-// How a file is opened: not through a symlink, which has taken the place of what
-// was listed. A FIFO is not waited on.
+// How a file is opened: not through a symlink, which has taken the place of
+// what was listed. A FIFO is not waited on.
 constexpr int file_open_flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
 
 // Throws std::system_error for what errno says went wrong with file.
@@ -54,8 +54,8 @@ constexpr int file_open_flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
     throw system_error(errno, generic_category(), what + " " + file.string());
 }
 
-// What is open once file is opened with flags. Throws std::system_error when it
-// cannot be.
+// What is open once file is opened with flags. Throws std::system_error when
+// it cannot be.
 int opened(const path& file, int flags) {
     // open() takes the mode of a file it makes as C's variable arguments.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)

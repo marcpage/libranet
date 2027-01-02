@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <future>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -88,6 +89,7 @@ using std::byte;
 using std::error_code;
 using std::future_status;
 using std::getenv;
+using std::inserter;
 using std::invalid_argument;
 using std::launch;
 using std::make_shared;
@@ -107,6 +109,7 @@ using std::string;
 using std::string_view;
 using std::system_error;
 using std::to_string;
+using std::transform;
 using std::unique_ptr;
 using std::vector;
 using std::chrono::milliseconds;
@@ -440,8 +443,8 @@ string refusal(const Values& values, const vector<string>& seeds = {}) {
     return "";
 }
 
-// Writes a content archive to file, holding each of objects, a name and what is
-// read under it, which need not be what the name is the hash of.
+// Writes a content archive to file, holding each of objects, a name and what
+// is read under it, which need not be what the name is the hash of.
 void write_archive(const path& file, const map<string, string>& objects) {
     mz_zip_archive zip{};
 
@@ -454,6 +457,17 @@ void write_archive(const path& file, const map<string, string>& objects) {
 
     EXPECT_TRUE(mz_zip_writer_finalize_archive(&zip));
     EXPECT_TRUE(mz_zip_writer_end(&zip));
+}
+
+// Writes a content archive to file, holding body under each of identifiers.
+void write_archive(const path& file, const vector<Identifier>& identifiers, const string& body) {
+    map<string, string> objects;
+
+    transform(identifiers.begin(), identifiers.end(), inserter(objects, objects.end()),
+              [&body](const Identifier& identifier) {
+        return pair(identifier.to_string(), body);
+    });
+    write_archive(file, objects);
 }
 
 // The files as storage.archives lists them.
@@ -522,8 +536,8 @@ string config_api_request(const string& host) {
 }
 
 // A request for the tasks of kind, "builds", "exports", or "restores", or for
-// the jobs, "backups", from a page of /config at host, as config_api_request() makes
-// one, that has body, or none.
+// the jobs, "backups", from a page of /config at host, as config_api_request()
+// makes one, that has body, or none.
 string tasks_request(const string& method, const string& kind, const string& host,
                      const string& body = "") {
     return method + " /config/api/" + kind + " HTTP/1.1\r\nHost: " + host + "\r\nReferer: http://"
@@ -1562,15 +1576,8 @@ TEST_F(NodeTest, ReadsItsArchivesInOrderBetweenWhatItKeepsAndWhatItShips) {
     write_file(data_dir() / "incoming" / "batch"
                    / cas_file(in_incoming).lexically_relative(data_dir() / "cas"),
                "incoming");
-    write_archive(first, {
-                             {in_cas.to_string(), "first"},
-                             {in_incoming.to_string(), "first"},
-                             {in_archives.to_string(), "first"},
-                         });
-    write_archive(second, {
-                              {in_archives.to_string(), "second"},
-                              {in_shipped.to_string(), "second"},
-                          });
+    write_archive(first, {in_cas, in_incoming, in_archives}, "first");
+    write_archive(second, {in_archives, in_shipped}, "second");
     values["storage.archives"] = archives_value({first, second});
 
     const auto node = node_of(settings_of(values));

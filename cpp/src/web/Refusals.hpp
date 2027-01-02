@@ -25,9 +25,9 @@ public:
     static void answer_invalid(http::Problem::Type type, const std::invalid_argument& error,
                                const http::Request& request, const ConnectionInfo& connection,
                                http::Response& response);
-    // Whether request, on connection, says its body is JSON. When it does not,
-    // it has been answered 415. A page of another site can send a form's types
-    // without asking this node first, and JSON it cannot (HttpApi §2.3.3).
+    // Whether request says its body is JSON. When it does not, it has been
+    // answered 415. A page of another site can send a form's types without
+    // asking this node first, but not JSON (HttpApi §2.3.3).
     [[nodiscard]] static bool accept_json_or_answer(const http::Request& request,
                                                     const ConnectionInfo& connection,
                                                     http::Response& response);

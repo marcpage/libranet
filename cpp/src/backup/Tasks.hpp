@@ -20,30 +20,29 @@
 
 namespace backup {
 
-// Does what the operator asks for, one task at a time: each restore's pass once
-// it is due, and otherwise builds and exports in the order asked. Each task is
-// kept in memory only, and all of them are posted as protocol::TasksState at
-// the start and whenever one changes.
+// Runs builds, exports, and restores, one at a time: each restore's pass once
+// it is due, and otherwise builds and exports in the order asked. They are
+// kept in memory only, and posted as protocol::TasksState at the start and
+// whenever one changes.
 class Tasks {
 public:
     struct Settings {
-        // Exports and restores keep to these too: no bundle larger, and
-        // nothing into what builds ignore. Restores set the attributes that
-        // builds record.
+        // Exports and restores keep to its max_bundle_bytes and ignored too,
+        // and restores to its attribute_transfer.
         Build::Settings build;
         Restore::Pace pace;
     };
 
-    // Builds into build_store, and exports and restores from source_store, all
-    // that the node serves. Nothing else should use either, as both are
-    // stopped with this. secret opens the backups restored. Throws
-    // std::invalid_argument for no store of either kind, or secret.
+    // Builds into build_store, and exports and restores from source_store.
+    // Nothing else should use either, as both are stopped with this. secret
+    // opens the backups restored. Throws std::invalid_argument for no store of
+    // either kind, or secret.
     Tasks(std::shared_ptr<storage::AnnouncingStore> build_store,
           std::shared_ptr<storage::AnnouncingStore> source_store,
           std::shared_ptr<identity::BackupSecret> secret, Settings settings);
-    // Ends the task under way at the next object it stores or reads, and
-    // starts no more. One waiting for room waits on, unless build_store's
-    // StorageGate is stopped first.
+    // Ends the task under way at the next object it stores or reads. One
+    // waiting for room waits on, unless build_store's StorageGate is stopped
+    // first.
     ~Tasks();
 
     // Its threads hold this object, so it is neither copied nor moved.
@@ -91,8 +90,7 @@ private:
     void _run(Export& export_task);
     void _run(Restore& restore);
     void _lock_and_post_report();
-    // While m_mutex is held, so that reports are posted in the order they
-    // were true.
+    // Call with m_mutex held, so that reports are posted in order.
     void _post_report() const;
 };
 

@@ -42,8 +42,8 @@ constexpr std::size_t max_public_key_size = 64 * Kilobyte;
 constexpr std::size_t max_decompressed_list_size = 4 * Megabyte;
 constexpr std::size_t max_decompressed_content_size = 16 * Megabyte;
 
-// Read, or decompressed, at a time where what is asked for may be more than the
-// input holds.
+// Read, or decompressed, at a time where what is asked for may be more than
+// the input holds.
 constexpr std::size_t read_chunk_size = 64 * Kilobyte;
 
 // The year std::tm counts years from.

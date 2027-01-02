@@ -14,6 +14,7 @@
 #include "ApplicationsHandler.hpp"
 #include "BackupHandler.hpp"
 #include "BackupJobHandler.hpp"
+#include "BackupReports.hpp"
 #include "ConnectHandler.hpp"
 #include "Credential.hpp"
 #include "Guard.hpp"
@@ -44,6 +45,7 @@ using app::Registry;
 using config::ApplicationsHandler;
 using config::BackupHandler;
 using config::BackupJobHandler;
+using config::BackupReports;
 using config::ConnectHandler;
 using config::Credential;
 using config::Guard;
@@ -216,6 +218,28 @@ Server::RequestHandler guarded(const Guard& guard, const MessageSigner& signer,
     };
 }
 
+// Has server answer for the node's backup work, from what reports last had of
+// it. A client asking before the first report is told to ask again after
+// retry_after_ms.
+void register_backup_handlers(ServerThread& server, const Guard& guard,
+                              const MessageSigner& signer, const BackupReports& reports,
+                              BackupHandler::Milliseconds retry_after_ms) {
+    server.register_handler(
+        BackupHandler::builds_path,
+        guarded(guard, signer, BackupHandler::for_builds(reports, retry_after_ms)));
+    server.register_handler(
+        BackupHandler::exports_path,
+        guarded(guard, signer, BackupHandler::for_exports(reports, retry_after_ms)));
+    server.register_handler(
+        BackupHandler::restores_path,
+        guarded(guard, signer, BackupHandler::for_restores(reports, retry_after_ms)));
+    server.register_handler(
+        BackupHandler::jobs_path,
+        guarded(guard, signer, BackupHandler::for_jobs(reports, retry_after_ms)));
+    server.register_handler(BackupJobHandler::path,
+                            guarded(guard, signer, BackupJobHandler(reports)));
+}
+
 } // namespace
 
 namespace config {
@@ -258,28 +282,8 @@ Service::Service(const NodeIdentity& identity, Registry& registry,
                               guarded(guard, signer, ConnectHandler(m_dial_outcomes)));
     m_server.register_handler(ApplicationsHandler::path,
                               guarded(guard, signer, ApplicationsHandler(registry)));
-    m_server.register_handler(
-        BackupHandler::builds_path,
-        guarded(guard, signer,
-                BackupHandler::for_builds(m_backup_reports,
-                                          settings.part_settings.retry_after_ms)));
-    m_server.register_handler(
-        BackupHandler::exports_path,
-        guarded(guard, signer,
-                BackupHandler::for_exports(m_backup_reports,
-                                           settings.part_settings.retry_after_ms)));
-    m_server.register_handler(
-        BackupHandler::restores_path,
-        guarded(guard, signer,
-                BackupHandler::for_restores(m_backup_reports,
-                                            settings.part_settings.retry_after_ms)));
-    m_server.register_handler(
-        BackupHandler::jobs_path,
-        guarded(guard, signer,
-                BackupHandler::for_jobs(m_backup_reports,
-                                        settings.part_settings.retry_after_ms)));
-    m_server.register_handler(BackupJobHandler::path,
-                              guarded(guard, signer, BackupJobHandler(m_backup_reports)));
+    register_backup_handlers(m_server, guard, signer, m_backup_reports,
+                             settings.part_settings.retry_after_ms);
 
     for (const auto& feature : NotOffered::features) {
         m_server.register_handler(feature.path, guarded(guard, signer, NotOffered(feature)));

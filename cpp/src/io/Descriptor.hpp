@@ -7,7 +7,7 @@ namespace io {
 // An open file or folder, closed when this is destroyed.
 class Descriptor {
 public:
-    // Takes over value, as open() gives it: negative when nothing was opened.
+    // Owns value, as open() gives it: negative when nothing was opened.
     explicit Descriptor(int value) noexcept;
     ~Descriptor();
 
@@ -15,8 +15,8 @@ public:
     [[nodiscard]] int value() const noexcept;
     // Leaves it to the caller to close.
     void release() noexcept;
-    // Throws std::system_error, naming what is open as path_text, when the last
-    // of it cannot be written, as some filesystems only then say.
+    // Throws std::system_error, naming what is open as path_text, when the
+    // last of it cannot be written, as some filesystems say only then.
     void close(const std::string& path_text);
 
     Descriptor(const Descriptor&) = delete;

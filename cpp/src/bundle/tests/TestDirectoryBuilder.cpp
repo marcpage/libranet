@@ -552,7 +552,8 @@ TEST_F(DirectoryBuilderTest, FileRecordedWithoutAHashIsStoredAgainOnceChanged) {
     EXPECT_GT(store().size(), 0);
 }
 
-// The Python node records none on Linux, and what was recorded is kept even so.
+// The Python node records none on Linux, and what was recorded is kept even
+// so.
 TEST_F(DirectoryBuilderTest, FileRecordedWithoutACreationTimeIsGivenNone) {
     const auto recorded = recorded_hello(whole_second_text);
     auto metadata = recorded.metadata();

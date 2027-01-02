@@ -171,6 +171,12 @@ private:
     void _add_symlink(const DirectoryWalk::Item& item);
     void _add_folder(const DirectoryWalk::Item& item, const PathInfo::Details& details);
     void _add_file(const DirectoryWalk::Item& item, const PathInfo::Details& details);
+    [[nodiscard]] bool _may_keep_parts(const Bundle::File& earlier,
+                                       const PathInfo::Details& details) const;
+    [[nodiscard]] bool _add_with_parts_of(const Bundle::File& earlier,
+                                          const DirectoryWalk::Item& item,
+                                          const PathInfo::Details& details,
+                                          const Bundle::Properties& properties);
     [[nodiscard]] optional<Bundle::ExtendedAttributes>
     _attributes_of(const DirectoryWalk::Item& item);
     [[nodiscard]] IReader::Ptr _open(const DirectoryWalk::Item& item);
@@ -283,41 +289,13 @@ void EntryCollector::_add_file(const DirectoryWalk::Item& item, const PathInfo::
     }
 
     const auto* const earlier = earlier_entry<Bundle::File>(*m_previous, item.path);
-    const auto* const recorded = nullptr == earlier ? nullptr : &earlier->metadata();
-    Bundle::Metadata metadata;
+    auto properties =
+        properties_of(details, *std::move(xattrs),
+                      nullptr == earlier ? nullptr : &earlier->metadata().properties);
 
-    metadata.properties = properties_of(details, *std::move(xattrs),
-                                        nullptr == recorded ? nullptr : &recorded->properties);
-
-    // One recorded without its parts' sizes is stored again, to record them, where
-    // they are required, and one whose parts are not stored as the writer stores
-    // them, so that they are.
-    if (nullptr != recorded
-        && (earlier->sizes() || DirectoryBuilder::PartSizes::Optional == m_part_sizes)
-        && recorded->size == details.size
-        && m_writer->matches_encryption_of(earlier->parts())) {
-        metadata.size = recorded->size;
-        metadata.whole_hash = recorded->whole_hash;
-
-        if (is_as_recorded(*recorded, details, metadata.properties)) {
-            _record(item.path, Bundle::File(earlier->parts(), earlier->sizes(),
-                                            std::move(metadata), earlier->versions()));
-            return;
-        }
-
-        if (recorded->whole_hash && Identifier::sha256 == recorded->whole_hash->algorithm) {
-            const auto reader = _open(item);
-
-            if (!reader) {
-                return;
-            }
-
-            if (sha256_of(*reader) == recorded->whole_hash->hash) {
-                _record(item.path,
-                        Bundle::File(earlier->parts(), earlier->sizes(), std::move(metadata)));
-                return;
-            }
-        }
+    if (nullptr != earlier && _may_keep_parts(*earlier, details)
+        && _add_with_parts_of(*earlier, item, details, properties)) {
+        return;
     }
 
     const auto reader = _open(item);
@@ -327,10 +305,61 @@ void EntryCollector::_add_file(const DirectoryWalk::Item& item, const PathInfo::
     }
 
     const auto stored = m_writer->store_file(*reader);
+    Bundle::Metadata metadata;
 
     metadata.size = stored.metadata().size;
     metadata.whole_hash = stored.metadata().whole_hash;
+    metadata.properties = std::move(properties);
     _record(item.path, Bundle::File(stored.parts(), stored.sizes(), std::move(metadata)));
+}
+
+// Whether a file's entry may name the parts earlier has, if its bytes are the
+// same. One recorded without its parts' sizes is stored again, to record them,
+// where they are required, and one whose parts are not stored as the writer
+// stores them, so that they are.
+bool EntryCollector::_may_keep_parts(const Bundle::File& earlier,
+                                     const PathInfo::Details& details) const {
+    return (earlier.sizes() || DirectoryBuilder::PartSizes::Optional == m_part_sizes)
+           && earlier.metadata().size == details.size
+           && m_writer->matches_encryption_of(earlier.parts());
+}
+
+// Records a file with the parts earlier has, without storing it, if its bytes
+// are the same. It is read only when it is not as recorded there, and left out
+// if it cannot be opened. False when it is still to be stored.
+bool EntryCollector::_add_with_parts_of(const Bundle::File& earlier,
+                                        const DirectoryWalk::Item& item,
+                                        const PathInfo::Details& details,
+                                        const Bundle::Properties& properties) {
+    const auto& recorded = earlier.metadata();
+    Bundle::Metadata metadata;
+
+    metadata.size = recorded.size;
+    metadata.whole_hash = recorded.whole_hash;
+    metadata.properties = properties;
+
+    if (is_as_recorded(recorded, details, properties)) {
+        _record(item.path, Bundle::File(earlier.parts(), earlier.sizes(), std::move(metadata),
+                                        earlier.versions()));
+        return true;
+    }
+
+    if (!recorded.whole_hash || Identifier::sha256 != recorded.whole_hash->algorithm) {
+        return false;
+    }
+
+    const auto reader = _open(item);
+
+    if (!reader) {
+        return true;
+    }
+
+    if (sha256_of(*reader) != recorded.whole_hash->hash) {
+        return false;
+    }
+
+    _record(item.path, Bundle::File(earlier.parts(), earlier.sizes(), std::move(metadata)));
+    return true;
 }
 
 // None, and the item is left out, when they cannot be recorded.
@@ -364,6 +393,9 @@ DirectoryBuilder::DirectoryBuilder(PartWriter writer, AttributeTransfer attribut
     , m_attribute_transfer(std::move(attribute_transfer))
     , m_part_sizes(part_sizes) {}
 
+// A file whose bytes alone are as previous records is read, but not stored
+// again. Neither kind is kept unless its parts are stored as m_writer stores
+// them.
 DirectoryBuilder::Result DirectoryBuilder::build(const path& folder, const IgnoredPaths& ignored,
                                                  const Bundle::Entries& previous) const {
     DirectoryWalk walk(folder, ignored);

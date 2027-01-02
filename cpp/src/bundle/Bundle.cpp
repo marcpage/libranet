@@ -357,8 +357,8 @@ Bundle::Contents read_contents(const Json& value) {
         read_entry(value));
 }
 
-// Throws invalid_argument unless text is base64 with its padding, which decode()
-// also takes within text.
+// Throws invalid_argument unless text is base64 with its padding, which
+// decode() also takes within text.
 void check_base64(const string& text) {
     const auto padding = text.find('=');
 

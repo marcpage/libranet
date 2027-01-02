@@ -32,30 +32,27 @@ public:
         std::size_t max_object_bytes = types::max_block_size;
         // The most update layers above the last bundle stored whole.
         std::size_t max_layers = default_max_layers;
-        // Of a bundle read back, once decompressed.
+        // Once decompressed.
         std::size_t max_bundle_bytes = types::max_decompressed_content_size;
         bundle::AttributeTransfer attribute_transfer;
-        // Treated as though they were not there.
         std::vector<std::filesystem::path> ignored;
     };
 
     Build(protocol::BuildRequest request, Time requested_at);
 
-    // Says that it is running, for a report made before run() is called.
+    // Has it reported as running, before it is run.
     void mark_running();
-    // Builds the folder into store, records its bundle beside it, and logs
-    // each path left out. The bundle recorded is kept when nothing changed
-    // since and it is protected alike. What goes wrong is logged and reported,
-    // and not thrown. It is called once.
+    // Called once. The bundle recorded beside the folder is kept when nothing
+    // changed since and it is protected alike. What goes wrong is logged and
+    // reported, not thrown, and so is each path left out.
     void run(const storage::IDataSource::Ptr& store, const Settings& settings);
 
-    // As GET /config/api/builds serves it. Any thread may ask, even while
-    // run() is under way.
+    // As GET /config/api/builds serves it. Any thread may ask, even during
+    // run().
     [[nodiscard]] types::Json report() const;
 
     ~Build() = default;
 
-    // A mutex is neither copied nor moved.
     Build(const Build&) = delete;
     Build& operator=(const Build&) = delete;
     Build(Build&&) = delete;
@@ -70,6 +67,7 @@ private:
     };
 
     struct Progress {
+        // Mistaken: cppcheck loses the initializer in files `using` the class.
         // cppcheck-suppress uninitMemberVarNoCtor
         Status status = Status::Waiting;
         std::optional<std::string> error;

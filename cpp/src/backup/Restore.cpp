@@ -130,6 +130,26 @@ string comma_separated(const Identifiers& identifiers) {
     return list;
 }
 
+// Why a restore that waited give_up_after_ms for missing ends. entry_count is
+// how many entries wait, or 0 when the bundle itself cannot be read yet.
+string reason_to_give_up(const set<Identifier>& missing, size_t entry_count,
+                         Restore::Milliseconds give_up_after_ms) {
+    return "Gave up, as none of the content it waits for arrived in "
+           + to_string(duration_cast<seconds>(give_up_after_ms).count()) + " seconds; "
+           + (0 == entry_count ? "the bundle cannot be read without " + comma_separated(missing)
+                               : to_string(entry_count) + " entries lacking "
+                                     + to_string(missing.size()) + " objects were not restored");
+}
+
+// Warns of each extended attribute that could not be set in folder.
+void log_unset_attributes(const DirectoryWriter::UnsetAttributeCounts& counts,
+                          const string& folder) {
+    for (const auto& [name_and_reason, entries] : counts) {
+        lWarn << "Left extended attribute" << name_and_reason.first << "unset on" << entries
+              << "entries in" << folder + ":" << name_and_reason.second;
+    }
+}
+
 // Whether a file or a symlink is where a folder above item would be.
 bool is_beneath_another(const Entries& entries, const EntryPath& item) {
     const auto folders = item.folders_above();
@@ -187,8 +207,8 @@ void check_folder(const path& folder, OnConflict::Behavior on_conflict,
     }
 }
 
-// Ends a pass. It is of no kind thrown for an entry that cannot be restored, so
-// that it is never taken for one.
+// Ends a pass. It is of no kind thrown for an entry that cannot be restored,
+// so that it is never taken for one.
 class Stopped : public exception {
 public:
     [[nodiscard]] const char* what() const noexcept override {
@@ -435,10 +455,7 @@ Restore::_restore_available(const IDataSource::Ptr& store, BackupSecret& secret,
     m_has_written = true;
     _place_all(writer, folder.string());
 
-    for (const auto& [name_and_reason, entries] : writer.unset_attributes()) {
-        lWarn << "Left extended attribute" << name_and_reason.first << "unset on" << entries
-              << "entries in" << folder.string() + ":" << name_and_reason.second;
-    }
+    log_unset_attributes(writer.unset_attributes(), folder.string());
 
     MissingObjects missing;
 
@@ -524,7 +541,7 @@ void Restore::_place_all(DirectoryWriter& writer, const string& folder) {
     vector<Entries::const_iterator> folders;
     set<EntryPath> waiting;
 
-    const auto place = [&](Entries::const_iterator entry) {
+    const auto place = [this, &writer, &folder, &waiting](Entries::const_iterator entry) {
         const auto item = entry->first;
 
         _place(writer, entry, folder);
@@ -604,7 +621,8 @@ void Restore::_leave_out(const EntryPath& item, const string& folder, string_vie
 }
 
 // Waits for missing, or is done when there is none, or gives up. Returns what
-// is to be asked for: all of it in its time, and otherwise what was not before.
+// is to be asked for: all of it in its time, and otherwise what was not
+// before.
 Restore::Identifiers Restore::_wait_for(const MissingObjects& missing, Clock::time_point now) {
     const scoped_lock lock(m_mutex);
     const auto waited = exchange(m_missing, missing);
@@ -623,13 +641,7 @@ Restore::Identifiers Restore::_wait_for(const MissingObjects& missing, Clock::ti
 
     if (now >= give_up_at) {
         _finish(Status::GaveUp,
-                "Gave up, as none of the content it waits for arrived in "
-                    + to_string(duration_cast<seconds>(m_pace.give_up_after_ms).count())
-                    + " seconds; "
-                    + (m_missing_by_entry.empty()
-                           ? "the bundle cannot be read without " + comma_separated(missing)
-                           : to_string(m_missing_by_entry.size()) + " entries lacking "
-                                 + to_string(missing.size()) + " objects were not restored"));
+                reason_to_give_up(missing, m_missing_by_entry.size(), m_pace.give_up_after_ms));
         return {};
     }
 

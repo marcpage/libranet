@@ -26,8 +26,7 @@ public:
     // cannot read makes only its own content unreadable.
     using CasPaths = std::vector<std::string>;
     using Sizes = std::vector<std::uint64_t>;
-    // Of earlier versions of a file, the parts of each (BundleSpecification
-    // §2.1).
+    // The parts of each earlier version of a file (BundleSpecification §2.1).
     using FileVersions = std::vector<CasPaths>;
 
     // Of all of a file's bytes (BundleSpecification §2.3), in lower case, and
@@ -60,9 +59,9 @@ public:
         ByName m_by_name;
     };
 
-    // What a bundle records about a file and a directory alike
-    // (BundleSpecification §2.1). Serving a file uses none of it, so parse()
-    // passes over any of it that cannot be read.
+    // What a bundle records of a file or a directory (BundleSpecification
+    // §2.1). Serving a file uses none of it, so parse() passes over what it
+    // cannot read.
     struct Properties {
         // Timestamps, kept as written.
         std::optional<std::string> created;
@@ -102,8 +101,7 @@ public:
         [[nodiscard]] const std::optional<Sizes>& sizes() const noexcept;
         [[nodiscard]] const Metadata& metadata() const noexcept;
         // Those this one updates or, where there are several, combines. None
-        // where parse() could not read them, as serving a file does not use
-        // them.
+        // where parse() could not read them.
         [[nodiscard]] const FileVersions& versions() const noexcept;
         // Of the file, where its parts' sizes, or its metadata, record it.
         [[nodiscard]] std::optional<std::uint64_t> size() const noexcept;
@@ -170,17 +168,16 @@ public:
     // Reads a bundle's bytes, once decompressed. Throws std::invalid_argument,
     // saying why, for what is not a bundle.
     [[nodiscard]] static Bundle parse(std::string_view data);
-    // As parse() reads it, for JSON parsed from UTF-8. Throws as parse() does.
+    // For JSON parsed from UTF-8. Throws as parse() does.
     [[nodiscard]] static Bundle from_json(const types::Json& value);
 
     explicit Bundle(Contents contents);
 
     [[nodiscard]] const Contents& contents() const noexcept;
-    // As parse() reads back, without what holds only its default. Its text is
-    // what the Python node writes when it is written with to_ascii_string()
-    // (BundleSpecification §3.2). Throws std::domain_error for a signed or a
-    // password-protected bundle, whose contents are not kept, and as
-    // File::to_json() does.
+    // Without what holds only its default. As to_ascii_string() writes it, its
+    // text is the Python node's (BundleSpecification §3.2). Throws
+    // std::domain_error for a signed or a password-protected bundle, whose
+    // contents are not kept, and as File::to_json() does.
     [[nodiscard]] types::Json to_json() const;
 
 private:
