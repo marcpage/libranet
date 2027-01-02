@@ -15,6 +15,7 @@
 #include "storage/Arrivals.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/ShunnedContent.hpp"
 #include "types/Constants.hpp"
 #include "types/SharedSettings.hpp"
 
@@ -51,6 +52,9 @@ public:
         std::size_t read_ahead_parts = default_read_ahead_parts;
         // Once decompressed.
         std::size_t max_part_bytes = types::max_decompressed_content_size;
+        // Neither read, even when the store holds it, nor asked for. With none,
+        // nothing is shunned.
+        storage::ShunnedContent::Ptr shunned = nullptr;
     };
 
     // Gives back settings. Throws std::invalid_argument for a negative time.
@@ -76,8 +80,8 @@ public:
     // Throws what read_some() throws, but for a part that did not come.
     [[nodiscard]] bool await_first_part(Clock::time_point deadline);
 
-    // Throws std::runtime_error for a part that does not come in time, or that
-    // does not match its address or its size, and for a whole file that does
+    // Throws std::runtime_error for a part that is shunned, or does not come in
+    // time, or that does not match its address or its size, and for a whole file that does
     // not match its metadata. Throws what the store throws.
     [[nodiscard]] std::optional<std::size_t> read_some(std::byte* data, std::size_t size) override;
 
@@ -119,6 +123,7 @@ private:
     [[nodiscard]] std::optional<Data> _fetch(const storage::Identifier& identifier,
                                              Clock::time_point deadline);
     void _request_ahead();
+    [[nodiscard]] bool _is_shunned(const storage::Identifier& identifier) const;
     [[nodiscard]] Clock::time_point _request_part(const storage::Identifier& identifier);
     void _check_file(const Data& part);
 };

@@ -15,6 +15,7 @@
 #include "storage/Arrivals.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/ShunnedContent.hpp"
 
 namespace web {
 
@@ -60,6 +61,13 @@ public:
                                         const bundle::Reader::Missing& missing,
                                         Clock::time_point deadline);
 
+    // Whether any of needed is shunned, having then answered 404, as for
+    // content the node does not hold, without saying why (HttpApi §5.5). With
+    // no list, nothing is shunned.
+    [[nodiscard]] static bool answer_if_shunned(const storage::ShunnedContent::Ptr& shunned,
+                                                const bundle::Reader::Missing& needed,
+                                                http::Response& response);
+
     // A request waits up to part_settings.part_wait_ms in all for what the
     // store lacks before its answer begins. One answered 503 is told to ask
     // again after part_settings.retry_after_ms. arrivals must outlive this,
@@ -73,7 +81,8 @@ public:
     [[nodiscard]] Clock::time_point deadline_from_now() const;
 
     // What bundle holds, once the store has all of it, or null when it does
-    // not by deadline, having answered 503. Throws Unusable, what the store
+    // not by deadline, having answered 503, or when it or an extension is
+    // shunned, having answered 404. Throws Unusable, what the store
     // throws, and std::bad_alloc if zlib runs out of memory.
     [[nodiscard]] bundle::Reader::ContentsPtr contents(const bundle::Reader::Name& bundle,
                                                        Clock::time_point deadline,

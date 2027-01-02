@@ -35,6 +35,7 @@
 #include "storage/DataRequested.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/ShunnedContent.hpp"
 
 using bundle::Bundle;
 using bundle::EntryPath;
@@ -58,6 +59,7 @@ using http::ResponseCode;
 using http::Url;
 using msg::Channel;
 using std::all_of;
+using std::any_of;
 using std::get;
 using std::get_if;
 using std::invalid_argument;
@@ -79,6 +81,7 @@ using storage::DataNotFound;
 using storage::DataRequested;
 using storage::IDataSource;
 using storage::Identifier;
+using storage::ShunnedContent;
 using web::BundlePaths;
 using web::ConnectionInfo;
 
@@ -262,12 +265,27 @@ bool BundlePaths::await_all(const IDataSource& store, Arrivals& arrivals,
     return all_came || (now >= until && now < deadline);
 }
 
+bool BundlePaths::answer_if_shunned(const ShunnedContent::Ptr& shunned,
+                                    const Reader::Missing& needed, Response& response) {
+    const auto is_shunned = [&shunned](const Identifier& identifier) {
+        return shunned->includes(identifier);
+    };
+
+    if (!shunned || !any_of(needed.begin(), needed.end(), is_shunned)) {
+        return false;
+    }
+
+    Problem(Status::NotFound, "The content is not stored here, and was not found lately.")
+        .answer(response);
+    return true;
+}
+
 BundlePaths::BundlePaths(IDataSource::Ptr store, Arrivals& arrivals, Reader::Limits limits,
                          const FileReader::Settings& part_settings)
     : m_store(std::move(store))
     , m_arrivals(&arrivals)
     , m_part_settings(FileReader::checked(part_settings))
-    , m_reader(m_store, limits) {}
+    , m_reader(m_store, limits, part_settings.shunned) {}
 
 BundlePaths::Clock::time_point BundlePaths::deadline_from_now() const {
     return Clock::now() + m_part_settings.part_wait_ms;
@@ -275,6 +293,10 @@ BundlePaths::Clock::time_point BundlePaths::deadline_from_now() const {
 
 Reader::ContentsPtr BundlePaths::contents(const Reader::Name& bundle, Clock::time_point deadline,
                                           Response& response) {
+    if (answer_if_shunned(m_part_settings.shunned, {Reader::identifier_of(bundle)}, response)) {
+        return nullptr;
+    }
+
     // So that the bundle is not let go of while it is read.
     Channel::post(DataRequested{Reader::identifier_of(bundle)});
 
@@ -282,6 +304,10 @@ Reader::ContentsPtr BundlePaths::contents(const Reader::Name& bundle, Clock::tim
         auto result = m_reader.read(bundle);
 
         while (const auto* missing = get_if<Reader::Missing>(&result)) {
+            if (answer_if_shunned(m_part_settings.shunned, *missing, response)) {
+                return nullptr;
+            }
+
             if (!await_all(*m_store, *m_arrivals, m_part_settings.retry_after_ms, *missing,
                            deadline)) {
                 Problem::answer_unavailable("The bundle is not all stored here yet; it is being "

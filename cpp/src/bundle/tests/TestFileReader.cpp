@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <future>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -23,6 +24,7 @@
 #include "storage/DataStored.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/ShunnedContent.hpp"
 #include "storage/Zlib.hpp"
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
@@ -37,6 +39,7 @@ using std::back_inserter;
 using std::byte;
 using std::invalid_argument;
 using std::launch;
+using std::make_shared;
 using std::nullopt;
 using std::optional;
 using std::runtime_error;
@@ -53,6 +56,7 @@ using storage::DataRequested;
 using storage::DataStored;
 using storage::IDataSource;
 using storage::Identifier;
+using storage::ShunnedContent;
 using storage::Zlib;
 using testing::Test;
 using types::Converter;
@@ -386,6 +390,28 @@ TEST_F(BundleFileReaderTest, PartThatDoesNotMatchItsAddressIsNotRead) {
 
     EXPECT_NE(failure.why.find(id_of(second).to_string()), string::npos);
     EXPECT_EQ(failure.read, first);
+}
+
+// It never comes, so it is not waited for.
+TEST_F(BundleFileReaderTest, ShunnedPartIsNeitherReadNorWaitedFor) {
+    store(first);
+    store(second);
+
+    Settings settings;
+
+    settings.part_wait_ms = patience;
+    settings.shunned = make_shared<ShunnedContent>(vector{id_of(second), id_of(third)});
+
+    Channel lacked(DataNotFound::name);
+    const auto start = Clock::now();
+    auto reader = reader_of(file_of({first, second, third}), settings);
+    auto starts_shunned = reader_of(file_of({third}), settings);
+
+    EXPECT_TRUE(reader.await_first_part(start + patience));
+    EXPECT_EQ(failure_of(reader).read, first);
+    EXPECT_THROW((void)starts_shunned.await_first_part(start + patience), runtime_error);
+    EXPECT_LT(Clock::now(), start + patience);
+    EXPECT_TRUE(posted<DataNotFound>(lacked).empty());
 }
 
 TEST_F(BundleFileReaderTest, PartThatIsNotItsSizeIsNotRead) {

@@ -22,6 +22,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/MemorySource.hpp"
+#include "storage/ShunnedContent.hpp"
 #include "storage/Zlib.hpp"
 #include "types/Converter.hpp"
 
@@ -49,6 +50,7 @@ using std::vector;
 using storage::IDataSource;
 using storage::Identifier;
 using storage::MemorySource;
+using storage::ShunnedContent;
 using storage::Zlib;
 using types::Converter;
 
@@ -611,6 +613,47 @@ TEST(ReaderTest, BundleReadIsKept) {
     EXPECT_EQ(contents_of(reader, top), contents);
     // Read only as part of another.
     EXPECT_FALSE(missing_from(reader, extension).empty());
+}
+
+// What is kept of it is no longer given, though the store still holds it all.
+TEST(ReaderTest, ShunnedBundleIsMissingThoughItIsKept) {
+    const auto store = make_shared<MemorySource>();
+    const auto shunned = make_shared<ShunnedContent>();
+    Reader reader(store, {}, shunned);
+    const auto bundle = put(*store, file_json);
+
+    EXPECT_TRUE(missing_from(reader, bundle).empty());
+
+    shunned->shun(bundle);
+
+    EXPECT_EQ(missing_from(reader, bundle), vector<string>{bundle.to_string()});
+}
+
+TEST(ReaderTest, ShunnedExtensionIsMissingThoughItIsKept) {
+    const auto store = make_shared<MemorySource>();
+    const auto shunned = make_shared<ShunnedContent>();
+    Reader reader(store, {}, shunned);
+    const auto lowest = put(*store, directory_json("lowest", {}));
+    const auto middle = put(*store, directory_json("middle", {lowest.to_string()}));
+    const auto top = put(*store, directory_json("top", {middle.to_string()}));
+
+    EXPECT_TRUE(missing_from(reader, top).empty());
+
+    shunned->shun(lowest);
+
+    EXPECT_EQ(missing_from(reader, top), vector<string>{lowest.to_string()});
+}
+
+// So that no one waits for the others, without which it cannot be read either.
+TEST(ReaderTest, OnlyWhatIsShunnedIsNamedWhenMoreIsMissing) {
+    const auto store = make_shared<MemorySource>();
+    const auto unheld = identifier_of(directory_json("unheld", {}));
+    const auto extension = put(*store, directory_json("extension", {}));
+    Reader reader(store, {}, make_shared<ShunnedContent>(vector{extension}));
+    const auto top =
+        put(*store, directory_json("top", {unheld.to_string(), extension.to_string()}));
+
+    EXPECT_EQ(missing_from(reader, top), vector<string>{extension.to_string()});
 }
 
 TEST(ReaderTest, BundleReadLongestAgoIsLetGo) {

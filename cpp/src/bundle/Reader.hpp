@@ -15,6 +15,7 @@
 #include "Protection.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/ShunnedContent.hpp"
 #include "types/Constants.hpp"
 
 namespace bundle {
@@ -32,7 +33,8 @@ public:
     using Contents = std::variant<Bundle::File, Layers::Entries, Bundle::PasswordProtected>;
     using ContentsPtr = std::shared_ptr<const Contents>;
     // What the store lacks: the bundle, or else each extension found to be
-    // missing. More may be found beneath those once they are held.
+    // missing. More may be found beneath those once they are held. When any of
+    // them is shunned, only those that are.
     using Missing = storage::IDataSource::Identifiers;
     using Result = std::variant<ContentsPtr, Missing>;
 
@@ -59,8 +61,11 @@ public:
     [[nodiscard]] static storage::IDataSource::Data
     content_of(const Name& name, const storage::IDataSource::Data& body, std::size_t limit);
 
-    // Throws std::invalid_argument for no store, or for a limit of zero.
-    Reader(storage::IDataSource::Ptr store, Limits limits);
+    // What is shunned is missing to read(), whether the store holds it or this
+    // has kept it. With none, nothing is shunned. Throws std::invalid_argument
+    // for no store, or for a limit of zero.
+    Reader(storage::IDataSource::Ptr store, Limits limits,
+           storage::ShunnedContent::Ptr shunned = nullptr);
 
     // The bundle, and each extension, is opened with credentials when it is
     // password-protected. Given none, a password-protected bundle comes back
@@ -90,15 +95,20 @@ private:
     struct Cached {
         std::string cache_key;
         ContentsPtr contents;
+        // Of the bundle, and each extension overlaid on it.
+        storage::IDataSource::Identifiers identifiers;
     };
 
     storage::IDataSource::Ptr m_store;
     Limits m_limits;
+    storage::ShunnedContent::Ptr m_shunned;
     std::mutex m_mutex;
     std::list<Cached> m_cached; // The last read first; guarded by m_mutex
 
-    [[nodiscard]] ContentsPtr _find_cached(const std::string& cache_key);
-    void _cache(const std::string& cache_key, ContentsPtr contents);
+    [[nodiscard]] std::optional<Cached> _find_cached(const std::string& cache_key);
+    void _cache(Cached newest);
+    [[nodiscard]] Missing
+    _shunned_among(const storage::IDataSource::Identifiers& identifiers) const;
 };
 
 } // namespace bundle
