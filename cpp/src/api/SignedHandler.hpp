@@ -2,6 +2,7 @@
 
 #include <cstddef>
 
+#include "SignedContent.hpp"
 #include "bundle/FileReader.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
@@ -38,10 +39,7 @@ public:
     SignedHandler& operator=(const SignedHandler&) = delete;
 
 private:
-    storage::IDataSource::Ptr m_store;
-    storage::Arrivals* m_arrivals;
-    std::size_t m_max_decompressed_content_bytes;
-    bundle::FileReader::Settings m_part_settings;
+    SignedContent m_content;
 };
 
 } // namespace api
