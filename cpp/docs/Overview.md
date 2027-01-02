@@ -31,7 +31,7 @@ elsewhere:
 The authority remains the code: each class's header says what it is for, in
 its name and interface, and in the comment above it where those leave
 something out. Paths below are relative to `cpp/src/`, and are as of
-2026-12-28.
+2027-01-01.
 
 ## 2. The Node at a Glance
 
@@ -51,7 +51,10 @@ warning for each it does not use. Then it:
    `incoming/`, whose directories are read as content too, together as one
    `storage::CombinedSource` of `storage::DataDir`s. That is all eviction
    counts, or may delete. The store the rest of the node reads is a second
-   `storage::CombinedSource`, of that one and then the applications;
+   `storage::CombinedSource`, of that one, then of each content archive
+   `storage.archives` names, as a `storage::ArchiveSource`, and then the
+   applications. An archive is a zip of content, which is only read, and one
+   that cannot be opened is logged and left out;
 2. reads its Ed25519 key from `node-key.pem`, or makes one the first time, as
    an `identity::NodeIdentity`, whose public key it puts in the store, so that
    other nodes can fetch it by the node's id;
@@ -59,46 +62,61 @@ warning for each it does not use. Then it:
    the store, the identity, the names it serves applications at
    (`app::Registry`), and the settings, and binding the functions that
    stand in for what one part asks of another (§4.3). The recorder is made
-   last, as the lists it posts as it starts are for the others, and keeps
-   `libranet.sqlite3` in the data directory. Each part starts the threads it
-   needs as it is made, and stops and joins them as it goes, last made
-   first;
+   after the parts that take the lists it posts as it starts, and keeps
+   `libranet.sqlite3` in the data directory. The backup part is made last, as
+   what it stores and reports is for the others. Each part starts the threads
+   it needs as it is made, and stops and joins them as it goes, last made
+   first. Before any goes, the node closes its connections to peers, and has
+   no build or backup wait for room in storage, so that none holds up the
+   rest;
 4. tells `api::Service` the port `config::Service` took, so that the main
    port can say where `/config` is.
 
-A node has five parts, each a class, or a few, that run threads of their
+A node has six parts, each a class, or a few, that run threads of their
 own:
 
 | Part | Class | Job |
 | --- | --- | --- |
 | Web | `api::Service` | Runs a `web::Server`, with a handler for each endpoint beneath `/data`, and one for the applications (`app::Handler`), each but the application store's behind an `api::SignatureGuard`; keeps the latest lists the stats derive, to serve, and what peers name for searches; sends a `GET` of a page of `/config` to `/config`'s port |
-| Stats | `stats::Recorder` | Records, in SQLite, the addresses of nodes and how content is used; derives the node list, the candidates to dial, and the seek list; ranks content for eviction |
+| Stats | `stats::Recorder` | Records, in SQLite, the addresses of nodes and how content is used, which it compares with the store as it starts; derives the node list, the candidates to dial, and the seek list; ranks content for eviction |
 | Connections | `peer::Connections`, `peer::Seeker`, `peer::Pusher` | Owns the outgoing connections, and keeps up the mix of peers, dialing the seeds while it knows no other, and an address `/config` asks for at once; makes first contact, and reads peers' seek lists again; with the classes beside it in `peer/`, fetches and searches for what the node lacks (`Seeker`), fulfills peers' seek lists, pushes new content (`Pusher`), and hands content off |
-| Eviction | `eviction::Evictor` | Keeps storage within its limits, handing content off to peers before deleting it |
-| Config | `config::Service` | Runs a second `web::Server`, at `127.0.0.1` on `/config`'s port, with the `config` application, whose page `/config` is, and the endpoints beneath `/config/api`, each behind a `config::Guard`, which serves only clients on this machine that give the `/config` credential, and no other site's pages; has the connections dial the address a request names, and hears what came of it (`config::DialOutcomes`) |
+| Eviction | `eviction::Evictor` | Keeps storage within its limits, handing content off to peers before deleting it, and says whether storage is full |
+| Config | `config::Service` | Runs a second `web::Server`, at `127.0.0.1` on `/config`'s port, with the `config` application, whose page `/config` is, and the endpoints beneath `/config/api`, each behind a `config::Guard`, which serves only clients on this machine that give the `/config` credential, and no other site's pages; has the connections dial the address a request names, and hears what came of it (`config::DialOutcomes`); passes on each request for a build, an export, a backup, or a restore, and keeps the last reports of them, to serve (`config::BackupReports`) |
+| Backup | `backup::Tasks`, `backup::Schedule` | Builds folders into bundles, exports bundles as content archives, and restores them into folders, one at a time, as `/config` asks (`Tasks`); keeps folders backed up, looking at each as often as its job says (`Schedule`) |
 
 The node also makes a `peer::Fetch`, before the web server, which asks it
 whether a search for content is held off, and which the seeker runs; and a
-`peer::HandOff`, through which the evictor hands content off. It makes
-`config::Service` after `api::Service`, whose port its own is placed above,
-and after `peer::Connections`, which dials for it, so that it stops before
-them.
+`peer::HandOff`, through which the evictor hands content off. What the evictor
+is handing off is in a `storage::Departures`, which the web server asks, so that
+it does not tell a peer that it holds what it is about to delete. The node makes
+`config::Service` after `api::Service`, whose port its own is placed above, and
+after `peer::Connections`, which dials for it, so that it stops before them.
+
+The backup part shares an `identity::BackupSecret`, which protects every
+backup. It stores through a `storage::AnnouncingStore`, which posts each object
+as `data.stored`, as for content from a peer, and first has it wait at the
+node's `storage::StorageGate` while storage is full. Builds and backups are
+stored with the content that eviction counts. Exports and restores read all
+that the node serves, the archives and the applications too.
 
 ```mermaid
 flowchart LR
     main["main.cpp"] --> Node["node::Node"]
-    Node --> Store[("storage::CombinedSource<br/>cas/, incoming/, and the applications")]
+    Node --> Store[("storage::CombinedSource<br/>cas/, incoming/, the content archives,<br/>and the applications")]
     Node --> Identity["identity::NodeIdentity<br/>node-key.pem"]
     Node --> Web["Web<br/>api::Service"]
     Node --> Stats["Stats<br/>stats::Recorder"]
     Node --> Conn["Connections<br/>peer::Connections"]
     Node --> Evict["Eviction<br/>eviction::Evictor"]
     Node --> Config["Config<br/>config::Service"]
+    Node --> Backup["Backup<br/>backup::Tasks<br/>backup::Schedule"]
     Clients(["Clients and peers"]) -- "HTTP" --> Web
     Conn -- "HTTP" --> Peers(["Peers"])
     Stats --- DB[("SQLite database<br/>libranet.sqlite3")]
     Local(["Clients on this machine"]) -- "HTTP, at 127.0.0.1" --> Config
     Config --- Credential[("The /config credential<br/>config-credential")]
+    Backup --- Jobs[("The backup jobs<br/>backup_jobs.json, backup_jobs/,<br/>backup_secret")]
+    Backup -- "reads and writes" --> Folders(["Folders and content archives<br/>on this machine"])
 ```
 
 The parts do not call each other. Each posts what happened as a message on a
@@ -114,6 +132,7 @@ flowchart LR
     Conn["Connections<br/>peer::Connections<br/>peer::Seeker<br/>peer::Pusher"]
     Evict["Eviction<br/>eviction::Evictor"]
     Config["Config<br/>config::Service"]
+    Backup["Backup<br/>backup::Tasks<br/>backup::Schedule"]
     Web -- "data.requested<br/>data.not_found<br/>data.search_requested<br/>data.stored<br/>nodes.received" --> Stats
     Config -- "data.requested<br/>data.not_found" --> Stats
     Stats -- "nodes.updated<br/>seek.updated" --> Web
@@ -123,19 +142,31 @@ flowchart LR
     Stats -- "eviction.candidates" --> Evict
     Web -- "data.not_found<br/>data.search_requested<br/>data.stored" --> Conn
     Conn -- "data.search_answered<br/>data.stored" --> Web
-    Web -- "data.stored" --> Evict
-    Conn -- "data.stored" --> Evict
+    Web -- "data.stored<br/>data.already_held<br/>data.not_stored" --> Evict
+    Conn -- "data.stored<br/>data.already_held<br/>data.not_stored" --> Evict
     Web -- "data.stored" --> Config
     Config -- "address.dial_requested<br/>data.not_found" --> Conn
     Conn -- "address.dialed<br/>data.stored" --> Config
+    Config -- "backup.build_requested<br/>backup.export_requested<br/>backup.restore_requested<br/>backup.job_configured<br/>backup.job_removed<br/>backup.run_requested" --> Backup
+    Backup -- "backup.tasks_state<br/>backup.jobs_state<br/>data.stored" --> Config
+    Backup -- "data.requested<br/>data.not_found<br/>data.stored" --> Stats
+    Backup -- "data.not_found<br/>data.stored" --> Conn
+    Backup -- "data.stored" --> Web
+    Backup -- "data.stored<br/>data.not_stored" --> Evict
+    Web -- "data.stored" --> Backup
+    Conn -- "data.stored" --> Backup
+    Evict -- "storage.full" --> Backup
 ```
 
 The web server and `/config` each take `data.stored` in a
 `storage::Arrivals`, which wakes the requests waiting for a part of an
-application or a bundle.
+application or a bundle, or for signed content. `backup::Tasks` takes it to
+carry on a restore that waits for what the store lacks. The backup part's
+`storage.full` goes to the `storage::StorageGate` its stores wait at.
 
-Left out above: `data.stored` from Connections to its own `peer::Pusher`, and
-from the web server to its own `storage::Arrivals`;
+Left out above: `data.stored` from Connections to its own `peer::Pusher`, from
+the web server to its own `storage::Arrivals`, and from the backup part to its
+own `backup::Tasks`;
 `data.search_answered` from the web server's `api::SearchHandler` to its
 `api::Service`; `peers.connected`, which no part takes yet; and the timers'
 ticks, which each part posts to itself.
@@ -164,9 +195,21 @@ credential given is captured in its place
 ([§2.3.2](../../docs/specs/HttpApi.md#232-credential-storage)). The data
 directory is `storage.data_dir`, by default `libranet/` in
 `~/Library/Application Support` on macOS, and in `$XDG_DATA_HOME`, or
-`~/.local/share` when that is not set, on Linux. What each application keeps
-on the node is there too, beneath `store/`, in a file for each application
-(`app::Store`).
+`~/.local/share` when that is not set, on Linux. There too are:
+
+- `store/`, what each application keeps on the node, in a file for each
+  (`app::Store`);
+- `applications.json`, the applications registered and which of them are
+  trusted, once `/config` has changed either (`app::Registry`);
+- `backup_jobs.json`, the folders kept backed up, and the latest bundle of
+  each, which nothing else records (`backup::JobsFile`);
+- `backup_secret`, the password of every backup, without which none can be read,
+  and which only its owner may read (`identity::BackupSecret`);
+- `backup_jobs/`, the latest bundle of each folder kept backed up, expanded, so
+  that the next backup need not read it back (`backup::ExpandedBackups`).
+
+One record is elsewhere: the bundle a folder was last built as, or restored
+from, is in `{name}.bundle` beside the folder (`backup::BuildRecord`).
 
 ## 3. Where to Find Things
 
@@ -212,10 +255,12 @@ What makes a thing easy to find:
 - **The tests of a class `X` are in `tests/TestX.cpp`**, in its library, with
   what several of them share in `tests/Fixtures.hpp`. The fuzzer of a parser
   of class `X` is `fuzz/FuzzX.cpp`.
-- **A message is a struct with a `static constexpr auto name`**, in the
-  header of the class that posts or takes it: `storage/` for those about
-  content, as `storage::DataStored`, and `stats::Recorder`,
-  `eviction::Evictor`, and `peer::Connections` for the rest.
+- **A message is a type with a `static constexpr auto name`**: in `storage/`
+  for those about content, as `storage::DataStored`; in `protocol/` for those
+  between `/config` and the backup part, as `protocol::BuildRequest` and
+  `protocol::TasksState`; and for the rest in the header of the class that
+  posts or takes it, `stats::Recorder`, `eviction::Evictor`, or
+  `peer::Connections`.
 
 ### 3.2 The Libraries
 
@@ -228,21 +273,22 @@ From those every other library uses, to the node itself:
 | [`crypto/`](../src/crypto/) | Hashing, signing, encrypting, and password hashing, with OpenSSL, and on macOS with Apple's frameworks where they serve | `IHasher`, `ISignKey`, `IEncryptKey`, `IMultiKey`, `IPasswordHasher`, and their implementations; `Base64`, `Pem`, `DerReader`, `RsaDer` |
 | [`unicode/`](../src/unicode/) | Unicode normalization, with utf8proc, and on macOS with Core Foundation | `Nfc` |
 | [`logger/`](../src/logger/) | The log: lines at levels, from any thread, to stderr, stdout, a file, or the system log | `Logger` and its macros, `lInfo`, `lWarn`, and so on; `ILogOutput`, `ILogFormatter` |
-| [`db/`](../src/db/) | A connection to an SQLite database | `Database`, `Database::Transaction`, `Statement`, `SqliteError` |
+| [`db/`](../src/db/) | A connection to an SQLite database | `Database`, `Database::Transaction`, `Batch`, `Statement`, `SqliteError` |
 | [`msg/`](../src/msg/) | Messages, the channels that carry them, timers, and jobs in the background | `IMessage`, `Message<Type>`, `Channel`, `AsyncChannel`, `Handler`, `AsyncChannelOf<Type>`, `Timer`, `Jobs` |
-| [`io/`](../src/io/) | Reading files, and input with limits; writing files whole; and where the user's data and settings are kept | `IReader`, `BufferedReader`, `MeteredReader`, `SocketReader`, `FileReader`, `SafeWriteFile`, `Directories` |
+| [`io/`](../src/io/) | Reading files, and input with limits; writing files whole; walking folders, and what a path names; files' extended attributes; and where the user's data and settings are kept | `IReader`, `BufferedReader`, `MeteredReader`, `SocketReader`, `FileReader`, `SafeWriteFile`, `Directories`, `DirectoryWalk`, `PathInfo`, `IgnoredPaths`, `ExtendedAttributes`, `Descriptor` |
 | [`http/`](../src/http/) | Reading and writing HTTP, and the credentials of Basic authentication | `Request`, `Response`, `Headers`, `ResponseCode`, `Url`, `Query`, `Problem`, `StructuredField`, `BasicCredentials`, `ByteRange`, `MediaTypes`, `Tokens`; and the HTTP API's paths, the methods, and the names and values of headers, in `ApiPaths.hpp`, `Methods.hpp`, `HeaderNames.hpp`, and `HeaderValues.hpp` |
-| [`storage/`](../src/storage/) | Content: its ids, the store, searches by prefix, and waiting for what is not here yet; and the messages about content | `Identifier`, `HashPrefix`, `IDataSource`, `DataDir`, `MemorySource`, `CombinedSource`, `SearchAnswers`, `Arrivals`, `Zlib`, and `store_received()`; `DataStored`, `DataRequested`, `DataNotFound`, `DataDeleted`, `SearchAnswered` |
-| [`bundle/`](../src/bundle/) | Bundles: files and directories cut into content, and read back from it | `Bundle`, `EntryPath`, `Layers`, `Reader`, `FileReader`, `PartPath`, `Protection`, `SignedBundle`, `Builder` |
-| [`identity/`](../src/identity/) | The node's identity, and the signatures on what nodes send each other (RFC 9421) | `NodeIdentity`, `KnownKeys`, `MessageSigner`, `MessageVerifier`, `SignatureBase`, `ContentDigest` |
-| [`protocol/`](../src/protocol/) | The bodies nodes send each other, and the address `/config` is asked to dial | `NodeList`, `SeekList`, `SearchResults`, `DialRequest`; `Body` and `HostName`, which they share |
-| [`web/`](../src/web/) | An HTTP/1.1 server, a thread for each connection; the checks that keep other sites' pages out of what only this machine is served; and serving the files bundles hold | `Server`, `ServerThread`, `ConnectionInfo`, `SiteChecks`, `RefererPage`, `Refusals`, `BundlePaths` |
+| [`storage/`](../src/storage/) | Content: its ids, the store, content archives, searches by prefix, and waiting for what is not here yet, or for room to store more; and the messages about content | `Identifier`, `HashPrefix`, `IDataSource`, `DataDir`, `MemorySource`, `CombinedSource`, `ArchiveSource`, `ArchiveWriter`, `AnnouncingStore`, `StorageGate`, `SearchAnswers`, `Arrivals`, `Departures`, `Zlib`, and `store_received()`; `DataStored`, `DataAlreadyHeld`, `DataNotStored`, `DataRequested`, `DataNotFound`, `DataDeleted`, `SearchAnswered`, `StorageFull` |
+| [`bundle/`](../src/bundle/) | Bundles: files and directories cut into content, and read back from it, each new version stored as a layer over the last | `Bundle`, `EntryPath`, `Layers`, `Reader`, `FileReader`, `PartPath`, `Protection`, `SignedBundle`, `PathWalk`, `NeededObjects`; `Builder`, `DirectoryBuilder`, `PartWriter`, `AttributeTransfer`, `StoredVersion`, `StoredDirectory`, `ExpandedBundle` |
+| [`identity/`](../src/identity/) | The node's identity, the secret of its backups, and the signatures on what nodes send each other (RFC 9421) | `NodeIdentity`, `BackupSecret`, `KnownKeys`, `MessageSigner`, `MessageVerifier`, `SignatureBase`, `ContentDigest` |
+| [`protocol/`](../src/protocol/) | The bodies nodes send each other; and what `/config` is asked to do, and the reports on it | `NodeList`, `SeekList`, `SearchResults`, and `Body` and `HostName`, which they share; `DialRequest`, `BuildRequest`, `ExportRequest`, `BackupRequest`, `RestoreRequest`, `JobRemoved`, and `RunRequested`; `LocalPath`, `OnConflict`, and `RequestPassword`, which those share; `TasksState` and `JobsState` |
+| [`web/`](../src/web/) | An HTTP/1.1 server, a thread for each connection; the checks that keep other sites' pages out of what only this machine is served; and serving the files bundles hold | `Server`, `ServerThread`, `PacedSocket`, `ConnectionInfo`, `SiteChecks`, `RefererPage`, `Refusals`, `BundlePaths` |
 | [`app/`](../src/app/) | The applications the node ships, the paths it serves them at, and what each keeps on the node | `Shipped`, `Registry`, `Handler`, `OwnPages`, `Store` |
 | [`api/`](../src/api/) | What the main port serves: the endpoints beneath `/data`, the applications, and where `/config` is | `Service`, `SignatureGuard`, `DataHandler`, `BundleReadHandler`, `NodesHandler`, `SeekHandler`, `SearchHandler`, `SignedHandler`, `ApplicationsHandler`, `ClientHandler`, `StoreHandler`; `PostedList` and `ServedBody`, which they share |
 | [`eviction/`](../src/eviction/) | Keeping storage within its limits | `Evictor`, `Scorer` |
 | [`stats/`](../src/stats/) | What the node remembers of the network, in SQLite | `Recorder`, `NodeAddresses`, `ContentUses`, `Sought` |
 | [`peer/`](../src/peer/) | The node's outgoing connections, and all it does over them | `Connections`, `DialPlan`, `Buckets`, `FirstContact`, `NodeListPublisher`, `SeekFulfiller`, `PeerSession`, `PeerConnection`, `Seeker`, `Fetch`, `PeerSearch`, `Pusher`, `HandOff`; `AnsweredList`, `Batches`, `DataPath`, and `Parallel`, which they share |
-| [`config/`](../src/config/) | `/config`, on a port of its own: whom it serves, and what it answers | `Service`, `Guard`, `Credential`, `NodeHandler`, `NotOffered`, `ConnectHandler`, `DialOutcomes` |
+| [`backup/`](../src/backup/) | Building folders, keeping them backed up, exporting bundles, and restoring them | `Tasks`, with `Build`, `Export`, and `Restore`, and `BuildRecord` and `DirectoryWriter`, which those use; `Schedule`, with `Backup`, `JobsFile`, and `ExpandedBackups`; `Worker`, which both run their work on |
+| [`config/`](../src/config/) | `/config`, on a port of its own: whom it serves, and what it answers | `Service`, `Guard`, `Credential`, `NodeHandler`, `ApplicationsHandler`, `BackupHandler`, `BackupJobHandler`, `BackupReports`, `ConnectHandler`, `DialOutcomes`, `NotOffered` |
 | [`node/`](../src/node/) | The node, which makes the rest, and its settings | `Node`, `SettingsFile`, `SettingsReader`, `SeedReader`, `StopSignals` |
 
 ### 3.3 Where to Look
@@ -253,32 +299,39 @@ From those every other library uses, to the node itself:
 | What an endpoint beneath `/data` answers | The handler in `api/` named for it, as `DataHandler` (§5.1); where each is registered, in `api/Service.cpp` |
 | How a bundle is read, or a file within one | `bundle/Bundle` for its format, `bundle/Reader` for finding it in the store, and `bundle/FileReader` for its parts; `web/BundlePaths` for answering a request with one |
 | Encrypted parts, and protected or signed bundles | `bundle/PartPath`, `bundle/Protection`, and `bundle/SignedBundle` |
-| Which application answers a path | `app/Registry`, and `app/Handler` |
+| How a folder is turned into a bundle | `bundle/DirectoryBuilder` for its entries, with `io/DirectoryWalk` for what is in the folder, `bundle/PartWriter` for storing its files, and `bundle/AttributeTransfer` for extended attributes; `bundle/StoredVersion` and `bundle/StoredDirectory` for the bundle itself |
+| What builds and backups leave out | `io/IgnoredPaths` for the node's own directories, `bundle/DirectoryBuilder` for what a bundle cannot hold, and `bundle/AttributeTransfer` for the extended attributes `backup.excluded_xattrs` names |
+| Builds, exports, and restores asked for on `/config` | `backup/Tasks` for their order; `backup/Build`, with `backup/BuildRecord`; `backup/Export`, with `bundle/NeededObjects`; and `backup/Restore`, with `backup/DirectoryWriter` and `bundle/PathWalk` |
+| Which folders are kept backed up, and when | `backup/Schedule`, with `backup/JobsFile` |
+| What a backup stores, and when it makes a new bundle | `backup/Backup`, with `backup/ExpandedBackups`; `identity/BackupSecret` for its password |
+| Which application answers a path, and which are trusted | `app/Registry`, and `app/Handler`, which serves one that is not trusted in a sandbox; `config/ApplicationsHandler` for changing either |
 | The applications themselves | [`applications/`](../../applications/), which `app/CMakeLists.txt` builds into `app/Shipped` |
 | What an application keeps on the node | `app/Store`, and `api/StoreHandler` |
 | Which pages may ask what of the node | `app/OwnPages`, with `web/RefererPage`; and `web/SiteChecks` |
 | What `/config` serves, and on which port | `config/Service.cpp`; on the main port, `api/Service.cpp` |
 | Whom `/config` serves | `config/Guard`, with `web/SiteChecks` for other sites' pages, `config/Credential` for the credential, and `http/BasicCredentials` for reading it |
-| What an endpoint beneath `/config/api` answers | `config/NodeHandler`; `config/ConnectHandler`, with `config/DialOutcomes`; and `config/NotOffered`, for what the node does not offer yet |
+| What an endpoint beneath `/config/api` answers | `config/NodeHandler`; `config/ConnectHandler`, with `config/DialOutcomes`; `config/ApplicationsHandler`; `config/BackupHandler` and `config/BackupJobHandler`, with `config/BackupReports`; and `config/NotOffered`, for what the node does not offer yet |
 | The `/config` page | [`applications/config/index.html`](../../applications/config/index.html), an application the node ships, which `config/Service` serves with `app/Handler` |
 | Dialing an address `/config` asks for | `peer/Connections`, and `protocol/DialRequest` for how the address is read |
-| How requests are read and connections kept open | `web/Server.cpp`, and `http/Request` |
-| Which requests must be signed, and how many may come before a signer's key is held | `api/SignatureGuard` |
+| How requests are read, and connections kept open, limited, and timed | `web/Server.cpp`, with `web/PacedSocket`, and `http/Request` |
+| Which requests must be signed, and how many may come before a signer's key is held | `api/SignatureGuard`, whose `accept_or_answer()` each handler that needs a signature calls |
 | How a message is signed, or a signature checked | `identity/MessageSigner`, `identity/MessageVerifier`, `identity/SignatureBase`, and `identity/ContentDigest`; for answers from peers, `peer/PeerSession` |
 | How content is checked against its id | `storage::Identifier::content_of()` |
 | How content is kept on disk | `storage/DataDir`, and `storage/CombinedSource` for several directories as one store |
+| How content archives are read and written | `storage/ArchiveSource` and `storage/ArchiveWriter` |
+| What builds and backups do while storage is full | `storage/StorageGate`, which `storage/AnnouncingStore` waits at |
 | How a search by prefix is answered | `storage/SearchAnswers`, and `api/SearchHandler` |
 | The bodies nodes exchange | `protocol/NodeList`, `protocol/SeekList`, `protocol/SearchResults` |
 | A message: what it holds, who posts it, who takes it | [Messages](Messages.md), then the header that declares it |
-| The tables in the database | The `schema` of `stats/NodeAddresses`, `stats/ContentUses`, and `stats/Sought` |
+| The tables in the database | The `schema` of `stats/NodeAddresses`, `stats/ContentUses`, and `stats/Sought`; `db/Batch` for how often they are written to disk, and `db/Database` for what is done with a damaged file |
 | The HTTP API's paths, methods, and headers | `http/ApiPaths.hpp`, `http/Methods.hpp`, `http/HeaderNames.hpp`, and `http/HeaderValues.hpp` |
 | The media type a file is served as | `http/MediaTypes` |
 | The limits on what is decompressed | `types/Constants.hpp` |
 | Which nodes are dialed, and when | `peer/DialPlan` and `peer/Buckets`; `peer/Connections` dials them, and the seeds while it knows no other |
 | What happens at first contact with a peer | `peer/FirstContact`, with `peer/SeekFulfiller`, which `peer/Connections` also has read each peer's seek list again |
 | Fetching, searching, pushing, and handing off content | `peer/Seeker`, which runs `peer/Fetch` and `peer/PeerSearch`; `peer/Pusher`; and `peer/HandOff` |
-| What is evicted first, and when | `eviction/Scorer` for the order, `eviction/Evictor` for when |
-| The code built on OpenSSL, Apple's frameworks, SQLite, zlib, utf8proc, or yaml-cpp | `crypto/*OpenSsl*` and `crypto/OpenSsl.hpp`; `crypto/*Macos*`, `crypto/CFObject.hpp`, and `crypto/CFBytes`; `unicode/`; `db/`; `storage/Zlib.cpp`; `node/SettingsFile.cpp` |
+| What is evicted first, and when | `eviction/Scorer` for the order, `eviction/Evictor` for when; `storage/Departures` for what is being handed off |
+| The code built on OpenSSL, Apple's frameworks, SQLite, zlib, miniz, utf8proc, or yaml-cpp | `crypto/*OpenSsl*` and `crypto/OpenSsl.hpp`; `crypto/*Macos*`, `crypto/CFObject.hpp`, and `crypto/CFBytes`; `unicode/`; `db/`; `storage/Zlib.cpp`; `storage/ArchiveSource.cpp` and `storage/ArchiveWriter.cpp`; `node/SettingsFile.cpp` |
 | The fuzzer of a parser | The library's `fuzz/`; the [README](../README.md#fuzzing) lists them |
 
 ## 4. Library Dependencies
@@ -295,7 +348,11 @@ flowchart TD
     libranet(["libranet<br/>main.cpp"])
     libranet --> node
     node --> api
+    node --> backup
     node --> config
+    backup --> bundle
+    backup --> identity
+    backup --> protocol
     config --> app
     config --> peer
     api --> app
@@ -322,71 +379,74 @@ flowchart TD
     storage --> io
     storage --> msg
     unicode --> crypto
-    msg --> logger
     msg --> types
     io --> net
     net --> types
     crypto --> types
     db --> types
+    types --> logger
 
     classDef part stroke-width:3px
-    class node,api,stats,eviction,peer,config part
+    class node,api,stats,eviction,peer,config,backup part
 ```
 
 There are no cycles: no library uses one that uses it. The libraries fall
 in three layers, each using only those in its own layer or below:
 
 - **Foundations**: `types`, `net`, `crypto`, `unicode`, `logger`, `db`,
-  `msg`, and `io`. They use no other library of the node's, but for `types`,
-  which all but `logger` and `unicode` use; `net`, which `io` uses; `logger`,
-  which `msg` uses; and `crypto`, which `unicode` uses on macOS. Each is of use
-  to any program.
+  `msg`, and `io`. They use no other library of the node's, but for `logger`,
+  which all but `io` and `unicode` use; `types`, which all but `logger` and
+  `unicode` use; `net`, which `io` uses; and `crypto`, which `unicode` uses on
+  macOS. Each is of use to any program.
 - **Building blocks**: `http`, `storage`, `bundle`, `identity`, `protocol`,
   `web`, and `app`. They are what nodes say to each other, and how: HTTP,
   content and its ids, bundles, signatures, the bodies of the protocol, and
   the applications. Each knows the network's rules, but runs nothing of its
-  own, but for `web::Server`'s threads and the channel of a
-  `storage::Arrivals`.
-- **Parts**: `api`, `stats`, `eviction`, `peer`, and `config`, those of §2,
-  each with threads of its own; and `node`, which makes them.
+  own, but for `web::Server`'s threads and the channels of a
+  `storage::Arrivals` and a `storage::StorageGate`.
+- **Parts**: `api`, `stats`, `eviction`, `peer`, `config`, and `backup`, those
+  of §2, each with threads of its own; and `node`, which makes them.
 
 ### 4.2 Every Library Each Uses
 
 What each library's code includes, tests and fuzzers aside, and what it is
 built on from outside. Each `CMakeLists.txt` links these libraries
-`PUBLIC`, but for `unicode`'s and `db`'s: `unicode` links `crypto` `PRIVATE`,
-and `db` links none, as it takes only constants from `types`. It links what it
-is built on `PRIVATE` where only its `.cpp` files include it, as `db` does
-SQLite, `storage` zlib, `unicode` utf8proc, and `node` yaml-cpp.
+`PUBLIC`, but for three: `unicode` links `crypto` `PRIVATE`, as `node` does
+`bundle`, and `db` does `logger`, and not `types`, from which it takes only
+constants. The program links `node` alone, which brings `io` with it. A library
+links what it is built on `PRIVATE` where only its `.cpp` files include it, as
+`db` does SQLite, `storage` zlib and miniz, `unicode` utf8proc, and `node`
+yaml-cpp.
 
 | Library | Uses | Built on |
 | --- | --- | --- |
-| `types` | — | Threads |
-| `net` | `types` | POSIX sockets |
-| `crypto` | `types` | OpenSSL 3.2 or newer; on macOS, CoreFoundation and Security |
+| `types` | `logger` | Threads |
+| `net` | `logger`, `types` | POSIX sockets |
+| `crypto` | `logger`, `types` | OpenSSL 3.2 or newer; on macOS, CoreFoundation and Security |
 | `unicode` | `crypto`, on macOS | utf8proc; on macOS, CoreFoundation |
 | `logger` | — | Threads; syslog |
-| `db` | `types` | SQLite |
+| `db` | `logger`, `types` | SQLite |
 | `msg` | `logger`, `types` | Threads |
-| `io` | `net`, `types` | POSIX files |
-| `http` | `crypto`, `io`, `types` | — |
-| `storage` | `crypto`, `io`, `logger`, `msg`, `types` | Threads; zlib |
-| `bundle` | `crypto`, `http`, `io`, `msg`, `storage`, `types`, `unicode` | Threads; OpenSSL, to wipe secrets |
+| `io` | `net`, `types` | POSIX files and directories, and extended attributes |
+| `http` | `crypto`, `io`, `logger`, `types` | — |
+| `storage` | `crypto`, `io`, `logger`, `msg`, `types` | Threads; zlib; miniz |
+| `bundle` | `crypto`, `http`, `io`, `logger`, `msg`, `storage`, `types`, `unicode` | Threads; OpenSSL, to wipe secrets; POSIX `fnmatch()` |
 | `web` | `bundle`, `http`, `io`, `logger`, `msg`, `net`, `storage`, `types` | Threads; POSIX `gethostname()` and `fnmatch()` |
-| `identity` | `crypto`, `http`, `io`, `logger`, `storage`, `types` | Threads |
-| `protocol` | `http`, `logger`, `net`, `storage`, `types` | — |
+| `identity` | `crypto`, `http`, `io`, `logger`, `storage`, `types` | Threads; OpenSSL, to make and wipe the backup secret |
+| `protocol` | `crypto`, `http`, `logger`, `net`, `storage`, `types` | — |
 | `app` | `bundle`, `crypto`, `http`, `io`, `logger`, `storage`, `types`, `web` | Threads; the files of `applications/`, built in |
 | `eviction` | `logger`, `msg`, `storage`, `types` | Threads |
 | `stats` | `db`, `eviction`, `logger`, `msg`, `protocol`, `storage`, `types` | — |
 | `api` | `app`, `bundle`, `http`, `identity`, `logger`, `msg`, `net`, `protocol`, `stats`, `storage`, `types`, `web` | Threads |
 | `peer` | `http`, `identity`, `io`, `logger`, `msg`, `net`, `protocol`, `stats`, `storage`, `types` | Threads |
 | `config` | `app`, `bundle`, `crypto`, `http`, `identity`, `io`, `logger`, `msg`, `net`, `peer`, `protocol`, `storage`, `types`, `web` | Threads |
-| `node` | `api`, `app`, `config`, `eviction`, `http`, `identity`, `io`, `logger`, `net`, `peer`, `protocol`, `stats`, `storage`, `types`, `web` | yaml-cpp; POSIX signals |
-| `libranet` | `node` | — |
+| `backup` | `bundle`, `identity`, `io`, `logger`, `msg`, `protocol`, `storage`, `types` | Threads; POSIX files |
+| `node` | `api`, `app`, `backup`, `bundle`, `config`, `eviction`, `http`, `identity`, `io`, `logger`, `net`, `peer`, `protocol`, `stats`, `storage`, `types`, `web` | yaml-cpp; POSIX signals |
+| `libranet` | `io`, `node` | POSIX `setrlimit()` |
 
 The tests are built on GoogleTest, and the fuzzers on libFuzzer. Conan
-provides OpenSSL, SQLite, zlib, yaml-cpp, and GoogleTest, and utf8proc but on
-macOS ([`conanfile.py`](../conanfile.py)).
+provides OpenSSL, SQLite, zlib, miniz, yaml-cpp, and GoogleTest, and utf8proc
+but on macOS ([`conanfile.py`](../conanfile.py)).
 
 ### 4.3 Why Some Arrows Are There
 
@@ -400,18 +460,24 @@ Most arrows are what they seem. These are less plain:
   `http::StructuredField` reads and writes byte sequences; and **`io`** for
   `http::Request::read()` and `http::Response::read()`, which read through an
   `io::MeteredReader`.
-- **`msg` uses `logger`** to log what a callback or a job throws, as no caller
-  is there to catch it.
+- **`types`, `net`, `crypto`, `db`, and `http` use `logger`** to log an
+  exception they catch, as a parser does that gives an empty answer in place of
+  what was thrown; and **`msg`** to log what a callback or a job throws, as no
+  caller is there to catch it.
 - **`io` uses `net`** for `io::SocketReader`, which reads from a
   `net::ISocket`.
 - **`storage` uses `crypto`** for `crypto::IHasher`, with which
   `storage::Identifier` checks that content hashes to its id; and **`msg`**
-  for `storage::store_received()`, which posts `data.stored`, and
-  `storage::Arrivals`, which takes it.
+  for `storage::store_received()` and `storage::AnnouncingStore`, which post
+  `data.stored`, `storage::Arrivals`, which takes it, and
+  `storage::StorageGate`, which takes `storage.full`.
 - **`bundle` uses `http`** for `http::MediaTypes`, with which it checks the
   content type a bundle names; **`msg`** to post that a part of a file is
   wanted, so that it is fetched; and **`unicode`** to normalize a username and
   password before a key is made from them.
+- **`protocol` uses `crypto`** for `crypto::IHasher`, with which
+  `protocol::LocalPath` makes the id a build, an export, a restore, or a backup
+  job is known by, from the paths it names.
 - **`web` uses `storage`** for `storage::Identifier`: a
   `web::ConnectionInfo` carries the id of the node whose signature verified
   on it; and **`bundle`** for `web::BundlePaths`, which both `app::Handler` and
@@ -432,6 +498,11 @@ Most arrows are what they seem. These are less plain:
   and for `web::SiteChecks`; **`app`** for `app::Handler`, which serves its
   page; and **`crypto`** for `crypto::IPasswordHasher`, with which
   `config::Credential` hashes the credential.
+- **`backup` uses `protocol`** for the requests it takes and the reports it
+  posts; and **`identity`** for `identity::BackupSecret`, which protects the
+  backups it makes and opens those it restores.
+- **`node` uses `bundle`** for `bundle::AttributeTransfer`, which it gives
+  builds and backups the extended attributes to leave out with.
 - **`node` uses every part's library**, as it makes each part, and binds
   the functions below.
 
@@ -445,6 +516,8 @@ a library above it, or beside it, is given a function in its place, which
 - `api::DataHandler::IsHeldOff`, given in `api::Service::Settings`, says
   whether a search for content is held off: the node binds it to
   `peer::Fetch::is_held_off()`; so `api` does not use `peer`.
+- `api::DataHandler::IsDeparting`, given in the same way, says whether content
+  is being handed off: the node binds it to `storage::Departures::includes()`.
 - `peer::Fetch`, `peer::HandOff`, `peer::Pusher`, and `peer::Seeker` each take
   a function, `Peers`, giving the sessions connected now: the node binds each
   to `peer::Connections::open_sessions()`, so that none of them needs the
@@ -453,7 +526,9 @@ a library above it, or beside it, is given a function in its place, which
   with a prefix: `api::Service` binds it to the store's `starting_with()`.
 
 Nor does `api` use `config`: once `config::Service` has taken its port, the
-node tells `api::Service` which it is, with `set_config_port()`.
+node tells `api::Service` which it is, with `set_config_port()`. And neither
+`config` nor `backup` uses the other: each posts messages the other takes, which
+are declared in `protocol`.
 
 ## 5. Class Diagrams
 
@@ -477,14 +552,19 @@ most nested types and every message but a few.
 `node`, `api`, and `web`. `node::Node` owns each part, and what they share.
 `api::Service` owns a `web::ServerThread`, which runs a `web::Server` on a
 thread of its own, and registers each handler with it behind its
-`api::SignatureGuard`, which checks the signature on each request before the
-handler sees it, and signs each answer as the node. Two are outside the guard,
-their answers signed all the same: what is beneath `/config`, which the service
-answers itself, and the applications' store, as the guard asks a signature of
-every `PUT`, and a browser sends none. The server calls the handler on the
+`api::SignatureGuard`, which checks the signature on each request that carries
+one before the handler sees it, and signs each answer as the node. A handler
+that must know which node is asking, as one that stores content or takes a
+list, refuses a request with no signature, with
+`SignatureGuard::accept_or_answer()`. Two are outside the guard, their answers
+signed all the same: what is beneath `/config`, which the service answers
+itself, and the applications' store, which only the node's own pages use, as a
+browser signs nothing. The server calls the handler on the
 thread serving the connection, with the `web::ConnectionInfo` it made for it,
 which knows the address the connection came from and the address of this
-machine it reached.
+machine it reached. It limits how many connections it serves at once, in all
+and from each address, and reads and writes each through a `web::PacedSocket`,
+which ends one whose client is too slow.
 
 ```mermaid
 classDiagram
@@ -509,6 +589,7 @@ classDiagram
         }
         class SignatureGuard {
             +in_front_of(Handler) Handler
+            +accept_or_answer(Request, Response)$ bool
         }
         class DataHandler
         class BundleReadHandler
@@ -533,6 +614,7 @@ classDiagram
             +stop()
         }
         class Server
+        class PacedSocket
         class ConnectionInfo {
             +remote_address() Address
             +local_address() Address
@@ -550,9 +632,12 @@ classDiagram
         class CombinedSource
         class SearchAnswers
         class Arrivals
+        class Departures
+        class StorageGate
     }
     namespace identity {
         class NodeIdentity
+        class BackupSecret
         class MessageSigner
         class MessageVerifier
     }
@@ -582,6 +667,10 @@ classDiagram
     namespace config {
         class ConfigService["Service"]
     }
+    namespace backup {
+        class Tasks
+        class Schedule
+    }
 
     Node ..> SettingsFile : reads
     Node *-- Shipped
@@ -597,7 +686,12 @@ classDiagram
     Node *-- Pusher
     Node *-- HandOff
     Node *-- Evictor
-    Node *-- Recorder : made last
+    Node o-- Departures : shares with Evictor
+    Node *-- StorageGate : made before Evictor
+    Node *-- Recorder : after the parts it posts lists to
+    Node o-- BackupSecret : shares with Tasks and Schedule
+    Node *-- Tasks
+    Node *-- Schedule : made last
     IDataSource <|.. CombinedSource
     Service *-- SignatureGuard
     Service *-- DataHandler
@@ -619,6 +713,8 @@ classDiagram
     MessageSigner --> NodeIdentity : signs as
     DataHandler o-- IDataSource
     DataHandler ..> Fetch : asks, as the node binds it
+    DataHandler ..> Departures : asks, as the node binds it
+    SignedHandler --> Arrivals : waits in
     DataHandler ..> BundleReadHandler : hands paths into a bundle to
     SearchHandler o-- SearchAnswers
     Handler --> Registry
@@ -626,6 +722,7 @@ classDiagram
     ServerThread *-- Server
     Server *-- ISocket : listens on
     Server ..> ConnectionInfo : one per connection
+    Server ..> PacedSocket : one per connection
 ```
 
 What each path on the main port is answered with, the longest that fits
@@ -662,6 +759,13 @@ alone. `config::ConnectHandler` has `peer::Connections` dial the address a
 request names, by message, and waits in `config::DialOutcomes`, which hears
 what came of each dial on a channel of its own (§6.4).
 
+`config::ApplicationsHandler` registers applications with `app::Registry`, and
+trusts and removes them. A `config::BackupHandler` for each kind of backup work
+posts what a request asks for, which the backup part takes, and answers with
+its id before the work is begun. What came of it is in the next answer to a
+`GET`, from the last reports the backup part posted, which
+`config::BackupReports` keeps (§5.14).
+
 ```mermaid
 classDiagram
     direction TB
@@ -677,6 +781,18 @@ classDiagram
             +authenticate(credentials) bool
         }
         class NodeHandler
+        class ApplicationsHandler
+        class BackupHandler {
+            +for_builds(reports, retry_after_ms)$ BackupHandler
+            +for_exports(reports, retry_after_ms)$ BackupHandler
+            +for_restores(reports, retry_after_ms)$ BackupHandler
+            +for_jobs(reports, retry_after_ms)$ BackupHandler
+        }
+        class BackupJobHandler
+        class BackupReports {
+            +tasks() optional~TasksState~
+            +jobs() optional~JobsState~
+        }
         class NotOffered
         class ConnectHandler
         class DialOutcomes {
@@ -686,6 +802,7 @@ classDiagram
     }
     namespace app {
         class Handler
+        class Registry
     }
     namespace storage {
         class Arrivals
@@ -747,6 +864,14 @@ classDiagram
     Service ..> NodeHandler
     Service ..> NotOffered : one for each feature
     Service ..> ConnectHandler
+    Service ..> ApplicationsHandler
+    Service ..> BackupHandler : one for each kind of work
+    Service ..> BackupJobHandler
+    Service *-- BackupReports
+    ApplicationsHandler --> Registry : changes
+    BackupHandler ..> BackupReports : lists what is in
+    BackupJobHandler --> BackupReports
+    BackupReports *-- AsyncChannel
     Guard *-- Credential
     Guard *-- SiteChecks
     Guard ..> RefererPage : reads the Referer with
@@ -772,20 +897,28 @@ through:
 | `/config/api` | The endpoints `/config` serves, with the method and purpose of each, to a `GET` |
 | `/config/api/node` | `config::NodeHandler`: the node's id, where its main port listens, and the first endpoint its node list names it at |
 | `/config/api/connections` | `config::ConnectHandler`: a `POST` naming an address to connect to |
-| `/config/api/metadata`, `trust`, `connecting`, `karma`, `applications`, `users`, `builds`, `exports`, `backups`, and `restores` | `config::NotOffered`: `404`, saying what the node does not offer yet, which a later phase brings |
+| `/config/api/applications`, and `/{name}` beneath it | `config::ApplicationsHandler`: the applications, to a `GET`; registering one, to a `POST`; and, beneath it, trusting one or not, to a `PATCH`, and removing one, to a `DELETE` |
+| `/config/api/builds`, `exports`, and `restores` | `config::BackupHandler`: those asked for since the node started, and how each goes, to a `GET`; and asking for one, to a `POST` |
+| `/config/api/backups` | `config::BackupHandler`: the folders kept backed up, and how each goes, to a `GET`; and keeping one backed up, or changing how often, to a `POST` |
+| `/config/api/backups/{job_id}`, and `/run` beneath it | `config::BackupJobHandler`: no longer backing the folder up, to a `DELETE`; and, beneath it, backing it up at once, to a `POST` |
+| `/config/api/metadata`, `connecting`, and `users`, and `trust` and `karma`, with each path beneath those two | `config::NotOffered`: `404`, saying what the node does not offer yet, which a later phase brings |
 | Any other path | `404` |
 
 ### 5.3 Content
 
 `storage` and `protocol`. Every part reads and writes content through
-`storage::IDataSource`, which the node makes as a `storage::CombinedSource`
-over a `storage::DataDir` for each directory, and a `storage::MemorySource` for
-the applications it ships. Content that comes from outside goes in by
-`storage::store_received()`, which checks it and posts `data.stored`, and a
-request for what is not here yet may wait for it in a `storage::Arrivals`.
+`storage::IDataSource`, which the node makes as a `storage::CombinedSource` over
+a `storage::DataDir` for each directory, a `storage::ArchiveSource` for each
+content archive, and a `storage::MemorySource` for the applications it ships.
+Content that comes from outside goes in by `storage::store_received()`, which
+checks it and posts `data.stored`, and a request for what is not here yet may
+wait for it in a `storage::Arrivals`. What the node makes itself, as it builds
+and backs up, goes in by a `storage::AnnouncingStore`, which waits at a
+`storage::StorageGate` while storage is full, and then posts `data.stored` too.
 Content is named by a `storage::Identifier`, an algorithm and a hash, and
-searched for by a `storage::HashPrefix`. The `protocol` classes read and write
-the bodies nodes send each other, each within 1 MiB.
+searched for by a `storage::HashPrefix`. These `protocol` classes read and write
+the bodies nodes send each other, each within 1 MiB; those `/config` is asked
+with are in §5.14.
 
 ```mermaid
 classDiagram
@@ -798,6 +931,7 @@ classDiagram
             +put(Identifier, Data)
             +remove(Identifier) bool
             +size() uintmax_t
+            +held() Helds
             +starting_with(HashPrefix) Identifiers
         }
         class CombinedSource {
@@ -808,6 +942,23 @@ classDiagram
         }
         class DataDir
         class MemorySource
+        class ArchiveSource {
+            +create(file)$ Ptr
+        }
+        class ArchiveWriter {
+            +put(Identifier, Data) bool
+            +commit()
+        }
+        class AnnouncingStore {
+            +stop()
+        }
+        class StorageGate {
+            +wait_for_room()
+            +stop()
+        }
+        class Departures {
+            +includes(Identifier) bool
+        }
         class Arrivals {
             +await(Identifier, deadline, is_here) bool
             +stop()
@@ -846,6 +997,9 @@ classDiagram
         class SearchAnswered {
             <<message>>
         }
+        class StorageFull {
+            <<message>>
+        }
     }
     namespace protocol {
         class Body {
@@ -882,6 +1036,13 @@ classDiagram
     IDataSource <|.. CombinedSource
     IDataSource <|.. DataDir
     IDataSource <|.. MemorySource
+    IDataSource <|.. ArchiveSource
+    IDataSource <|.. AnnouncingStore
+    AnnouncingStore o-- IDataSource : stores in
+    AnnouncingStore --> StorageGate : waits at
+    AnnouncingStore ..> DataStored : posts
+    StorageGate ..> StorageFull : takes
+    ArchiveWriter *-- SafeWriteFile : writes with
     CombinedSource o-- "*" IDataSource : reads all, writes the first
     Arrivals ..> DataStored : takes
     DataDir ..> SafeWriteFile : writes with
@@ -908,6 +1069,8 @@ classDiagram
 `identity::MessageSigner` signs what the node sends, and
 `identity::MessageVerifier` checks what it receives: `api::SignatureGuard`
 uses both for the web server, and `peer::PeerSession` both for each peer.
+`identity::BackupSecret` is the random password every backup is protected with,
+read from its file, or made, when it is first asked for.
 
 ```mermaid
 classDiagram
@@ -917,6 +1080,10 @@ classDiagram
             +id() Identifier
             +public_pem() string
             +sign(data) Data
+        }
+        class BackupSecret {
+            +file() path
+            +bytes() string_view
         }
         class KnownKeys {
             +key(node_id) optional~Key~
@@ -1158,7 +1325,9 @@ The rest of `peer` does its work over the sessions connected: `Fetch`,
 `PeerSearch`, and `HandOff` run on the threads that call them. `Seeker`
 takes `data.not_found` and `data.search_requested` on a `msg::AsyncChannel`
 of its own, with a `msg::Timer` for the passes that come due, and runs each
-fetch, and each making of passes, on a thread of its own. `Pusher` takes
+fetch, and each making of passes, on a thread of its own. A fetch that must
+wait, for its next pass or for peers slow to answer, gives its thread back, and
+`Seeker` carries it on once `Fetch::take_due()` names it. `Pusher` takes
 `data.stored` on a `msg::AsyncChannel` of its own.
 
 ```mermaid
@@ -1168,6 +1337,7 @@ classDiagram
         class Seeker
         class Fetch {
             +fetch(Identifier) Outcome
+            +take_due() Identifiers
             +is_held_off(Identifier) bool
             +stop()
         }
@@ -1209,6 +1379,11 @@ database. It keeps a table for each of `stats::NodeAddresses`,
 used from the recorder's thread alone. The recorder also keeps the
 `protocol::NodeList` and `protocol::SeekList` it last derived, and takes its
 messages on a `msg::AsyncChannel`, with a `msg::Timer` for its derivations.
+What it records waits in a `db::Batch`, committed at each derivation, so a
+crash loses what came since. As it starts, and after records are lost, it
+compares the records with what the store holds. A database that is damaged as it
+is opened is set aside, with `.damaged` added to its name, and a new one
+started.
 
 ```mermaid
 classDiagram
@@ -1241,7 +1416,12 @@ classDiagram
     }
     namespace db {
         class Database {
+            +open_or_replace(file, schema)$ Database
             +execute(sql)
+        }
+        class Batch {
+            +record(change)
+            +commit()
         }
         class Transaction {
             +commit()
@@ -1255,8 +1435,16 @@ classDiagram
         }
         class SqliteError
     }
+    namespace storage {
+        class IDataSource {
+            <<interface>>
+        }
+    }
 
     Recorder *-- Database
+    Recorder *-- Batch
+    Batch *-- Transaction
+    Recorder o-- IDataSource : compares its records with
     Recorder *-- NodeAddresses
     Recorder *-- ContentUses
     Recorder *-- Sought
@@ -1277,7 +1465,11 @@ classDiagram
 let go of first, and the recorder ranks what is held with
 `eviction::Scorer`. The evictor hands each object off through the functions
 it is given (`Evictor::Peers`), which `node::Node` binds to `peer::HandOff`
-and `peer::Connections`, and deletes it from the store once a peer took it.
+and `peer::Connections`, and deletes it from the store once a peer took it. From
+before the offer until then, a `storage::Departures` names the object, so that
+two nodes handing it to each other do not both delete it. The evictor also
+checks storage on a `msg::Timer`, and posts `storage.full` as it starts, and
+whenever that changes.
 
 ```mermaid
 classDiagram
@@ -1312,10 +1504,18 @@ classDiagram
         class IDataSource {
             <<interface>>
         }
+        class Departures {
+            +includes(Identifier) bool
+        }
+        class StorageFull {
+            <<message>>
+        }
     }
 
     Evictor *-- Peers
     Evictor o-- IDataSource : deletes from
+    Evictor o-- Departures : names what it hands off in
+    Evictor ..> StorageFull : posts
     Evictor ..> CandidatesRequested : posts
     Recorder ..> CandidatesRequested : takes
     Recorder ..> Candidates : posts
@@ -1395,10 +1595,17 @@ read through a `MeteredReader` over a `BufferedReader` over a `SocketReader`,
 so that no input from outside takes more than its limit. Each file the node
 reads itself, the database aside, it reads through an `io::FileReader`: the
 settings and the seeds, the node's key, the `/config` credential, the
-applications' stores, and the store's content. All of these but the settings
-and the seeds it writes whole, through an `io::SafeWriteFile`, which renames
-what it wrote into place, or links it into place where no file must be there
-already, as when the `/config` credential is captured.
+applications' stores and registry, the store's content, and the records of
+backups (§2). All of these but the settings and the seeds it writes whole,
+through an `io::SafeWriteFile`, which renames what it wrote into place, or links
+it into place where no file must be there already, as when the `/config`
+credential is captured. Content archives miniz reads and writes itself.
+
+A folder to build is walked by an `io::DirectoryWalk`, which gives an
+`io::PathInfo` for each path beneath it, follows no symlink, and passes over
+the `io::IgnoredPaths`, as the node's own data directory is. `PathInfo` says
+what a path names, whatever the platform, and `ExtendedAttributes` reads and
+sets the attributes of files and folders.
 
 ```mermaid
 classDiagram
@@ -1455,6 +1662,27 @@ classDiagram
             +user_app_data()$ optional~path~
             +user_config()$ optional~path~
         }
+        class DirectoryWalk {
+            +next() optional~Item~
+            +open(PathInfo)$ Ptr
+        }
+        class PathInfo {
+            +same_as(PathInfo) bool
+            +details() optional~Details~
+        }
+        class IgnoredPaths {
+            +includes(PathInfo) bool
+            +check_not_ignored(folder)
+        }
+        class ExtendedAttributes {
+            +names(path)$ strings
+            +value(path, name)$ optional~Data~
+            +set(descriptor, name, value)$
+        }
+        class Descriptor {
+            +value() int
+            +close(path_text)
+        }
     }
 
     ISocket <|.. SocketPosix
@@ -1467,6 +1695,10 @@ classDiagram
     MeteredReader *-- IReader : counts what it reads from
     MeteredReader ..> LimitExceeded : throws
     SocketReader --> ISocket : reads from
+    DirectoryWalk *-- IgnoredPaths : passes over
+    DirectoryWalk ..> PathInfo : gives
+    DirectoryWalk ..> IReader : opens files as
+    IgnoredPaths *-- "*" PathInfo
 ```
 
 ### 5.11 HTTP
@@ -1558,7 +1790,6 @@ and it is given the credentials, lays its extensions over each other
 a file, or a span of one, from its parts, one at a time, checking each before
 any of it is read out. It posts that each part the store lacks is wanted, so
 that it is fetched, and waits for it in a `storage::Arrivals`.
-`bundle::Builder` makes a directory bundle from files.
 
 ```mermaid
 classDiagram
@@ -1597,9 +1828,8 @@ classDiagram
             +signer() Identifier
             +contents(IDataSource) optional~string~
         }
-        class Builder {
-            +add(path, content)
-            +store_bundle() Identifier
+        class Cipher {
+            +with_key(key)$ Ptr
         }
     }
     namespace io {
@@ -1649,26 +1879,121 @@ classDiagram
     FileReader ..> PartPath
     FileReader ..> DataRequested : posts
     FileReader ..> DataNotFound : posts
-    PartPath ..> IEncryptKey
-    Protection ..> IEncryptKey
+    PartPath ..> Cipher
+    Protection ..> Cipher
+    Cipher ..> IEncryptKey : makes
     Protection ..> IPasswordHasher : makes a key with
     Protection ..> Nfc
     SignedBundle ..> ISignKey : checks with
     SignedBundle ..> IDataSource : finds the signer's key in
-    Builder o-- IDataSource : stores in
-    Builder ..> Bundle : makes
 ```
+
+`bundle::Builder` makes a directory bundle from files in memory, as
+`app::Shipped` does, and `bundle::DirectoryBuilder` makes a directory bundle's
+entries from a folder on disk. Given the entries of the version before, it
+reads only the files that have changed. Both store the parts of files through a
+`bundle::PartWriter`, which may encrypt each, and `bundle::AttributeTransfer`
+records a file's extended attributes, and sets them again in a restore. A
+directory too large for one object is split into chunks that it extends
+(`bundle::StoredDirectory`). `bundle::StoredVersion` stores a new version as a
+layer over the last, holding only what changed, or whole when there are too many
+layers. It works from a `bundle::ExpandedBundle`, the last version with its
+extensions overlaid.
+
+```mermaid
+classDiagram
+    direction TB
+    namespace bundle {
+        class Builder {
+            +add(path, content)
+            +store_bundle() Identifier
+        }
+        class DirectoryBuilder {
+            +build(folder, ignored, previous) Result
+        }
+        class PartWriter {
+            +store(content) Identifier
+            +store_file(reader) File
+        }
+        class AttributeTransfer {
+            +record(path, PartWriter) ExtendedAttributes
+            +set(descriptor, xattrs, IDataSource) Result
+        }
+        class StoredVersion {
+            +store(version, superseded, PartWriter, max_layers, password)$ StoredVersion
+            +identifier() Identifier
+            +expanded(entries) ExpandedBundle
+        }
+        class StoredDirectory {
+            +store(directory, PartWriter, password)$ StoredDirectory
+            +identifier() Identifier
+        }
+        class ExpandedBundle {
+            +read(Reader, name, credentials)$ optional~ExpandedBundle~
+            +entries() Entries
+            +changes(version) Entries
+        }
+        class NeededObjects {
+            +of(name, IDataSource, limit, credentials)$ NeededObjects
+            +identifiers() Identifiers
+            +missing() Identifiers
+        }
+        class PathWalk {
+            +follow(entries, path, unlisted)$ Result
+        }
+        class Protection {
+            +protect(content, password)$ string
+        }
+        class PartPath {
+            +encrypt(content)$ Encrypted
+        }
+        class Reader
+    }
+    namespace io {
+        class DirectoryWalk
+        class ExtendedAttributes
+    }
+    namespace storage {
+        class IDataSource {
+            <<interface>>
+        }
+    }
+
+    Builder *-- PartWriter
+    Builder ..> StoredDirectory
+    DirectoryBuilder *-- PartWriter
+    DirectoryBuilder *-- AttributeTransfer
+    DirectoryBuilder ..> DirectoryWalk : walks the folder with
+    AttributeTransfer ..> ExtendedAttributes : reads and sets with
+    AttributeTransfer ..> PartWriter : stores large values with
+    PartWriter o-- IDataSource : stores in
+    PartWriter ..> PartPath : encrypts parts with
+    StoredVersion ..> ExpandedBundle : over, and gives the next
+    StoredVersion ..> StoredDirectory : stores
+    StoredDirectory ..> PartWriter : stores with
+    StoredDirectory ..> Protection : protects with
+    ExpandedBundle ..> Reader : read back with
+    NeededObjects ..> Reader : reads with
+```
+
+`bundle::NeededObjects` names every object a bundle needs, which is what an
+export writes. `bundle::PathWalk` says where a path through a bundle's symlinks
+leads, for a restore to leave out a symlink that may lead out of the folder.
 
 ### 5.13 Applications
 
 `app`, with the part of `web` that serves files. An application is a directory
 bundle served at a path of its own. `app::Shipped` builds the ones the node
 ships, as it starts, into bundles in a `storage::MemorySource`, and
-`app::Registry` says which has a path. `app::Handler` finds the application a
-request's path is in, and has `web::BundlePaths` answer with the file, or the
-range of it asked for. An application's pages may ask more of the node than a
-page from elsewhere: `app::OwnPages` says which application a request came
-from, by its `Referer` ([HTTP API
+`app::Registry` says which has a path, and which are trusted: those the node
+ships, until `/config` changes them, which the registry keeps in
+`applications.json`. `app::Handler` finds the application a request's path is
+in, and has `web::BundlePaths` answer with the file, or the range of it asked
+for. The pages of an application that is not trusted are served in a sandbox, by
+a `Content-Security-Policy`, so that they can read nothing the node answers. An
+application's pages may ask more of the node than a page from elsewhere:
+`app::OwnPages` says which application a request came from, by its `Referer`
+([HTTP API
 §2.5](../../docs/specs/HttpApi.md#25-requests-from-the-nodes-own-pages)).
 
 ```mermaid
@@ -1683,6 +2008,9 @@ classDiagram
             +applications() Applications
             +place_of(path) optional~Place~
             +config_place_of(path) optional~Place~
+            +add(name, Identifier)
+            +set_trusted(name, trusted) bool
+            +remove(name) bool
         }
         class Handler
         class OwnPages {
@@ -1740,7 +2068,162 @@ classDiagram
     StoreHandler --> Store
 ```
 
-### 5.14 The Log
+### 5.14 Backups
+
+`backup`, and the `protocol` classes its work is asked for with. `/config` posts
+each request, which is itself the message, and the backup part takes it on a
+`msg::AsyncChannel`. `backup::Tasks` takes the builds, exports, and restores,
+and `backup::Schedule` the backup jobs. Each does its work on a thread of its
+own, a `backup::Worker`, one piece at a time, and posts a report on all of it
+whenever any changes: `backup.tasks_state` and `backup.jobs_state`.
+
+- **A build** makes the next version of the bundle that the
+  `backup::BuildRecord` beside the folder names, or a first one.
+- **An export** writes a bundle, with every object it needs, into a content
+  archive, which another node can read.
+- **A restore** writes a bundle's entries beneath a folder, through a
+  `backup::DirectoryWriter`, which follows no symlink beneath it. It works in
+  passes: each restores all it can, and the next comes when more of what the
+  store lacks has arrived.
+- **A backup** is one look at a job's folder (§6.5). Everything it stores is
+  encrypted, and its bundles are protected with the `identity::BackupSecret`.
+
+```mermaid
+classDiagram
+    direction TB
+    namespace backup {
+        class Tasks
+        class Schedule
+        class Worker {
+            +wake()
+            +stop()
+        }
+        class Build {
+            +run(IDataSource, Settings)
+            +report() Json
+        }
+        class Export {
+            +run(IDataSource, Settings)
+            +report() Json
+        }
+        class Restore {
+            +run(IDataSource, BackupSecret, Settings, now) Identifiers
+            +note_arrival(Identifier, now) bool
+            +due_at() optional~time_point~
+            +report() Json
+        }
+        class BuildRecord {
+            +file_beside(directory)$ optional~path~
+            +load(file)$ optional~BuildRecord~
+            +save(file)
+        }
+        class DirectoryWriter {
+            +place_file(EntryPath, File) MissingParts
+            +place_symlink(EntryPath, Symlink)
+            +place_directory(EntryPath, Properties) MissingParts
+        }
+        class Backup {
+            +run(IDataSource, secret, Settings, looked_at, publish) Result
+        }
+        class JobsFile {
+            +load() Jobs
+            +save(Jobs)
+        }
+        class ExpandedBackups {
+            +load(job_id, latest) optional~ExpandedBundle~
+            +save(job_id, ExpandedBundle)
+            +remove(job_id)
+        }
+    }
+    namespace protocol {
+        class BuildRequest {
+            <<message>>
+            +parse(text)$ BuildRequest
+            +build_id() string
+        }
+        class ExportRequest {
+            <<message>>
+            +parse(text)$ ExportRequest
+            +export_id() string
+        }
+        class RestoreRequest {
+            <<message>>
+            +parse(text)$ RestoreRequest
+            +restore_id() string
+        }
+        class BackupRequest {
+            <<message>>
+            +parse(text)$ BackupRequest
+            +job_id() string
+        }
+        class JobRemoved {
+            <<message>>
+        }
+        class RunRequested {
+            <<message>>
+        }
+        class TasksState {
+            <<message>>
+        }
+        class JobsState {
+            <<message>>
+        }
+        class LocalPath {
+            +parse(text)$ LocalPath
+            +request_id(parts)$ string
+        }
+    }
+    namespace storage {
+        class AnnouncingStore
+        class ArchiveWriter
+    }
+    namespace identity {
+        class BackupSecret
+    }
+    namespace bundle {
+        class DirectoryBuilder
+        class StoredVersion
+        class NeededObjects
+    }
+
+    Tasks *-- Worker
+    Tasks o-- "*" Build
+    Tasks o-- "*" Export
+    Tasks o-- "*" Restore
+    Tasks o-- AnnouncingStore : one to build into, one to read
+    Tasks o-- BackupSecret
+    Tasks ..> BuildRequest : takes
+    Tasks ..> ExportRequest : takes
+    Tasks ..> RestoreRequest : takes
+    Tasks ..> TasksState : posts
+    Schedule *-- Worker
+    Schedule *-- JobsFile
+    Schedule *-- ExpandedBackups
+    Schedule o-- AnnouncingStore : backs up into
+    Schedule o-- BackupSecret
+    Schedule ..> Backup : one for each look
+    Schedule ..> BackupRequest : takes
+    Schedule ..> JobRemoved : takes
+    Schedule ..> RunRequested : takes
+    Schedule ..> JobsState : posts
+    Build ..> DirectoryBuilder
+    Build ..> StoredVersion
+    Build ..> BuildRecord : reads and replaces
+    Export ..> NeededObjects
+    Export ..> ArchiveWriter
+    Restore ..> DirectoryWriter
+    Restore ..> BuildRecord : leaves, for the next build
+    Backup ..> DirectoryBuilder
+    Backup ..> StoredVersion
+    ExpandedBackups o-- BackupSecret : protects with
+    JobsFile *-- "*" BackupRequest
+    BuildRequest *-- LocalPath
+    ExportRequest *-- LocalPath
+    RestoreRequest *-- LocalPath
+    BackupRequest *-- LocalPath
+```
+
+### 5.15 The Log
 
 `logger`. Each line is a `logger::Logger`, made by a macro, as
 `lWarn << "Cannot reach " << address;`, which writes itself to every output
@@ -1827,9 +2310,10 @@ peers (`peer::Fetch`), each on taking `data.not_found`, so that the next
 `GET` may find it held. Whether a search is held off, the handler asks of
 `peer::Fetch::is_held_off()`, as the node binds it.
 
-A `PUT` goes the same way to `DataHandler`, which checks the body against
-its id, puts it in the store, and posts `data.stored`
-(`storage::store_received()`).
+A `PUT` goes the same way to `DataHandler`, which refuses one with no
+signature, and answers `503` for content the node is itself handing off. It
+checks the body against its id, puts it in the store, and posts `data.stored`,
+or `data.already_held` for what was there (`storage::store_received()`).
 
 A `GET` of a path within a bundle, or of an application's file, goes to
 `web::BundlePaths`, by way of `api::BundleReadHandler` or `app::Handler`. It
@@ -1867,6 +2351,8 @@ sequenceDiagram
         FC-->>Conn: Contact: the PeerSession, and the peer's seek list
         alt a node other than this one proved its id
             Conn->>Channel: post connection.opened, and peers.connected if it is taken in
+        else a signature failed, as when a clock is wrong
+            Note over Conn: logged, and not posted as a failure
         else it did not reach the node expected
             Conn->>Channel: post connection.failed
         end
@@ -1952,9 +2438,66 @@ A node reached joins the peers, as any node dialed does, and its address is
 recorded as reaching it (`connection.opened`), so that it may be dialed as a
 candidate after a restart. An address where no node was reached is not
 remembered. A request waits as long as one dial may take,
-`peers.connect_timeout_seconds` and two `peers.request_timeout_seconds`,
-and 5 seconds more. As the node stops, `config::Service` lets each request
-waiting go first, and each is answered `504`.
+`peers.connect_timeout_seconds` and two `peers.request_timeout_seconds`, and
+`network.dial_report_seconds` more. As the node stops, `config::Service` lets
+each request waiting go first, and each is answered `504`.
+
+### 6.5 Backing Up a Folder
+
+What happens to a folder that `/config` is asked to keep backed up, from its
+job's turn in `backup::Schedule` to the bundle in the store. The job came as a
+`POST` of `/config/api/backups`, which `config::BackupHandler` posted as
+`backup.job_configured`, and `Schedule` saved it in `backup_jobs.json`.
+
+```mermaid
+sequenceDiagram
+    participant Worker as backup::Worker
+    participant Schedule as backup::Schedule
+    participant Kept as backup::ExpandedBackups
+    participant Backup as backup::Backup
+    participant Builder as bundle::DirectoryBuilder
+    participant Version as bundle::StoredVersion
+    participant Store as storage::AnnouncingStore
+    participant Jobs as backup::JobsFile
+    participant Channel as msg::Channel
+
+    Worker->>Schedule: what is next?
+    Note over Schedule: a job asked to run, and then the longest due
+    Schedule->>Channel: post backup.jobs_state: running
+    Schedule->>Kept: load(job_id, latest)
+    Kept-->>Schedule: the latest bundle, expanded, if it was kept
+    Schedule->>Backup: run(store, secret, settings, looked_at, publish)
+    Backup->>Builder: build(folder, ignored, the entries last seen)
+    loop each file that is new or has changed
+        Builder->>Store: put each part it lacks, encrypted, by a PartWriter
+        Note over Store: waits at the StorageGate while storage is full
+        Store->>Channel: post data.stored
+    end
+    Builder-->>Backup: the entries, and what was left out
+    alt something worth a new bundle changed
+        Backup->>Version: store(version, superseded, writer, max_layers, secret)
+        Version->>Store: put the bundle, a layer or whole, protected with the secret
+        Store->>Channel: post data.stored
+        Backup-->>Schedule: the new bundle, and it expanded
+        Schedule->>Kept: save(job_id, expanded)
+        Schedule->>Jobs: save(jobs), naming the new bundle
+    else nothing did
+        Backup-->>Schedule: the bundle the job has
+    end
+    Schedule->>Channel: post backup.jobs_state: waiting, or failed and why
+```
+
+A change to metadata alone, as a file's time, is not worth a new bundle. It is
+held back in the `bundle::ExpandedBundle` until content next changes, or until
+the backup is asked for, with a `POST` of `/config/api/backups/{job_id}/run`,
+which publishes any change. Where the latest bundle was not kept expanded, it is
+read back from the store, and where it cannot be, every file is read.
+
+The next look comes after the job's own `interval_seconds`, or, when it gives
+none, `backup.interval_seconds`. Each object stored reaches the rest of the node
+as `data.stored`, as content from a peer does, so `peer::Pusher` offers it to
+the peers. `config::BackupReports` keeps each `backup.jobs_state`, which a `GET`
+of `/config/api/backups` answers with.
 
 ## 7. Patterns Used Throughout
 
@@ -1965,10 +2508,10 @@ waiting go first, and each is answered `504`.
   and the registry of channels.
 - **A class that starts threads owns them**, and stops and joins them as it
   goes: a `msg::AsyncChannel`, a `msg::Timer`, a `web::ServerThread`, a
-  `peer::PeerConnection`'s sender and reader, and the `msg::Jobs` that
-  `peer::Connections`, `peer::Seeker`, and `eviction::Evictor` run. Such a
-  class is neither copied nor moved, and declares its threads last, so that
-  they stop first, before what they use goes.
+  `peer::PeerConnection`'s sender and reader, a `backup::Worker`, and the
+  `msg::Jobs` that `peer::Connections`, `peer::Seeker`, and `eviction::Evictor`
+  run. Such a class is neither copied nor moved, and declares its threads last,
+  so that they stop first, before what they use goes.
 - **Time is a function.** A class that needs the time takes a
   `ClockFunction`, `&Clock::now` by default, so that a test can set it.
 - **A function stands in for a library above.** As §4.3 says, a class that
@@ -1981,8 +2524,9 @@ waiting go first, and each is answered `504`.
   does, before it makes anything. A constructor checks what it is given with
   `types::Check`, which throws `std::invalid_argument`.
 - **A message is a plain struct**, with its `name` and an
-  `explicit operator std::string() const` for the log, posted with
-  `msg::Channel::post()` and read by a `msg::Handler`, or with
+  `explicit operator std::string() const` for the log, or, for what `/config`
+  asks of the backup part, the request itself, as `protocol::BuildRequest`. It
+  is posted with `msg::Channel::post()` and read by a `msg::Handler`, or with
   `msg::value_of<Type>()`.
 - **A parser is a static method**: `parse()` for text, `from_body()` for
   what a node sends, which may be compressed, or `read()` from a reader. It
