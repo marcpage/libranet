@@ -1,4 +1,4 @@
-#include "Superseded.hpp"
+#include "ExpandedBundle.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -20,10 +20,10 @@
 #include "types/Json.hpp"
 
 using bundle::Bundle;
+using bundle::ExpandedBundle;
 using bundle::Layers;
 using bundle::Protection;
 using bundle::Reader;
-using bundle::Superseded;
 using std::all_of;
 using std::equal;
 using std::find_if;
@@ -46,7 +46,7 @@ using types::Json;
 namespace {
 
 using Credentials = Protection::Credentials;
-using Layering = Superseded::Layering;
+using Layering = ExpandedBundle::Layering;
 
 // MARK: Content
 
@@ -114,7 +114,7 @@ size_t count_of(const Json& layering, const string& key) {
 }
 
 Reader::Name name_of(const Json& value) {
-    const auto& path = member(value, Superseded::bundle_member);
+    const auto& path = member(value, ExpandedBundle::bundle_member);
 
     if (!path.is_string()) {
         throw invalid_argument("\"bundle\" must be a string");
@@ -167,9 +167,9 @@ Bundle::Directory directory_of(const Json& value) {
 
 // None when value has null for it, or nothing.
 optional<Layering> layering_of(const Json& value, Bundle::CasPaths beneath) {
-    const auto* const recorded = value.find(Superseded::layering_member);
+    const auto* const recorded = value.find(ExpandedBundle::layering_member);
     const auto is_known = nullptr != recorded && !recorded->is_null();
-    const auto layer_count = is_known ? count_of(*recorded, Superseded::layers_member) : 0;
+    const auto layer_count = is_known ? count_of(*recorded, ExpandedBundle::layers_member) : 0;
 
     if (layer_count != beneath.size()) {
         throw invalid_argument("\"beneath\" must list a bundle for each of the "
@@ -181,7 +181,10 @@ optional<Layering> layering_of(const Json& value, Bundle::CasPaths beneath) {
         return nullopt;
     }
 
-    return Layering{std::move(beneath), count_of(*recorded, Superseded::extension_count_member)};
+    return Layering{
+        std::move(beneath),
+        count_of(*recorded, ExpandedBundle::extension_count_member),
+    };
 }
 
 // MARK: Reading from the store
@@ -210,27 +213,27 @@ optional<Layering> listed_layering(const Reader::Name& name, const Bundle::Direc
 
 namespace bundle {
 
-bool operator==(const Superseded::Layering& left, const Superseded::Layering& right) {
+bool operator==(const ExpandedBundle::Layering& left, const ExpandedBundle::Layering& right) {
     return left.beneath == right.beneath && left.extension_count == right.extension_count;
 }
 
-bool operator!=(const Superseded::Layering& left, const Superseded::Layering& right) {
+bool operator!=(const ExpandedBundle::Layering& left, const ExpandedBundle::Layering& right) {
     return !(left == right);
 }
 
-Superseded Superseded::from_json(const Json& value) {
+ExpandedBundle ExpandedBundle::from_json(const Json& value) {
     auto name = name_of(value);
     auto directory = directory_of(value);
     auto layering = layering_of(value, std::move(directory.extensions));
     auto entries = Layers::all_visible(directory.entries, "A bundle kept expanded");
-    Superseded superseded(std::move(name), std::move(entries), std::move(layering));
+    ExpandedBundle expanded(std::move(name), std::move(entries), std::move(layering));
 
-    superseded.hold_back(held_back_of(value));
-    return superseded;
+    expanded.hold_back(held_back_of(value));
+    return expanded;
 }
 
-optional<Superseded> Superseded::read(const Reader& reader, const Reader::Name& name,
-                                      const optional<Credentials>& credentials) {
+optional<ExpandedBundle> ExpandedBundle::read(const Reader& reader, const Reader::Name& name,
+                                              const optional<Credentials>& credentials) {
     const auto top = reader.read_stored(name, credentials);
 
     if (!top) {
@@ -255,10 +258,12 @@ optional<Superseded> Superseded::read(const Reader& reader, const Reader::Name& 
         return nullopt;
     }
 
-    return Superseded(name, layers.entries(), listed_layering(name, *directory, extension_count));
+    return ExpandedBundle(name, layers.entries(),
+                          listed_layering(name, *directory, extension_count));
 }
 
-Superseded::Superseded(Reader::Name name, Layers::Entries entries, optional<Layering> layering)
+ExpandedBundle::ExpandedBundle(Reader::Name name, Layers::Entries entries,
+                               optional<Layering> layering)
     : m_name(std::move(name))
     , m_entries(std::move(entries))
     , m_layering(std::move(layering)) {
@@ -270,27 +275,27 @@ Superseded::Superseded(Reader::Name name, Layers::Entries entries, optional<Laye
     }
 }
 
-const Reader::Name& Superseded::name() const noexcept {
+const Reader::Name& ExpandedBundle::name() const noexcept {
     return m_name;
 }
 
-const Layers::Entries& Superseded::entries() const noexcept {
+const Layers::Entries& ExpandedBundle::entries() const noexcept {
     return m_entries;
 }
 
-const optional<Superseded::Layering>& Superseded::layering() const noexcept {
+const optional<ExpandedBundle::Layering>& ExpandedBundle::layering() const noexcept {
     return m_layering;
 }
 
-const Bundle::Entries& Superseded::held_back() const noexcept {
+const Bundle::Entries& ExpandedBundle::held_back() const noexcept {
     return m_held_back;
 }
 
-void Superseded::hold_back(Bundle::Entries unpublished) {
+void ExpandedBundle::hold_back(Bundle::Entries unpublished) {
     m_held_back = std::move(unpublished);
 }
 
-Bundle::Entries Superseded::seen() const {
+Bundle::Entries ExpandedBundle::last_seen_entries() const {
     Bundle::Entries seen(m_entries.begin(), m_entries.end());
 
     for (const auto& [path, entry] : m_held_back) {
@@ -304,7 +309,7 @@ Bundle::Entries Superseded::seen() const {
     return seen;
 }
 
-Bundle::Entries Superseded::changes(const Layers::Entries& version) const {
+Bundle::Entries ExpandedBundle::changes(const Layers::Entries& version) const {
     Bundle::Entries changed;
 
     for (const auto& [path, entry] : version) {
@@ -324,7 +329,7 @@ Bundle::Entries Superseded::changes(const Layers::Entries& version) const {
     return changed;
 }
 
-bool Superseded::changes_content(const Layers::Entries& version) const {
+bool ExpandedBundle::changes_content(const Layers::Entries& version) const {
     const auto before = outline_of(m_entries);
     const auto after = outline_of(version);
 
@@ -335,7 +340,7 @@ bool Superseded::changes_content(const Layers::Entries& version) const {
     });
 }
 
-Json Superseded::to_json() const {
+Json ExpandedBundle::to_json() const {
     Bundle::Directory directory;
     directory.entries.insert(m_entries.begin(), m_entries.end());
 

@@ -39,8 +39,8 @@ TEST(CipherTest, WhatIsEncryptedUnderAKeyIsDecryptedUnderIt) {
     const Cipher::Data initialization_vector(IEncryptKey::aes_block_size);
     const string text = "Seventeen letters";
 
-    const auto ciphertext = Cipher::under(key)->encrypt(text, initialization_vector);
+    const auto ciphertext = Cipher::with_key(key)->encrypt(text, initialization_vector);
 
     EXPECT_EQ(ciphertext.size(), 32U);
-    EXPECT_EQ(Cipher::under(key)->decrypt(ciphertext, initialization_vector), text);
+    EXPECT_EQ(Cipher::with_key(key)->decrypt(ciphertext, initialization_vector), text);
 }

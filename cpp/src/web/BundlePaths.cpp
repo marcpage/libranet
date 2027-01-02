@@ -199,7 +199,8 @@ optional<ByteRange> range_of(const Bundle::File& file, const optional<string>& e
 
 // What reads file, or range of it. Throws Unusable for a file it cannot read.
 unique_ptr<FileReader> reader_of(const IDataSource::Ptr& store, Arrivals& arrivals,
-                                 const FileReader::Settings& parts, const Bundle::File& file,
+                                 const FileReader::Settings& part_settings,
+                                 const Bundle::File& file,
                                  const optional<ByteRange>& range) {
     optional<FileReader::Span> span;
 
@@ -208,7 +209,7 @@ unique_ptr<FileReader> reader_of(const IDataSource::Ptr& store, Arrivals& arriva
     }
 
     try {
-        return make_unique<FileReader>(file, span, store, arrivals, parts);
+        return make_unique<FileReader>(file, span, store, arrivals, part_settings);
     } catch (const invalid_argument& error) {
         throw Unusable(error.what());
     }
@@ -262,14 +263,14 @@ bool BundlePaths::await_all(const IDataSource& store, Arrivals& arrivals,
 }
 
 BundlePaths::BundlePaths(IDataSource::Ptr store, Arrivals& arrivals, Reader::Limits limits,
-                         const FileReader::Settings& parts)
+                         const FileReader::Settings& part_settings)
     : m_store(std::move(store))
     , m_arrivals(&arrivals)
-    , m_parts(FileReader::checked(parts))
+    , m_part_settings(FileReader::checked(part_settings))
     , m_reader(m_store, limits) {}
 
 BundlePaths::Clock::time_point BundlePaths::deadline_from_now() const {
-    return Clock::now() + m_parts.part_wait_ms;
+    return Clock::now() + m_part_settings.part_wait_ms;
 }
 
 Reader::ContentsPtr BundlePaths::contents(const Reader::Name& bundle, Clock::time_point deadline,
@@ -281,10 +282,11 @@ Reader::ContentsPtr BundlePaths::contents(const Reader::Name& bundle, Clock::tim
         auto result = m_reader.read(bundle);
 
         while (const auto* missing = get_if<Reader::Missing>(&result)) {
-            if (!await_all(*m_store, *m_arrivals, m_parts.retry_after_ms, *missing, deadline)) {
+            if (!await_all(*m_store, *m_arrivals, m_part_settings.retry_after_ms, *missing,
+                           deadline)) {
                 Problem::answer_unavailable("The bundle is not all stored here yet; it is being "
                                             "looked for.",
-                                            m_parts.retry_after_ms, response);
+                                            m_part_settings.retry_after_ms, response);
                 return nullptr;
             }
 
@@ -310,13 +312,13 @@ void BundlePaths::answer_file(const Bundle::File& file, const string& path,
         return;
     }
 
-    auto reader = reader_of(m_store, *m_arrivals, m_parts, file, range);
+    auto reader = reader_of(m_store, *m_arrivals, m_part_settings, file, range);
 
     // A HEAD sends no part, so it waits for none.
     if (head_method != request.method() && !has_begun(*reader, deadline)) {
         Problem::answer_unavailable("The file's parts are not all stored here yet; they are "
                                     "being looked for.",
-                                    m_parts.retry_after_ms, response);
+                                    m_part_settings.retry_after_ms, response);
         return;
     }
 

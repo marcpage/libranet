@@ -72,7 +72,7 @@ private:
 // Whether ignored refuses folder, as though it were not there.
 bool refused(const IgnoredPaths& ignored, const path& folder) {
     try {
-        ignored.check(folder);
+        ignored.check_not_ignored(folder);
     } catch (const system_error& error) {
         return errc::no_such_file_or_directory == error.code();
     }
@@ -255,7 +255,7 @@ TEST(IgnoredPathsTest, CheckNamesTheFolder) {
     const IgnoredPaths ignored({data});
 
     try {
-        ignored.check(data);
+        ignored.check_not_ignored(data);
         FAIL() << "The folder was not refused";
     } catch (const system_error& error) {
         EXPECT_NE(string(error.what()).find(data.string()), string::npos);

@@ -42,7 +42,7 @@ bool IgnoredPaths::includes(const PathInfo& item) const {
                   [&item](const PathInfo& ignored) { return ignored.same_as(item); });
 }
 
-void IgnoredPaths::check(const path& folder) const {
+void IgnoredPaths::check_not_ignored(const path& folder) const {
     // Made absolute first, since a relative path may be left relative when
     // its first name is not there yet, and so without the folders above it.
     auto place = weakly_canonical(absolute(folder));

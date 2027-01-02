@@ -24,7 +24,7 @@
 #include "backup/Build.hpp"
 #include "backup/Restore.hpp"
 #include "backup/Schedule.hpp"
-#include "bundle/AttributeRecorder.hpp"
+#include "bundle/AttributeTransfer.hpp"
 #include "config/Service.hpp"
 #include "eviction/Evictor.hpp"
 #include "identity/BackupSecret.hpp"
@@ -59,7 +59,7 @@ using app::Shipped;
 using backup::Build;
 using backup::Restore;
 using backup::Schedule;
-using bundle::AttributeRecorder;
+using bundle::AttributeTransfer;
 using eviction::Evictor;
 using identity::BackupSecret;
 using identity::KnownKeys;
@@ -642,10 +642,10 @@ config::Service::Settings config_settings(optional<Address::Port> port, vector<s
     settings.dial_report_time_ms = report_time_ms;
     settings.bundle_limits.max_bundle_bytes = service.max_decompressed_content_bytes;
     settings.bundle_limits.max_cached_bundles = service.max_cached_bundles;
-    settings.parts.part_wait_ms = service.app_wait_ms;
-    settings.parts.retry_after_ms = service.retry_after_ms;
-    settings.parts.read_ahead_parts = service.read_ahead_parts;
-    settings.parts.max_part_bytes = service.max_decompressed_content_bytes;
+    settings.part_settings.part_wait_ms = service.app_wait_ms;
+    settings.part_settings.retry_after_ms = service.retry_after_ms;
+    settings.part_settings.read_ahead_parts = service.read_ahead_parts;
+    settings.part_settings.max_part_bytes = service.max_decompressed_content_bytes;
     return settings;
 }
 
@@ -672,7 +672,7 @@ Build::Settings build_settings(const path& directory, const Service::Settings& s
         service.max_object_bytes,
         max_layers,
         service.max_decompressed_content_bytes,
-        AttributeRecorder(excluded_xattrs),
+        AttributeTransfer(excluded_xattrs),
         {directory, directory / cas_directory_name, directory / incoming_directory_name},
     };
 }
@@ -699,7 +699,7 @@ Schedule::Settings schedule_settings(Build::Settings build, Milliseconds interva
             build.max_object_bytes,
             build.max_layers,
             build.max_bundle_bytes,
-            std::move(build.recorder),
+            std::move(build.attribute_transfer),
             std::move(build.ignored),
         },
         interval_ms,
@@ -758,7 +758,7 @@ Node::Node(const SettingsFile& settings, const vector<string>& seeds)
 
 Node::~Node() {
     m_connections.close();
-    m_room.stop();
+    m_storage_gate.stop();
 }
 
 const Address& Node::local_address() const noexcept {
@@ -793,7 +793,7 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
     , m_pusher(m_store, sessions_of(m_connections),
                m_settings.connections.fulfiller.pipeline_depth)
     , m_hand_off(m_store, sessions_of(m_connections))
-    , m_room(m_settings.storage_stall_ms)
+    , m_storage_gate(m_settings.storage_stall_ms)
     , m_evictor(m_identity.id(), m_data_store, m_departures,
                 Evictor::Peers{
                     [this](const Identifier& identifier) {
@@ -805,16 +805,16 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
     , m_recorder(m_data_store, m_data_dir / database_file_name, m_identity.id(),
                  m_service.own_endpoints(), m_settings.recorder)
     , m_backup_secret(make_shared<BackupSecret>(m_data_dir))
-    , m_tasks(make_shared<AnnouncingStore>(m_data_store, m_identity.id(), m_room),
-              make_shared<AnnouncingStore>(m_store, m_identity.id(), m_room),
+    , m_tasks(make_shared<AnnouncingStore>(m_data_store, m_identity.id(), m_storage_gate),
+              make_shared<AnnouncingStore>(m_store, m_identity.id(), m_storage_gate),
               m_backup_secret,
               {
                   build_settings(m_data_dir, m_settings.service, m_settings.max_update_layers,
                                  m_settings.excluded_xattrs),
                   m_settings.restore_pace,
               })
-    , m_schedule(make_shared<AnnouncingStore>(m_data_store, m_identity.id(), m_room), m_data_dir,
-                 m_backup_secret,
+    , m_schedule(make_shared<AnnouncingStore>(m_data_store, m_identity.id(), m_storage_gate),
+                 m_data_dir, m_backup_secret,
                  schedule_settings(build_settings(m_data_dir, m_settings.service,
                                                   m_settings.max_update_layers,
                                                   m_settings.excluded_xattrs),

@@ -15,14 +15,14 @@ namespace bundle {
 
 // Records the extended attributes of files and folders as a bundle holds them
 // (BundleSpecification §2.4), and sets those a bundle records.
-class AttributeRecorder {
+class AttributeTransfer {
 public:
     using Patterns = std::vector<std::string>;
     using ReasonsByName = std::map<std::string, std::string>;
-    using Missing = storage::IDataSource::Identifiers;
+    using MissingParts = storage::IDataSource::Identifiers;
     // Each attribute that could not be set, and why, or else the parts the
     // store lacks.
-    using Result = std::variant<ReasonsByName, Missing>;
+    using Result = std::variant<ReasonsByName, MissingParts>;
 
     // The most a value held in the bundle itself may be. As the Python node's
     // is, since only nodes that choose alike build the same bundle.
@@ -34,7 +34,7 @@ public:
     // Attributes whose names match any of excluded, as a shell matches file
     // names, and case sensitively, are neither recorded nor set. Throws
     // std::invalid_argument for a pattern that holds a NUL.
-    explicit AttributeRecorder(Patterns excluded);
+    explicit AttributeTransfer(Patterns excluded);
 
     // Those of the file or folder at item, where a symlink is not followed.
     // Values over max_inline_bytes are stored by writer. None, which is
@@ -45,8 +45,8 @@ public:
     // Each part of those of xattrs that are to be set that store lacks, once.
     // Throws std::invalid_argument, showing no key, for one the node cannot
     // read.
-    [[nodiscard]] Missing missing_parts(const Bundle::ExtendedAttributes& xattrs,
-                                        const storage::IDataSource& store) const;
+    [[nodiscard]] MissingParts missing_parts(const Bundle::ExtendedAttributes& xattrs,
+                                             const storage::IDataSource& store) const;
     // Sets xattrs on what descriptor has open, or none of them when store
     // lacks any of their parts. Others may be left set when store lets go of
     // a part meanwhile, or this throws. Throws std::invalid_argument, showing

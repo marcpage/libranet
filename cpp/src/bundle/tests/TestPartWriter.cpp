@@ -234,7 +234,7 @@ TEST(PartWriterTest, AFileThatCannotBeReadIsNoFile) {
 TEST(PartWriterTest, EncryptsEachPartUnderItsOwnHash) {
     constexpr size_t size = 2500;
     const auto store = make_shared<MemorySource>();
-    const PartWriter writer(store, max_object_bytes, PartWriter::Parts::Encrypted);
+    const PartWriter writer(store, max_object_bytes, PartWriter::PartEncryption::Encrypted);
     constexpr auto first =
         "sha256/ca540f120ecaa31fccc758af4315692b869bffd1de8bb4c2d7c1d0141ffe9cc7/AES256-CBC/"
         "b85a403a6899119957b09aaf01ded5480cd1445f8936ae6b4ad3d52f03ec85e2";
@@ -253,7 +253,7 @@ TEST(PartWriterTest, EncryptsEachPartUnderItsOwnHash) {
 
 TEST(PartWriterTest, OnlyTheCiphertextOfAnEncryptedPartIsStored) {
     const auto store = make_shared<MemorySource>();
-    const PartWriter writer(store, max_object_bytes, PartWriter::Parts::Encrypted);
+    const PartWriter writer(store, max_object_bytes, PartWriter::PartEncryption::Encrypted);
 
     const auto file = writer.store_file(Converter::bytes_of(hello));
     const auto part = PartPath::parse(hello_encrypted_part);
@@ -268,7 +268,7 @@ TEST(PartWriterTest, OnlyTheCiphertextOfAnEncryptedPartIsStored) {
 TEST(PartWriterTest, EncryptedPartsFitEvenWhenTheyDoNotCompress) {
     constexpr size_t small_object_bytes = 2 * IEncryptKey::aes_block_size;
     const auto store = make_shared<MemorySource>();
-    const PartWriter writer(store, small_object_bytes, PartWriter::Parts::Encrypted);
+    const PartWriter writer(store, small_object_bytes, PartWriter::PartEncryption::Encrypted);
 
     const auto file = writer.store_file(Converter::bytes_of("0123456789abcdef"));
     const auto body = store->get(PartPath::parse(file.parts().at(0)).identifier());
@@ -281,7 +281,7 @@ TEST(PartWriterTest, EncryptedPartsFitEvenWhenTheyDoNotCompress) {
 TEST(PartWriterTest, AnEncryptedPartThatIsHeldIsNotStoredAgain) {
     const auto store = make_shared<MemorySource>();
     const auto held = Converter::bytes_of("as it was put");
-    const PartWriter writer(store, max_object_bytes, PartWriter::Parts::Encrypted);
+    const PartWriter writer(store, max_object_bytes, PartWriter::PartEncryption::Encrypted);
     const auto identifier = PartPath::parse(hello_encrypted_part).identifier();
 
     store->put(identifier, held);
@@ -293,7 +293,7 @@ TEST(PartWriterTest, AnEncryptedPartThatIsHeldIsNotStoredAgain) {
 
 TEST(PartWriterTest, WhatIsNotAPartIsStoredAsItIs) {
     const auto store = make_shared<MemorySource>();
-    const PartWriter writer(store, max_object_bytes, PartWriter::Parts::Encrypted);
+    const PartWriter writer(store, max_object_bytes, PartWriter::PartEncryption::Encrypted);
 
     EXPECT_EQ(writer.store(Converter::bytes_of(hello)).to_string(), hello_part);
     EXPECT_EQ(store->get(Identifier::parse(hello_part)), Converter::bytes_of(hello));
@@ -302,28 +302,28 @@ TEST(PartWriterTest, WhatIsNotAPartIsStoredAsItIs) {
 TEST(PartWriterTest, KeepsOnlyPartsStoredAsItStoresThem) {
     const auto store = make_shared<MemorySource>();
     const PartWriter plain(store, max_object_bytes);
-    const PartWriter encrypted(store, max_object_bytes, PartWriter::Parts::Encrypted);
+    const PartWriter encrypted(store, max_object_bytes, PartWriter::PartEncryption::Encrypted);
 
-    EXPECT_TRUE(plain.keeps({hello_part, hello_part}));
-    EXPECT_FALSE(plain.keeps({hello_part, hello_encrypted_part}));
-    EXPECT_TRUE(encrypted.keeps({hello_encrypted_part, hello_encrypted_part}));
-    EXPECT_FALSE(encrypted.keeps({hello_encrypted_part, hello_part}));
-    EXPECT_TRUE(plain.keeps({}));
-    EXPECT_TRUE(encrypted.keeps({}));
+    EXPECT_TRUE(plain.matches_encryption_of({hello_part, hello_part}));
+    EXPECT_FALSE(plain.matches_encryption_of({hello_part, hello_encrypted_part}));
+    EXPECT_TRUE(encrypted.matches_encryption_of({hello_encrypted_part, hello_encrypted_part}));
+    EXPECT_FALSE(encrypted.matches_encryption_of({hello_encrypted_part, hello_part}));
+    EXPECT_TRUE(plain.matches_encryption_of({}));
+    EXPECT_TRUE(encrypted.matches_encryption_of({}));
 }
 
 TEST(PartWriterTest, DoesNotKeepPartsTheNodeCannotRead) {
     const auto store = make_shared<MemorySource>();
     const PartWriter plain(store, max_object_bytes);
-    const PartWriter encrypted(store, max_object_bytes, PartWriter::Parts::Encrypted);
+    const PartWriter encrypted(store, max_object_bytes, PartWriter::PartEncryption::Encrypted);
 
-    EXPECT_FALSE(plain.keeps({"md5/00"}));
-    EXPECT_FALSE(encrypted.keeps({string(hello_part) + "/DES-CBC/00"}));
+    EXPECT_FALSE(plain.matches_encryption_of({"md5/00"}));
+    EXPECT_FALSE(encrypted.matches_encryption_of({string(hello_part) + "/DES-CBC/00"}));
 }
 
 TEST(PartWriterTest, EncryptingNeedsRoomForMoreThanABlock) {
     const auto store = make_shared<MemorySource>();
-    constexpr auto encrypted = PartWriter::Parts::Encrypted;
+    constexpr auto encrypted = PartWriter::PartEncryption::Encrypted;
 
     EXPECT_THROW(PartWriter(store, IEncryptKey::aes_block_size, encrypted), invalid_argument);
     EXPECT_NO_THROW(PartWriter(store, IEncryptKey::aes_block_size + 1, encrypted));

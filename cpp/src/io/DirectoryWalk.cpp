@@ -47,7 +47,7 @@ namespace {
 
 // How a file is opened: not through a symlink, which has taken the place of what
 // was listed. A FIFO is not waited on.
-constexpr int file_beneath = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
+constexpr int file_open_flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
 
 // Throws std::system_error for what errno says went wrong with file.
 [[noreturn]] void fail(const string& what, const path& file) {
@@ -74,7 +74,7 @@ public:
     // Throws std::system_error when file is not one, or cannot be opened.
     explicit RegularFileReader(path file)
         : m_file(std::move(file))
-        , m_descriptor(opened(m_file, file_beneath)) {
+        , m_descriptor(opened(m_file, file_open_flags)) {
         struct stat status{};
 
         if (0 != ::fstat(m_descriptor.value(), &status)) {
@@ -180,7 +180,7 @@ IReader::Ptr DirectoryWalk::open(const PathInfo& file) {
 
 DirectoryWalk::DirectoryWalk(const path& folder, IgnoredPaths ignored)
     : m_ignored(std::move(ignored)) {
-    m_ignored.check(folder);
+    m_ignored.check_not_ignored(folder);
     m_listings.push_back({folder, "", names_in(folder, top_folder_flags)});
 }
 

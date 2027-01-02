@@ -10,7 +10,7 @@
 #include "HashPrefix.hpp"
 #include "IDataSource.hpp"
 #include "Identifier.hpp"
-#include "Room.hpp"
+#include "StorageGate.hpp"
 #include "msg/Channel.hpp"
 #include "types/Check.hpp"
 
@@ -23,10 +23,11 @@ using types::Check;
 
 namespace storage {
 
-AnnouncingStore::AnnouncingStore(IDataSource::Ptr store, Identifier node, Room& room)
+AnnouncingStore::AnnouncingStore(IDataSource::Ptr store, Identifier own_id,
+                                 StorageGate& storage_gate)
     : m_store(Check::present(std::move(store), "An announcing store's store"))
-    , m_node(std::move(node))
-    , m_room(&room) {}
+    , m_own_id(std::move(own_id))
+    , m_storage_gate(&storage_gate) {}
 
 bool AnnouncingStore::has(const Identifier& identifier) const {
     _check_running();
@@ -40,9 +41,9 @@ optional<IDataSource::Data> AnnouncingStore::get(const Identifier& identifier) c
 
 void AnnouncingStore::put(const Identifier& identifier, const Data& body) const {
     _check_running();
-    m_room->await();
+    m_storage_gate->wait_for_room();
     m_store->put(identifier, body);
-    Channel::post(DataStored{identifier, m_node, body.size()});
+    Channel::post(DataStored{identifier, m_own_id, body.size()});
 }
 
 bool AnnouncingStore::remove(const Identifier& identifier) const {

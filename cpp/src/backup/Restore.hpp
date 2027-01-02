@@ -14,10 +14,10 @@
 #include <vector>
 
 #include "DirectoryWriter.hpp"
-#include "bundle/AttributeRecorder.hpp"
+#include "bundle/AttributeTransfer.hpp"
 #include "bundle/EntryPath.hpp"
+#include "bundle/ExpandedBundle.hpp"
 #include "bundle/Layers.hpp"
-#include "bundle/Superseded.hpp"
 #include "identity/BackupSecret.hpp"
 #include "protocol/RestoreRequest.hpp"
 #include "storage/IDataSource.hpp"
@@ -56,7 +56,7 @@ public:
     struct Settings {
         // Of the bundle, and of each extension, once decompressed.
         std::size_t max_bundle_bytes = types::max_decompressed_content_size;
-        bundle::AttributeRecorder recorder;
+        bundle::AttributeTransfer attribute_transfer;
         // Never written in.
         std::vector<std::filesystem::path> ignored;
     };
@@ -66,7 +66,7 @@ public:
             Clock::time_point now);
 
     // Has it reported as running, before it is run.
-    void begin();
+    void mark_running();
     // Makes a pass, and returns what is now to be asked for. secret is read
     // only for a bundle that is protected. An entry that cannot be restored is
     // logged and left out. What fails is logged and reported, not thrown.
@@ -84,7 +84,7 @@ public:
     // as it can then only be started over, as another.
     [[nodiscard]] bool ask_again(const protocol::RestoreRequest& request, Clock::time_point now);
     // Tells it that the store now holds identifier. Whether it waited for it.
-    bool arrived(const storage::Identifier& identifier, Clock::time_point now);
+    bool note_arrival(const storage::Identifier& identifier, Clock::time_point now);
     // When its next pass is due. None while it runs, and once it is done or has
     // failed.
     [[nodiscard]] std::optional<Clock::time_point> due_at() const;
@@ -110,23 +110,23 @@ private:
     };
 
     using Entries = bundle::Layers::Entries;
-    using Missing = std::set<storage::Identifier>;
+    using MissingObjects = std::set<storage::Identifier>;
 
     Time m_requested_at;
     Pace m_pace;
-    std::atomic<std::size_t> m_restored{0};
-    std::atomic<std::size_t> m_skipped{0};
+    std::atomic<std::size_t> m_restored_count{0};
+    std::atomic<std::size_t> m_skipped_count{0};
     std::atomic<bool> m_stopped{false};
 
     // Used only by the thread that runs it.
     bool m_has_written = false;
-    bool m_is_read = false;
+    bool m_has_read_bundle = false;
     // The entries neither restored nor left out, once the bundle is read.
     Entries m_pending;
     // The bundle, to be recorded beside the folder. None unless read and plain.
-    std::optional<bundle::Superseded> m_expanded;
+    std::optional<bundle::ExpandedBundle> m_expanded;
     // What each entry the last pass could not restore lacked.
-    std::map<bundle::EntryPath, Identifiers> m_lacking;
+    std::map<bundle::EntryPath, Identifiers> m_missing_by_entry;
 
     mutable std::mutex m_mutex;
     // The rest is guarded by m_mutex.
@@ -136,10 +136,10 @@ private:
     Status m_status = Status::Waiting;
     std::optional<std::string> m_error;
     std::optional<Time> m_finished_at;
-    Missing m_missing;
+    MissingObjects m_missing;
     Clock::time_point m_due_at;
     // When any of what it lacks last arrived, or it was last asked for.
-    Clock::time_point m_arrived_at;
+    Clock::time_point m_waiting_since;
     // When it last asked for all it lacks.
     std::optional<Clock::time_point> m_asked_at;
 
@@ -147,12 +147,14 @@ private:
 
     // Throws once stopped.
     void _check_running() const;
-    [[nodiscard]] protocol::RestoreRequest _asked() const;
-    [[nodiscard]] Missing _pass(const storage::IDataSource::Ptr& store,
-                                identity::BackupSecret& secret, const Settings& settings);
-    [[nodiscard]] Identifiers _read(const protocol::RestoreRequest& request,
-                                    const storage::IDataSource::Ptr& store,
-                                    identity::BackupSecret& secret, std::size_t max_bundle_bytes);
+    [[nodiscard]] protocol::RestoreRequest _request_copy() const;
+    [[nodiscard]] MissingObjects _restore_available(const storage::IDataSource::Ptr& store,
+                                                    identity::BackupSecret& secret,
+                                                    const Settings& settings);
+    [[nodiscard]] Identifiers _read_bundle(const protocol::RestoreRequest& request,
+                                           const storage::IDataSource::Ptr& store,
+                                           identity::BackupSecret& secret,
+                                           std::size_t max_bundle_bytes);
     void _plan(const Entries& entries, const std::string& folder);
     void _place_all(DirectoryWriter& writer, const std::string& folder);
     void _place(DirectoryWriter& writer, Entries::const_iterator entry,
@@ -160,10 +162,10 @@ private:
     void _leave_out(const bundle::EntryPath& item, const std::string& folder,
                     std::string_view reason);
 
-    [[nodiscard]] Identifiers _wait_for(const Missing& missing, Clock::time_point now);
-    void _hurry_if_any_held(const Missing& missing, const storage::IDataSource& store,
+    [[nodiscard]] Identifiers _wait_for(const MissingObjects& missing, Clock::time_point now);
+    void _hurry_if_any_held(const MissingObjects& missing, const storage::IDataSource& store,
                             Clock::time_point now);
-    void _settle(Status status, std::optional<std::string> error);
+    void _finish(Status status, std::optional<std::string> error);
     void _log_outcome() const;
 };
 

@@ -26,7 +26,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "bundle/AttributeRecorder.hpp"
+#include "bundle/AttributeTransfer.hpp"
 #include "bundle/Bundle.hpp"
 #include "bundle/EntryPath.hpp"
 #include "bundle/FileReader.hpp"
@@ -42,7 +42,7 @@
 #include "types/Constants.hpp"
 
 using backup::DirectoryWriter;
-using bundle::AttributeRecorder;
+using bundle::AttributeTransfer;
 using bundle::Bundle;
 using bundle::EntryPath;
 using bundle::FileReader;
@@ -92,7 +92,7 @@ using types::tm_first_year;
 
 namespace {
 
-using Missing = DirectoryWriter::Missing;
+using MissingParts = DirectoryWriter::MissingParts;
 
 constexpr int new_file_flags = O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW;
 
@@ -133,13 +133,13 @@ string temporary_name() {
 
 // A file or symlink in a folder under a temporary name, removed when this is
 // destroyed unless it was renamed.
-class Temporary {
+class TemporaryEntry {
 public:
     // Makes it with make, which is given its name, and says whether it was
     // made, with errno set if not. make must not use what is already there.
     // Throws std::system_error when it cannot be made.
     template<typename Function>
-    Temporary(int folder, const string& path, const Function& make)
+    TemporaryEntry(int folder, const string& path, const Function& make)
         : m_folder(folder) {
         // Names are so rarely taken that this many in a row means that
         // something else is wrong.
@@ -154,7 +154,7 @@ public:
         }
     }
 
-    ~Temporary() {
+    ~TemporaryEntry() {
         if (!m_is_renamed) {
             (void)::unlinkat(m_folder, m_name.c_str(), 0);
         }
@@ -169,10 +169,10 @@ public:
         m_is_renamed = true;
     }
 
-    Temporary(const Temporary&) = delete;
-    Temporary& operator=(const Temporary&) = delete;
-    Temporary(Temporary&&) = delete;
-    Temporary& operator=(Temporary&&) = delete;
+    TemporaryEntry(const TemporaryEntry&) = delete;
+    TemporaryEntry& operator=(const TemporaryEntry&) = delete;
+    TemporaryEntry(TemporaryEntry&&) = delete;
+    TemporaryEntry& operator=(TemporaryEntry&&) = delete;
 
 private:
     int m_folder;
@@ -181,7 +181,7 @@ private:
 };
 
 // Those of first, then those only second has.
-Missing combined(const Missing& first, const Missing& second) {
+MissingParts combined(const MissingParts& first, const MissingParts& second) {
     auto all = first;
 
     copy_if(second.begin(), second.end(), back_inserter(all), [&first](const auto& identifier) {
@@ -218,7 +218,7 @@ void write_all(int output, const vector<byte>& data, size_t size, const string& 
 
 // What reader reads into buffer, or none at its end, or the parts the store
 // has let go of since they were looked for.
-variant<optional<size_t>, Missing> read_into(vector<byte>& buffer, FileReader& reader) {
+variant<optional<size_t>, MissingParts> read_into(vector<byte>& buffer, FileReader& reader) {
     try {
         return reader.read_some(buffer.data(), buffer.size());
     } catch (const runtime_error& error) {
@@ -235,13 +235,13 @@ variant<optional<size_t>, Missing> read_into(vector<byte>& buffer, FileReader& r
 
 // All that reader reads, to the file path that output has open, or as much of
 // it as comes before a part that the store has let go of.
-Missing copy_all(FileReader& reader, int output, const string& path) {
+MissingParts copy_all(FileReader& reader, int output, const string& path) {
     vector<byte> buffer(read_chunk_size);
 
     while (true) {
         const auto result = read_into(buffer, reader);
 
-        if (const auto* const missing = get_if<Missing>(&result)) {
+        if (const auto* const missing = get_if<MissingParts>(&result)) {
             return *missing;
         }
 
@@ -383,7 +383,7 @@ void set_mode_and_time(int descriptor, const string& path, const Bundle::Propert
 
 // Throws std::system_error unless name in folder, at path beneath the top, is
 // free, or may_overwrite and it is something other than a folder.
-void make_way(int folder, const string& name, const string& path, bool may_overwrite) {
+void check_may_replace(int folder, const string& name, const string& path, bool may_overwrite) {
     struct stat status{};
 
     if (0 != ::fstatat(folder, name.c_str(), &status, AT_SYMLINK_NOFOLLOW)) {
@@ -411,30 +411,30 @@ namespace backup {
 DirectoryWriter::DirectoryWriter(const std::filesystem::path& folder,
                                  OnConflict::Behavior on_conflict, IDataSource::Ptr store,
                                  Arrivals& arrivals, IgnoredPaths ignored,
-                                 AttributeRecorder recorder)
+                                 AttributeTransfer attribute_transfer)
     : m_may_overwrite(OnConflict::Behavior::Overwrite == on_conflict)
     , m_ignored(std::move(ignored))
-    , m_recorder(std::move(recorder))
+    , m_attribute_transfer(std::move(attribute_transfer))
     , m_store(Check::present(std::move(store), "The store of a bundle's parts"))
     , m_arrivals(&arrivals) {
-    m_ignored.check(folder);
+    m_ignored.check_not_ignored(folder);
     create_directories(folder);
-    m_top = make_unique<Descriptor>(open_at(AT_FDCWD, folder.string(), top_folder_flags));
+    m_top_folder = make_unique<Descriptor>(open_at(AT_FDCWD, folder.string(), top_folder_flags));
 
-    if (!m_top->is_open()) {
+    if (!m_top_folder->is_open()) {
         fail("Cannot open", folder.string());
     }
 }
 
 DirectoryWriter::~DirectoryWriter() = default;
 
-DirectoryWriter::Missing DirectoryWriter::place_file(const EntryPath& path,
-                                                     const Bundle::File& file) {
-    const auto& shown = path.to_string();
+DirectoryWriter::MissingParts DirectoryWriter::place_file(const EntryPath& path,
+                                                          const Bundle::File& file) {
+    const auto& path_text = path.to_string();
     const auto& properties = file.metadata().properties;
     FileReader reader(file, nullopt, m_store, *m_arrivals, without_waiting());
     auto missing = combined(reader.missing_parts(),
-                            m_recorder.missing_parts(properties.xattrs, *m_store));
+                            m_attribute_transfer.missing_parts(properties.xattrs, *m_store));
 
     if (!missing.empty()) {
         return missing;
@@ -443,51 +443,52 @@ DirectoryWriter::Missing DirectoryWriter::place_file(const EntryPath& path,
     const auto name = path.name();
     const auto folder = _folder_at(path.folder());
 
-    make_way(folder, name, shown, m_may_overwrite);
+    check_may_replace(folder, name, path_text, m_may_overwrite);
 
     int opened = -1;
-    Temporary temporary(folder, shown, [&opened, folder](const string& candidate) {
+    TemporaryEntry temporary(folder, path_text, [&opened, folder](const string& candidate) {
         opened = open_at(folder, candidate, new_file_flags, new_file_mode);
         return opened >= 0;
     });
     Descriptor output(opened);
 
-    missing = copy_all(reader, output.value(), shown);
+    missing = copy_all(reader, output.value(), path_text);
 
     if (missing.empty()) {
-        missing = _set_properties(output.value(), shown, properties);
+        missing = _set_properties(output.value(), path_text, properties);
     }
 
     if (!missing.empty()) {
         return missing;
     }
 
-    output.close(shown);
+    output.close(path_text);
     // Again, since a large file takes long enough to write for something to
     // have been put there meanwhile.
-    make_way(folder, name, shown, m_may_overwrite);
-    temporary.rename_to(name, shown);
+    check_may_replace(folder, name, path_text, m_may_overwrite);
+    temporary.rename_to(name, path_text);
     return {};
 }
 
 void DirectoryWriter::place_symlink(const EntryPath& path, const Bundle::Symlink& symlink) {
-    const auto& shown = path.to_string();
+    const auto& path_text = path.to_string();
     const auto name = path.name();
     const auto folder = _folder_at(path.folder());
 
-    make_way(folder, name, shown, m_may_overwrite);
+    check_may_replace(folder, name, path_text, m_may_overwrite);
 
     // Renamed into place, so that what it replaces is there until it is.
-    Temporary temporary(folder, shown, [&symlink, folder](const string& candidate) {
+    TemporaryEntry temporary(folder, path_text, [&symlink, folder](const string& candidate) {
         return 0 == ::symlinkat(symlink.target().c_str(), folder, candidate.c_str());
     });
 
-    temporary.rename_to(name, shown);
+    temporary.rename_to(name, path_text);
 }
 
-DirectoryWriter::Missing DirectoryWriter::place_directory(const EntryPath& path,
-                                                          const Bundle::Properties& properties) {
-    auto missing = m_recorder.missing_parts(properties.xattrs, *m_store);
+DirectoryWriter::MissingParts
+DirectoryWriter::place_directory(const EntryPath& path,
+                                 const Bundle::Properties& properties) {
+    auto missing = m_attribute_transfer.missing_parts(properties.xattrs, *m_store);
 
     if (!missing.empty()) {
         return missing;
@@ -496,8 +497,8 @@ DirectoryWriter::Missing DirectoryWriter::place_directory(const EntryPath& path,
     return _set_properties(_folder_at(path.to_string()), path.to_string(), properties);
 }
 
-const DirectoryWriter::Unset& DirectoryWriter::unset_attributes() const noexcept {
-    return m_unset;
+const DirectoryWriter::UnsetAttributeCounts& DirectoryWriter::unset_attributes() const noexcept {
+    return m_unset_attribute_counts;
 }
 
 // The folder at path beneath the top, or the top for an empty path, open until
@@ -505,11 +506,11 @@ const DirectoryWriter::Unset& DirectoryWriter::unset_attributes() const noexcept
 // the next is open, so that a path however deep holds few open.
 int DirectoryWriter::_folder_at(const string& path) {
     if (path.empty()) {
-        return m_top->value();
+        return m_top_folder->value();
     }
 
-    if (m_last && path == m_last_path) {
-        return m_last->value();
+    if (m_last_folder && path == m_last_folder_path) {
+        return m_last_folder->value();
     }
 
     unique_ptr<Descriptor> folder;
@@ -517,15 +518,15 @@ int DirectoryWriter::_folder_at(const string& path) {
 
     while (start < path.size()) {
         const auto end = min(path.find('/', start), path.size());
-        const auto parent = folder ? folder->value() : m_top->value();
+        const auto parent = folder ? folder->value() : m_top_folder->value();
 
         folder = _subfolder(parent, path.substr(start, end - start), path.substr(0, end));
         start = end + 1;
     }
 
-    m_last = std::move(folder);
-    m_last_path = path;
-    return m_last->value();
+    m_last_folder = std::move(folder);
+    m_last_folder_path = path;
+    return m_last_folder->value();
 }
 
 // The folder called name in parent, which is at path beneath the top. It is
@@ -543,7 +544,7 @@ unique_ptr<Descriptor> DirectoryWriter::_subfolder(int parent, const string& nam
         }
 
         if (is_other) {
-            make_way(parent, name, path, m_may_overwrite);
+            check_may_replace(parent, name, path, m_may_overwrite);
 
             if (0 != ::unlinkat(parent, name.c_str(), 0)) {
                 fail("Cannot replace", path);
@@ -572,17 +573,18 @@ unique_ptr<Descriptor> DirectoryWriter::_subfolder(int parent, const string& nam
 // Gives what descriptor has open, at path beneath the top, all of properties.
 // The parts of extended attributes that the store has let go of since they
 // were looked for come back, and the rest is then left as it was.
-DirectoryWriter::Missing DirectoryWriter::_set_properties(int descriptor, const string& path,
-                                                          const Bundle::Properties& properties) {
+DirectoryWriter::MissingParts
+DirectoryWriter::_set_properties(int descriptor, const string& path,
+                                 const Bundle::Properties& properties) {
     // First, since the permissions could forbid it.
-    const auto result = m_recorder.set(descriptor, properties.xattrs, *m_store);
+    const auto result = m_attribute_transfer.set(descriptor, properties.xattrs, *m_store);
 
-    if (const auto* const missing = get_if<AttributeRecorder::Missing>(&result)) {
+    if (const auto* const missing = get_if<AttributeTransfer::MissingParts>(&result)) {
         return *missing;
     }
 
-    for (const auto& name_and_reason : get<AttributeRecorder::ReasonsByName>(result)) {
-        ++m_unset[name_and_reason];
+    for (const auto& name_and_reason : get<AttributeTransfer::ReasonsByName>(result)) {
+        ++m_unset_attribute_counts[name_and_reason];
     }
 
     set_mode_and_time(descriptor, path, properties);

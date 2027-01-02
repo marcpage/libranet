@@ -72,7 +72,7 @@ namespace {
 
 // How many objects were written, or else what the store lacks.
 struct Outcome {
-    size_t objects = 0;
+    size_t object_count = 0;
     IDataSource::Identifiers missing;
 };
 
@@ -83,11 +83,11 @@ optional<Protection::Credentials> credentials_in(const ExportRequest& request) {
 }
 
 // Writes what request asks for from what store holds.
-Outcome write(const ExportRequest& request, const IDataSource::Ptr& store,
-              const Export::Settings& settings) {
+Outcome write_archive(const ExportRequest& request, const IDataSource::Ptr& store,
+                      const Export::Settings& settings) {
     const path archive(request.archive().to_string());
 
-    IgnoredPaths(settings.ignored).check(archive);
+    IgnoredPaths(settings.ignored).check_not_ignored(archive);
 
     // Not followed, so that a symlink that leads nowhere is not replaced.
     if (OnConflict::Behavior::Refuse == request.on_conflict()
@@ -135,7 +135,7 @@ Export::Export(ExportRequest request, Time requested_at)
     : m_request(std::move(request))
     , m_requested_at(requested_at) {}
 
-void Export::begin() {
+void Export::mark_running() {
     Progress running;
 
     running.status = Status::Running;
@@ -148,7 +148,7 @@ void Export::run(const IDataSource::Ptr& store, const Settings& settings) {
     Progress finished;
 
     try {
-        const auto [objects, missing] = write(m_request, store, settings);
+        const auto [object_count, missing] = write_archive(m_request, store, settings);
 
         if (!missing.empty()) {
             for (const auto& identifier : missing) {
@@ -159,9 +159,9 @@ void Export::run(const IDataSource::Ptr& store, const Settings& settings) {
                                 + " of the objects it needs");
         }
 
-        lInfo << "Exported " + bundle + " to " + archive + ", objects:" << objects;
+        lInfo << "Exported " + bundle + " to " + archive + ", objects:" << object_count;
         finished.status = Status::Done;
-        finished.objects = objects;
+        finished.object_count = object_count;
     } catch (const exception& error) {
         lWarn << "Could not export " + bundle + " to " + archive + ":" << error.what();
         finished.status = Status::Failed;
@@ -174,7 +174,7 @@ void Export::run(const IDataSource::Ptr& store, const Settings& settings) {
 
 Json Export::report() const {
     const scoped_lock lock(m_mutex);
-    const auto& [status, error, finished_at, objects] = m_progress;
+    const auto& [status, error, finished_at, object_count] = m_progress;
 
     return Json::Object{
         {export_id_member, m_request.export_id()},
@@ -185,7 +185,7 @@ Json Export::report() const {
         {error_member, error ? Json(*error) : Json()},
         {requested_at_member, Converter::unix_seconds(m_requested_at)},
         {finished_at_member, finished_at ? Converter::unix_seconds(*finished_at) : Json()},
-        {"objects", static_cast<int64_t>(objects)},
+        {"objects", static_cast<int64_t>(object_count)},
     };
 }
 

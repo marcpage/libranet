@@ -1,4 +1,4 @@
-#include "Room.hpp"
+#include "StorageGate.hpp"
 
 #include <chrono>
 #include <mutex>
@@ -20,8 +20,8 @@ using std::string;
 using std::unique_lock;
 using std::vector;
 using std::chrono::steady_clock;
-using storage::Room;
 using storage::StorageFull;
+using storage::StorageGate;
 using types::Check;
 using types::storage_stall_setting;
 
@@ -31,13 +31,13 @@ template class msg::Message<StorageFull>;
 
 namespace storage {
 
-Room::Room(Milliseconds stall_ms)
+StorageGate::StorageGate(Milliseconds stall_ms)
     : m_stall_ms(Check::positive(stall_ms, storage_stall_setting))
     , m_channel(vector<Handler>{
           Handler::of<StorageFull>([this](const StorageFull& storage) { _handle(storage); }),
       }) {}
 
-Room::~Room() {
+StorageGate::~StorageGate() {
     stop();
 
     unique_lock lock(m_mutex);
@@ -45,7 +45,7 @@ Room::~Room() {
     m_changed.wait(lock, [this] { return 0 == m_waiting; });
 }
 
-void Room::await() {
+void StorageGate::wait_for_room() {
     const auto is_let_go = [this] { return m_stopped || false == m_full; };
     unique_lock lock(m_mutex);
 
@@ -77,14 +77,14 @@ void Room::await() {
     }
 }
 
-void Room::stop() {
+void StorageGate::stop() {
     const scoped_lock lock(m_mutex);
 
     m_stopped = true;
     m_changed.notify_all();
 }
 
-void Room::_handle(const StorageFull& storage) {
+void StorageGate::_handle(const StorageFull& storage) {
     const scoped_lock lock(m_mutex);
 
     m_full = storage.full;

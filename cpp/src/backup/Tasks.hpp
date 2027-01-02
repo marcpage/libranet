@@ -34,16 +34,16 @@ public:
         Restore::Pace pace;
     };
 
-    // Builds into store, and exports and restores from content, all that the
-    // node serves. Nothing else should use either, as both are stopped with
-    // this. secret opens the backups restored. Throws std::invalid_argument
-    // for no store, content, or secret.
-    Tasks(std::shared_ptr<storage::AnnouncingStore> store,
-          std::shared_ptr<storage::AnnouncingStore> content,
+    // Builds into build_store, and exports and restores from source_store, all
+    // that the node serves. Nothing else should use either, as both are
+    // stopped with this. secret opens the backups restored. Throws
+    // std::invalid_argument for no store of either kind, or secret.
+    Tasks(std::shared_ptr<storage::AnnouncingStore> build_store,
+          std::shared_ptr<storage::AnnouncingStore> source_store,
           std::shared_ptr<identity::BackupSecret> secret, Settings settings);
     // Ends the task under way at the next object it stores or reads, and
-    // starts no more. One waiting for room waits on, unless store's Room is
-    // stopped first.
+    // starts no more. One waiting for room waits on, unless build_store's
+    // StorageGate is stopped first.
     ~Tasks();
 
     // Its threads hold this object, so it is neither copied nor moved.
@@ -66,8 +66,8 @@ private:
         std::shared_ptr<Restore> restore;
     };
 
-    std::shared_ptr<storage::AnnouncingStore> m_store;
-    std::shared_ptr<storage::AnnouncingStore> m_content;
+    std::shared_ptr<storage::AnnouncingStore> m_build_store;
+    std::shared_ptr<storage::AnnouncingStore> m_source_store;
     std::shared_ptr<identity::BackupSecret> m_secret;
     Settings m_settings;
     std::mutex m_mutex;
@@ -79,18 +79,18 @@ private:
     Worker m_worker;
     msg::AsyncChannel m_channel;
 
-    void _request(const protocol::BuildRequest& request);
-    void _request(const protocol::ExportRequest& request);
-    void _request(const protocol::RestoreRequest& request);
+    void _handle(const protocol::BuildRequest& request);
+    void _handle(const protocol::ExportRequest& request);
+    void _handle(const protocol::RestoreRequest& request);
     // Carries on each restore that waited for what was stored.
-    void _arrived(const storage::DataStored& stored);
+    void _handle_stored(const storage::DataStored& stored);
     // Puts task last, in place of any of the same kind and id.
     void _add(Task task);
     [[nodiscard]] Worker::Next _next();
     void _run(Build& build);
-    void _run(Export& exported);
+    void _run(Export& export_task);
     void _run(Restore& restore);
-    void _report();
+    void _lock_and_post_report();
     // While m_mutex is held, so that reports are posted in the order they
     // were true.
     void _post_report() const;

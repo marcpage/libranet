@@ -17,7 +17,7 @@
 #include "backup/ExpandedBackups.hpp"
 #include "backup/JobsFile.hpp"
 #include "backup/Schedule.hpp"
-#include "bundle/AttributeRecorder.hpp"
+#include "bundle/AttributeTransfer.hpp"
 #include "identity/BackupSecret.hpp"
 #include "io/tests/Fixtures.hpp"
 #include "msg/Channel.hpp"
@@ -29,8 +29,8 @@
 #include "protocol/RunRequested.hpp"
 #include "storage/AnnouncingStore.hpp"
 #include "storage/Identifier.hpp"
-#include "storage/Room.hpp"
 #include "storage/StorageFull.hpp"
+#include "storage/StorageGate.hpp"
 #include "storage/tests/Fixtures.hpp"
 #include "types/Constants.hpp"
 #include "types/Json.hpp"
@@ -38,7 +38,7 @@
 using backup::ExpandedBackups;
 using backup::JobsFile;
 using backup::Schedule;
-using bundle::AttributeRecorder;
+using bundle::AttributeTransfer;
 using fixtures::hello;
 using fixtures::is_logged_by;
 using fixtures::MemorySource;
@@ -84,8 +84,8 @@ using std::filesystem::perms;
 using std::this_thread::sleep_for;
 using storage::AnnouncingStore;
 using storage::Identifier;
-using storage::Room;
 using storage::StorageFull;
+using storage::StorageGate;
 using testing::Test;
 using types::Json;
 
@@ -169,7 +169,7 @@ protected:
                 max_object_bytes,
                 max_layers,
                 types::max_decompressed_content_size,
-                AttributeRecorder({"*"}),
+                AttributeTransfer({"*"}),
                 {},
             },
         };
@@ -178,7 +178,7 @@ protected:
     [[nodiscard]] shared_ptr<AnnouncingStore>
     announcing(const shared_ptr<MemorySource>& store = make_shared<MemorySource>()) {
         return make_shared<AnnouncingStore>(
-            store, Identifier::parse(string("sha256/") + fixtures::hello_hash), m_room);
+            store, Identifier::parse(string("sha256/") + fixtures::hello_hash), m_storage_gate);
     }
 
     void start(const shared_ptr<MemorySource>& store = make_shared<MemorySource>(),
@@ -320,7 +320,7 @@ protected:
 
 private:
     ScratchDirectory m_directory;
-    Room m_room;
+    StorageGate m_storage_gate;
     Channel m_reports{JobsState::name};
     shared_ptr<AnnouncingStore> m_store;
     unique_ptr<Schedule> m_schedule;

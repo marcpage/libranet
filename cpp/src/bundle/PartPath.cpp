@@ -123,7 +123,7 @@ PartPath::Encrypted PartPath::encrypt(const Data& content) {
     const auto compressed = Zlib::compress(content, Zlib::max_level);
     const auto& smaller = compressed.size() < content.size() ? compressed : content;
     auto ciphertext =
-        Cipher::under(key)->encrypt(Converter::text_of(smaller), initialization_vector);
+        Cipher::with_key(key)->encrypt(Converter::text_of(smaller), initialization_vector);
     PartPath path(Identifier::of(ciphertext), std::move(initialization_vector), std::move(key));
 
     return {std::move(path), std::move(ciphertext)};
@@ -166,7 +166,7 @@ PartPath::Data PartPath::open(const Data& ciphertext, size_t limit) const {
 
     try {
         decrypted = Converter::bytes_of(
-            Cipher::under(m_key)->decrypt(ciphertext, m_initialization_vector));
+            Cipher::with_key(m_key)->decrypt(ciphertext, m_initialization_vector));
     } catch (const runtime_error& error) {
         // Not whole blocks, or not padded once decrypted, as under another
         // key.

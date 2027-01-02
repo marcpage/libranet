@@ -15,9 +15,9 @@ public:
     [[nodiscard]] int value() const noexcept;
     // Leaves it to the caller to close.
     void release() noexcept;
-    // Throws std::system_error, naming what is open as shown, when the last of
-    // it cannot be written, as some filesystems only then say.
-    void close(const std::string& shown);
+    // Throws std::system_error, naming what is open as path_text, when the last
+    // of it cannot be written, as some filesystems only then say.
+    void close(const std::string& path_text);
 
     Descriptor(const Descriptor&) = delete;
     Descriptor& operator=(const Descriptor&) = delete;

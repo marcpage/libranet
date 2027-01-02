@@ -10,9 +10,9 @@
 #include <system_error>
 #include <utility>
 
+#include "bundle/ExpandedBundle.hpp"
 #include "bundle/Protection.hpp"
 #include "bundle/Reader.hpp"
-#include "bundle/Superseded.hpp"
 #include "identity/BackupSecret.hpp"
 #include "io/FileReader.hpp"
 #include "io/SafeWriteFile.hpp"
@@ -22,9 +22,9 @@
 #include "types/Json.hpp"
 
 using backup::ExpandedBackups;
+using bundle::ExpandedBundle;
 using bundle::Protection;
 using bundle::Reader;
-using bundle::Superseded;
 using identity::BackupSecret;
 using io::FileReader;
 using io::SafeWriteFile;
@@ -68,10 +68,10 @@ optional<string> contents_of(const path& file) {
 
 // The bundle that data, as save() writes it, keeps. Throws invalid_argument
 // when it keeps none, or secret does not open it.
-Superseded opened(string_view data, string_view secret) {
+ExpandedBundle opened(string_view data, string_view secret) {
     const auto text = Protection::parse(data).open({"", secret}, max_expanded_bytes);
 
-    return Superseded::from_json(Json::parse_utf8(text, "A bundle kept expanded"));
+    return ExpandedBundle::from_json(Json::parse_utf8(text, "A bundle kept expanded"));
 }
 
 } // namespace
@@ -86,9 +86,10 @@ path ExpandedBackups::file(const string& job_id) const {
     return m_directory / job_id;
 }
 
-optional<Superseded> ExpandedBackups::load(const string& job_id, const Identifier& latest) const {
-    const auto kept_in = file(job_id);
-    const auto data = contents_of(kept_in);
+optional<ExpandedBundle> ExpandedBackups::load(const string& job_id,
+                                               const Identifier& latest) const {
+    const auto backup_file = file(job_id);
+    const auto data = contents_of(backup_file);
 
     if (!data) {
         return nullopt;
@@ -107,29 +108,29 @@ optional<Superseded> ExpandedBackups::load(const string& job_id, const Identifie
         }
 
         lInfo << "Passing over" << kept.to_string() << "which is not the latest backup"
-              << latest.to_string() << "in" << kept_in.string();
+              << latest.to_string() << "in" << backup_file.string();
     } catch (const invalid_argument& error) {
         lWarn << "Passing over what is not a bundle kept with the backup secret in"
-              << kept_in.string() << "since:" << error;
+              << backup_file.string() << "since:" << error;
     }
 
     return nullopt;
 }
 
-void ExpandedBackups::save(const string& job_id, const Superseded& expanded) const {
+void ExpandedBackups::save(const string& job_id, const ExpandedBundle& expanded) const {
     const auto text = expanded.to_json().to_string();
 
     SafeWriteFile(file(job_id)).write(Protection::protect(text, m_secret->bytes()));
 }
 
 void ExpandedBackups::remove(const string& job_id) const {
-    const auto kept_in = file(job_id);
+    const auto backup_file = file(job_id);
     error_code error;
 
-    std::filesystem::remove(kept_in, error);
+    std::filesystem::remove(backup_file, error);
 
     if (error) {
-        lWarn << "Cannot remove" << kept_in.string() << "since:" << error.message();
+        lWarn << "Cannot remove" << backup_file.string() << "since:" << error.message();
     }
 }
 

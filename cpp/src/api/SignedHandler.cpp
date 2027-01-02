@@ -202,13 +202,14 @@ namespace api {
 
 SignedHandler::SignedHandler(IDataSource::Ptr store, Arrivals& arrivals,
                              size_t max_decompressed_content_bytes,
-                             const FileReader::Settings& parts)
+                             const FileReader::Settings& part_settings)
     : m_store(Check::present(std::move(store), "A SignedHandler's store"))
     , m_arrivals(&arrivals)
     , m_max_decompressed_content_bytes(max_decompressed_content_bytes)
-    , m_parts(parts) {
-    (void)Check::at_least(m_parts.part_wait_ms, Milliseconds::zero(), app_wait_setting);
-    (void)Check::at_least(m_parts.retry_after_ms, Milliseconds::zero(), retry_after_setting);
+    , m_part_settings(part_settings) {
+    (void)Check::at_least(m_part_settings.part_wait_ms, Milliseconds::zero(), app_wait_setting);
+    (void)Check::at_least(m_part_settings.retry_after_ms, Milliseconds::zero(),
+                          retry_after_setting);
 }
 
 void SignedHandler::operator()(const Request& request, Response& response,
@@ -236,8 +237,8 @@ void SignedHandler::operator()(const Request& request, Response& response,
     const Wait wait{
         m_store,
         m_arrivals,
-        m_parts.retry_after_ms,
-        BundlePaths::Clock::now() + m_parts.part_wait_ms,
+        m_part_settings.retry_after_ms,
+        BundlePaths::Clock::now() + m_part_settings.part_wait_ms,
     };
     const auto body =
         read_once_stored(*identifier, wait, response,

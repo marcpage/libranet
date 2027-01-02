@@ -1,10 +1,11 @@
 add_library(libranet_bundle STATIC
-    AttributeRecorder.cpp
+    AttributeTransfer.cpp
     Builder.cpp
     Bundle.cpp
     Cipher.cpp
     DirectoryBuilder.cpp
     EntryPath.cpp
+    ExpandedBundle.cpp
     FileReader.cpp
     Layers.cpp
     NeededObjects.cpp
@@ -16,7 +17,6 @@ add_library(libranet_bundle STATIC
     SignedBundle.cpp
     StoredDirectory.cpp
     StoredVersion.cpp
-    Superseded.cpp
 )
 add_library(libranet::bundle ALIAS libranet_bundle)
 target_include_directories(libranet_bundle PUBLIC ${PROJECT_SOURCE_DIR}/src)
@@ -34,12 +34,13 @@ target_link_libraries(libranet_bundle PUBLIC
 
 if(BUILD_TESTING)
     add_executable(bundle_tests
-        tests/TestAttributeRecorder.cpp
+        tests/TestAttributeTransfer.cpp
         tests/TestBuilder.cpp
         tests/TestBundle.cpp
         tests/TestCipher.cpp
         tests/TestDirectoryBuilder.cpp
         tests/TestEntryPath.cpp
+        tests/TestExpandedBundle.cpp
         tests/TestFileReader.cpp
         tests/TestLayers.cpp
         tests/TestNeededObjects.cpp
@@ -51,7 +52,6 @@ if(BUILD_TESTING)
         tests/TestSignedBundle.cpp
         tests/TestStoredDirectory.cpp
         tests/TestStoredVersion.cpp
-        tests/TestSuperseded.cpp
     )
     target_link_libraries(bundle_tests PRIVATE libranet::bundle GTest::gtest_main)
     gtest_discover_tests(bundle_tests)

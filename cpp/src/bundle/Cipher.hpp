@@ -19,7 +19,7 @@ public:
     // What comes before an IV named after a cipher.
     static constexpr std::string_view initialization_vector_prefix = "-IV:";
 
-    [[nodiscard]] static crypto::IEncryptKey::Ptr under(const Data& key);
+    [[nodiscard]] static crypto::IEncryptKey::Ptr with_key(const Data& key);
     // The IV that option, initialization_vector_prefix and its hex, names, or
     // all zeros when option is empty. Throws std::invalid_argument, naming it
     // as what, for hex that is not an IV's.

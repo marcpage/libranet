@@ -17,13 +17,15 @@ namespace api {
 // stored encrypted (HttpApi §12.1). Called from several threads at once.
 class BundleReadHandler {
 public:
-    // A request waits up to parts.part_wait_ms in all for what the store lacks
-    // of the bundle, its extensions, and its file's first part, and a client
-    // answered 503 is told to ask again after parts.retry_after_ms. arrivals
-    // must outlive this, and each body it gives a connection to send. Throws
-    // std::invalid_argument for no store, a limit of zero, or a negative time.
+    // A request waits up to part_settings.part_wait_ms in all for what the
+    // store lacks of the bundle, its extensions, and its file's first part, and
+    // a client answered 503 is told to ask again after
+    // part_settings.retry_after_ms. arrivals must outlive this, and each body
+    // it gives a connection to send. Throws std::invalid_argument for no store,
+    // a limit of zero, or a negative time.
     BundleReadHandler(storage::IDataSource::Ptr store, storage::Arrivals& arrivals,
-                      bundle::Reader::Limits limits, const bundle::FileReader::Settings& parts);
+                      bundle::Reader::Limits limits,
+                      const bundle::FileReader::Settings& part_settings);
 
     // Throws what the store throws, and std::bad_alloc if zlib runs out of
     // memory.

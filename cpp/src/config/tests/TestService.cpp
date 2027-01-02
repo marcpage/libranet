@@ -676,7 +676,7 @@ TEST_F(ConfigServiceTest, ServesItsApiWhetherOrNotTheApplicationCanBeRead) {
     auto settings = settings_with(any_port);
 
     store()->put(unusable, Converter::bytes_of("not a bundle"));
-    settings.parts.part_wait_ms = milliseconds(0);
+    settings.part_settings.part_wait_ms = milliseconds(0);
 
     for (const auto& unread : {
              Unread{{}, "404 Not Found"},

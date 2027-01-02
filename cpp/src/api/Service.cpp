@@ -131,14 +131,14 @@ Reader::Limits bundle_limits_of(const Service::Settings& settings) {
 }
 
 // How the files in bundles are read, as settings says.
-FileReader::Settings parts_of(const Service::Settings& settings) {
-    FileReader::Settings parts;
+FileReader::Settings part_settings_of(const Service::Settings& settings) {
+    FileReader::Settings part_settings;
 
-    parts.part_wait_ms = settings.app_wait_ms;
-    parts.retry_after_ms = settings.retry_after_ms;
-    parts.read_ahead_parts = settings.read_ahead_parts;
-    parts.max_part_bytes = settings.max_decompressed_content_bytes;
-    return parts;
+    part_settings.part_wait_ms = settings.app_wait_ms;
+    part_settings.retry_after_ms = settings.retry_after_ms;
+    part_settings.read_ahead_parts = settings.read_ahead_parts;
+    part_settings.max_part_bytes = settings.max_decompressed_content_bytes;
+    return part_settings;
 }
 
 // The limits of the web server, as settings says.
@@ -211,8 +211,8 @@ void answer_moved_config(Address::Port config_port, const Request& request, Resp
 }
 
 // Has the handler that serves the list message carries keep it.
-void keep(NodesHandler& nodes_handler, SeekHandler& seek_handler, SearchAnswers& answers,
-          const IMessage::Ptr& message) {
+void hand_over_list(NodesHandler& nodes_handler, SeekHandler& seek_handler, SearchAnswers& answers,
+                    const IMessage::Ptr& message) {
     if (const auto* const nodes = value_of<NodesUpdated>(message)) {
         nodes_handler.set_list(nodes->nodes);
     } else if (const auto* const seek = value_of<SeekUpdated>(message)) {
@@ -232,8 +232,9 @@ Service::Service(const NodeIdentity& identity, const Registry& registry,
                  const IDataSource::Ptr& store, const path& data_dir, const Address& address,
                  Settings settings)
     : m_application_handler(registry, store, m_arrivals, bundle_limits_of(settings),
-                            parts_of(settings))
-    , m_bundle_read_handler(store, m_arrivals, bundle_limits_of(settings), parts_of(settings))
+                            part_settings_of(settings))
+    , m_bundle_read_handler(store, m_arrivals, bundle_limits_of(settings),
+                            part_settings_of(settings))
     , m_data_handler(store, settings.max_decompressed_content_bytes, settings.retry_after_ms,
                      std::move(settings.is_held_off), settings.max_object_bytes,
                      [this](const Request& request, Response& response,
@@ -245,7 +246,7 @@ Service::Service(const NodeIdentity& identity, const Registry& registry,
     , m_answers(answers_of(store, settings))
     , m_search_handler(m_answers, settings.max_decompressed_list_bytes)
     , m_signed_handler(store, m_arrivals, settings.max_decompressed_content_bytes,
-                       parts_of(settings))
+                       part_settings_of(settings))
     , m_applications_handler(registry)
     , m_client_handler(OwnPages(registry))
     , m_application_store(data_dir, settings.max_application_store_bytes)
@@ -261,7 +262,7 @@ Service::Service(const NodeIdentity& identity, const Registry& registry,
                       settings.max_served_list_bytes)
     , m_lists(vector<string>{NodesUpdated::name, SeekUpdated::name, SearchAnswered::name},
               [this](const IMessage::Ptr& message) {
-                  keep(m_nodes_handler, m_seek_handler, *m_answers, message);
+                  hand_over_list(m_nodes_handler, m_seek_handler, *m_answers, message);
               }) {
     register_guarded(m_server, m_guard, data_path,
                      [this](const Request& request, Response& response,

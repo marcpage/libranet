@@ -18,16 +18,16 @@
 
 #include "backup/Backup.hpp"
 #include "backup/JobsFile.hpp"
-#include "bundle/AttributeRecorder.hpp"
+#include "bundle/AttributeTransfer.hpp"
 #include "bundle/Bundle.hpp"
 #include "bundle/EntryPath.hpp"
+#include "bundle/ExpandedBundle.hpp"
 #include "bundle/Layers.hpp"
 #include "bundle/PartPath.hpp"
 #include "bundle/PartWriter.hpp"
 #include "bundle/Protection.hpp"
 #include "bundle/Reader.hpp"
 #include "bundle/StoredDirectory.hpp"
-#include "bundle/Superseded.hpp"
 #include "identity/BackupSecret.hpp"
 #include "io/tests/Fixtures.hpp"
 #include "protocol/BackupRequest.hpp"
@@ -39,16 +39,16 @@
 
 using backup::Backup;
 using backup::JobsFile;
-using bundle::AttributeRecorder;
+using bundle::AttributeTransfer;
 using bundle::Bundle;
 using bundle::EntryPath;
+using bundle::ExpandedBundle;
 using bundle::Layers;
 using bundle::PartPath;
 using bundle::PartWriter;
 using bundle::Protection;
 using bundle::Reader;
 using bundle::StoredDirectory;
-using bundle::Superseded;
 using fixtures::hello;
 using fixtures::is_logged_by;
 using fixtures::MemorySource;
@@ -133,7 +133,7 @@ Bundle::File file_at(const Layers::Entries& entries, const string& path) {
 
 // What the look gave to be kept. Throws when it gave nothing, which fails the
 // test.
-Superseded expanded_by(const Backup::Result& result) {
+ExpandedBundle expanded_by(const Backup::Result& result) {
     // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     return result.expanded.value();
 }
@@ -181,7 +181,7 @@ protected:
             max_object_bytes,
             max_layers,
             types::max_decompressed_content_size,
-            AttributeRecorder({"com.apple.*", "security.*", "system.*"}),
+            AttributeTransfer({"com.apple.*", "security.*", "system.*"}),
             {folder() / "ignored"},
         };
     }
@@ -227,12 +227,13 @@ protected:
     }
 
     // The bundle read back from the store.
-    [[nodiscard]] Superseded read_back(const Identifier& bundle) const {
+    [[nodiscard]] ExpandedBundle read_back(const Identifier& bundle) const {
         const auto password = secret();
 
         // value() throws when there is none, which fails the test.
         // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-        return Superseded::read(Reader(m_store, {}), bundle, Protection::Credentials{"", password})
+        return ExpandedBundle::read(Reader(m_store, {}), bundle,
+                                    Protection::Credentials{"", password})
             .value();
     }
 
@@ -240,7 +241,7 @@ private:
     ScratchDirectory m_directory;
     shared_ptr<MemorySource> m_store = make_shared<MemorySource>();
     JobsFile::Job m_job{BackupRequest(LocalPath::parse(folder().string())), nullopt};
-    optional<Superseded> m_expanded;
+    optional<ExpandedBundle> m_expanded;
     JobsFile::Time m_now = first_look;
 };
 

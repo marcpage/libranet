@@ -14,7 +14,7 @@ namespace storage {
 // Holds back what the node stores of its own while storage is full
 // (HighLevelDesign §4.5). It hears only what is said once it is made, so it is
 // made before what says whether storage is full.
-class Room {
+class StorageGate {
 public:
     using Milliseconds = std::chrono::milliseconds;
 
@@ -23,24 +23,24 @@ public:
 
     // stall_ms is backup.storage_stall_seconds. Throws std::invalid_argument
     // unless it is more than zero.
-    explicit Room(Milliseconds stall_ms = default_stall_ms);
+    explicit StorageGate(Milliseconds stall_ms = default_stall_ms);
     // Lets each caller waiting go, and waits for each to leave.
-    ~Room();
+    ~StorageGate();
 
     // Returns once there is room to store one more object: at once, unless
     // storage is full, or it is not yet known whether it is. Throws
     // std::runtime_error when that lasts for all of stall_ms, or once stopped.
-    void await();
+    void wait_for_room();
 
     // Lets each caller waiting go, and each that comes after.
     void stop();
 
     // Its channel's thread holds this object, so it is neither copied nor
     // moved.
-    Room(const Room&) = delete;
-    Room& operator=(const Room&) = delete;
-    Room(Room&&) = delete;
-    Room& operator=(Room&&) = delete;
+    StorageGate(const StorageGate&) = delete;
+    StorageGate& operator=(const StorageGate&) = delete;
+    StorageGate(StorageGate&&) = delete;
+    StorageGate& operator=(StorageGate&&) = delete;
 
 private:
     Milliseconds m_stall_ms;

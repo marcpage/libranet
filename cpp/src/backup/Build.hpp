@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-#include "bundle/AttributeRecorder.hpp"
+#include "bundle/AttributeTransfer.hpp"
 #include "protocol/BuildRequest.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
@@ -34,7 +34,7 @@ public:
         std::size_t max_layers = default_max_layers;
         // Of a bundle read back, once decompressed.
         std::size_t max_bundle_bytes = types::max_decompressed_content_size;
-        bundle::AttributeRecorder recorder;
+        bundle::AttributeTransfer attribute_transfer;
         // Treated as though they were not there.
         std::vector<std::filesystem::path> ignored;
     };
@@ -42,7 +42,7 @@ public:
     Build(protocol::BuildRequest request, Time requested_at);
 
     // Says that it is running, for a report made before run() is called.
-    void begin();
+    void mark_running();
     // Builds the folder into store, records its bundle beside it, and logs
     // each path left out. The bundle recorded is kept when nothing changed
     // since and it is protected alike. What goes wrong is logged and reported,
@@ -77,7 +77,7 @@ private:
         std::optional<storage::Identifier> bundle;
         // The one recorded before.
         std::optional<storage::Identifier> previous;
-        std::size_t skipped = 0;
+        std::size_t skipped_count = 0;
     };
 
     protocol::BuildRequest m_request;

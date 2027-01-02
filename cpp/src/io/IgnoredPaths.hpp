@@ -24,7 +24,7 @@ public:
     // Throws std::system_error when folder is one of the paths or lies within
     // one, symlinks followed and whether or not it exists, or when that
     // cannot be told.
-    void check(const std::filesystem::path& folder) const;
+    void check_not_ignored(const std::filesystem::path& folder) const;
 
 private:
     std::vector<PathInfo> m_paths;

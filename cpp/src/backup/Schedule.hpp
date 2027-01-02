@@ -48,8 +48,8 @@ public:
     Schedule(std::shared_ptr<storage::AnnouncingStore> store, const std::filesystem::path& data_dir,
              std::shared_ptr<identity::BackupSecret> secret, Settings settings);
     // Ends the backup under way at the next object it stores, and starts no
-    // more. One waiting for room waits on, unless store's Room is stopped
-    // first.
+    // more. One waiting for room waits on, unless store's StorageGate is
+    // stopped first.
     ~Schedule();
 
     // Its threads hold this object, so it is neither copied nor moved.
@@ -91,23 +91,23 @@ private:
     Settings m_settings;
     std::shared_ptr<identity::BackupSecret> m_secret;
     std::shared_ptr<storage::AnnouncingStore> m_store;
-    JobsFile m_file;
-    ExpandedBackups m_expanded;
+    JobsFile m_jobs_file;
+    ExpandedBackups m_expanded_backups;
     std::mutex m_mutex;
     bool m_running = false; // Guarded by m_mutex; whether looks may begin
     // Why the jobs cannot be read. Never changed once the threads start.
-    std::optional<std::string> m_error;
+    std::optional<std::string> m_load_error;
     // One for each of m_jobs. It and what it points to are guarded by m_mutex.
     std::map<std::string, std::shared_ptr<Progress>> m_progress;
-    JobsFile::Jobs m_jobs; // Guarded by m_mutex; as they are in m_file
+    JobsFile::Jobs m_jobs; // Guarded by m_mutex; as they are in m_jobs_file
 
     // Made after all it uses, and before the channel, which wakes it.
     Worker m_worker;
     msg::AsyncChannel m_channel;
 
-    // The jobs in m_file, with m_progress filled in for them, or none, and
-    // m_error.
-    [[nodiscard]] JobsFile::Jobs _load();
+    // The jobs in m_jobs_file, with m_progress filled in for them, or none, and
+    // m_load_error.
+    [[nodiscard]] JobsFile::Jobs _load_jobs();
 
     void _configure(const protocol::BackupRequest& request);
     void _remove(const protocol::JobRemoved& removed);
@@ -118,16 +118,16 @@ private:
     [[nodiscard]] Worker::Next _next();
     void _look_at(const Look& look);
     void _back_up(const Look& look);
-    void _keep(const Look& look, const JobsFile::Latest& latest);
+    void _save_latest(const Look& look, const JobsFile::Latest& latest);
     void _finish(const Look& look, std::optional<std::string> error);
 
     // Each of these is called while m_mutex is held.
 
     [[nodiscard]] Look _begin(const std::string& job_id);
     // Whether the job looked at was not removed since.
-    [[nodiscard]] bool _is_kept(const Look& look) const;
+    [[nodiscard]] bool _is_still_configured(const Look& look) const;
     // Saves jobs, and only then has them in place of m_jobs.
-    void _save(JobsFile::Jobs jobs);
+    void _save_jobs(JobsFile::Jobs jobs);
     [[nodiscard]] Milliseconds _interval_of(const JobsFile::Job& job) const;
     // So that reports are posted in the order they were true.
     void _post_report() const;

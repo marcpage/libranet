@@ -8,9 +8,9 @@
 #include <vector>
 
 #include "JobsFile.hpp"
-#include "bundle/AttributeRecorder.hpp"
+#include "bundle/AttributeTransfer.hpp"
 #include "bundle/DirectoryBuilder.hpp"
-#include "bundle/Superseded.hpp"
+#include "bundle/ExpandedBundle.hpp"
 #include "storage/IDataSource.hpp"
 #include "types/Constants.hpp"
 #include "types/SharedSettings.hpp"
@@ -37,7 +37,7 @@ public:
         std::size_t max_layers = default_max_layers;
         // Of a bundle read back, once decompressed.
         std::size_t max_bundle_bytes = types::max_decompressed_content_size;
-        bundle::AttributeRecorder recorder;
+        bundle::AttributeTransfer attribute_transfer;
         // Treated as though they were not there.
         std::vector<std::filesystem::path> ignored;
     };
@@ -47,13 +47,13 @@ public:
         JobsFile::Latest latest;
         // The latest bundle, to be kept in place of the one given, or none
         // when that is still right. What it holds back is not in the bundle.
-        std::optional<bundle::Superseded> expanded;
+        std::optional<bundle::ExpandedBundle> expanded;
         bundle::DirectoryBuilder::ReasonsByPath skipped;
     };
 
     // expanded is the job's latest bundle, where that was kept. Throws
     // std::invalid_argument when it is any other.
-    Backup(JobsFile::Job job, std::optional<bundle::Superseded> expanded);
+    Backup(JobsFile::Job job, std::optional<bundle::ExpandedBundle> expanded);
 
     // Walks the folder once. Everything stored is encrypted, the bundle with
     // secret, which each earlier backup of the job must have had too. A latest
@@ -67,7 +67,7 @@ public:
 
 private:
     JobsFile::Job m_job;
-    std::optional<bundle::Superseded> m_expanded;
+    std::optional<bundle::ExpandedBundle> m_expanded;
 };
 
 } // namespace backup

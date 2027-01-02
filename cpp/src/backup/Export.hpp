@@ -35,7 +35,7 @@ public:
     Export(protocol::ExportRequest request, Time requested_at);
 
     // Has it reported as running, before it is run.
-    void begin();
+    void mark_running();
     // Writes the archive from what store holds, each object as it is held and
     // in order, so that the same bundle makes the same archive. What fails is
     // logged and reported, not thrown, and leaves what was at the archive's
@@ -68,7 +68,7 @@ private:
         Status status = Status::Waiting;
         std::optional<std::string> error;
         std::optional<Time> finished_at;
-        std::size_t objects = 0;
+        std::size_t object_count = 0;
     };
 
     // cppcheck-suppress uninitMemberVarNoCtor

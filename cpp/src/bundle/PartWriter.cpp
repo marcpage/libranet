@@ -78,19 +78,21 @@ private:
 
 // How much longer than a part what it is stored as may be: padded, by up to a
 // block.
-constexpr size_t added_bytes(PartWriter::Parts parts) {
-    return PartWriter::Parts::Encrypted == parts ? IEncryptKey::aes_block_size : 0;
+constexpr size_t encryption_overhead(PartWriter::PartEncryption part_encryption) {
+    return PartWriter::PartEncryption::Encrypted == part_encryption ? IEncryptKey::aes_block_size
+                                                                    : 0;
 }
 
 } // namespace
 
 namespace bundle {
 
-PartWriter::PartWriter(IDataSource::Ptr store, size_t max_object_bytes, Parts parts)
+PartWriter::PartWriter(IDataSource::Ptr store, size_t max_object_bytes,
+                       PartEncryption part_encryption)
     : m_store(Check::present(std::move(store), "A part writer's store"))
-    , m_max_object_bytes(Check::at_least(max_object_bytes, added_bytes(parts) + 1,
+    , m_max_object_bytes(Check::at_least(max_object_bytes, encryption_overhead(part_encryption) + 1,
                                          max_object_bytes_setting))
-    , m_parts(parts) {}
+    , m_part_encryption(part_encryption) {}
 
 size_t PartWriter::max_object_bytes() const noexcept {
     return m_max_object_bytes;
@@ -152,8 +154,8 @@ Bundle::File PartWriter::store_file(const Data& content) const {
     return store_file(reader);
 }
 
-bool PartWriter::keeps(const Bundle::CasPaths& parts) const {
-    const auto is_encrypting = Parts::Encrypted == m_parts;
+bool PartWriter::matches_encryption_of(const Bundle::CasPaths& parts) const {
+    const auto is_encrypting = PartEncryption::Encrypted == m_part_encryption;
 
     try {
         return all_of(parts.begin(), parts.end(), [is_encrypting](const string& part) {
@@ -166,11 +168,11 @@ bool PartWriter::keeps(const Bundle::CasPaths& parts) const {
 }
 
 size_t PartWriter::_max_part_bytes() const noexcept {
-    return m_max_object_bytes - added_bytes(m_parts);
+    return m_max_object_bytes - encryption_overhead(m_part_encryption);
 }
 
 string PartWriter::_store_part(const Data& part) const {
-    if (Parts::Plain == m_parts) {
+    if (PartEncryption::Plain == m_part_encryption) {
         return store(part).to_string();
     }
 

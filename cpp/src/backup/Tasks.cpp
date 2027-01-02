@@ -62,22 +62,22 @@ template class msg::Message<DataStored>;
 
 namespace backup {
 
-Tasks::Tasks(shared_ptr<AnnouncingStore> store, shared_ptr<AnnouncingStore> content,
+Tasks::Tasks(shared_ptr<AnnouncingStore> build_store, shared_ptr<AnnouncingStore> source_store,
              shared_ptr<BackupSecret> secret, Settings settings)
-    : m_store(Check::present(std::move(store), "The backup tasks' store"))
-    , m_content(Check::present(std::move(content), "The backup tasks' content"))
+    : m_build_store(Check::present(std::move(build_store), "The backup tasks' store"))
+    , m_source_store(Check::present(std::move(source_store), "The backup tasks' content"))
     , m_secret(Check::present(std::move(secret), "The backup tasks' secret"))
     , m_settings(std::move(settings))
     , m_worker([this] { return _next(); })
     , m_channel(vector<Handler>{
-          Handler::of<BuildRequest>([this](const BuildRequest& request) { _request(request); }),
-          Handler::of<ExportRequest>([this](const ExportRequest& request) { _request(request); }),
+          Handler::of<BuildRequest>([this](const BuildRequest& request) { _handle(request); }),
+          Handler::of<ExportRequest>([this](const ExportRequest& request) { _handle(request); }),
           Handler::of<RestoreRequest>([this](const RestoreRequest& request) {
-              _request(request);
+              _handle(request);
           }),
-          Handler::of<DataStored>([this](const DataStored& stored) { _arrived(stored); }),
+          Handler::of<DataStored>([this](const DataStored& stored) { _handle_stored(stored); }),
       }) {
-    _report();
+    _lock_and_post_report();
 }
 
 Tasks::~Tasks() {
@@ -86,28 +86,28 @@ Tasks::~Tasks() {
 
         m_stopping = true;
 
-        // Before its content is, so that it takes nothing refused for an entry
+        // Before source_store is, so that it takes nothing refused for an entry
         // that cannot be restored.
         for (const auto& task : m_restores) {
             task.restore->stop();
         }
     }
 
-    m_store->stop();
-    m_content->stop();
+    m_build_store->stop();
+    m_source_store->stop();
 }
 
-void Tasks::_request(const BuildRequest& request) {
+void Tasks::_handle(const BuildRequest& request) {
     lInfo << "Building" << request.directory().to_string();
     _add({request.build_id(), make_shared<Build>(request, system_clock::now())});
 }
 
-void Tasks::_request(const ExportRequest& request) {
+void Tasks::_handle(const ExportRequest& request) {
     lInfo << "Exporting " + request.bundle().to_string() + " to " + request.archive().to_string();
     _add({request.export_id(), make_shared<Export>(request, system_clock::now())});
 }
 
-void Tasks::_request(const RestoreRequest& request) {
+void Tasks::_handle(const RestoreRequest& request) {
     const auto what = request.bundle().to_string() + " into " + request.directory().to_string();
     const auto restore_id = request.restore_id();
 
@@ -140,14 +140,14 @@ void Tasks::_request(const RestoreRequest& request) {
     m_worker.wake();
 }
 
-void Tasks::_arrived(const DataStored& stored) {
+void Tasks::_handle_stored(const DataStored& stored) {
     {
         const scoped_lock lock(m_mutex);
         const auto now = Restore::Clock::now();
         bool is_awaited = false;
 
         for (const auto& task : m_restores) {
-            is_awaited = task.restore->arrived(stored.identifier, now) || is_awaited;
+            is_awaited = task.restore->note_arrival(stored.identifier, now) || is_awaited;
         }
 
         if (!is_awaited) {
@@ -213,39 +213,40 @@ Worker::Next Tasks::_next() {
 }
 
 void Tasks::_run(Build& build) {
-    build.begin();
-    _report();
-    build.run(m_store, m_settings.build);
-    _report();
+    build.mark_running();
+    _lock_and_post_report();
+    build.run(m_build_store, m_settings.build);
+    _lock_and_post_report();
 }
 
-void Tasks::_run(Export& exported) {
+void Tasks::_run(Export& export_task) {
     const auto& build = m_settings.build;
 
-    exported.begin();
-    _report();
-    exported.run(m_content, {build.max_bundle_bytes, build.ignored});
-    _report();
+    export_task.mark_running();
+    _lock_and_post_report();
+    export_task.run(m_source_store, {build.max_bundle_bytes, build.ignored});
+    _lock_and_post_report();
 }
 
 void Tasks::_run(Restore& restore) {
     const auto& build = m_settings.build;
 
-    restore.begin();
-    _report();
+    restore.mark_running();
+    _lock_and_post_report();
 
-    const auto asking =
-        restore.run(m_content, *m_secret, {build.max_bundle_bytes, build.recorder, build.ignored},
+    const auto to_ask_for =
+        restore.run(m_source_store, *m_secret,
+                    {build.max_bundle_bytes, build.attribute_transfer, build.ignored},
                     Restore::Clock::now());
 
-    for (const auto& identifier : asking) {
+    for (const auto& identifier : to_ask_for) {
         Channel::post(DataNotFound{identifier});
     }
 
-    _report();
+    _lock_and_post_report();
 }
 
-void Tasks::_report() {
+void Tasks::_lock_and_post_report() {
     const scoped_lock lock(m_mutex);
 
     _post_report();

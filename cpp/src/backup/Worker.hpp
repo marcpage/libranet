@@ -19,15 +19,15 @@ public:
     using Due = std::optional<Clock::time_point>;
     using Next = std::variant<Work, Due>;
     // Called from the worker's thread, whenever it has nothing to do.
-    using Owner = std::function<Next()>;
+    using FindNext = std::function<Next()>;
 
-    // Asks owner for work at once, so what owner uses must be ready. Work that
-    // throws is logged. An owner that throws is too, and is not asked again
-    // until the worker is woken.
-    explicit Worker(Owner owner);
+    // Calls find_next at once, so what it uses must be ready. Work that throws
+    // is logged. A find_next that throws is too, and is not called again until
+    // the worker is woken.
+    explicit Worker(FindNext find_next);
     ~Worker();
 
-    // Has the owner asked again without waiting for what is due. Any thread
+    // Has find_next called again without waiting for what is due. Any thread
     // may call it, the worker's too.
     void wake();
     // Waits for the work under way, so work must not call it.
@@ -39,7 +39,7 @@ public:
     Worker& operator=(Worker&&) = delete;
 
 private:
-    Owner m_owner;
+    FindNext m_find_next;
     std::mutex m_mutex;
     std::condition_variable m_wake;
     bool m_woken = false;    // Guarded by m_mutex

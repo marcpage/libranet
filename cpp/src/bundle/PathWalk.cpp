@@ -34,7 +34,7 @@ constexpr char separator = '/';
 
 // Whether entries has any beneath directory. A bundle need not list a
 // directory that others are in (BundleSpecification §3.1).
-bool leads_on(const Entries& entries, const string& directory) {
+bool has_entries_beneath(const Entries& entries, const string& directory) {
     const auto beneath = directory + separator;
     const auto first = Layers::first_beneath(entries, directory);
 
@@ -140,7 +140,7 @@ private:
     }
 
     [[nodiscard]] optional<DeadEnd> _follow_unlisted() const {
-        if (Unlisted::Directory == m_unlisted || leads_on(*m_entries, m_reached)) {
+        if (Unlisted::Directory == m_unlisted || has_entries_beneath(*m_entries, m_reached)) {
             return nullopt;
         }
 

@@ -135,9 +135,9 @@ Schedule::Schedule(shared_ptr<AnnouncingStore> store, const path& data_dir,
     : m_settings(std::move(settings))
     , m_secret(Check::present(std::move(secret), "The backup schedule's secret"))
     , m_store(Check::present(std::move(store), "The backup schedule's store"))
-    , m_file(data_dir)
-    , m_expanded(data_dir, m_secret)
-    , m_jobs(_load())
+    , m_jobs_file(data_dir)
+    , m_expanded_backups(data_dir, m_secret)
+    , m_jobs(_load_jobs())
     , m_worker([this] { return _next(); })
     , m_channel(vector<Handler>{
           Handler::of<BackupRequest>([this](const BackupRequest& job) { _configure(job); }),
@@ -166,9 +166,9 @@ Schedule::~Schedule() {
     m_store->stop();
 }
 
-JobsFile::Jobs Schedule::_load() {
+JobsFile::Jobs Schedule::_load_jobs() {
     try {
-        auto jobs = m_file.load();
+        auto jobs = m_jobs_file.load();
 
         for (const auto& [job_id, job] : jobs) {
             m_progress.emplace(job_id, make_shared<Progress>());
@@ -178,7 +178,7 @@ JobsFile::Jobs Schedule::_load() {
         return jobs;
     } catch (const JobsFile::Unreadable& error) {
         lErr << "Nothing is backed up until the node is restarted:" << error;
-        m_error = error.what();
+        m_load_error = error.what();
     }
 
     return {};
@@ -199,7 +199,7 @@ void Schedule::_configure(const BackupRequest& request) {
         const auto [job, is_new] = jobs.try_emplace(job_id, JobsFile::Job{request, nullopt});
 
         job->second.request = request;
-        _save(std::move(jobs));
+        _save_jobs(std::move(jobs));
 
         if (is_new) {
             m_progress.insert_or_assign(job_id, make_shared<Progress>());
@@ -230,9 +230,9 @@ void Schedule::_remove(const JobRemoved& removed) {
     const auto folder = job->second.request.directory().to_string();
 
     jobs.erase(job);
-    _save(std::move(jobs));
+    _save_jobs(std::move(jobs));
     m_progress.erase(removed.job_id);
-    m_expanded.remove(removed.job_id);
+    m_expanded_backups.remove(removed.job_id);
     _post_report();
     lInfo << "No longer backing up" << folder;
 }
@@ -258,11 +258,11 @@ void Schedule::_request_run(const RunRequested& run) {
 }
 
 bool Schedule::_is_refused(const string& request) const {
-    if (m_error) {
+    if (m_load_error) {
         lWarn << "Refused the" << request << "since the backup jobs cannot be read";
     }
 
-    return m_error.has_value();
+    return m_load_error.has_value();
 }
 
 // MARK: Looking at folders
@@ -305,7 +305,7 @@ void Schedule::_look_at(const Look& look) {
 
 void Schedule::_back_up(const Look& look) {
     const auto& [job_id, job, progress, began_at, publish] = look;
-    auto expanded = job.latest ? m_expanded.load(job_id, job.latest->bundle) : nullopt;
+    auto expanded = job.latest ? m_expanded_backups.load(job_id, job.latest->bundle) : nullopt;
     auto held_back_count = expanded ? expanded->held_back().size() : 0;
     const auto result = Backup(job, std::move(expanded))
                             .run(m_store, m_secret->bytes(), m_settings.backup, began_at, publish);
@@ -313,36 +313,36 @@ void Schedule::_back_up(const Look& look) {
     // Kept first, so that failing to keep it leaves the job with the bundle it
     // has.
     if (result.expanded) {
-        m_expanded.save(job_id, *result.expanded);
+        m_expanded_backups.save(job_id, *result.expanded);
         held_back_count = result.expanded->held_back().size();
     }
 
     if (!is_unchanged(job, result.latest)) {
-        _keep(look, result.latest);
+        _save_latest(look, result.latest);
     }
 
     log_backup(job, result, held_back_count);
 }
 
-void Schedule::_keep(const Look& look, const JobsFile::Latest& latest) {
+void Schedule::_save_latest(const Look& look, const JobsFile::Latest& latest) {
     const scoped_lock lock(m_mutex);
 
-    if (!_is_kept(look)) {
+    if (!_is_still_configured(look)) {
         return;
     }
 
     auto jobs = m_jobs;
 
     jobs.at(look.job_id).latest = latest;
-    _save(std::move(jobs));
+    _save_jobs(std::move(jobs));
 }
 
 void Schedule::_finish(const Look& look, optional<string> error) {
     const scoped_lock lock(m_mutex);
 
-    if (!_is_kept(look)) {
+    if (!_is_still_configured(look)) {
         // The look may have kept it since the job was removed.
-        m_expanded.remove(look.job_id);
+        m_expanded_backups.remove(look.job_id);
         return;
     }
 
@@ -372,7 +372,7 @@ Schedule::Look Schedule::_begin(const string& job_id) {
     return look;
 }
 
-bool Schedule::_is_kept(const Look& look) const {
+bool Schedule::_is_still_configured(const Look& look) const {
     const auto found = m_progress.find(look.job_id);
 
     return m_progress.end() != found && found->second == look.progress;
@@ -380,8 +380,8 @@ bool Schedule::_is_kept(const Look& look) const {
 
 // MARK: The jobs
 
-void Schedule::_save(JobsFile::Jobs jobs) {
-    m_file.save(jobs);
+void Schedule::_save_jobs(JobsFile::Jobs jobs) {
+    m_jobs_file.save(jobs);
     m_jobs = std::move(jobs);
 }
 
@@ -404,7 +404,7 @@ void Schedule::_post_report() const {
         state.jobs.push_back(std::move(report));
     }
 
-    state.error = m_error;
+    state.error = m_load_error;
     Channel::post(std::move(state));
 }
 

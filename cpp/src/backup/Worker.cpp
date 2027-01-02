@@ -28,11 +28,11 @@ void run(const Worker::Work& work) {
     }
 }
 
-// What owner gives to do next, or nothing until woken, once logged, when it
-// throws.
-Worker::Next next_from(const Worker::Owner& owner) {
+// What find_next gives to do next, or nothing until woken, once logged, when
+// it throws.
+Worker::Next next_from(const Worker::FindNext& find_next) {
     try {
-        return owner();
+        return find_next();
     } catch (const exception& error) {
         lErr << "A backup worker could not find its next work:" << error.what();
     }
@@ -44,8 +44,8 @@ Worker::Next next_from(const Worker::Owner& owner) {
 
 namespace backup {
 
-Worker::Worker(Owner owner)
-    : m_owner(Check::present(std::move(owner), "A worker's owner")) {
+Worker::Worker(FindNext find_next)
+    : m_find_next(Check::present(std::move(find_next), "A worker's owner")) {
     m_thread = thread([this] { _run(); });
 }
 
@@ -83,7 +83,7 @@ void Worker::stop() {
 
 void Worker::_run() {
     while (_may_ask()) {
-        const auto next = next_from(m_owner);
+        const auto next = next_from(m_find_next);
 
         if (const auto* work = get_if<Work>(&next)) {
             run(*work);
@@ -98,8 +98,8 @@ void Worker::_run() {
 bool Worker::_may_ask() {
     const scoped_lock lock(m_mutex);
 
-    // Forgotten before the owner is asked, not after: a wake that comes while
-    // it answers may be for what the answer leaves out.
+    // Forgotten before m_find_next is called, not after: a wake that comes
+    // while it answers may be for what the answer leaves out.
     m_woken = false;
     return !m_stopping;
 }

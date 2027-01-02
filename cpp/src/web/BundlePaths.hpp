@@ -60,13 +60,15 @@ public:
                                         const bundle::Reader::Missing& missing,
                                         Clock::time_point deadline);
 
-    // A request waits up to parts.part_wait_ms in all for what the store lacks
-    // of the bundle, its extensions, and its file's first part, and a client
-    // answered 503 is told to ask again after parts.retry_after_ms. arrivals
-    // must outlive this, and each body it gives a connection to send. Throws
-    // std::invalid_argument for no store, a limit of zero, or a negative time.
+    // A request waits up to part_settings.part_wait_ms in all for what the
+    // store lacks of the bundle, its extensions, and its file's first part, and
+    // a client answered 503 is told to ask again after
+    // part_settings.retry_after_ms. arrivals must outlive this, and each body
+    // it gives a connection to send. Throws std::invalid_argument for no store,
+    // a limit of zero, or a negative time.
     BundlePaths(storage::IDataSource::Ptr store, storage::Arrivals& arrivals,
-                bundle::Reader::Limits limits, const bundle::FileReader::Settings& parts);
+                bundle::Reader::Limits limits,
+                const bundle::FileReader::Settings& part_settings);
 
     // When a request that comes now stops waiting.
     [[nodiscard]] Clock::time_point deadline_from_now() const;
@@ -99,7 +101,7 @@ private:
     // Mistaken: cppcheck loses the constructor in files `using` the class.
     // cppcheck-suppress uninitMemberVarNoCtor
     storage::Arrivals* m_arrivals;
-    bundle::FileReader::Settings m_parts;
+    bundle::FileReader::Settings m_part_settings;
     bundle::Reader m_reader;
 };
 

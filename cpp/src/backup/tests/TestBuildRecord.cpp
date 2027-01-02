@@ -10,9 +10,9 @@
 #include "backup/BuildRecord.hpp"
 #include "bundle/Bundle.hpp"
 #include "bundle/EntryPath.hpp"
+#include "bundle/ExpandedBundle.hpp"
 #include "bundle/Layers.hpp"
 #include "bundle/Reader.hpp"
-#include "bundle/Superseded.hpp"
 #include "io/tests/Fixtures.hpp"
 #include "storage/tests/Fixtures.hpp"
 #include "types/Json.hpp"
@@ -20,9 +20,9 @@
 using backup::BuildRecord;
 using bundle::Bundle;
 using bundle::EntryPath;
+using bundle::ExpandedBundle;
 using bundle::Layers;
 using bundle::Reader;
-using bundle::Superseded;
 using fixtures::names_in;
 using fixtures::read_file;
 using fixtures::ScratchDirectory;
@@ -73,8 +73,8 @@ BuildRecord record(bool is_protected) {
 
     entries.emplace(EntryPath::parse("about"), Bundle::Symlink("pages/about.html"));
 
-    return {Superseded(Reader::parse_name(cas_path('a')), std::move(entries),
-                       Superseded::Layering{{cas_path('b')}, 4}),
+    return {ExpandedBundle(Reader::parse_name(cas_path('a')), std::move(entries),
+                           ExpandedBundle::Layering{{cas_path('b')}, 4}),
             is_protected};
 }
 
@@ -96,7 +96,7 @@ string name_in(const BuildRecord& read) {
 }
 
 // The bundle a record keeps expanded, which it must.
-Superseded expanded_in(const BuildRecord& read) {
+ExpandedBundle expanded_in(const BuildRecord& read) {
     const auto& expanded = read.expanded();
 
     if (!expanded) {
@@ -156,13 +156,13 @@ private:
 } // namespace
 
 TEST_F(BuildRecordTest, IsBesideTheFolder) {
-    EXPECT_EQ(BuildRecord::beside("/home/me/site"), path("/home/me/site.bundle"));
-    EXPECT_EQ(BuildRecord::beside("/home/me/site/"), path("/home/me/site.bundle"));
-    EXPECT_EQ(BuildRecord::beside("/home/me/site.old"), path("/home/me/site.old.bundle"));
+    EXPECT_EQ(BuildRecord::file_beside("/home/me/site"), path("/home/me/site.bundle"));
+    EXPECT_EQ(BuildRecord::file_beside("/home/me/site/"), path("/home/me/site.bundle"));
+    EXPECT_EQ(BuildRecord::file_beside("/home/me/site.old"), path("/home/me/site.old.bundle"));
 }
 
 TEST_F(BuildRecordTest, IsNowhereForTheRoot) {
-    EXPECT_EQ(BuildRecord::beside("/"), nullopt);
+    EXPECT_EQ(BuildRecord::file_beside("/"), nullopt);
 }
 
 TEST_F(BuildRecordTest, WritesWhatThePythonNodeDoes) {

@@ -189,7 +189,7 @@ void Connections::close() {
         const scoped_lock lock(m_mutex);
 
         m_stopping = true;
-        made.swap(m_made);
+        made.swap(m_to_close);
     }
 
     for (const auto& kept : made) {
@@ -233,10 +233,10 @@ void Connections::_keep_to_close(const shared_ptr<PeerConnection>& connection) {
         throw runtime_error(stopping_detail);
     }
 
-    m_made.erase(remove_if(m_made.begin(), m_made.end(),
-                           [](const auto& made) { return made.expired(); }),
-                 m_made.end());
-    m_made.push_back(connection);
+    m_to_close.erase(remove_if(m_to_close.begin(), m_to_close.end(),
+                               [](const auto& made) { return made.expired(); }),
+                     m_to_close.end());
+    m_to_close.push_back(connection);
 }
 
 void Connections::_handle(const IMessage::Ptr& message) {

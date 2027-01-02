@@ -28,7 +28,7 @@ public:
 
     // registry must outlive this. The rest is as web::BundlePaths takes it.
     Handler(const Registry& registry, storage::IDataSource::Ptr store, storage::Arrivals& arrivals,
-            bundle::Reader::Limits limits, const bundle::FileReader::Settings& parts,
+            bundle::Reader::Limits limits, const bundle::FileReader::Settings& part_settings,
             Serves serves = Serves::Applications);
 
     // Answers 500 when the store throws, or zlib runs out of memory.

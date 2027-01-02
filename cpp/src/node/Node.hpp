@@ -31,7 +31,7 @@
 #include "stats/Recorder.hpp"
 #include "storage/CombinedSource.hpp"
 #include "storage/Departures.hpp"
-#include "storage/Room.hpp"
+#include "storage/StorageGate.hpp"
 
 namespace node {
 
@@ -73,7 +73,8 @@ private:
         eviction::Evictor::Settings evictor;
         stats::Recorder::Settings recorder;
         backup::Restore::Pace restore_pace;
-        storage::Room::Milliseconds storage_stall_ms = storage::Room::default_stall_ms;
+        storage::StorageGate::Milliseconds storage_stall_ms =
+            storage::StorageGate::default_stall_ms;
         std::size_t max_update_layers = backup::Build::Settings::default_max_layers;
         // Those builds and backups leave out, as patterns.
         std::vector<std::string> excluded_xattrs;
@@ -114,7 +115,7 @@ private:
     peer::Seeker m_seeker;
     peer::Pusher m_pusher;
     peer::HandOff m_hand_off;
-    storage::Room m_room; // Hears from m_evictor whether storage is full
+    storage::StorageGate m_storage_gate; // Hears from m_evictor whether storage is full
     eviction::Evictor m_evictor;
     // Made after the parts above, as the lists it posts as it starts are for
     // them.

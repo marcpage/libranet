@@ -1,4 +1,4 @@
-#include "AttributeRecorder.hpp"
+#include "AttributeTransfer.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -24,7 +24,7 @@
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
-using bundle::AttributeRecorder;
+using bundle::AttributeTransfer;
 using bundle::Bundle;
 using bundle::PartWriter;
 using bundle::Reader;
@@ -55,7 +55,7 @@ using Value = Bundle::ExtendedAttributes::Value;
 
 // fnmatch() reads a pattern only up to a NUL, so one holding a NUL would be
 // matched as if it ended there.
-AttributeRecorder::Patterns checked_patterns(AttributeRecorder::Patterns patterns) {
+AttributeTransfer::Patterns checked_patterns(AttributeTransfer::Patterns patterns) {
     const auto has_nul = [](const string& pattern) { return string::npos != pattern.find('\0'); };
 
     if (any_of(patterns.begin(), patterns.end(), has_nul)) {
@@ -66,7 +66,7 @@ AttributeRecorder::Patterns checked_patterns(AttributeRecorder::Patterns pattern
 }
 
 Value recorded(const Data& value, const PartWriter& writer) {
-    if (value.size() <= AttributeRecorder::max_inline_bytes) {
+    if (value.size() <= AttributeTransfer::max_inline_bytes) {
         return Base64::encode(value);
     }
 
@@ -95,7 +95,7 @@ variant<Data, Identifier> bytes_of(const Value& value, const IDataSource& store)
 
         bytes.insert(bytes.end(), content.begin(), content.end());
 
-        if (bytes.size() > AttributeRecorder::max_value_bytes) {
+        if (bytes.size() > AttributeTransfer::max_value_bytes) {
             break;
         }
     }
@@ -106,8 +106,8 @@ variant<Data, Identifier> bytes_of(const Value& value, const IDataSource& store)
 // Why the attribute called name was not set to value on what descriptor has
 // open, or nothing when it was.
 optional<string> why_not_set(int descriptor, const string& name, const Data& value) {
-    if (value.size() > AttributeRecorder::max_value_bytes) {
-        return "Over " + to_string(AttributeRecorder::max_value_bytes) + " bytes";
+    if (value.size() > AttributeTransfer::max_value_bytes) {
+        return "Over " + to_string(AttributeTransfer::max_value_bytes) + " bytes";
     }
 
     try {
@@ -119,10 +119,10 @@ optional<string> why_not_set(int descriptor, const string& name, const Data& val
     return nullopt;
 }
 
-// Whether name matches any of excluded, as AttributeRecorder matches them.
+// Whether name matches any of excluded, as AttributeTransfer matches them.
 // As Python's fnmatchcase() does, a backslash in a pattern matches itself
 // rather than escaping what follows it.
-bool is_excluded(const AttributeRecorder::Patterns& excluded, const string& name) {
+bool is_excluded(const AttributeTransfer::Patterns& excluded, const string& name) {
     return any_of(excluded.begin(), excluded.end(), [&name](const string& pattern) {
         return 0 == ::fnmatch(pattern.c_str(), name.c_str(), FNM_NOESCAPE);
     });
@@ -132,10 +132,10 @@ bool is_excluded(const AttributeRecorder::Patterns& excluded, const string& name
 
 namespace bundle {
 
-AttributeRecorder::AttributeRecorder(Patterns excluded)
+AttributeTransfer::AttributeTransfer(Patterns excluded)
     : m_excluded(checked_patterns(std::move(excluded))) {}
 
-Bundle::ExtendedAttributes AttributeRecorder::record(const path& item,
+Bundle::ExtendedAttributes AttributeTransfer::record(const path& item,
                                                      const PartWriter& writer) const {
     const auto names = ExtendedAttributes::names(item);
 
@@ -163,11 +163,11 @@ Bundle::ExtendedAttributes AttributeRecorder::record(const path& item,
     return xattrs;
 }
 
-AttributeRecorder::Missing
-AttributeRecorder::missing_parts(const Bundle::ExtendedAttributes& xattrs,
+AttributeTransfer::MissingParts
+AttributeTransfer::missing_parts(const Bundle::ExtendedAttributes& xattrs,
                                  const IDataSource& store) const {
     std::set<Identifier> seen;
-    Missing missing;
+    MissingParts missing;
 
     for (const auto& [name, value] : xattrs.by_name()) {
         const auto* const parts = get_if<Bundle::CasPaths>(&value);
@@ -189,7 +189,7 @@ AttributeRecorder::missing_parts(const Bundle::ExtendedAttributes& xattrs,
     return missing;
 }
 
-AttributeRecorder::Result AttributeRecorder::set(int descriptor,
+AttributeTransfer::Result AttributeTransfer::set(int descriptor,
                                                  const Bundle::ExtendedAttributes& xattrs,
                                                  const IDataSource& store) const {
     auto missing = missing_parts(xattrs, store);
@@ -209,7 +209,7 @@ AttributeRecorder::Result AttributeRecorder::set(int descriptor,
 
         // Let go of by the store since it was looked for.
         if (const auto* const lacked = get_if<Identifier>(&bytes)) {
-            return Missing{*lacked};
+            return MissingParts{*lacked};
         }
 
         const auto reason = why_not_set(descriptor, name, get<Data>(bytes));

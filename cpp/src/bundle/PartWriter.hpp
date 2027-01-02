@@ -23,7 +23,7 @@ public:
 
     // How parts are stored: as they are, or each encrypted under its own
     // SHA-256 (BundleSpecification §7).
-    enum class Parts : std::uint8_t {
+    enum class PartEncryption : std::uint8_t {
         Plain,
         Encrypted,
     };
@@ -33,7 +33,7 @@ public:
     // std::invalid_argument for no store, or for max_object_bytes that leaves
     // no room for a part.
     PartWriter(storage::IDataSource::Ptr store, std::size_t max_object_bytes,
-               Parts parts = Parts::Plain);
+               PartEncryption part_encryption = PartEncryption::Plain);
 
     [[nodiscard]] std::size_t max_object_bytes() const noexcept;
     // Stores content, which is not encrypted even when parts are, compressed
@@ -51,14 +51,14 @@ public:
     // Whether parts, which a bundle names, are all stored as this stores them:
     // encrypted, or as they are. Not when the node cannot read one, which is
     // logged.
-    [[nodiscard]] bool keeps(const Bundle::CasPaths& parts) const;
+    [[nodiscard]] bool matches_encryption_of(const Bundle::CasPaths& parts) const;
 
 private:
     storage::IDataSource::Ptr m_store;
     // cppcheck-suppress uninitMemberVarNoCtor
     std::size_t m_max_object_bytes;
     // cppcheck-suppress uninitMemberVarNoCtor
-    Parts m_parts;
+    PartEncryption m_part_encryption;
 
     [[nodiscard]] std::size_t _max_part_bytes() const noexcept;
     // Stores part, and gives the path a bundle names it by.

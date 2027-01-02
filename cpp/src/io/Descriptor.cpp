@@ -34,14 +34,14 @@ void Descriptor::release() noexcept {
     m_value = -1;
 }
 
-void Descriptor::close(const string& shown) {
+void Descriptor::close(const string& path_text) {
     const auto closed = ::close(m_value);
 
     // Closed even when it fails.
     m_value = -1;
 
     if (0 != closed && EINTR != errno) {
-        throw system_error(errno, generic_category(), "Cannot write " + shown);
+        throw system_error(errno, generic_category(), "Cannot write " + path_text);
     }
 }
 
