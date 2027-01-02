@@ -337,8 +337,12 @@ jobs:
       # through pipes that ThreadSanitizer sees opened but not closed, and
       # reports as races between threads. On Linux, AddressSanitizer finds
       # leaks too. Both use the Debug build's Conan files.
+      #
+      # The build runs each test program to list its tests, so it does not
+      # look for container overflows either, as the tests below do not.
       - name: Build with AddressSanitizer and UndefinedBehaviorSanitizer
         env:
+          ASAN_OPTIONS: detect_container_overflow=0
           CCACHE_DIR: ${{ runner.temp }}/ccache/address
         run: bash ../scripts/build_with_sanitizers.sh build/address -DLIBRANET_SANITIZERS=address,undefined
 
