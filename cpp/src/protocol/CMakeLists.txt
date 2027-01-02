@@ -6,6 +6,7 @@ add_library(libranet_protocol STATIC
     DialRequest.cpp
     ExportRequest.cpp
     HostName.cpp
+    IdentityRequest.cpp
     LocalPath.cpp
     NodeList.cpp
     OnConflict.cpp
@@ -23,6 +24,7 @@ target_link_libraries(libranet_protocol PUBLIC
     libranet::net
     libranet::storage
     libranet::types
+    libranet::unicode
 )
 
 if(BUILD_TESTING)
@@ -34,6 +36,7 @@ if(BUILD_TESTING)
         tests/TestDialRequest.cpp
         tests/TestExportRequest.cpp
         tests/TestHostName.cpp
+        tests/TestIdentityRequest.cpp
         tests/TestJobRemoved.cpp
         tests/TestJobsState.cpp
         tests/TestLocalPath.cpp
@@ -56,6 +59,7 @@ if(LIBRANET_FUZZERS)
     libranet_add_fuzzer(credentials_fuzzer fuzz/FuzzCredentials.cpp libranet::protocol)
     libranet_add_fuzzer(dial_request_fuzzer fuzz/FuzzDialRequest.cpp libranet::protocol)
     libranet_add_fuzzer(export_request_fuzzer fuzz/FuzzExportRequest.cpp libranet::protocol)
+    libranet_add_fuzzer(identity_request_fuzzer fuzz/FuzzIdentityRequest.cpp libranet::protocol)
     libranet_add_fuzzer(local_path_fuzzer fuzz/FuzzLocalPath.cpp libranet::protocol)
     libranet_add_fuzzer(node_list_fuzzer fuzz/FuzzNodeList.cpp libranet::protocol)
     libranet_add_fuzzer(restore_request_fuzzer fuzz/FuzzRestoreRequest.cpp libranet::protocol)
