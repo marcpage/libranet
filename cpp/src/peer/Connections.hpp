@@ -107,12 +107,14 @@ public:
         std::size_t max_decompressed_content_bytes = types::max_decompressed_content_size;
     };
 
-    // identity must outlive it. A peer's key that is not held is put in store,
-    // which must be the one verifier reads keys from. Throws
-    // std::invalid_argument for a setting it cannot use.
+    // identity must outlive it. Peers are given what store holds. A peer's key
+    // that is not held is put in key_store, which must be the one verifier
+    // reads keys from. Throws std::invalid_argument for a setting it cannot
+    // use.
     Connections(const identity::NodeIdentity& identity,
                 const std::vector<std::string>& own_endpoints,
-                const storage::IDataSource::Ptr& store, identity::MessageVerifier verifier,
+                const storage::IDataSource::Ptr& store,
+                const storage::IDataSource::Ptr& key_store, identity::MessageVerifier verifier,
                 Settings settings, ClockFunction clock = &Clock::now);
     // Closes every connection, as close() does, and waits for each dial under
     // way, which ends within the connect timeout.

@@ -229,8 +229,8 @@ void hand_over_list(NodesHandler& nodes_handler, SeekHandler& seek_handler, Sear
 namespace api {
 
 Service::Service(const NodeIdentity& identity, const Registry& registry,
-                 const IDataSource::Ptr& store, const path& data_dir, const Address& address,
-                 Settings settings)
+                 const IDataSource::Ptr& store, const IDataSource::Ptr& key_store,
+                 const path& data_dir, const Address& address, Settings settings)
     : m_application_handler(registry, store, m_arrivals, bundle_limits_of(settings),
                             part_settings_of(settings))
     , m_bundle_read_handler(store, m_arrivals, bundle_limits_of(settings),
@@ -251,7 +251,7 @@ Service::Service(const NodeIdentity& identity, const Registry& registry,
     , m_client_handler(OwnPages(registry))
     , m_application_store(data_dir, settings.max_application_store_bytes)
     , m_store_handler(m_application_store, OwnPages(registry), std::move(settings.hosts))
-    , m_guard(MessageVerifier(make_shared<KnownKeys>(store), settings.window),
+    , m_guard(MessageVerifier(make_shared<KnownKeys>(key_store), settings.window),
               MessageSigner(identity), settings.provisional_trust_attempts,
               settings.max_tracked_signers)
     , m_signer(identity)

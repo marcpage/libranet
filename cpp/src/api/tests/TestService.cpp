@@ -15,7 +15,9 @@
 
 #include "api/Service.hpp"
 #include "app/Registry.hpp"
+#include "http/Request.hpp"
 #include "http/Url.hpp"
+#include "identity/MessageSigner.hpp"
 #include "identity/NodeIdentity.hpp"
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
@@ -42,7 +44,9 @@ using fixtures::hello;
 using fixtures::hello_hash;
 using fixtures::MemorySource;
 using fixtures::ScratchDirectory;
+using http::Request;
 using http::Url;
+using identity::MessageSigner;
 using identity::NodeIdentity;
 using logger::ILogOutput;
 using logger::Logger;
@@ -262,7 +266,7 @@ protected:
         Logger::remove_all_outputs();
         Logger::add_output(make_unique<LockedOutput>(m_kept));
         m_store->put(hello_id(), Converter::bytes_of(hello));
-        m_service = make_unique<Service>(m_identity, registry(), m_store,
+        m_service = make_unique<Service>(m_identity, registry(), m_store, m_store,
                                          m_directory.path(), loopback(), Settings{});
     }
 
@@ -475,7 +479,8 @@ TEST_F(ServiceTest, KeepsApplicationsValuesAsItsSettingsSay) {
     settings.max_application_store_bytes = small.size();
     settings.hosts = {"*.example"};
 
-    const Service service(identity, registry(), store, directory.path(), loopback(), settings);
+    const Service service(identity, registry(), store, store, directory.path(), loopback(),
+                          settings);
     const auto& service_address = service.local_address();
 
     EXPECT_TRUE(has_status(answer_to(service_address, store_put("node.example", "1")),
@@ -519,7 +524,8 @@ TEST_F(ServiceTest, TellsClientsToRetryAfterItsSetting) {
     settings.retry_after_ms = retry_after;
     settings.app_wait_ms = Service::Milliseconds::zero();
 
-    const Service looking(identity, registry(), store, directory.path(), loopback(), settings);
+    const Service looking(identity, registry(), store, store, directory.path(), loopback(),
+                          settings);
 
     for (const auto* const path : {"/data/", "/data/signed/"}) {
         const auto answer =
@@ -541,7 +547,8 @@ TEST_F(ServiceTest, RefusesBodiesLargerThanItsSetting) {
 
     settings.max_object_bytes = string_view(hello).size() - 1;
 
-    const Service cramped(identity, registry(), store, directory.path(), loopback(), settings);
+    const Service cramped(identity, registry(), store, store, directory.path(), loopback(),
+                          settings);
     const auto refused = answer_to(cramped.local_address(), hello_put);
 
     EXPECT_TRUE(has_status(refused, "413 Payload Too Large")) << refused;
@@ -559,7 +566,8 @@ TEST_F(ServiceTest, AnswersNotFoundWhileTheSearchIsHeldOff) {
         return identifier == unheld_id();
     };
 
-    const Service held_off(identity, registry(), store, directory.path(), loopback(), settings);
+    const Service held_off(identity, registry(), store, store, directory.path(), loopback(),
+                           settings);
     const auto answer = answer_to(held_off.local_address(),
                                   get("/data/" + unheld_id().to_string()));
 
@@ -581,6 +589,41 @@ TEST_F(ServiceTest, RefusesUnsignedUploadsAndLists) {
         EXPECT_TRUE(has_status(answer, "401 Unauthorized")) << upload << answer;
         EXPECT_TRUE(is_signed_by_node(answer)) << upload << answer;
     }
+}
+
+// Signatures are checked with keys the store does not show, as it may hold
+// none that are shunned.
+TEST_F(ServiceTest, ChecksSignaturesWithTheKeysOfItsKeyStore) {
+    constexpr size_t attempts = 2;
+    const ScratchDirectory directory;
+    const auto store = make_shared<MemorySource>();
+    const auto key_store = make_shared<MemorySource>();
+    const NodeIdentity identity(directory.path() / "node-key.pem", *key_store);
+    const NodeIdentity peer(directory.path() / "peer.pem", *key_store);
+    Settings settings;
+
+    settings.provisional_trust_attempts = attempts;
+
+    const Service service(identity, registry(), store, key_store, directory.path(), loopback(),
+                          settings);
+
+    // More than a signer whose key is not held is trusted for.
+    for (size_t asked = 0; asked <= attempts; ++asked) {
+        Request request;
+
+        request.set_method("GET");
+        request.set_uri("/data/nodes");
+        request.headers().set("Connection", "close");
+        MessageSigner(peer).sign(request);
+
+        const auto answer = answer_to(service.local_address(), request.to_string());
+
+        EXPECT_TRUE(has_status(answer, "200 OK")) << answer;
+    }
+
+    const auto key = answer_to(service.local_address(), get("/data/" + peer.id().to_string()));
+
+    EXPECT_TRUE(has_status(key, "503 Service Unavailable")) << key;
 }
 
 // An unsigned write to what takes none is told so, not to sign it: a
@@ -813,7 +856,7 @@ TEST_F(ServiceTest, ServesApplicationsAtTheirPaths) {
                               {"/", put_file(*store, "index.html", "the root")},
                               {"movie", put_file(*store, "index.html", "the movies")},
                           });
-    const Service service(identity, applications, store, directory.path(), loopback(),
+    const Service service(identity, applications, store, store, directory.path(), loopback(),
                           Settings{});
     const auto& service_address = service.local_address();
     const auto root = answer_to(service_address, get("/"));
@@ -852,7 +895,7 @@ TEST_F(ServiceTest, ServesNoApplicationBeneathAReservedName) {
         const auto file = Url::decode(path, Url::EncodeContext::UriComponent);
         const Registry applications(directory.path(),
                                     {{"/", put_file(*store, file, "the root's")}});
-        const Service service(identity, applications, store, directory.path(), loopback(),
+        const Service service(identity, applications, store, store, directory.path(), loopback(),
                               Settings{});
         const auto answer = answer_to(service.local_address(), get("/" + string(path)));
 
@@ -880,7 +923,8 @@ TEST_F(ServiceTest, ReadsBundlesAsItsSettingsSay) {
     settings.app_wait_ms = Service::Milliseconds::zero();
     settings.read_ahead_parts = 1;
 
-    const Service service(identity, applications, store, directory.path(), loopback(), settings);
+    const Service service(identity, applications, store, store, directory.path(), loopback(),
+                          settings);
 
     for (const auto& target :
          {string("/movie/"), "/data/" + bundle.to_string() + "/index.html"}) {
@@ -902,8 +946,8 @@ TEST_F(ServiceTest, RefusesToKeepNoBundlesInMemory) {
 
     settings.max_cached_bundles = 0;
 
-    EXPECT_THROW(const Service refused(identity, registry(), store, directory.path(), loopback(),
-                                       settings),
+    EXPECT_THROW(const Service refused(identity, registry(), store, store, directory.path(),
+                                       loopback(), settings),
                  invalid_argument);
 }
 
@@ -915,8 +959,8 @@ TEST_F(ServiceTest, RefusesASearchCacheTtlOfZero) {
 
     settings.search_cache_ttl_ms = Service::Milliseconds::zero();
 
-    EXPECT_THROW(const Service refused(identity, registry(), store, directory.path(), loopback(),
-                                       settings),
+    EXPECT_THROW(const Service refused(identity, registry(), store, store, directory.path(),
+                                       loopback(), settings),
                  invalid_argument);
 }
 
@@ -928,8 +972,8 @@ TEST_F(ServiceTest, RefusesTooFewProvisionalTrustAttempts) {
 
     settings.provisional_trust_attempts = 1;
 
-    EXPECT_THROW(const Service refused(identity, registry(), store, directory.path(), loopback(),
-                                       settings),
+    EXPECT_THROW(const Service refused(identity, registry(), store, store, directory.path(),
+                                       loopback(), settings),
                  invalid_argument);
 }
 
@@ -941,8 +985,8 @@ TEST_F(ServiceTest, RefusesToTrackNoSigners) {
 
     settings.max_tracked_signers = 0;
 
-    EXPECT_THROW(const Service refused(identity, registry(), store, directory.path(), loopback(),
-                                       settings),
+    EXPECT_THROW(const Service refused(identity, registry(), store, store, directory.path(),
+                                       loopback(), settings),
                  invalid_argument);
 }
 
@@ -955,7 +999,7 @@ TEST_F(ServiceTest, RefusesAnAddressInUse) {
 
     (void)connect_when_listening(address());
 
-    EXPECT_THROW(const Service second(identity, registry(), store, directory.path(), address(),
-                                      Settings{}),
+    EXPECT_THROW(const Service second(identity, registry(), store, store, directory.path(),
+                                      address(), Settings{}),
                  system_error);
 }

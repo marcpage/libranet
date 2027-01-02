@@ -31,6 +31,7 @@
 #include "stats/Recorder.hpp"
 #include "storage/CombinedSource.hpp"
 #include "storage/Departures.hpp"
+#include "storage/IDataSource.hpp"
 #include "storage/ShunnedContent.hpp"
 #include "storage/StorageGate.hpp"
 
@@ -104,6 +105,8 @@ private:
     storage::CombinedSource::Ptr m_store; // m_data_store, the archives, then what the node ships
     identity::NodeIdentity m_identity;
     storage::ShunnedContent::Ptr m_shunned;
+    // m_store less m_shunned: what pages and peers are answered from.
+    storage::IDataSource::Ptr m_unshunned;
     peer::Fetch m_fetch;
     storage::Departures::Ptr m_departures; // What m_evictor hands off, which m_service refuses
     app::Registry m_registry;

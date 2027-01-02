@@ -105,12 +105,14 @@ public:
     };
 
     // identity and registry, whose applications are served from store, must
-    // outlive this. Applications' stores are kept in data_dir. Throws
-    // std::invalid_argument for a setting it cannot use, and
+    // outlive this. Signatures are checked with the keys key_store holds, as
+    // store may hold none that are shunned. Applications' stores are kept in
+    // data_dir. Throws std::invalid_argument for a setting it cannot use, and
     // std::system_error when it cannot listen at address.
     Service(const identity::NodeIdentity& identity, const app::Registry& registry,
-            const storage::IDataSource::Ptr& store, const std::filesystem::path& data_dir,
-            const net::Address& address, Settings settings);
+            const storage::IDataSource::Ptr& store, const storage::IDataSource::Ptr& key_store,
+            const std::filesystem::path& data_dir, const net::Address& address,
+            Settings settings);
     // Ends every connection, and waits for its threads.
     ~Service();
 

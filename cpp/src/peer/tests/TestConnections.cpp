@@ -28,10 +28,12 @@
 #include "peer/Connections.hpp"
 #include "peer/tests/Fixtures.hpp"
 #include "protocol/NodeList.hpp"
+#include "protocol/SeekList.hpp"
 #include "stats/NodeAddresses.hpp"
 #include "stats/Recorder.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/tests/Fixtures.hpp"
+#include "types/Converter.hpp"
 
 using fixtures::MemorySource;
 using fixtures::parsed;
@@ -50,6 +52,7 @@ using net::Address;
 using net::ISocket;
 using peer::Connections;
 using protocol::NodeList;
+using protocol::SeekList;
 using stats::NodeAddresses;
 using stats::Recorder;
 using std::back_inserter;
@@ -74,6 +77,7 @@ using std::chrono::steady_clock;
 using std::this_thread::sleep_for;
 using storage::Identifier;
 using testing::Test;
+using types::Converter;
 using namespace std::chrono_literals;
 
 // The tests take these, which connections post from another file, so nothing
@@ -178,11 +182,12 @@ bool eventually(const Condition& condition) {
 
 // A node on the loopback address that answers as identity, which must
 // outlive it, on a thread of its own, one connection after another. Each
-// answer is signed: a PUT is 201, a GET of its key is the key, a POST of a
-// node list is 202, and anything else 404. It keeps each request it is sent.
+// answer is signed: a PUT is 201, a GET of its key is the key, a GET of its
+// seek list is what it seeks, if anything, a POST of a node list is 202, and
+// anything else 404. It keeps each request it is sent.
 class StandInNode {
 public:
-    explicit StandInNode(const NodeIdentity& identity);
+    explicit StandInNode(const NodeIdentity& identity, SeekList sought = {});
     ~StandInNode();
 
     [[nodiscard]] string endpoint() const;
@@ -205,6 +210,7 @@ public:
 
 private:
     const NodeIdentity* m_identity;
+    SeekList m_sought;
     MessageSigner m_signer;
     ISocket::Ptr m_listener;
     mutable mutex m_mutex;
@@ -219,8 +225,9 @@ private:
     [[nodiscard]] Response _answer(const Request& request) const;
 };
 
-StandInNode::StandInNode(const NodeIdentity& identity)
+StandInNode::StandInNode(const NodeIdentity& identity, SeekList sought)
     : m_identity(&identity)
+    , m_sought(std::move(sought))
     , m_signer(identity)
     , m_listener(ISocket::bind(Address("127.0.0.1", 0))) {
     m_listener->listen(4);
@@ -363,6 +370,8 @@ Response StandInNode::_answer(const Request& request) const {
         reply = answer(Status::Created);
     } else if ("GET " + data_path(m_identity->id()) == line) {
         reply = answer(Status::Ok, m_identity->public_pem());
+    } else if ("GET /data/seek" == line && !m_sought.data().empty()) {
+        reply = answer(Status::Ok, m_sought.body().text);
     } else if ("POST /data/nodes" == line) {
         reply = answer(Status::Accepted);
     }
@@ -406,7 +415,7 @@ protected:
     [[nodiscard]] unique_ptr<Connections>
     connections_with(Connections::Settings with) const {
         return make_unique<Connections>(m_this_node, vector<string>{own_endpoint},
-                                        m_store, verifier(), std::move(with));
+                                        m_store, m_store, verifier(), std::move(with));
     }
 
     [[nodiscard]] MessageVerifier verifier() const {
@@ -484,7 +493,8 @@ TEST_F(ConnectionsTest, CheckIntervalOfZeroIsRefused) {
 
     refused.check_interval_ms = 0ms;
     EXPECT_THROW(Connections(this_node(), {own_endpoint},
-                             make_shared<MemorySource>(), verifier(), refused),
+                             make_shared<MemorySource>(), make_shared<MemorySource>(),
+                             verifier(), refused),
                  invalid_argument);
 }
 
@@ -510,6 +520,40 @@ TEST_F(ConnectionsTest, CandidateIsDialedAndFirstContactMade) {
     EXPECT_EQ(node.asked(), (vector<string>{put_line(), key_line(peer()),
                                             "POST /data/nodes", "GET /data/seek",
                                             "GET /data/nodes"}));
+}
+
+// A peer is given nothing that only the key store holds, where its key is
+// kept.
+TEST_F(ConnectionsTest, PeersAreGivenWhatTheStoreHoldsAndTheirKeysAreKeptInTheKeyStore) {
+    const auto store = make_shared<MemorySource>();
+    const auto key_store = make_shared<MemorySource>();
+    const auto shown_body = Converter::bytes_of("shown");
+    const auto hidden_body = Converter::bytes_of("hidden");
+    const auto shown = Identifier::of(shown_body);
+    const auto hidden = Identifier::of(hidden_body);
+
+    store->put(shown, shown_body);
+    key_store->put(hidden, hidden_body);
+
+    const StandInNode node(peer(), SeekList({hidden, shown}, {}));
+    Channel opened(ConnectionOpened::name);
+    const Connections made(this_node(), {own_endpoint}, store, key_store,
+                           {make_shared<KnownKeys>(key_store), {}}, settings());
+
+    post_candidates({{peer().id(), {node.endpoint()}}});
+
+    ASSERT_TRUE(opened.next<ConnectionOpened>(patience).has_value());
+    EXPECT_TRUE(key_store->has(peer().id()));
+    EXPECT_FALSE(store->has(peer().id()));
+    EXPECT_TRUE(eventually([&node, &shown] {
+        const auto asked = node.asked();
+
+        return 1 == count(asked.begin(), asked.end(), "PUT " + data_path(shown));
+    }));
+
+    const auto asked = node.asked();
+
+    EXPECT_EQ(count(asked.begin(), asked.end(), "PUT " + data_path(hidden)), 0);
 }
 
 TEST_F(ConnectionsTest, NothingIsDialedBeforeTheCandidatesCome) {

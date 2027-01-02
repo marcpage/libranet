@@ -144,13 +144,13 @@ string_view Connections::AddressDialed::outcome_name() const {
 }
 
 Connections::Connections(const NodeIdentity& identity, const vector<string>& own_endpoints,
-                         const IDataSource::Ptr& store, MessageVerifier verifier, Settings settings,
-                         ClockFunction clock)
+                         const IDataSource::Ptr& store, const IDataSource::Ptr& key_store,
+                         MessageVerifier verifier, Settings settings, ClockFunction clock)
     : m_check_interval_ms(Check::positive(settings.check_interval_ms,
                                           "The interval connections are checked at"))
     , m_own_id(identity.id())
     , m_fulfiller(make_shared<SeekFulfiller>(store, settings.fulfiller))
-    , m_first_contact(identity, store, std::move(verifier), m_fulfiller,
+    , m_first_contact(identity, key_store, std::move(verifier), m_fulfiller,
                       settings.max_decompressed_content_bytes)
     , m_node_list_publisher(m_own_id, own_endpoints)
     , m_limits(settings.limits)
