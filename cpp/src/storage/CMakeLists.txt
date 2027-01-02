@@ -14,6 +14,7 @@ add_library(libranet_storage STATIC
     MemorySource.cpp
     Received.cpp
     SearchAnswers.cpp
+    ShunnedContent.cpp
     StorageGate.cpp
     Zlib.cpp
 )
@@ -46,6 +47,7 @@ if(BUILD_TESTING)
         tests/TestDataNotFound.cpp
         tests/TestDataNotStored.cpp
         tests/TestDataRequested.cpp
+        tests/TestDataShunned.cpp
         tests/TestDataStored.cpp
         tests/TestDepartures.cpp
         tests/TestHashPrefix.cpp
@@ -54,6 +56,7 @@ if(BUILD_TESTING)
         tests/TestReceived.cpp
         tests/TestSearchAnswered.cpp
         tests/TestSearchAnswers.cpp
+        tests/TestShunnedContent.cpp
         tests/TestStorageFull.cpp
         tests/TestStorageGate.cpp
         tests/TestZlib.cpp
