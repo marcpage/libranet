@@ -9,12 +9,12 @@
 
 #include "bundle/Bundle.hpp"
 #include "bundle/EntryPath.hpp"
+#include "bundle/ExpandedBundle.hpp"
 #include "bundle/Layers.hpp"
 #include "bundle/PartWriter.hpp"
 #include "bundle/Protection.hpp"
 #include "bundle/Reader.hpp"
 #include "bundle/StoredVersion.hpp"
-#include "bundle/Superseded.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/MemorySource.hpp"
@@ -22,12 +22,12 @@
 
 using bundle::Bundle;
 using bundle::EntryPath;
+using bundle::ExpandedBundle;
 using bundle::Layers;
 using bundle::PartWriter;
 using bundle::Protection;
 using bundle::Reader;
 using bundle::StoredVersion;
-using bundle::Superseded;
 using std::get;
 using std::invalid_argument;
 using std::logic_error;
@@ -47,7 +47,7 @@ using types::Converter;
 
 namespace {
 
-using Layering = Superseded::Layering;
+using Layering = ExpandedBundle::Layering;
 
 constexpr size_t max_object_bytes = 4096;
 constexpr size_t max_layers = 3;
@@ -119,7 +119,7 @@ Layers::Entries edited_files(size_t count, size_t offset = 0) {
 
 // The version of entries after superseded.
 Bundle::Directory version_of(const Layers::Entries& entries,
-                             const optional<Superseded>& superseded = nullopt) {
+                             const optional<ExpandedBundle>& superseded = nullopt) {
     Bundle::Directory version;
 
     version.entries.insert(entries.begin(), entries.end());
@@ -132,7 +132,7 @@ Bundle::Directory version_of(const Layers::Entries& entries,
 }
 
 // files(few_files), kept expanded, but stored nowhere.
-Superseded kept(optional<Layering> layering) {
+ExpandedBundle kept(optional<Layering> layering) {
     return {Identifier::parse(part(changed)), files(few_files), std::move(layering)};
 }
 
@@ -165,7 +165,7 @@ public:
     }
 
     // Stores entries as the version after superseded.
-    StoredVersion add_over(const Superseded& superseded, const Layers::Entries& entries) {
+    StoredVersion add_over(const ExpandedBundle& superseded, const Layers::Entries& entries) {
         m_last = superseded;
         return add(entries);
     }
@@ -176,14 +176,14 @@ public:
 
     // It with its extensions overlaid. Throws std::runtime_error when any of
     // it is not held.
-    [[nodiscard]] Superseded read_back(const StoredVersion& stored) const {
+    [[nodiscard]] ExpandedBundle read_back(const StoredVersion& stored) const {
         optional<Protection::Credentials> credentials;
 
         if (m_password) {
             credentials = Protection::Credentials{"", *m_password};
         }
 
-        auto found = Superseded::read(Reader(m_store, {}), stored.identifier(), credentials);
+        auto found = ExpandedBundle::read(Reader(m_store, {}), stored.identifier(), credentials);
 
         if (!found) {
             throw runtime_error("Not held: " + stored.identifier().to_string());
@@ -195,7 +195,7 @@ public:
 private:
     shared_ptr<MemorySource> m_store = make_shared<MemorySource>();
     PartWriter m_writer{m_store, max_object_bytes};
-    optional<Superseded> m_last;
+    optional<ExpandedBundle> m_last;
     optional<string_view> m_password;
 };
 
@@ -338,7 +338,8 @@ TEST(StoredVersionTest, OverAnEncryptedOneAVersionIsStoredWhole) {
     History history;
 
     const auto stored =
-        history.add_over(Superseded(name, files(few_files), Layering{}), edited_files(few_files));
+        history.add_over(ExpandedBundle(name, files(few_files), Layering{}),
+                         edited_files(few_files));
 
     EXPECT_EQ(stored.layering(), Layering());
     EXPECT_TRUE(history.top(stored).extensions.empty());

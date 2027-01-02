@@ -16,12 +16,12 @@
 #include "BuildRecord.hpp"
 #include "bundle/Bundle.hpp"
 #include "bundle/DirectoryBuilder.hpp"
+#include "bundle/ExpandedBundle.hpp"
 #include "bundle/Layers.hpp"
 #include "bundle/PartWriter.hpp"
 #include "bundle/Protection.hpp"
 #include "bundle/Reader.hpp"
 #include "bundle/StoredVersion.hpp"
-#include "bundle/Superseded.hpp"
 #include "io/IgnoredPaths.hpp"
 #include "logger/Logger.hpp"
 #include "protocol/BackupMembers.hpp"
@@ -35,12 +35,12 @@ using backup::Build;
 using backup::BuildRecord;
 using bundle::Bundle;
 using bundle::DirectoryBuilder;
+using bundle::ExpandedBundle;
 using bundle::Layers;
 using bundle::PartWriter;
 using bundle::Protection;
 using bundle::Reader;
 using bundle::StoredVersion;
-using bundle::Superseded;
 using io::IgnoredPaths;
 using protocol::build_id_member;
 using protocol::BuildRequest;
@@ -80,15 +80,15 @@ using Password = optional<string_view>;
 struct Built {
     Identifier bundle;
     optional<Identifier> previous;
-    size_t skipped = 0;
+    size_t skipped_count = 0;
 };
 
 // The bundle a record names.
 struct Earlier {
-    Superseded bundle;
+    ExpandedBundle bundle;
     // Whether a new version would be protected as it is: both plain, or both
     // with one password.
-    bool is_alike = false;
+    bool is_protected_alike = false;
 };
 
 // Whether password opens the bundle name names, which is protected.
@@ -122,7 +122,7 @@ optional<Earlier> read_back(const Reader& reader, const Reader::Name& name,
             throw invalid_argument("it is protected, and no password was given");
         }
 
-        auto found = Superseded::read(
+        auto found = ExpandedBundle::read(
             reader, name,
             password ? optional(Protection::Credentials{"", *password}) : nullopt);
 
@@ -156,7 +156,7 @@ optional<Earlier> earlier_of(const BuildRecord& record, const Reader& reader,
 
 // Records bundle in file, unless something that is not a record was put there
 // since it was read, for which it throws BuildRecord::Unreadable.
-void save_record(const path& file, Superseded bundle, bool is_protected) {
+void save_record(const path& file, ExpandedBundle bundle, bool is_protected) {
     (void)BuildRecord::load(file);
     BuildRecord(std::move(bundle), is_protected).save(file);
 }
@@ -166,7 +166,7 @@ void save_record(const path& file, Superseded bundle, bool is_protected) {
 Built build_folder(const BuildRequest& request, const IDataSource::Ptr& store,
                    const Build::Settings& settings) {
     const auto& folder = request.directory().to_string();
-    const auto record_file = BuildRecord::beside(folder);
+    const auto record_file = BuildRecord::file_beside(folder);
 
     if (!record_file) {
         throw invalid_argument("Nothing is beside the folder to record its build in");
@@ -177,8 +177,9 @@ Built build_folder(const BuildRequest& request, const IDataSource::Ptr& store,
     const auto record = BuildRecord::load(*record_file);
     const auto earlier = record ? earlier_of(*record, reader, password) : nullopt;
     const PartWriter writer(store, settings.max_object_bytes,
-                            password ? PartWriter::Parts::Encrypted : PartWriter::Parts::Plain);
-    const DirectoryBuilder builder(writer, settings.recorder);
+                            password ? PartWriter::PartEncryption::Encrypted
+                                     : PartWriter::PartEncryption::Plain);
+    const DirectoryBuilder builder(writer, settings.attribute_transfer);
     Bundle::Entries previous;
 
     if (earlier) {
@@ -194,13 +195,14 @@ Built build_folder(const BuildRequest& request, const IDataSource::Ptr& store,
     auto version = Layers::visible(build.entries);
     Built built;
 
-    built.skipped = build.skipped.size();
+    built.skipped_count = build.skipped.size();
 
     if (record) {
         built.previous = Reader::identifier_of(record->name());
     }
 
-    if (record && earlier && earlier->is_alike && earlier->bundle.changes(version).empty()) {
+    if (record && earlier && earlier->is_protected_alike
+        && earlier->bundle.changes(version).empty()) {
         built.bundle = *built.previous;
 
         // So that the next build need not read the bundle back.
@@ -220,8 +222,8 @@ Built build_folder(const BuildRequest& request, const IDataSource::Ptr& store,
     }
 
     const auto stored = StoredVersion::store(
-        directory, earlier && earlier->is_alike ? optional(earlier->bundle) : nullopt, writer,
-        settings.max_layers, password);
+        directory, earlier && earlier->is_protected_alike ? optional(earlier->bundle) : nullopt,
+        writer, settings.max_layers, password);
 
     save_record(*record_file, stored.expanded(std::move(version)), password.has_value());
     built.bundle = stored.identifier();
@@ -236,7 +238,7 @@ Build::Build(BuildRequest request, Time requested_at)
     : m_request(std::move(request))
     , m_requested_at(requested_at) {}
 
-void Build::begin() {
+void Build::mark_running() {
     Progress running;
 
     running.status = Status::Running;
@@ -254,7 +256,7 @@ void Build::run(const IDataSource::Ptr& store, const Settings& settings) {
         finished.status = Status::Done;
         finished.bundle = std::move(built.bundle);
         finished.previous = std::move(built.previous);
-        finished.skipped = built.skipped;
+        finished.skipped_count = built.skipped_count;
     } catch (const exception& error) {
         lWarn << "Could not build" << folder + ":" << error.what();
         finished.status = Status::Failed;
@@ -267,7 +269,7 @@ void Build::run(const IDataSource::Ptr& store, const Settings& settings) {
 
 Json Build::report() const {
     const scoped_lock lock(m_mutex);
-    const auto& [status, error, finished_at, bundle, previous, skipped] = m_progress;
+    const auto& [status, error, finished_at, bundle, previous, skipped_count] = m_progress;
 
     return Json::Object{
         {build_id_member, m_request.build_id()},
@@ -279,7 +281,7 @@ Json Build::report() const {
         {finished_at_member, finished_at ? Converter::unix_seconds(*finished_at) : Json()},
         {bundle_member, bundle ? Json(bundle->to_string()) : Json()},
         {"previous", previous ? Json(previous->to_string()) : Json()},
-        {skipped_member, static_cast<int64_t>(skipped)},
+        {skipped_member, static_cast<int64_t>(skipped_count)},
     };
 }
 

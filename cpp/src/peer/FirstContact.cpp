@@ -188,9 +188,11 @@ Recorder::NodesReceived received_from(const NodeList& sent, const Identifier& pe
 // Keeps in store what the node node_id sent in answer to a request for
 // identifier, as it was sent, and posts it as data.stored, from that node,
 // once it is shown to be the content, decompressing to no more than
-// max_decompressed_content_bytes, unless store holds it already. What is not kept is logged.
-void keep(const Identifier& identifier, const Response& answer, const Identifier& node_id,
-          const IDataSource& store, size_t max_decompressed_content_bytes) {
+// max_decompressed_content_bytes, unless store holds it already. What is not
+// kept is logged.
+void store_if_content(const Identifier& identifier, const Response& answer,
+                      const Identifier& node_id, const IDataSource& store,
+                      size_t max_decompressed_content_bytes) {
     if (answer.code() != Status::Ok) {
         lDebug << node_id.to_string() << "did not send" << identifier.to_string()
                << "but answered" << answer.status_code();
@@ -223,8 +225,8 @@ void ask_for(PeerSession& session, const vector<Identifier>& sought, const IData
         const auto answers = session.exchange(std::move(gets));
 
         for (size_t index = 0; index < answers.size(); ++index) {
-            keep(batch.at(index), answers.at(index), session.node_id(), store,
-                 max_decompressed_content_bytes);
+            store_if_content(batch.at(index), answers.at(index), session.node_id(), store,
+                             max_decompressed_content_bytes);
         }
     }
 }

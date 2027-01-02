@@ -153,7 +153,7 @@ Data key_of(Derivation derivation, const Credentials& credentials) {
 // padded as it should be, as nearly no wrong key does.
 string decrypted(const Data& ciphertext, const Data& key, const Data& initialization_vector) {
     try {
-        return Cipher::under(key)->decrypt(ciphertext, initialization_vector);
+        return Cipher::with_key(key)->decrypt(ciphertext, initialization_vector);
     } catch (const runtime_error& error) {
         lDebug << "Could not decrypt a protected bundle:" << error.what();
         throw invalid_argument("The username or password does not open the bundle");
@@ -187,7 +187,7 @@ string Protection::protect(string_view content, string_view password) {
     // the same bytes.
     const auto compressed = Zlib::compress(Converter::bytes_of(content), Zlib::max_level);
     const auto ciphertext =
-        Cipher::under(key)->encrypt(Converter::text_of(compressed), Data(block_size));
+        Cipher::with_key(key)->encrypt(Converter::text_of(compressed), Data(block_size));
 
     return Converter::text_of(ciphertext) + separator + string(sha256_scheme);
 }

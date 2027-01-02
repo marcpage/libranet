@@ -12,7 +12,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-#include "bundle/AttributeRecorder.hpp"
+#include "bundle/AttributeTransfer.hpp"
 #include "bundle/Bundle.hpp"
 #include "bundle/PartPath.hpp"
 #include "bundle/PartWriter.hpp"
@@ -24,7 +24,7 @@
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
-using bundle::AttributeRecorder;
+using bundle::AttributeTransfer;
 using bundle::Bundle;
 using bundle::PartPath;
 using bundle::PartWriter;
@@ -54,8 +54,8 @@ using types::Converter;
 namespace {
 
 using ByName = Bundle::ExtendedAttributes::ByName;
-using Missing = AttributeRecorder::Missing;
-using ReasonsByName = AttributeRecorder::ReasonsByName;
+using MissingParts = AttributeTransfer::MissingParts;
+using ReasonsByName = AttributeTransfer::ReasonsByName;
 
 // Small, so that a value a filesystem holds is cut into several.
 constexpr size_t max_object_bytes = 400;
@@ -90,9 +90,9 @@ private:
 
 // One that leaves out excluded, and all that the system may add to any file
 // of its own accord, as macOS does com.apple.provenance.
-AttributeRecorder recorder(AttributeRecorder::Patterns excluded = {}) {
+AttributeTransfer transfer(AttributeTransfer::Patterns excluded = {}) {
     excluded.insert(excluded.end(), {"com.apple.*", "security.*", "system.*"});
-    return AttributeRecorder(excluded);
+    return AttributeTransfer(excluded);
 }
 
 // size bytes in which no part of max_object_bytes is like another.
@@ -125,7 +125,7 @@ public:
 };
 
 // Each test has a file and a folder, and a store.
-class AttributeRecorderTest : public Test {
+class AttributeTransferTest : public Test {
 protected:
     void SetUp() override {
         write_file(file(), "contents");
@@ -145,7 +145,7 @@ protected:
     }
 
     [[nodiscard]] ByName recorded(const path& target,
-                                  const AttributeRecorder& chosen = recorder()) const {
+                                  const AttributeTransfer& chosen = transfer()) const {
         return chosen.record(target, PartWriter(m_store, max_object_bytes)).by_name();
     }
 
@@ -158,9 +158,9 @@ protected:
         return identifier.to_string();
     }
 
-    [[nodiscard]] AttributeRecorder::Result
+    [[nodiscard]] AttributeTransfer::Result
     set(const path& target, const ByName& by_name,
-        const AttributeRecorder& chosen = recorder()) const {
+        const AttributeTransfer& chosen = transfer()) const {
         const OpenPath opened(target);
 
         return chosen.set(opened.descriptor(), attributes(by_name), *m_store);
@@ -185,7 +185,7 @@ optional<string> value_on(const path& target, const string& name) {
 
 } // namespace
 
-TEST_F(AttributeRecorderTest, ASmallValueIsRecordedAsBase64) {
+TEST_F(AttributeTransferTest, ASmallValueIsRecordedAsBase64) {
     set_on(file(), first_name, "https://example.org/");
     set_on(file(), second_name, "");
 
@@ -193,28 +193,28 @@ TEST_F(AttributeRecorderTest, ASmallValueIsRecordedAsBase64) {
               (ByName{{first_name, "aHR0cHM6Ly9leGFtcGxlLm9yZy8="}, {second_name, ""}}));
 }
 
-TEST_F(AttributeRecorderTest, AFolderHasItsOwnRecorded) {
+TEST_F(AttributeTransferTest, AFolderHasItsOwnRecorded) {
     set_on(folder(), first_name, "red");
 
     EXPECT_EQ(recorded(folder()), (ByName{{first_name, "cmVk"}}));
 }
 
-TEST_F(AttributeRecorderTest, AFileWithNoneHasNoneRecorded) {
+TEST_F(AttributeTransferTest, AFileWithNoneHasNoneRecorded) {
     EXPECT_EQ(recorded(file()), ByName{});
 }
 
-TEST_F(AttributeRecorderTest, AValueOfUpToAKibibyteIsKeptInTheBundle) {
-    const auto text = text_of(AttributeRecorder::max_inline_bytes);
+TEST_F(AttributeTransferTest, AValueOfUpToAKibibyteIsKeptInTheBundle) {
+    const auto text = text_of(AttributeTransfer::max_inline_bytes);
 
     set_on(file(), first_name, text);
 
-    EXPECT_EQ(AttributeRecorder::max_inline_bytes, 1024U);
+    EXPECT_EQ(AttributeTransfer::max_inline_bytes, 1024U);
     EXPECT_EQ(recorded(file()), (ByName{{first_name, Base64::encode(text)}}));
     EXPECT_EQ(store().size(), 0U);
 }
 
-TEST_F(AttributeRecorderTest, ALargerValueIsStoredAsParts) {
-    const auto text = text_of(AttributeRecorder::max_inline_bytes + 1);
+TEST_F(AttributeTransferTest, ALargerValueIsStoredAsParts) {
+    const auto text = text_of(AttributeTransfer::max_inline_bytes + 1);
     Bundle::CasPaths parts;
 
     for (size_t start = 0; start < text.size(); start += max_object_bytes) {
@@ -231,30 +231,30 @@ TEST_F(AttributeRecorderTest, ALargerValueIsStoredAsParts) {
     }
 }
 
-TEST_F(AttributeRecorderTest, ThoseExcludedAreNotRecorded) {
+TEST_F(AttributeTransferTest, ThoseExcludedAreNotRecorded) {
     set_on(file(), first_name, "1");
     set_on(file(), second_name, "2");
 
-    EXPECT_EQ(recorded(file(), recorder({first_name})), (ByName{{second_name, "Mg=="}}));
-    EXPECT_EQ(recorded(file(), recorder({"user.*.sec*"})), (ByName{{first_name, "MQ=="}}));
-    EXPECT_EQ(recorded(file(), recorder({"user.libranet.[a-f]????"})),
+    EXPECT_EQ(recorded(file(), transfer({first_name})), (ByName{{second_name, "Mg=="}}));
+    EXPECT_EQ(recorded(file(), transfer({"user.*.sec*"})), (ByName{{first_name, "MQ=="}}));
+    EXPECT_EQ(recorded(file(), transfer({"user.libranet.[a-f]????"})),
               (ByName{{second_name, "Mg=="}}));
 }
 
 // As in Python's fnmatchcase(), whose patterns these are.
-TEST_F(AttributeRecorderTest, APatternIsOfTheWholeNameInItsCase) {
+TEST_F(AttributeTransferTest, APatternIsOfTheWholeNameInItsCase) {
     set_on(file(), first_name, "1");
 
     for (const auto* const pattern : {"USER.*", "user", "first", "user.libranet.\\first"}) {
-        EXPECT_EQ(recorded(file(), recorder({pattern})).size(), 1U) << pattern;
+        EXPECT_EQ(recorded(file(), transfer({pattern})).size(), 1U) << pattern;
     }
 }
 
-TEST_F(AttributeRecorderTest, APatternWithANulIsRefused) {
-    EXPECT_THROW((void)recorder({string("user.*\0more", 11)}), invalid_argument);
+TEST_F(AttributeTransferTest, APatternWithANulIsRefused) {
+    EXPECT_THROW((void)transfer({string("user.*\0more", 11)}), invalid_argument);
 }
 
-TEST_F(AttributeRecorderTest, ASymlinkIsNotFollowed) {
+TEST_F(AttributeTransferTest, ASymlinkIsNotFollowed) {
     const auto link = folder() / "link";
 
     set_on(file(), first_name, "1");
@@ -263,13 +263,13 @@ TEST_F(AttributeRecorderTest, ASymlinkIsNotFollowed) {
     EXPECT_EQ(recorded(link), ByName{});
 }
 
-TEST_F(AttributeRecorderTest, ThoseThatCannotBeReadThrow) {
+TEST_F(AttributeTransferTest, ThoseThatCannotBeReadThrow) {
     EXPECT_THROW((void)recorded(folder() / "missing"), system_error);
 }
 
 #if !__APPLE__
 // macOS has no such names.
-TEST_F(AttributeRecorderTest, ANameThatIsNotUtf8LeavesOutEveryOneAndIsLogged) {
+TEST_F(AttributeTransferTest, ANameThatIsNotUtf8LeavesOutEveryOneAndIsLogged) {
     set_on(file(), first_name, "1");
     set_on(file(), "user.\xff", "2");
 
@@ -278,7 +278,7 @@ TEST_F(AttributeRecorderTest, ANameThatIsNotUtf8LeavesOutEveryOneAndIsLogged) {
 }
 #endif // !__APPLE__
 
-TEST_F(AttributeRecorderTest, SetsValuesInTheBundleAndInParts) {
+TEST_F(AttributeTransferTest, SetsValuesInTheBundleAndInParts) {
     const auto large = text_of(2 * max_object_bytes);
     const Bundle::CasPaths parts{
         stored(large.substr(0, max_object_bytes)),
@@ -287,24 +287,24 @@ TEST_F(AttributeRecorderTest, SetsValuesInTheBundleAndInParts) {
 
     EXPECT_EQ(set(file(), {{first_name, Base64::encode(string_view("\0small", 6))},
                            {second_name, parts}}),
-              AttributeRecorder::Result(ReasonsByName{}));
+              AttributeTransfer::Result(ReasonsByName{}));
     EXPECT_EQ(value_on(file(), first_name), string("\0small", 6));
     EXPECT_EQ(value_on(file(), second_name), large);
 }
 
-TEST_F(AttributeRecorderTest, WhatIsRecordedOfOneIsSetOnAnother) {
-    const auto large = text_of(2 * AttributeRecorder::max_inline_bytes);
+TEST_F(AttributeTransferTest, WhatIsRecordedOfOneIsSetOnAnother) {
+    const auto large = text_of(2 * AttributeTransfer::max_inline_bytes);
 
     set_on(file(), first_name, "small");
     set_on(file(), second_name, large);
 
-    EXPECT_EQ(set(folder(), recorded(file())), AttributeRecorder::Result(ReasonsByName{}));
+    EXPECT_EQ(set(folder(), recorded(file())), AttributeTransfer::Result(ReasonsByName{}));
     EXPECT_EQ(value_on(folder(), first_name), "small");
     EXPECT_EQ(value_on(folder(), second_name), large);
 }
 
 // A part the Python node encrypted, with its PartWriter.
-TEST_F(AttributeRecorderTest, APartMayBeEncrypted) {
+TEST_F(AttributeTransferTest, APartMayBeEncrypted) {
     constexpr auto encrypted_path =
         "sha256/21cbb1524905e47cc734e7e8ab1ebf63ea6ac07b59b9b07b89d5344960cff474/AES256-CBC/"
         "3afe0bfa5fdff1803599686b07cad9f54fa1c642b5b68ccb871523ba01493318";
@@ -315,22 +315,22 @@ TEST_F(AttributeRecorderTest, APartMayBeEncrypted) {
                                         "The ciphertext"));
 
     EXPECT_EQ(set(file(), {{first_name, Bundle::CasPaths{encrypted_path}}}),
-              AttributeRecorder::Result(ReasonsByName{}));
+              AttributeTransfer::Result(ReasonsByName{}));
     EXPECT_EQ(value_on(file(), first_name), "Libranet part");
 }
 
 // Nor are their parts missed.
-TEST_F(AttributeRecorderTest, ThoseExcludedAreNotSet) {
+TEST_F(AttributeTransferTest, ThoseExcludedAreNotSet) {
     const auto lacked = Identifier::of(Converter::bytes_of("lacked")).to_string();
 
     EXPECT_EQ(set(file(), {{first_name, Bundle::CasPaths{lacked}}, {second_name, "Mg=="}},
-                  recorder({first_name})),
-              AttributeRecorder::Result(ReasonsByName{}));
+                  transfer({first_name})),
+              AttributeTransfer::Result(ReasonsByName{}));
     EXPECT_EQ(value_on(file(), first_name), nullopt);
     EXPECT_EQ(value_on(file(), second_name), "2");
 }
 
-TEST_F(AttributeRecorderTest, NamesEachThePlatformRefusesAndSetsTheRest) {
+TEST_F(AttributeTransferTest, NamesEachThePlatformRefusesAndSetsTheRest) {
     constexpr size_t too_long = 300;
     const auto refused = "user." + string(too_long, 'n');
 
@@ -346,7 +346,7 @@ TEST_F(AttributeRecorderTest, NamesEachThePlatformRefusesAndSetsTheRest) {
     EXPECT_EQ(value_on(file(), "user.z"), "2");
 }
 
-TEST_F(AttributeRecorderTest, NamesEachPartTheStoreLacksOnceAndSetsNone) {
+TEST_F(AttributeTransferTest, NamesEachPartTheStoreLacksOnceAndSetsNone) {
     const auto first = Identifier::of(Converter::bytes_of("first lacked"));
     const auto second = Identifier::of(Converter::bytes_of("second lacked"));
     const auto held = stored("held");
@@ -358,30 +358,30 @@ TEST_F(AttributeRecorderTest, NamesEachPartTheStoreLacksOnceAndSetsNone) {
                         {second_name, Bundle::CasPaths{second.to_string(), first.to_string()}},
                     });
 
-    EXPECT_EQ(result, AttributeRecorder::Result(Missing{first, second}));
+    EXPECT_EQ(result, AttributeTransfer::Result(MissingParts{first, second}));
     EXPECT_EQ(value_on(file(), "user.a"), nullopt);
 }
 
-TEST_F(AttributeRecorderTest, PartsOfThoseExcludedAreNotMissing) {
+TEST_F(AttributeTransferTest, PartsOfThoseExcludedAreNotMissing) {
     const auto lacked = Identifier::of(Converter::bytes_of("lacked"));
     const auto xattrs = attributes({{first_name, Bundle::CasPaths{lacked.to_string()}}});
 
-    EXPECT_EQ(recorder().missing_parts(xattrs, store()), Missing{lacked});
-    EXPECT_EQ(recorder({first_name}).missing_parts(xattrs, store()), Missing{});
+    EXPECT_EQ(transfer().missing_parts(xattrs, store()), MissingParts{lacked});
+    EXPECT_EQ(transfer({first_name}).missing_parts(xattrs, store()), MissingParts{});
 }
 
-TEST_F(AttributeRecorderTest, NamesAPartTheStoreLetsGoOfMeanwhile) {
+TEST_F(AttributeTransferTest, NamesAPartTheStoreLetsGoOfMeanwhile) {
     const auto lacked = Identifier::of(Converter::bytes_of("lacked"));
     const OpenPath opened(file());
 
-    const auto result = recorder().set(
+    const auto result = transfer().set(
         opened.descriptor(), attributes({{first_name, Bundle::CasPaths{lacked.to_string()}}}),
         ForgetfulSource());
 
-    EXPECT_EQ(result, AttributeRecorder::Result(Missing{lacked}));
+    EXPECT_EQ(result, AttributeTransfer::Result(MissingParts{lacked}));
 }
 
-TEST_F(AttributeRecorderTest, APartThatIsNotWhatItsAddressNamesIsRefused) {
+TEST_F(AttributeTransferTest, APartThatIsNotWhatItsAddressNamesIsRefused) {
     const auto identifier = Identifier::of(Converter::bytes_of("expected"));
 
     store().put(identifier, Converter::bytes_of("another"));
@@ -394,12 +394,12 @@ TEST_F(AttributeRecorderTest, APartThatIsNotWhatItsAddressNamesIsRefused) {
 }
 
 // A small bundle may name one part any number of times.
-TEST_F(AttributeRecorderTest, AValueTooLargeToHoldIsNotSet) {
+TEST_F(AttributeTransferTest, AValueTooLargeToHoldIsNotSet) {
     constexpr size_t part_size = 8UL * 1024 * 1024;
     const auto part = stored(string(part_size, 'x'));
-    const Bundle::CasPaths parts((AttributeRecorder::max_value_bytes / part_size) + 1, part);
+    const Bundle::CasPaths parts((AttributeTransfer::max_value_bytes / part_size) + 1, part);
 
     EXPECT_EQ(set(file(), {{first_name, parts}, {second_name, "Mg=="}}),
-              AttributeRecorder::Result(ReasonsByName{{first_name, "Over 67108864 bytes"}}));
+              AttributeTransfer::Result(ReasonsByName{{first_name, "Over 67108864 bytes"}}));
     EXPECT_EQ(value_on(file(), second_name), "2");
 }

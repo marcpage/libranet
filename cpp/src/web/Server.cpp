@@ -259,7 +259,7 @@ constexpr auto longest_rest = seconds(1);
 // Whether accept() may work later, having failed with error: there was no
 // descriptor or memory for the client, or it had gone. Any other error is the
 // listener's own.
-bool passes(const error_code& error) {
+bool is_temporary(const error_code& error) {
     return errc::too_many_files_open == error || errc::too_many_files_open_in_system == error
            || errc::no_buffer_space == error || errc::not_enough_memory == error
            || errc::connection_aborted == error;
@@ -287,7 +287,7 @@ Address wake_address(const ISocket::Ptr& listener) {
 
 // Whether connecting to address, which wakes a thread waiting in accept()
 // there, worked.
-bool wakes(const Address& address) {
+bool try_to_wake(const Address& address) {
     try {
         (void)ISocket::connect(address);
         return true;
@@ -505,7 +505,7 @@ void Server::start(int backlog) {
                 m_resting = false;
                 _serve(std::move(client));
             } catch (const system_error& error) {
-                if (!passes(error.code())) {
+                if (!is_temporary(error.code())) {
                     throw;
                 }
 
@@ -676,7 +676,7 @@ void Server::_wake() {
 
         lock.unlock();
 
-        if (wakes(m_wake_address)) {
+        if (try_to_wake(m_wake_address)) {
             return;
         }
 

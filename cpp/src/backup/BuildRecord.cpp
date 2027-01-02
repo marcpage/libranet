@@ -10,16 +10,16 @@
 #include <variant>
 
 #include "bundle/Bundle.hpp"
+#include "bundle/ExpandedBundle.hpp"
 #include "bundle/Reader.hpp"
-#include "bundle/Superseded.hpp"
 #include "io/FileReader.hpp"
 #include "io/SafeWriteFile.hpp"
 #include "types/Json.hpp"
 
 using backup::BuildRecord;
 using bundle::Bundle;
+using bundle::ExpandedBundle;
 using bundle::Reader;
-using bundle::Superseded;
 using io::FileReader;
 using io::SafeWriteFile;
 using std::errc;
@@ -47,8 +47,8 @@ constexpr auto protected_member = "protected";
 // Whether layering, of a record without entries, counts layers and at least as
 // many extensions.
 bool is_layering(const Json& layering) {
-    const auto* const layers = layering.find(Superseded::layers_member);
-    const auto* const extensions = layering.find(Superseded::extension_count_member);
+    const auto* const layers = layering.find(ExpandedBundle::layers_member);
+    const auto* const extensions = layering.find(ExpandedBundle::extension_count_member);
 
     return nullptr != layers && layers->is_integer() && layers->integer() >= 0
            && nullptr != extensions && extensions->is_integer()
@@ -56,11 +56,11 @@ bool is_layering(const Json& layering) {
 }
 
 // The bundle a record without entries names. Where it sits is only checked,
-// since Superseded::read() works it out again. Throws invalid_argument for
+// since ExpandedBundle::read() works it out again. Throws invalid_argument for
 // what is not such a record.
 Reader::Name name_in(const Json& record) {
-    const auto* const bundle = record.find(Superseded::bundle_member);
-    const auto* const layering = record.find(Superseded::layering_member);
+    const auto* const bundle = record.find(ExpandedBundle::bundle_member);
+    const auto* const layering = record.find(ExpandedBundle::layering_member);
 
     if (nullptr == bundle || !bundle->is_string()) {
         throw invalid_argument("A build record must be an object with a string \"bundle\"");
@@ -89,7 +89,7 @@ bool protected_in(const Json& record) {
 
 namespace backup {
 
-optional<path> BuildRecord::beside(const path& directory) {
+optional<path> BuildRecord::file_beside(const path& directory) {
     // One that ends with a separator has an empty last name.
     auto file = directory.has_filename() ? directory : directory.parent_path();
 
@@ -108,7 +108,7 @@ BuildRecord BuildRecord::parse(string_view text) {
         return BuildRecord(name_in(record));
     }
 
-    return {Superseded::from_json(record), protected_in(record)};
+    return {ExpandedBundle::from_json(record), protected_in(record)};
 }
 
 optional<BuildRecord> BuildRecord::load(const path& file) {
@@ -138,7 +138,7 @@ optional<BuildRecord> BuildRecord::load(const path& file) {
     }
 }
 
-BuildRecord::BuildRecord(Superseded expanded, bool is_protected)
+BuildRecord::BuildRecord(ExpandedBundle expanded, bool is_protected)
     : m_name(expanded.name())
     , m_expanded(std::move(expanded))
     , m_is_protected(is_protected) {}
@@ -150,7 +150,7 @@ const Reader::Name& BuildRecord::name() const noexcept {
     return m_name;
 }
 
-const optional<Superseded>& BuildRecord::expanded() const noexcept {
+const optional<ExpandedBundle>& BuildRecord::expanded() const noexcept {
     return m_expanded;
 }
 
@@ -162,7 +162,7 @@ Json BuildRecord::to_json() const {
     if (!m_expanded) {
         auto bundle = visit([](const auto& named) { return named.to_string(); }, m_name);
 
-        return Json::Object{{Superseded::bundle_member, std::move(bundle)}};
+        return Json::Object{{ExpandedBundle::bundle_member, std::move(bundle)}};
     }
 
     auto json = m_expanded->to_json();

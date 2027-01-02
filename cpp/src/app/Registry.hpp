@@ -102,7 +102,7 @@ private:
         std::filesystem::file_time_type modified;
     };
 
-    struct Kept {
+    struct Cached {
         Version version;
         Applications applications;
     };
@@ -112,7 +112,7 @@ private:
     // Held from reading the file to replacing it, so that no change is lost.
     mutable std::mutex m_mutex;
     // What was last read. Guarded by m_mutex.
-    mutable std::optional<Kept> m_kept;
+    mutable std::optional<Cached> m_cached;
 
     // Each is called with m_mutex held.
     [[nodiscard]] Applications _current() const;

@@ -13,7 +13,7 @@ namespace bundle {
 
 // The directory bundle a new version is built from, kept expanded, so that the
 // next version needs neither it nor its extensions read back.
-class Superseded {
+class ExpandedBundle {
 public:
     // The members that say where a bundle sits, here and in the other records
     // kept of backups: its Layering, which counts the other two.
@@ -39,18 +39,18 @@ public:
     // Reads what to_json() writes, as the Python node does too, and passes
     // over any other member. Throws std::invalid_argument, showing no key, for
     // what is not that.
-    [[nodiscard]] static Superseded from_json(const types::Json& value);
+    [[nodiscard]] static ExpandedBundle from_json(const types::Json& value);
     // The bundle name names, with where it sits worked out from what it lists,
     // or none when the store lacks it or any of its extensions. Throws as
     // Reader::read_stored() does, and std::invalid_argument for what is not a
     // directory, as one protected is not when there are no credentials.
-    [[nodiscard]] static std::optional<Superseded>
+    [[nodiscard]] static std::optional<ExpandedBundle>
     read(const Reader& reader, const Reader::Name& name,
          const std::optional<Protection::Credentials>& credentials = std::nullopt);
 
     // No layering is where it sits not being known. Throws
     // std::invalid_argument for one of fewer extensions than layers.
-    Superseded(Reader::Name name, Layers::Entries entries, std::optional<Layering> layering);
+    ExpandedBundle(Reader::Name name, Layers::Entries entries, std::optional<Layering> layering);
 
     [[nodiscard]] const Reader::Name& name() const noexcept;
     // With its extensions overlaid.
@@ -62,7 +62,7 @@ public:
     // In place of what was held back before.
     void hold_back(Bundle::Entries unpublished);
     // Every entry as last seen: entries(), with what is held back overlaid.
-    [[nodiscard]] Bundle::Entries seen() const;
+    [[nodiscard]] Bundle::Entries last_seen_entries() const;
 
     // Each entry of version that is new or differs, and none for each path
     // gone, as a layer over this bundle holds them (BundleSpecification §4.2).

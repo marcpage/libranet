@@ -347,24 +347,24 @@ Registry::Applications Registry::_current() const {
     const auto version = _version();
 
     if (!version) {
-        m_kept.reset();
+        m_cached.reset();
         return m_initial;
     }
 
-    if (!m_kept || m_kept->version.inode != version->inode
-        || m_kept->version.size != version->size
-        || m_kept->version.modified != version->modified) {
-        m_kept = Kept{*version, read_registry(m_file)};
+    if (!m_cached || m_cached->version.inode != version->inode
+        || m_cached->version.size != version->size
+        || m_cached->version.modified != version->modified) {
+        m_cached = Cached{*version, read_registry(m_file)};
     }
 
-    return m_kept->applications;
+    return m_cached->applications;
 }
 
 // What was saved is read back when it is next asked for, in case the file
 // changes again first.
 void Registry::_save(const Applications& changed) {
     SafeWriteFile(m_file).write(to_json(changed).to_file_text());
-    m_kept.reset();
+    m_cached.reset();
 }
 
 // Nothing when there is no file.

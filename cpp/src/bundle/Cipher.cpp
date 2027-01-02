@@ -14,7 +14,7 @@ using types::Converter;
 
 namespace bundle {
 
-IEncryptKey::Ptr Cipher::under(const Data& key) {
+IEncryptKey::Ptr Cipher::with_key(const Data& key) {
     return IEncryptKey::Aes(key, IEncryptKey::AesMode::Cbc, IEncryptKey::AesPadding::Pkcs7);
 }
 

@@ -80,7 +80,7 @@ using Status = ResponseCode::Status;
 struct DataPath {
     string algorithm;
     string hash;
-    bool goes_on = false; // Past the hash, into a bundle
+    bool has_bundle_path = false; // Past the hash, into a bundle
 };
 
 // The methods /data/{algorithm}/{hash} takes, as Allow names them.
@@ -252,12 +252,12 @@ void DataHandler::operator()(const Request& request, Response& response,
                              ConnectionInfo& connection) const {
     auto path = data_path(request);
 
-    if (!path || (path->goes_on && !m_read_into)) {
+    if (!path || (path->has_bundle_path && !m_read_into)) {
         Problem::answer_not_found(response);
         return;
     }
 
-    if (path->goes_on) {
+    if (path->has_bundle_path) {
         m_read_into(request, response, connection);
         return;
     }

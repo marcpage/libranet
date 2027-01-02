@@ -177,7 +177,7 @@ protected:
 
     [[nodiscard]] static Json run_from(const IDataSource::Ptr& store, Export& task,
                                        const vector<path>& ignored = {}) {
-        task.begin();
+        task.mark_running();
         task.run(store, {max_decompressed_content_size, ignored});
         return task.report();
     }
@@ -215,7 +215,7 @@ TEST_F(ExportTest, WaitsUntilItBegins) {
 
     EXPECT_EQ(task.report(), expected);
 
-    task.begin();
+    task.mark_running();
     expected["status"] = "running";
     EXPECT_EQ(task.report(), expected);
 }

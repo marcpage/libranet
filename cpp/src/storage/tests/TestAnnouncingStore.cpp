@@ -13,8 +13,8 @@
 #include "storage/HashPrefix.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
-#include "storage/Room.hpp"
 #include "storage/StorageFull.hpp"
+#include "storage/StorageGate.hpp"
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
@@ -36,8 +36,8 @@ using storage::DataStored;
 using storage::HashPrefix;
 using storage::IDataSource;
 using storage::Identifier;
-using storage::Room;
 using storage::StorageFull;
+using storage::StorageGate;
 using types::Converter;
 using namespace std::chrono_literals;
 
@@ -71,7 +71,7 @@ protected:
     [[nodiscard]] const Identifier& identifier() const { return m_identifier; }
     [[nodiscard]] const Identifier& node() const { return m_node; }
     [[nodiscard]] const shared_ptr<MemorySource>& kept() const { return m_kept; }
-    [[nodiscard]] Room& room() { return m_room; }
+    [[nodiscard]] StorageGate& storage_gate() { return m_storage_gate; }
     [[nodiscard]] Channel& stored() { return m_stored; }
     [[nodiscard]] AnnouncingStore& store() { return m_store; }
 
@@ -80,9 +80,9 @@ private:
     Identifier m_identifier = Identifier::of(m_body);
     Identifier m_node = Identifier::of(Converter::bytes_of("node"));
     shared_ptr<MemorySource> m_kept = make_shared<MemorySource>();
-    Room m_room;
+    StorageGate m_storage_gate;
     Channel m_stored{DataStored::name};
-    AnnouncingStore m_store{m_kept, m_node, m_room};
+    AnnouncingStore m_store{m_kept, m_node, m_storage_gate};
 };
 
 } // namespace
@@ -111,7 +111,7 @@ TEST_F(AnnouncingStoreTest, WhatIsPutWaitsForRoom) {
 }
 
 TEST_F(AnnouncingStoreTest, WhatThereIsNoRoomForIsNeitherStoredNorPosted) {
-    Room full(brief);
+    StorageGate full(brief);
     const AnnouncingStore store(kept(), node(), full);
 
     EXPECT_THROW(store.put(identifier(), body()), runtime_error);
@@ -121,7 +121,7 @@ TEST_F(AnnouncingStoreTest, WhatThereIsNoRoomForIsNeitherStoredNorPosted) {
 
 TEST_F(AnnouncingStoreTest, WhatCannotBeStoredIsNotPosted) {
     // It has nowhere to put anything, and says so.
-    const AnnouncingStore store(CombinedSource::create(), node(), room());
+    const AnnouncingStore store(CombinedSource::create(), node(), storage_gate());
 
     post_full(false);
 
@@ -179,5 +179,6 @@ TEST_F(AnnouncingStoreTest, OnceStoppedNothingIsRead) {
 }
 
 TEST_F(AnnouncingStoreTest, NoStoreIsRefused) {
-    EXPECT_THROW((void)make_unique<AnnouncingStore>(nullptr, node(), room()), invalid_argument);
+    EXPECT_THROW((void)make_unique<AnnouncingStore>(nullptr, node(), storage_gate()),
+                 invalid_argument);
 }

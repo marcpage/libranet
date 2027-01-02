@@ -249,9 +249,9 @@ void answer_place(BundlePaths& paths, const Registry::Place& place, const string
 namespace app {
 
 Handler::Handler(const Registry& registry, IDataSource::Ptr store, Arrivals& arrivals,
-                 Reader::Limits limits, const FileReader::Settings& parts, Serves serves)
+                 Reader::Limits limits, const FileReader::Settings& part_settings, Serves serves)
     : m_registry(&registry)
-    , m_paths(std::move(store), arrivals, limits, parts)
+    , m_paths(std::move(store), arrivals, limits, part_settings)
     , m_serves(serves) {}
 
 void Handler::operator()(const Request& request, Response& response, ConnectionInfo& connection) {

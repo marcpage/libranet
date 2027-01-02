@@ -19,14 +19,14 @@
 
 #include "backup/Build.hpp"
 #include "backup/BuildRecord.hpp"
-#include "bundle/AttributeRecorder.hpp"
+#include "bundle/AttributeTransfer.hpp"
 #include "bundle/Bundle.hpp"
 #include "bundle/EntryPath.hpp"
+#include "bundle/ExpandedBundle.hpp"
 #include "bundle/Layers.hpp"
 #include "bundle/PartPath.hpp"
 #include "bundle/Protection.hpp"
 #include "bundle/Reader.hpp"
-#include "bundle/Superseded.hpp"
 #include "io/tests/Fixtures.hpp"
 #include "protocol/BuildRequest.hpp"
 #include "protocol/LocalPath.hpp"
@@ -38,14 +38,14 @@
 
 using backup::Build;
 using backup::BuildRecord;
-using bundle::AttributeRecorder;
+using bundle::AttributeTransfer;
 using bundle::Bundle;
 using bundle::EntryPath;
+using bundle::ExpandedBundle;
 using bundle::Layers;
 using bundle::PartPath;
 using bundle::Protection;
 using bundle::Reader;
-using bundle::Superseded;
 using fixtures::hello;
 using fixtures::is_logged_by;
 using fixtures::MemorySource;
@@ -173,7 +173,7 @@ protected:
             max_object_bytes,
             max_layers,
             types::max_decompressed_content_size,
-            AttributeRecorder({"com.apple.*", "security.*", "system.*"}),
+            AttributeTransfer({"com.apple.*", "security.*", "system.*"}),
             std::move(ignored),
         };
     }
@@ -236,11 +236,11 @@ protected:
     }
 
     // The bundle and all it extends, read back from the store.
-    [[nodiscard]] Superseded read_back(const string& bundle, string_view password = "") const {
+    [[nodiscard]] ExpandedBundle read_back(const string& bundle, string_view password = "") const {
         // value() throws when there is none, which fails the test.
         // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-        return Superseded::read(Reader(m_store, {}), Identifier::parse(bundle),
-                                Protection::Credentials{"", password})
+        return ExpandedBundle::read(Reader(m_store, {}), Identifier::parse(bundle),
+                                    Protection::Credentials{"", password})
             .value();
     }
 
@@ -289,7 +289,7 @@ TEST_F(BuildTest, WaitsUntilItBegins) {
 
     EXPECT_EQ(build.report(), waiting);
 
-    build.begin();
+    build.mark_running();
 
     EXPECT_EQ(build.report().at("status").string(), "running");
 }
@@ -654,7 +654,7 @@ TEST_F(BuildTest, AnotherThreadMayAskWhileItRuns) {
     });
 
     write_file(folder() / "index.html", hello);
-    build.begin();
+    build.mark_running();
     build.run(watched, settings());
 
     // One for the file's part, and one for the bundle.

@@ -225,7 +225,8 @@ Service::Service(const NodeIdentity& identity, Registry& registry,
                  const Address& main_address, const vector<string>& own_endpoints,
                  Settings settings)
     : m_dial_outcomes(settings.dial_limits, settings.dial_report_time_ms)
-    , m_application_handler(registry, store, m_arrivals, settings.bundle_limits, settings.parts,
+    , m_application_handler(registry, store, m_arrivals, settings.bundle_limits,
+                            settings.part_settings,
                             Handler::Serves::Config)
     , m_server(first_free(ports_to_try(main_address.port(), settings.port)))
     , m_local_address(m_server.local_address()) {
@@ -260,19 +261,23 @@ Service::Service(const NodeIdentity& identity, Registry& registry,
     m_server.register_handler(
         BackupHandler::builds_path,
         guarded(guard, signer,
-                BackupHandler::for_builds(m_backup_reports, settings.parts.retry_after_ms)));
+                BackupHandler::for_builds(m_backup_reports,
+                                          settings.part_settings.retry_after_ms)));
     m_server.register_handler(
         BackupHandler::exports_path,
         guarded(guard, signer,
-                BackupHandler::for_exports(m_backup_reports, settings.parts.retry_after_ms)));
+                BackupHandler::for_exports(m_backup_reports,
+                                           settings.part_settings.retry_after_ms)));
     m_server.register_handler(
         BackupHandler::restores_path,
         guarded(guard, signer,
-                BackupHandler::for_restores(m_backup_reports, settings.parts.retry_after_ms)));
+                BackupHandler::for_restores(m_backup_reports,
+                                            settings.part_settings.retry_after_ms)));
     m_server.register_handler(
         BackupHandler::jobs_path,
         guarded(guard, signer,
-                BackupHandler::for_jobs(m_backup_reports, settings.parts.retry_after_ms)));
+                BackupHandler::for_jobs(m_backup_reports,
+                                        settings.part_settings.retry_after_ms)));
     m_server.register_handler(BackupJobHandler::path,
                               guarded(guard, signer, BackupJobHandler(m_backup_reports)));
 

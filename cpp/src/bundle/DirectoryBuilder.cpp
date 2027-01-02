@@ -14,7 +14,7 @@
 #include <utility>
 #include <variant>
 
-#include "AttributeRecorder.hpp"
+#include "AttributeTransfer.hpp"
 #include "Bundle.hpp"
 #include "EntryPath.hpp"
 #include "PartWriter.hpp"
@@ -27,7 +27,7 @@
 #include "types/Constants.hpp"
 #include "types/Converter.hpp"
 
-using bundle::AttributeRecorder;
+using bundle::AttributeTransfer;
 using bundle::Bundle;
 using bundle::DirectoryBuilder;
 using bundle::EntryPath;
@@ -138,32 +138,32 @@ string sha256_of(IReader& reader) {
 
 // MARK: Building
 
-// One build under way.
-class Building {
+// Gathers what one build gives.
+class EntryCollector {
 public:
     // All it is given by pointer must outlast it.
-    Building(const PartWriter* writer, const AttributeRecorder* recorder,
-             DirectoryBuilder::PartSizes part_sizes, const Bundle::Entries* previous)
+    EntryCollector(const PartWriter* writer, const AttributeTransfer* attribute_transfer,
+                   DirectoryBuilder::PartSizes part_sizes, const Bundle::Entries* previous)
         : m_writer(writer)
-        , m_recorder(recorder)
+        , m_attribute_transfer(attribute_transfer)
         , m_part_sizes(part_sizes)
         , m_previous(previous) {}
 
     // Items are added as the walk gives them.
     void add(const DirectoryWalk::Item& item);
-    [[nodiscard]] DirectoryBuilder::Build finish() &&;
+    [[nodiscard]] DirectoryBuilder::Result finish() &&;
 
 private:
     const PartWriter* m_writer;
-    const AttributeRecorder* m_recorder;
+    const AttributeTransfer* m_attribute_transfer;
     DirectoryBuilder::PartSizes m_part_sizes;
     const Bundle::Entries* m_previous;
-    DirectoryBuilder::Build m_build;
+    DirectoryBuilder::Result m_result;
     map<string, Bundle::Properties> m_folders;
     // Folders with something recorded directly in them.
-    set<string> m_parents;
+    set<string> m_nonempty_folders;
     // What the path of all in the item last left out starts with.
-    string m_left_out;
+    string m_left_out_prefix;
 
     void _leave_out(const string& item, const string& reason);
     void _record(const string& item, Bundle::Entry entry);
@@ -176,9 +176,10 @@ private:
     [[nodiscard]] IReader::Ptr _open(const DirectoryWalk::Item& item);
 };
 
-void Building::add(const DirectoryWalk::Item& item) {
+void EntryCollector::add(const DirectoryWalk::Item& item) {
     // The walk gives all that is in a folder right after it.
-    if (!m_left_out.empty() && 0 == item.path.compare(0, m_left_out.size(), m_left_out)) {
+    if (!m_left_out_prefix.empty()
+        && 0 == item.path.compare(0, m_left_out_prefix.size(), m_left_out_prefix)) {
         return;
     }
 
@@ -210,39 +211,39 @@ void Building::add(const DirectoryWalk::Item& item) {
     }
 }
 
-DirectoryBuilder::Build Building::finish() && {
+DirectoryBuilder::Result EntryCollector::finish() && {
     for (auto& [folder, properties] : m_folders) {
-        const auto is_empty = 0 == m_parents.count(folder);
+        const auto is_empty = 0 == m_nonempty_folders.count(folder);
 
         // What is beneath any other folder says that it is there.
         if (is_empty || !properties.xattrs.by_name().empty()) {
-            m_build.entries.emplace(EntryPath::parse(folder),
-                                    Bundle::DirectoryMarker{std::move(properties)});
+            m_result.entries.emplace(EntryPath::parse(folder),
+                                     Bundle::DirectoryMarker{std::move(properties)});
         }
     }
 
-    return std::move(m_build);
+    return std::move(m_result);
 }
 
-void Building::_leave_out(const string& item, const string& reason) {
-    m_build.skipped.emplace(item, reason);
-    m_left_out = item + "/";
+void EntryCollector::_leave_out(const string& item, const string& reason) {
+    m_result.skipped.emplace(item, reason);
+    m_left_out_prefix = item + "/";
 }
 
-void Building::_record(const string& item, Bundle::Entry entry) {
-    m_build.entries.emplace(EntryPath::parse(item), std::move(entry));
+void EntryCollector::_record(const string& item, Bundle::Entry entry) {
+    m_result.entries.emplace(EntryPath::parse(item), std::move(entry));
     _record_parent(item);
 }
 
-void Building::_record_parent(const string& item) {
+void EntryCollector::_record_parent(const string& item) {
     const auto end = item.rfind('/');
 
     if (string::npos != end) {
-        m_parents.insert(item.substr(0, end));
+        m_nonempty_folders.insert(item.substr(0, end));
     }
 }
 
-void Building::_add_symlink(const DirectoryWalk::Item& item) {
+void EntryCollector::_add_symlink(const DirectoryWalk::Item& item) {
     if (!Converter::is_utf8(item.target)) {
         _leave_out(item.path, "Symlink target is not UTF-8");
         return;
@@ -256,7 +257,8 @@ void Building::_add_symlink(const DirectoryWalk::Item& item) {
     }
 }
 
-void Building::_add_folder(const DirectoryWalk::Item& item, const PathInfo::Details& details) {
+void EntryCollector::_add_folder(const DirectoryWalk::Item& item,
+                                 const PathInfo::Details& details) {
     auto xattrs = _attributes_of(item);
 
     if (!xattrs) {
@@ -273,7 +275,7 @@ void Building::_add_folder(const DirectoryWalk::Item& item, const PathInfo::Deta
 
 // Throws std::system_error when the file fails while it is read, and what the
 // writer's store does.
-void Building::_add_file(const DirectoryWalk::Item& item, const PathInfo::Details& details) {
+void EntryCollector::_add_file(const DirectoryWalk::Item& item, const PathInfo::Details& details) {
     auto xattrs = _attributes_of(item);
 
     if (!xattrs) {
@@ -293,7 +295,7 @@ void Building::_add_file(const DirectoryWalk::Item& item, const PathInfo::Detail
     if (nullptr != recorded
         && (earlier->sizes() || DirectoryBuilder::PartSizes::Optional == m_part_sizes)
         && recorded->size == details.size
-        && m_writer->keeps(earlier->parts())) {
+        && m_writer->matches_encryption_of(earlier->parts())) {
         metadata.size = recorded->size;
         metadata.whole_hash = recorded->whole_hash;
 
@@ -333,9 +335,9 @@ void Building::_add_file(const DirectoryWalk::Item& item, const PathInfo::Detail
 
 // None, and the item is left out, when they cannot be recorded.
 optional<Bundle::ExtendedAttributes>
-Building::_attributes_of(const DirectoryWalk::Item& item) {
+EntryCollector::_attributes_of(const DirectoryWalk::Item& item) {
     try {
-        return m_recorder->record(item.info.path(), *m_writer);
+        return m_attribute_transfer->record(item.info.path(), *m_writer);
     } catch (const system_error& error) {
         _leave_out(item.path, error.what());
         return nullopt;
@@ -343,7 +345,7 @@ Building::_attributes_of(const DirectoryWalk::Item& item) {
 }
 
 // None, and the item is left out, when it cannot be opened.
-IReader::Ptr Building::_open(const DirectoryWalk::Item& item) {
+IReader::Ptr EntryCollector::_open(const DirectoryWalk::Item& item) {
     try {
         return DirectoryWalk::open(item.info);
     } catch (const system_error& error) {
@@ -356,22 +358,22 @@ IReader::Ptr Building::_open(const DirectoryWalk::Item& item) {
 
 namespace bundle {
 
-DirectoryBuilder::DirectoryBuilder(PartWriter writer, AttributeRecorder recorder,
+DirectoryBuilder::DirectoryBuilder(PartWriter writer, AttributeTransfer attribute_transfer,
                                    PartSizes part_sizes)
     : m_writer(std::move(writer))
-    , m_recorder(std::move(recorder))
+    , m_attribute_transfer(std::move(attribute_transfer))
     , m_part_sizes(part_sizes) {}
 
-DirectoryBuilder::Build DirectoryBuilder::build(const path& folder, const IgnoredPaths& ignored,
-                                                const Bundle::Entries& previous) const {
+DirectoryBuilder::Result DirectoryBuilder::build(const path& folder, const IgnoredPaths& ignored,
+                                                 const Bundle::Entries& previous) const {
     DirectoryWalk walk(folder, ignored);
-    Building building(&m_writer, &m_recorder, m_part_sizes, &previous);
+    EntryCollector collector(&m_writer, &m_attribute_transfer, m_part_sizes, &previous);
 
     for (auto item = walk.next(); item; item = walk.next()) {
-        building.add(*item);
+        collector.add(*item);
     }
 
-    return std::move(building).finish();
+    return std::move(collector).finish();
 }
 
 } // namespace bundle

@@ -16,7 +16,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "bundle/AttributeRecorder.hpp"
+#include "bundle/AttributeTransfer.hpp"
 #include "bundle/Bundle.hpp"
 #include "bundle/DirectoryBuilder.hpp"
 #include "bundle/EntryPath.hpp"
@@ -30,7 +30,7 @@
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
-using bundle::AttributeRecorder;
+using bundle::AttributeTransfer;
 using bundle::Bundle;
 using bundle::DirectoryBuilder;
 using bundle::EntryPath;
@@ -187,24 +187,25 @@ protected:
         set_modified(folder() / name, modified);
     }
 
-    [[nodiscard]] DirectoryBuilder::Build build(const Bundle::Entries& previous = {},
-                                                const vector<path>& ignored = {}) const {
+    [[nodiscard]] DirectoryBuilder::Result build(const Bundle::Entries& previous = {},
+                                                 const vector<path>& ignored = {}) const {
         return build_into(m_store, previous, ignored);
     }
 
-    [[nodiscard]] DirectoryBuilder::Build
+    [[nodiscard]] DirectoryBuilder::Result
     build_encrypted(const Bundle::Entries& previous = {}) const {
-        return build_into(m_store, previous, {}, PartWriter::Parts::Encrypted);
+        return build_into(m_store, previous, {}, PartWriter::PartEncryption::Encrypted);
     }
 
-    [[nodiscard]] DirectoryBuilder::Build
+    [[nodiscard]] DirectoryBuilder::Result
     build_into(const IDataSource::Ptr& target, const Bundle::Entries& previous = {},
                const vector<path>& ignored = {},
-               PartWriter::Parts parts = PartWriter::Parts::Plain,
+               PartWriter::PartEncryption part_encryption = PartWriter::PartEncryption::Plain,
                DirectoryBuilder::PartSizes sizes = DirectoryBuilder::PartSizes::Required) const {
         // What the system may add to any file of its own accord is left out.
-        const AttributeRecorder recorder({"com.apple.*", "security.*", "system.*"});
-        const DirectoryBuilder builder(PartWriter(target, max_object_bytes, parts), recorder,
+        const AttributeTransfer attribute_transfer({"com.apple.*", "security.*", "system.*"});
+        const DirectoryBuilder builder(PartWriter(target, max_object_bytes, part_encryption),
+                                       attribute_transfer,
                                        sizes);
 
         return builder.build(folder(), IgnoredPaths(ignored), previous);
@@ -523,7 +524,8 @@ TEST_F(DirectoryBuilderTest, FileRecordedWithoutSizesIsKeptWhereTheyAreOptional)
         return only("file", Bundle::File(recorded.parts(), nullopt, recorded.metadata()));
     };
     const auto build_after = [&](const Bundle::Entries& previous) {
-        return build_into(make_shared<FullSource>(), previous, {}, PartWriter::Parts::Plain,
+        return build_into(make_shared<FullSource>(), previous, {},
+                          PartWriter::PartEncryption::Plain,
                           DirectoryBuilder::PartSizes::Optional)
             .entries;
     };

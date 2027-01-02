@@ -16,7 +16,7 @@
 #include <sys/stat.h>
 
 #include "backup/DirectoryWriter.hpp"
-#include "bundle/AttributeRecorder.hpp"
+#include "bundle/AttributeTransfer.hpp"
 #include "bundle/Bundle.hpp"
 #include "bundle/EntryPath.hpp"
 #include "bundle/PartWriter.hpp"
@@ -32,7 +32,7 @@
 #include "types/Converter.hpp"
 
 using backup::DirectoryWriter;
-using bundle::AttributeRecorder;
+using bundle::AttributeTransfer;
 using bundle::Bundle;
 using bundle::EntryPath;
 using bundle::PartWriter;
@@ -78,7 +78,7 @@ using types::Converter;
 namespace {
 
 using Behavior = OnConflict::Behavior;
-using Missing = DirectoryWriter::Missing;
+using MissingParts = DirectoryWriter::MissingParts;
 using Names = vector<string>;
 
 // Small, so that a file of a few words is cut into several parts.
@@ -190,9 +190,9 @@ protected:
     // Makes a writer into target().
     [[nodiscard]] DirectoryWriter writer(Behavior behavior = Behavior::Refuse,
                                          const vector<path>& ignored = {},
-                                         const AttributeRecorder::Patterns& excluded = {}) {
+                                         const AttributeTransfer::Patterns& excluded = {}) {
         return DirectoryWriter(target(), behavior, m_store, m_arrivals, IgnoredPaths(ignored),
-                               AttributeRecorder(excluded));
+                               AttributeTransfer(excluded));
     }
 
     // The file that holds text, its parts in the store.
@@ -209,7 +209,7 @@ protected:
     // microseconds after the epoch.
     [[nodiscard]] int64_t time_from(const string& when) {
         EXPECT_EQ(writer(Behavior::Overwrite).place_file(at("file"), file("dated", dated(when))),
-                  Missing{});
+                  MissingParts{});
         return modified_of(target() / "file");
     }
 
@@ -230,7 +230,7 @@ protected:
         properties.writable = writable;
         properties.executable = executable;
         EXPECT_EQ(writer(Behavior::Overwrite).place_file(at("file"), file("#!", properties)),
-                  Missing{});
+                  MissingParts{});
         return permissions_of(target() / "file");
     }
 
@@ -246,13 +246,13 @@ private:
 TEST_F(DirectoryWriterTest, AFileIsWrittenFromItsParts) {
     constexpr auto text = "more than one part holds";
 
-    EXPECT_EQ(writer().place_file(at("deep/down/file.txt"), file(text)), Missing{});
+    EXPECT_EQ(writer().place_file(at("deep/down/file.txt"), file(text)), MissingParts{});
     EXPECT_EQ(read_file(target() / "deep/down/file.txt"), text);
     EXPECT_EQ(names_in(target() / "deep/down"), Names{"file.txt"});
 }
 
 TEST_F(DirectoryWriterTest, AnEmptyFileIsWritten) {
-    EXPECT_EQ(writer().place_file(at("empty"), file("")), Missing{});
+    EXPECT_EQ(writer().place_file(at("empty"), file("")), MissingParts{});
     EXPECT_EQ(read_file(target() / "empty"), "");
 }
 
@@ -260,7 +260,7 @@ TEST_F(DirectoryWriterTest, FilesAreEachWrittenInTheirOwnFolder) {
     auto placing = writer();
 
     for (const auto* const name : {"a/b/1", "a/c/2", "3", "d/4", "a/b/5"}) {
-        EXPECT_EQ(placing.place_file(at(name), file(name)), Missing{});
+        EXPECT_EQ(placing.place_file(at(name), file(name)), MissingParts{});
     }
 
     EXPECT_EQ(names_in(target()), (Names{"3", "a", "d"}));
@@ -297,7 +297,7 @@ TEST_F(DirectoryWriterTest, ADeepPathHoldsFewFoldersOpen) {
 }
 
 TEST_F(DirectoryWriterTest, AFileHasTheTimeRecorded) {
-    EXPECT_EQ(writer().place_file(at("file"), file("dated", dated(modified))), Missing{});
+    EXPECT_EQ(writer().place_file(at("file"), file("dated", dated(modified))), MissingParts{});
     EXPECT_EQ(modified_of(target() / "file"), modified_us);
 }
 
@@ -349,7 +349,7 @@ TEST_F(DirectoryWriterTest, AFileIsItsOwnersAloneAsItIsWritten) {
         seen = permissions_of(target() / names_in(target()).at(0));
     });
 
-    EXPECT_EQ(placing.place_file(at("file"), entry), Missing{});
+    EXPECT_EQ(placing.place_file(at("file"), entry), MissingParts{});
     EXPECT_EQ(seen, perms::owner_read | perms::owner_write);
 }
 
@@ -386,8 +386,8 @@ TEST_F(DirectoryWriterTest, NamesEachPartTheStoreLacksAndWritesNothing) {
 
     EXPECT_TRUE(store().remove(lost));
 
-    EXPECT_EQ(writer().place_file(at("folder/file"), entry), (Missing{lost, fork}));
-    EXPECT_EQ(writer().place_directory(at("folder"), properties), Missing{fork});
+    EXPECT_EQ(writer().place_file(at("folder/file"), entry), (MissingParts{lost, fork}));
+    EXPECT_EQ(writer().place_directory(at("folder"), properties), MissingParts{fork});
     EXPECT_EQ(names_in(target()), Names{});
 }
 
@@ -398,7 +398,7 @@ TEST_F(DirectoryWriterTest, NamesAPartTheStoreLetsGoOfMeanwhile) {
 
     store().on_get([&] { (void)store().remove(lost); });
 
-    EXPECT_EQ(placing.place_file(at("file"), entry), Missing{lost});
+    EXPECT_EQ(placing.place_file(at("file"), entry), MissingParts{lost});
     EXPECT_EQ(names_in(target()), Names{});
 }
 
@@ -421,7 +421,7 @@ TEST_F(DirectoryWriterTest, AFolderHasTheTimeAndPermissionsRecorded) {
 
     properties.executable = true;
 
-    EXPECT_EQ(writer().place_directory(at("a/b"), properties), Missing{});
+    EXPECT_EQ(writer().place_directory(at("a/b"), properties), MissingParts{});
     EXPECT_EQ(permissions_of(target() / "a/b"), (all_read | all_search));
     EXPECT_EQ(modified_of(target() / "a/b"), modified_us);
 }
@@ -434,7 +434,7 @@ TEST_F(DirectoryWriterTest, OnlyThoseWhoMayReadAFolderMaySearchIt) {
     properties.executable = true;
     (void)::umask(others_kept_out);
 
-    EXPECT_EQ(writer().place_directory(at("folder"), properties), Missing{});
+    EXPECT_EQ(writer().place_directory(at("folder"), properties), MissingParts{});
     EXPECT_EQ(permissions_of(target() / "folder"),
               (perms::owner_all | perms::group_read | perms::group_exec));
 }
@@ -474,7 +474,7 @@ TEST_F(DirectoryWriterTest, AFileOrSymlinkIsReplacedWhenItMayBe) {
 
     auto placing = writer(Behavior::Overwrite);
 
-    EXPECT_EQ(placing.place_file(at("link"), file("theirs")), Missing{});
+    EXPECT_EQ(placing.place_file(at("link"), file("theirs")), MissingParts{});
     placing.place_symlink(at("file"), Bundle::Symlink("link"));
 
     EXPECT_FALSE(is_symlink(target() / "link"));
@@ -486,7 +486,8 @@ TEST_F(DirectoryWriterTest, AFileOrSymlinkIsReplacedWhenItMayBe) {
 TEST_F(DirectoryWriterTest, AFileIsReplacedByAFolderWhenItMayBe) {
     write_file(target() / "docs", "not a folder");
 
-    EXPECT_EQ(writer(Behavior::Overwrite).place_file(at("docs/notes"), file("notes")), Missing{});
+    EXPECT_EQ(writer(Behavior::Overwrite).place_file(at("docs/notes"), file("notes")),
+              MissingParts{});
     EXPECT_EQ(read_file(target() / "docs/notes"), "notes");
 }
 
@@ -523,7 +524,8 @@ TEST_F(DirectoryWriterTest, ASymlinkIsReplacedByAFolderAndNotFollowed) {
     create_directories(target());
     create_directory_symlink(outside(), target() / "there");
 
-    EXPECT_EQ(writer(Behavior::Overwrite).place_file(at("there/file"), file("theirs")), Missing{});
+    EXPECT_EQ(writer(Behavior::Overwrite).place_file(at("there/file"), file("theirs")),
+              MissingParts{});
     EXPECT_EQ(names_in(outside()), Names{});
     EXPECT_FALSE(is_symlink(target() / "there"));
     EXPECT_EQ(read_file(target() / "there/file"), "theirs");
@@ -542,7 +544,7 @@ TEST_F(DirectoryWriterTest, NothingIsWrittenInAnIgnoredFolder) {
               errc::permission_denied);
     EXPECT_EQ(error_of([&] { (void)placing.place_directory(at("node/deeper"), {}); }),
               errc::permission_denied);
-    EXPECT_EQ(placing.place_file(at("beside"), file("theirs")), Missing{});
+    EXPECT_EQ(placing.place_file(at("beside"), file("theirs")), MissingParts{});
     EXPECT_EQ(names_in(node), Names{});
 }
 
@@ -555,7 +557,7 @@ TEST_F(DirectoryWriterTest, TheFolderIsNotMadeWithinAnIgnoredOne) {
 TEST_F(DirectoryWriterTest, TheFolderMayBeGivenThroughASymlink) {
     create_directory_symlink(outside(), target());
 
-    EXPECT_EQ(writer().place_file(at("file"), file("text")), Missing{});
+    EXPECT_EQ(writer().place_file(at("file"), file("text")), MissingParts{});
     EXPECT_EQ(read_file(outside() / "file"), "text");
 }
 
@@ -575,8 +577,8 @@ TEST_F(DirectoryWriterTest, ExtendedAttributesAreSetEvenOnWhatCannotBeWritten) {
 
     auto placing = writer();
 
-    EXPECT_EQ(placing.place_file(at("file"), file("text", properties)), Missing{});
-    EXPECT_EQ(placing.place_directory(at("folder"), properties), Missing{});
+    EXPECT_EQ(placing.place_file(at("file"), file("text", properties)), MissingParts{});
+    EXPECT_EQ(placing.place_directory(at("folder"), properties), MissingParts{});
 
     for (const auto* const name : {"file", "folder"}) {
         EXPECT_EQ(value_on(target() / name, attribute_name), "red");
@@ -590,7 +592,8 @@ TEST_F(DirectoryWriterTest, ExcludedExtendedAttributesAreNeitherSetNorNeeded) {
     const auto lacked = Identifier::of(Converter::bytes_of("lacked")).to_string();
     const auto entry = file("text", tagged(attribute_name, Bundle::CasPaths{lacked}));
 
-    EXPECT_EQ(writer(Behavior::Refuse, {}, {"user.*"}).place_file(at("file"), entry), Missing{});
+    EXPECT_EQ(writer(Behavior::Refuse, {}, {"user.*"}).place_file(at("file"), entry),
+              MissingParts{});
     EXPECT_EQ(value_on(target() / "file", attribute_name), "none");
 }
 
@@ -599,8 +602,8 @@ TEST_F(DirectoryWriterTest, CountsTheEntriesEachRefusedAttributeIsUnsetOn) {
     const auto properties = tagged(too_long, Base64::encode("red"));
     auto placing = writer();
 
-    EXPECT_EQ(placing.place_file(at("file"), file("text", properties)), Missing{});
-    EXPECT_EQ(placing.place_directory(at("folder"), properties), Missing{});
+    EXPECT_EQ(placing.place_file(at("file"), file("text", properties)), MissingParts{});
+    EXPECT_EQ(placing.place_directory(at("folder"), properties), MissingParts{});
 
     ASSERT_EQ(placing.unset_attributes().size(), 1);
 

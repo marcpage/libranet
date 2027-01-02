@@ -80,7 +80,7 @@ class UnknownAlgorithms {
 public:
     // Whether name is of an object under an algorithm that is not known, which
     // is then counted.
-    bool take(string_view name);
+    bool count_if_unknown(string_view name);
     void log(const path& file) const;
 
 private:
@@ -88,7 +88,7 @@ private:
     string m_first;
 };
 
-bool UnknownAlgorithms::take(string_view name) {
+bool UnknownAlgorithms::count_if_unknown(string_view name) {
     const auto algorithm = Identifier::algorithm_in(name);
 
     if (!algorithm || Identifier::is_supported(*algorithm)) {
@@ -311,7 +311,7 @@ void ArchiveSource::_index_members() {
 
         const Member member{index, m_zip->size(index)};
 
-        if (!unknown.take(name)) {
+        if (!unknown.count_if_unknown(name)) {
             m_members.insert_or_assign(identifier_of(name), member);
         }
     }

@@ -8,19 +8,19 @@
 #include <variant>
 
 #include "Bundle.hpp"
+#include "ExpandedBundle.hpp"
 #include "Layers.hpp"
 #include "PartWriter.hpp"
 #include "StoredDirectory.hpp"
-#include "Superseded.hpp"
 #include "logger/Logger.hpp"
 #include "storage/Identifier.hpp"
 
 using bundle::Bundle;
+using bundle::ExpandedBundle;
 using bundle::Layers;
 using bundle::PartWriter;
 using bundle::StoredDirectory;
 using bundle::StoredVersion;
-using bundle::Superseded;
 using std::get_if;
 using std::invalid_argument;
 using std::logic_error;
@@ -32,7 +32,7 @@ using storage::Identifier;
 
 namespace {
 
-using Layering = Superseded::Layering;
+using Layering = ExpandedBundle::Layering;
 
 struct StoredLayer {
     Identifier identifier;
@@ -51,7 +51,7 @@ Layers::Entries entries_of(const Bundle::Directory& version) {
 // Where a layer over superseded sits when it is not split. It lists as its
 // extensions that bundle, then each beneath it, so that a node lacking them
 // can ask for them all at once. None where no layer may be written over it.
-optional<Layering> layering_over(const Superseded& superseded, size_t max_layers) {
+optional<Layering> layering_over(const ExpandedBundle& superseded, size_t max_layers) {
     const auto* const identifier = get_if<Identifier>(&superseded.name());
     const auto& below = superseded.layering();
 
@@ -71,7 +71,7 @@ optional<Layering> layering_over(const Superseded& superseded, size_t max_layers
 
 // None when the layer may not be written, or cannot be stored.
 optional<StoredLayer> store_layer(const Bundle::Directory& version, const Layers::Entries& entries,
-                                  const Superseded& superseded, const PartWriter& writer,
+                                  const ExpandedBundle& superseded, const PartWriter& writer,
                                   size_t max_layers, optional<string_view> password) {
     auto layering = layering_over(superseded, max_layers);
 
@@ -109,7 +109,7 @@ optional<StoredLayer> store_layer(const Bundle::Directory& version, const Layers
 namespace bundle {
 
 StoredVersion StoredVersion::store(const Bundle::Directory& version,
-                                   const optional<Superseded>& superseded,
+                                   const optional<ExpandedBundle>& superseded,
                                    const PartWriter& writer, size_t max_layers,
                                    optional<string_view> password) {
     const auto entries = entries_of(version);
@@ -131,15 +131,15 @@ const Identifier& StoredVersion::identifier() const noexcept {
     return m_identifier;
 }
 
-const Superseded::Layering& StoredVersion::layering() const noexcept {
+const ExpandedBundle::Layering& StoredVersion::layering() const noexcept {
     return m_layering;
 }
 
-Superseded StoredVersion::expanded(Layers::Entries entries) const {
+ExpandedBundle StoredVersion::expanded(Layers::Entries entries) const {
     return {m_identifier, std::move(entries), m_layering};
 }
 
-StoredVersion::StoredVersion(Identifier identifier, Superseded::Layering layering)
+StoredVersion::StoredVersion(Identifier identifier, ExpandedBundle::Layering layering)
     : m_identifier(std::move(identifier))
     , m_layering(std::move(layering)) {}
 

@@ -39,10 +39,10 @@ public:
         // How long past a dial's own time to wait for what came of it.
         DialOutcomes::Milliseconds dial_report_time_ms = DialOutcomes::default_report_time_ms;
         // How the /config application's bundle, and its files, are read.
-        // parts.retry_after_ms is also how long a client asking for what is not
-        // reported yet is told to wait.
+        // part_settings.retry_after_ms is also how long a client asking for
+        // what is not reported yet is told to wait.
         bundle::Reader::Limits bundle_limits;
-        bundle::FileReader::Settings parts;
+        bundle::FileReader::Settings part_settings;
     };
 
     // own_endpoints are those the node list names the node at. identity and

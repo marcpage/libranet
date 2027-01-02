@@ -10,10 +10,10 @@
 #include "backup/ExpandedBackups.hpp"
 #include "bundle/Bundle.hpp"
 #include "bundle/EntryPath.hpp"
+#include "bundle/ExpandedBundle.hpp"
 #include "bundle/Layers.hpp"
 #include "bundle/Protection.hpp"
 #include "bundle/Reader.hpp"
-#include "bundle/Superseded.hpp"
 #include "identity/BackupSecret.hpp"
 #include "io/tests/Fixtures.hpp"
 #include "storage/Identifier.hpp"
@@ -23,10 +23,10 @@
 using backup::ExpandedBackups;
 using bundle::Bundle;
 using bundle::EntryPath;
+using bundle::ExpandedBundle;
 using bundle::Layers;
 using bundle::Protection;
 using bundle::Reader;
-using bundle::Superseded;
 using fixtures::is_logged_by;
 using fixtures::names_in;
 using fixtures::read_file;
@@ -70,13 +70,13 @@ string cas_path(char digit) {
 }
 
 // A bundle whose hash is digit over and over, a layer over another.
-Superseded expanded(char digit) {
+ExpandedBundle expanded(char digit) {
     Layers::Entries entries;
 
     entries.emplace(EntryPath::parse("about"), Bundle::Symlink("pages/about.html"));
 
     return {Reader::parse_name(cas_path(digit)), std::move(entries),
-            Superseded::Layering{{cas_path('b')}, 4}};
+            ExpandedBundle::Layering{{cas_path('b')}, 4}};
 }
 
 // Each test has a data directory, with a backup secret in it.

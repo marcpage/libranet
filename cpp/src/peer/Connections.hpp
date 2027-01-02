@@ -156,7 +156,7 @@ private:
     protocol::NodeList m_own_list;                            // Guarded: posted at first contact
     protocol::SeekList m_own_seek_list;                       // Guarded: asked at first contact
     std::map<std::string, Peer> m_peers;                      // Guarded: by node id
-    std::vector<std::weak_ptr<PeerConnection>> m_made;        // Guarded: some may be gone
+    std::vector<std::weak_ptr<PeerConnection>> m_to_close;    // Guarded: some may be gone
     std::map<std::string, storage::Identifier> m_dialing;     // Guarded: by node id
     std::set<std::string> m_seeds_dialing;                    // Guarded: by endpoint
     std::map<std::string, Clock::time_point> m_seeds_resting; // Guarded: until, by endpoint

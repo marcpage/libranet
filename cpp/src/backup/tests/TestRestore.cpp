@@ -16,7 +16,7 @@
 
 #include "backup/BuildRecord.hpp"
 #include "backup/Restore.hpp"
-#include "bundle/AttributeRecorder.hpp"
+#include "bundle/AttributeTransfer.hpp"
 #include "bundle/Bundle.hpp"
 #include "bundle/EntryPath.hpp"
 #include "bundle/PartWriter.hpp"
@@ -36,7 +36,7 @@
 
 using backup::BuildRecord;
 using backup::Restore;
-using bundle::AttributeRecorder;
+using bundle::AttributeTransfer;
 using bundle::Bundle;
 using bundle::EntryPath;
 using bundle::PartWriter;
@@ -183,9 +183,11 @@ protected:
 
     // The file that holds text, its parts in the store.
     [[nodiscard]] Bundle::File file(string_view text, const Bundle::Properties& properties = {},
-                                    PartWriter::Parts parts = PartWriter::Parts::Plain) const {
+                                    PartWriter::PartEncryption part_encryption =
+                                        PartWriter::PartEncryption::Plain) const {
         const auto stored =
-            PartWriter(m_store, small_object_bytes, parts).store_file(Converter::bytes_of(text));
+            PartWriter(m_store, small_object_bytes, part_encryption)
+                .store_file(Converter::bytes_of(text));
         auto metadata = stored.metadata();
 
         metadata.properties = properties;
@@ -222,7 +224,7 @@ protected:
 
     // Makes a pass, and returns what it asks for.
     Identifiers pass(Restore& restore, Time when = now()) {
-        restore.begin();
+        restore.mark_running();
         return restore.run(m_store, *m_secret, m_settings, when);
     }
 
@@ -256,7 +258,7 @@ private:
     ScratchDirectory m_directory;
     shared_ptr<WatchedSource> m_store = make_shared<WatchedSource>();
     shared_ptr<BackupSecret> m_secret = make_shared<BackupSecret>(scratch() / "data");
-    Restore::Settings m_settings{max_decompressed_content_size, AttributeRecorder({}), {}};
+    Restore::Settings m_settings{max_decompressed_content_size, AttributeTransfer({}), {}};
     Bundle::Entries m_entries;
 
     [[nodiscard]] Identifier _stored(optional<string_view> password, size_t max_bytes) const {
@@ -301,7 +303,7 @@ TEST_F(RestoreTest, IsDueAtOnceAndSaysHowItGoes) {
     EXPECT_EQ(restore.report(), expected);
     EXPECT_EQ(restore.due_at(), now());
 
-    restore.begin();
+    restore.mark_running();
     expected["status"] = "running";
     EXPECT_EQ(restore.report(), expected);
     EXPECT_EQ(restore.due_at(), nullopt);
@@ -310,7 +312,7 @@ TEST_F(RestoreTest, IsDueAtOnceAndSaysHowItGoes) {
 TEST_F(RestoreTest, ABackupIsRestored) {
     constexpr auto text = "more than one part holds, as each is encrypted and so smaller";
 
-    add("docs/notes.txt", file(text, dated(), PartWriter::Parts::Encrypted));
+    add("docs/notes.txt", file(text, dated(), PartWriter::PartEncryption::Encrypted));
     add("empty", Bundle::DirectoryMarker{dated()});
     add_link("link", "docs/notes.txt");
 
@@ -444,7 +446,7 @@ TEST_F(RestoreTest, ABundleTheStoreLacksIsWaitedFor) {
 
     find();
 
-    EXPECT_TRUE(restore.arrived(bundle, now() + 1s));
+    EXPECT_TRUE(restore.note_arrival(bundle, now() + 1s));
     EXPECT_EQ(restore.due_at(), now() + 1s);
     EXPECT_EQ(pass(restore, now() + 1s), Identifiers{});
     EXPECT_EQ(restore.report().at("status"), Json("done"));
@@ -465,7 +467,7 @@ TEST_F(RestoreTest, WhatIsHeldIsRestoredWhileTheRestIsWaitedFor) {
     EXPECT_EQ(restore.report().at("restored"), Json(1));
 
     find();
-    EXPECT_TRUE(restore.arrived(far, now() + 1s));
+    EXPECT_TRUE(restore.note_arrival(far, now() + 1s));
     (void)pass(restore, now() + 1s);
 
     EXPECT_EQ(restore.report().at("restored"), Json(2));
@@ -486,7 +488,7 @@ TEST_F(RestoreTest, MoreIsWaitedForBrieflyOnceSomeArrives) {
     EXPECT_EQ(pass(restore).size(), 2);
 
     find();
-    EXPECT_TRUE(restore.arrived(identifier_of("first"), now() + 1s));
+    EXPECT_TRUE(restore.note_arrival(identifier_of("first"), now() + 1s));
     EXPECT_EQ(restore.due_at(), now() + 1s + resume_after);
     EXPECT_EQ(restore.report().at("missing"), Json(1));
 
@@ -502,7 +504,7 @@ TEST_F(RestoreTest, WhatArrivesThatItDoesNotLackChangesNothing) {
 
     (void)pass(restore);
 
-    EXPECT_FALSE(restore.arrived(identifier_of("another"), now() + 1s));
+    EXPECT_FALSE(restore.note_arrival(identifier_of("another"), now() + 1s));
     EXPECT_EQ(restore.due_at(), now() + ask_interval);
 }
 
@@ -613,7 +615,7 @@ TEST_F(RestoreTest, DoesNotGiveUpWhileAnyOfItArrives) {
 
     (void)pass(restore);
     find();
-    EXPECT_TRUE(restore.arrived(first, now() + a_while));
+    EXPECT_TRUE(restore.note_arrival(first, now() + a_while));
     (void)pass(restore, now() + give_up_after);
 
     EXPECT_EQ(restore.report().at("status"), Json("waiting"));

@@ -25,11 +25,11 @@
 #include "DirectoryWriter.hpp"
 #include "bundle/Bundle.hpp"
 #include "bundle/EntryPath.hpp"
+#include "bundle/ExpandedBundle.hpp"
 #include "bundle/Layers.hpp"
 #include "bundle/PathWalk.hpp"
 #include "bundle/Protection.hpp"
 #include "bundle/Reader.hpp"
-#include "bundle/Superseded.hpp"
 #include "identity/BackupSecret.hpp"
 #include "io/IgnoredPaths.hpp"
 #include "logger/Logger.hpp"
@@ -48,11 +48,11 @@ using backup::DirectoryWriter;
 using backup::Restore;
 using bundle::Bundle;
 using bundle::EntryPath;
+using bundle::ExpandedBundle;
 using bundle::Layers;
 using bundle::PathWalk;
 using bundle::Protection;
 using bundle::Reader;
-using bundle::Superseded;
 using identity::BackupSecret;
 using io::IgnoredPaths;
 using protocol::bundle_member;
@@ -120,7 +120,7 @@ namespace {
 using Entries = Layers::Entries;
 
 template<typename Identifiers>
-string listed(const Identifiers& identifiers) {
+string comma_separated(const Identifiers& identifiers) {
     string list;
 
     for (const auto& identifier : identifiers) {
@@ -164,7 +164,7 @@ bool stops_all(const error_code& error) {
 // Throws unless folder may be written into.
 void check_folder(const path& folder, OnConflict::Behavior on_conflict,
                   const IgnoredPaths& ignored) {
-    ignored.check(folder);
+    ignored.check_not_ignored(folder);
 
     if (OnConflict::Behavior::Overwrite == on_conflict) {
         return;
@@ -248,23 +248,23 @@ private:
 
 // Places an entry of any kind, so that a kind added later does not compile
 // until how it is placed is told here. Each returns the parts lacked.
-class Placing {
+class EntryPlacer {
 public:
     // Each must outlive this.
-    Placing(DirectoryWriter& writer, const EntryPath& item)
+    EntryPlacer(DirectoryWriter& writer, const EntryPath& item)
         : m_writer(&writer)
         , m_path(&item) {}
 
-    [[nodiscard]] DirectoryWriter::Missing operator()(const Bundle::File& file) const {
+    [[nodiscard]] DirectoryWriter::MissingParts operator()(const Bundle::File& file) const {
         return m_writer->place_file(*m_path, file);
     }
 
-    [[nodiscard]] DirectoryWriter::Missing operator()(const Bundle::Symlink& symlink) const {
+    [[nodiscard]] DirectoryWriter::MissingParts operator()(const Bundle::Symlink& symlink) const {
         m_writer->place_symlink(*m_path, symlink);
         return {};
     }
 
-    [[nodiscard]] DirectoryWriter::Missing
+    [[nodiscard]] DirectoryWriter::MissingParts
     operator()(const Bundle::DirectoryMarker& marker) const {
         return m_writer->place_directory(*m_path, marker.properties);
     }
@@ -284,9 +284,9 @@ Restore::Restore(RestoreRequest request, Time requested_at, Pace pace,
     , m_pace(pace)
     , m_request(std::move(request))
     , m_due_at(now)
-    , m_arrived_at(now) {}
+    , m_waiting_since(now) {}
 
-void Restore::begin() {
+void Restore::mark_running() {
     const scoped_lock lock(m_mutex);
 
     m_status = Status::Running;
@@ -294,22 +294,22 @@ void Restore::begin() {
 
 Restore::Identifiers Restore::run(const IDataSource::Ptr& store, BackupSecret& secret,
                                   const Settings& settings, Clock::time_point now) {
-    Identifiers asking;
+    Identifiers to_ask_for;
 
     try {
         const auto missing =
-            _pass(make_shared<StoppableSource>(store, m_stopped), secret, settings);
+            _restore_available(make_shared<StoppableSource>(store, m_stopped), secret, settings);
 
-        asking = _wait_for(missing, now);
+        to_ask_for = _wait_for(missing, now);
         _hurry_if_any_held(missing, *store, now);
     } catch (const exception& error) {
         const scoped_lock lock(m_mutex);
 
-        _settle(Status::Failed, error.what());
+        _finish(Status::Failed, error.what());
     }
 
     _log_outcome();
-    return asking;
+    return to_ask_for;
 }
 
 void Restore::stop() noexcept {
@@ -331,19 +331,19 @@ bool Restore::ask_again(const RestoreRequest& request, Clock::time_point now) {
 
     m_request = request;
     m_due_at = now;
-    m_arrived_at = now;
+    m_waiting_since = now;
     m_asked_at = nullopt;
     return true;
 }
 
-bool Restore::arrived(const Identifier& identifier, Clock::time_point now) {
+bool Restore::note_arrival(const Identifier& identifier, Clock::time_point now) {
     const scoped_lock lock(m_mutex);
 
     if (0 == m_missing.erase(identifier)) {
         return false;
     }
 
-    m_arrived_at = now;
+    m_waiting_since = now;
     m_due_at = min(m_due_at, m_missing.empty() ? now : now + m_pace.resume_after_ms);
     return true;
 }
@@ -366,8 +366,8 @@ Json Restore::report() const {
         {error_member, m_error ? Json(*m_error) : Json()},
         {requested_at_member, Converter::unix_seconds(m_requested_at)},
         {finished_at_member, m_finished_at ? Converter::unix_seconds(*m_finished_at) : Json()},
-        {"restored", static_cast<int64_t>(m_restored)},
-        {skipped_member, static_cast<int64_t>(m_skipped)},
+        {"restored", static_cast<int64_t>(m_restored_count)},
+        {skipped_member, static_cast<int64_t>(m_skipped_count)},
         {"missing", static_cast<int64_t>(m_missing.size())},
     };
 }
@@ -390,36 +390,37 @@ void Restore::_check_running() const {
     }
 }
 
-RestoreRequest Restore::_asked() const {
+RestoreRequest Restore::_request_copy() const {
     const scoped_lock lock(m_mutex);
 
     return m_request;
 }
 
 // Restores what it can, and returns what the store lacks of the rest.
-Restore::Missing Restore::_pass(const IDataSource::Ptr& store, BackupSecret& secret,
-                                const Settings& settings) {
+Restore::MissingObjects
+Restore::_restore_available(const IDataSource::Ptr& store, BackupSecret& secret,
+                            const Settings& settings) {
     _check_running();
 
-    const auto request = _asked();
+    const auto request = _request_copy();
     const path folder(request.directory().to_string());
     const IgnoredPaths ignored(settings.ignored);
 
-    m_lacking.clear();
+    m_missing_by_entry.clear();
 
     if (!m_has_written) {
         check_folder(folder, request.on_conflict(), ignored);
     }
 
-    if (!m_is_read) {
-        const auto missing = _read(request, store, secret, settings.max_bundle_bytes);
+    if (!m_has_read_bundle) {
+        const auto missing = _read_bundle(request, store, secret, settings.max_bundle_bytes);
 
         if (!missing.empty()) {
             return {missing.begin(), missing.end()};
         }
     }
 
-    const auto record = m_expanded ? BuildRecord::beside(folder) : nullopt;
+    const auto record = m_expanded ? BuildRecord::file_beside(folder) : nullopt;
 
     // Only to throw for what is not a record, before anything is written.
     if (!m_has_written && record) {
@@ -429,7 +430,7 @@ Restore::Missing Restore::_pass(const IDataSource::Ptr& store, BackupSecret& sec
     // Nothing is waited for, as DirectoryWriter names what it lacks instead.
     Arrivals arrivals;
     DirectoryWriter writer(folder, request.on_conflict(), store, arrivals, ignored,
-                           settings.recorder);
+                           settings.attribute_transfer);
 
     m_has_written = true;
     _place_all(writer, folder.string());
@@ -439,9 +440,9 @@ Restore::Missing Restore::_pass(const IDataSource::Ptr& store, BackupSecret& sec
               << "entries in" << folder.string() + ":" << name_and_reason.second;
     }
 
-    Missing missing;
+    MissingObjects missing;
 
-    for (const auto& [item, lacked] : m_lacking) {
+    for (const auto& [item, lacked] : m_missing_by_entry) {
         missing.insert(lacked.begin(), lacked.end());
     }
 
@@ -456,8 +457,9 @@ Restore::Missing Restore::_pass(const IDataSource::Ptr& store, BackupSecret& sec
 
 // Plans what is to be restored, unless the store lacks some of the bundle,
 // which is then returned.
-Restore::Identifiers Restore::_read(const RestoreRequest& request, const IDataSource::Ptr& store,
-                                    BackupSecret& secret, size_t max_bundle_bytes) {
+Restore::Identifiers Restore::_read_bundle(const RestoreRequest& request,
+                                           const IDataSource::Ptr& store,
+                                           BackupSecret& secret, size_t max_bundle_bytes) {
     const auto& bundle = request.bundle();
     Reader::Limits limits;
 
@@ -486,7 +488,7 @@ Restore::Identifiers Restore::_read(const RestoreRequest& request, const IDataSo
     }
 
     if (!is_protected) {
-        m_expanded = Superseded::read(reader, bundle);
+        m_expanded = ExpandedBundle::read(reader, bundle);
 
         // Let go of since it was read.
         if (!m_expanded) {
@@ -512,7 +514,7 @@ void Restore::_plan(const Entries& entries, const string& folder) {
     }
 
     m_pending = std::move(planned);
-    m_is_read = true;
+    m_has_read_bundle = true;
 }
 
 // Folders are placed last, deepest first, and each only once nothing beneath
@@ -527,7 +529,7 @@ void Restore::_place_all(DirectoryWriter& writer, const string& folder) {
 
         _place(writer, entry, folder);
 
-        if (m_lacking.count(item) > 0) {
+        if (m_missing_by_entry.count(item) > 0) {
             const auto above = item.folders_above();
 
             waiting.insert(above.begin(), above.end());
@@ -571,14 +573,14 @@ void Restore::_place(DirectoryWriter& writer, Entries::const_iterator entry,
     _check_running();
 
     try {
-        auto lacked = visit(Placing(writer, item), entry->second);
+        auto lacked = visit(EntryPlacer(writer, item), entry->second);
 
         if (!lacked.empty()) {
-            m_lacking.emplace(item, std::move(lacked));
+            m_missing_by_entry.emplace(item, std::move(lacked));
             return;
         }
 
-        ++m_restored;
+        ++m_restored_count;
     } catch (const system_error& error) {
         if (stops_all(error.code())) {
             throw;
@@ -597,59 +599,59 @@ void Restore::_place(DirectoryWriter& writer, Entries::const_iterator entry,
 void Restore::_leave_out(const EntryPath& item, const string& folder, string_view reason) {
     // Its store may have been stopped with it, and that be the reason.
     _check_running();
-    ++m_skipped;
+    ++m_skipped_count;
     lWarn << "Left" << item.to_string() << "out of" << folder + ":" << reason;
 }
 
 // Waits for missing, or is done when there is none, or gives up. Returns what
 // is to be asked for: all of it in its time, and otherwise what was not before.
-Restore::Identifiers Restore::_wait_for(const Missing& missing, Clock::time_point now) {
+Restore::Identifiers Restore::_wait_for(const MissingObjects& missing, Clock::time_point now) {
     const scoped_lock lock(m_mutex);
     const auto waited = exchange(m_missing, missing);
 
     if (missing.empty()) {
-        _settle(Status::Done, nullopt);
+        _finish(Status::Done, nullopt);
         return {};
     }
 
     // Some of it came without this being told, as it may during a pass.
     if (!includes(missing.begin(), missing.end(), waited.begin(), waited.end())) {
-        m_arrived_at = max(m_arrived_at, now);
+        m_waiting_since = max(m_waiting_since, now);
     }
 
-    const auto give_up_at = m_arrived_at + m_pace.give_up_after_ms;
+    const auto give_up_at = m_waiting_since + m_pace.give_up_after_ms;
 
     if (now >= give_up_at) {
-        _settle(Status::GaveUp,
+        _finish(Status::GaveUp,
                 "Gave up, as none of the content it waits for arrived in "
                     + to_string(duration_cast<seconds>(m_pace.give_up_after_ms).count())
                     + " seconds; "
-                    + (m_lacking.empty()
-                           ? "the bundle cannot be read without " + listed(missing)
-                           : to_string(m_lacking.size()) + " entries lacking "
+                    + (m_missing_by_entry.empty()
+                           ? "the bundle cannot be read without " + comma_separated(missing)
+                           : to_string(m_missing_by_entry.size()) + " entries lacking "
                                  + to_string(missing.size()) + " objects were not restored"));
         return {};
     }
 
-    Identifiers asking;
+    Identifiers to_ask_for;
 
     if (!m_asked_at || now >= *m_asked_at + m_pace.ask_interval_ms) {
         m_asked_at = now;
-        asking.assign(missing.begin(), missing.end());
+        to_ask_for.assign(missing.begin(), missing.end());
     } else {
         set_difference(missing.begin(), missing.end(), waited.begin(), waited.end(),
-                       back_inserter(asking));
+                       back_inserter(to_ask_for));
     }
 
     m_status = Status::Waiting;
     m_due_at = min(*m_asked_at + m_pace.ask_interval_ms, give_up_at);
-    return asking;
+    return to_ask_for;
 }
 
 // What arrived during the pass, once it was found to be missing, is not told
 // of again. The time before giving up is left, in case what the store says it
 // has cannot be read.
-void Restore::_hurry_if_any_held(const Missing& missing, const IDataSource& store,
+void Restore::_hurry_if_any_held(const MissingObjects& missing, const IDataSource& store,
                                  Clock::time_point now) {
     if (any_of(missing.begin(), missing.end(),
                [&store](const Identifier& identifier) { return store.has(identifier); })) {
@@ -660,7 +662,7 @@ void Restore::_hurry_if_any_held(const Missing& missing, const IDataSource& stor
 }
 
 // Called with m_mutex held.
-void Restore::_settle(Status status, optional<string> error) {
+void Restore::_finish(Status status, optional<string> error) {
     m_status = status;
     m_error = std::move(error);
     m_finished_at = system_clock::now();
@@ -679,9 +681,9 @@ void Restore::_log_outcome() const {
     const auto what = m_request.bundle().to_string() + " into " + folder;
 
     if (Status::GaveUp == m_status) {
-        for (const auto& [item, lacked] : m_lacking) {
+        for (const auto& [item, lacked] : m_missing_by_entry) {
             lWarn << "Did not restore" << item.to_string() << "into"
-                  << folder + ", lacking" << listed(lacked);
+                  << folder + ", lacking" << comma_separated(lacked);
         }
     }
 

@@ -12,7 +12,7 @@
 #include <string_view>
 #include <utility>
 
-#include "bundle/Superseded.hpp"
+#include "bundle/ExpandedBundle.hpp"
 #include "io/FileReader.hpp"
 #include "io/SafeWriteFile.hpp"
 #include "protocol/BackupMembers.hpp"
@@ -23,7 +23,7 @@
 #include "types/Json.hpp"
 
 using backup::JobsFile;
-using bundle::Superseded;
+using bundle::ExpandedBundle;
 using io::FileReader;
 using io::SafeWriteFile;
 using protocol::BackupRequest;
@@ -109,15 +109,15 @@ const Json* optional_in(const Json& object, string_view key) {
 }
 
 optional<JobsFile::Layering> layering_of(const Json& latest) {
-    const auto* const value = optional_in(latest, Superseded::layering_member);
+    const auto* const value = optional_in(latest, ExpandedBundle::layering_member);
 
     if (nullptr == value) {
         return nullopt;
     }
 
     const JobsFile::Layering layering{
-        count_in(*value, Superseded::layers_member),
-        count_in(*value, Superseded::extension_count_member),
+        count_in(*value, ExpandedBundle::layers_member),
+        count_in(*value, ExpandedBundle::extension_count_member),
     };
 
     if (layering.extension_count < layering.layer_count) {
@@ -135,7 +135,7 @@ optional<JobsFile::Latest> latest_of(const Json& job) {
     }
 
     return JobsFile::Latest{
-        Identifier::parse(text_in(*value, Superseded::bundle_member)),
+        Identifier::parse(text_in(*value, ExpandedBundle::bundle_member)),
         time_in(*value, made_at_member),
         text_in(*value, digest_member),
         count_in(*value, skipped_member),
@@ -174,8 +174,8 @@ Json json_of(const optional<JobsFile::Layering>& layering) {
     }
 
     return Json::Object{
-        {Superseded::layers_member, static_cast<int64_t>(layering->layer_count)},
-        {Superseded::extension_count_member, static_cast<int64_t>(layering->extension_count)},
+        {ExpandedBundle::layers_member, static_cast<int64_t>(layering->layer_count)},
+        {ExpandedBundle::extension_count_member, static_cast<int64_t>(layering->extension_count)},
     };
 }
 
@@ -185,11 +185,11 @@ Json json_of(const optional<JobsFile::Latest>& latest) {
     }
 
     return Json::Object{
-        {Superseded::bundle_member, latest->bundle.to_string()},
+        {ExpandedBundle::bundle_member, latest->bundle.to_string()},
         {made_at_member, Converter::unix_seconds(latest->made_at)},
         {digest_member, latest->entries_digest},
         {skipped_member, static_cast<int64_t>(latest->skipped_count)},
-        {Superseded::layering_member, json_of(latest->layering)},
+        {ExpandedBundle::layering_member, json_of(latest->layering)},
     };
 }
 

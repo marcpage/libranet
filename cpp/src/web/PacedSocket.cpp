@@ -69,7 +69,7 @@ optional<size_t> PacedSocket::read_some(byte* data, size_t size) {
     const auto started = Clock::now();
     const auto read = m_reader.read_some(data, size);
 
-    _count(read.value_or(0), started);
+    _update_time_left(read.value_or(0), started);
     return read;
 }
 
@@ -82,7 +82,7 @@ void PacedSocket::send_all(string_view data) {
         const auto started = Clock::now();
         const auto sent = m_socket->send(data.substr(0, read_chunk_size));
 
-        _count(sent, started);
+        _update_time_left(sent, started);
         data.remove_prefix(sent);
     }
 }
@@ -109,7 +109,7 @@ PacedSocket::Milliseconds PacedSocket::_next_timeout_ms() const {
 }
 
 // Takes the time since started from what is left, and adds what bytes earn.
-void PacedSocket::_count(size_t bytes, Clock::time_point started) {
+void PacedSocket::_update_time_left(size_t bytes, Clock::time_point started) {
     m_time_left -= Clock::now() - started;
 
     if (m_bytes_per_second > 0) {

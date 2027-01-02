@@ -55,7 +55,7 @@ private:
 
     void _start(Milliseconds time, std::size_t bytes_per_second);
     [[nodiscard]] Milliseconds _next_timeout_ms() const;
-    void _count(std::size_t bytes, Clock::time_point started);
+    void _update_time_left(std::size_t bytes, Clock::time_point started);
 };
 
 } // namespace web

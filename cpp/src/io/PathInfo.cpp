@@ -66,7 +66,7 @@ PathInfo::Kind kind_of(const struct stat& status) {
 
 // Whether when is in the years 1 to 9999, as a timestamp can say. A file may
 // be given a time so far outside them that its microseconds overflow.
-bool can_be_written(const timespec& when) {
+bool is_in_timestamp_range(const timespec& when) {
     constexpr int64_t start_of_year_1 = -62'135'596'800;
 
     return when.tv_sec >= start_of_year_1 && when.tv_sec < start_of_year_10000;
@@ -74,8 +74,8 @@ bool can_be_written(const timespec& when) {
 
 // When, cut to the microsecond towards the past, as the Python node records
 // when a file was modified.
-optional<PathInfo::Time> cut(const timespec& when) {
-    if (!can_be_written(when)) {
+optional<PathInfo::Time> to_microseconds(const timespec& when) {
+    if (!is_in_timestamp_range(when)) {
         return nullopt;
     }
 
@@ -94,7 +94,7 @@ optional<PathInfo::Time> created_of(const struct stat& status) {
     constexpr double microseconds_per_second = 1e6;
     const auto& when = status.st_birthtimespec;
 
-    if (!can_be_written(when)) {
+    if (!is_in_timestamp_range(when)) {
         return nullopt;
     }
 
@@ -199,7 +199,7 @@ optional<PathInfo::Details> PathInfo::details() const {
 
     details.kind = kind_of(*status);
     details.size = static_cast<uint64_t>(status->st_size);
-    details.modified = cut(modified_of(*status));
+    details.modified = to_microseconds(modified_of(*status));
     details.created = created_of(*status);
     details.writable = 0 != (status->st_mode & S_IWUSR);
     details.executable = 0 != (status->st_mode & S_IXUSR);

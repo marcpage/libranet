@@ -14,7 +14,7 @@
 
 #include "backup/Restore.hpp"
 #include "backup/Tasks.hpp"
-#include "bundle/AttributeRecorder.hpp"
+#include "bundle/AttributeTransfer.hpp"
 #include "identity/BackupSecret.hpp"
 #include "io/tests/Fixtures.hpp"
 #include "msg/Channel.hpp"
@@ -29,15 +29,15 @@
 #include "storage/DataNotFound.hpp"
 #include "storage/DataStored.hpp"
 #include "storage/Identifier.hpp"
-#include "storage/Room.hpp"
 #include "storage/StorageFull.hpp"
+#include "storage/StorageGate.hpp"
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 using backup::Restore;
 using backup::Tasks;
-using bundle::AttributeRecorder;
+using bundle::AttributeTransfer;
 using fixtures::hello;
 using fixtures::is_logged_by;
 using fixtures::MemorySource;
@@ -82,8 +82,8 @@ using storage::AnnouncingStore;
 using storage::DataNotFound;
 using storage::DataStored;
 using storage::Identifier;
-using storage::Room;
 using storage::StorageFull;
+using storage::StorageGate;
 using testing::Test;
 using types::Converter;
 using types::Json;
@@ -226,7 +226,7 @@ protected:
                 max_object_bytes,
                 max_layers,
                 max_bundle_bytes,
-                AttributeRecorder({"*"}),
+                AttributeTransfer({"*"}),
                 {folder("own")},
             },
             m_pace,
@@ -243,7 +243,8 @@ protected:
 
     [[nodiscard]] shared_ptr<AnnouncingStore> announcing(shared_ptr<MemorySource> store) {
         return make_shared<AnnouncingStore>(
-            std::move(store), Identifier::parse(string("sha256/") + fixtures::hello_hash), m_room);
+            std::move(store), Identifier::parse(string("sha256/") + fixtures::hello_hash),
+            m_storage_gate);
     }
 
     void start(const shared_ptr<MemorySource>& store = make_shared<MemorySource>(),
@@ -373,7 +374,7 @@ protected:
 
 private:
     ScratchDirectory m_directory;
-    Room m_room;
+    StorageGate m_storage_gate;
     Restore::Pace m_pace{minutes(30)};
     shared_ptr<BackupSecret> m_secret = make_shared<BackupSecret>(m_directory.path() / "data");
     Channel m_reports{TasksState::name};

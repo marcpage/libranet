@@ -44,7 +44,7 @@ using IdentifierSet = set<Identifier>;
 // Gathers what the parts of files and extended attributes are stored under.
 // Visits an entry of any kind, so that a kind added later does not compile
 // until what it needs is told here.
-class Parts {
+class PartCollector {
 public:
     void operator()(const Bundle::File& file) {
         _add(file.parts());
@@ -81,7 +81,7 @@ private:
     }
 };
 
-NeededObjects::Identifiers listed(const IdentifierSet& identifiers) {
+NeededObjects::Identifiers vector_of(const IdentifierSet& identifiers) {
     return {identifiers.begin(), identifiers.end()};
 }
 
@@ -112,7 +112,7 @@ NeededObjects NeededObjects::of(const Reader::Name& name, const IDataSource::Ptr
 
     IdentifierSet needed{identifier};
     IdentifierSet missing;
-    Parts parts;
+    PartCollector part_collector;
 
     try {
         if (const auto* directory = get_if<Bundle::Directory>(&contents)) {
@@ -128,33 +128,33 @@ NeededObjects NeededObjects::of(const Reader::Name& name, const IDataSource::Ptr
             }
 
             if (!missing.empty()) {
-                return {{}, listed(missing)};
+                return {{}, vector_of(missing)};
             }
 
-            parts.add_attributes(directory->properties);
+            part_collector.add_attributes(directory->properties);
 
             for (const auto& [path, entry] : layers.entries()) {
-                visit(parts, entry);
+                visit(part_collector, entry);
             }
         } else if (const auto* file = get_if<Bundle::File>(&contents)) {
-            parts(*file);
+            part_collector(*file);
         }
     } catch (const invalid_argument& error) {
         throw invalid_argument("Cannot tell what the bundle " + identifier.to_string()
                                + " needs: " + error.what());
     }
 
-    const auto& found = parts.identifiers();
+    const auto& found = part_collector.identifiers();
 
     copy_if(found.begin(), found.end(), inserter(missing, missing.end()),
             [&store](const auto& part) { return !store->has(part); });
 
     if (!missing.empty()) {
-        return {{}, listed(missing)};
+        return {{}, vector_of(missing)};
     }
 
     needed.insert(found.begin(), found.end());
-    return {listed(needed), {}};
+    return {vector_of(needed), {}};
 }
 
 const NeededObjects::Identifiers& NeededObjects::identifiers() const noexcept {

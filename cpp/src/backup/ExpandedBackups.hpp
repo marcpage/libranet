@@ -5,7 +5,7 @@
 #include <optional>
 #include <string>
 
-#include "bundle/Superseded.hpp"
+#include "bundle/ExpandedBundle.hpp"
 #include "identity/BackupSecret.hpp"
 #include "storage/Identifier.hpp"
 
@@ -29,12 +29,12 @@ public:
     // kept, and, once logged, when what is kept cannot be read, is not opened
     // by the secret, or is another bundle, as one is after a crash before the
     // job was saved. Throws as BackupSecret::bytes() does.
-    [[nodiscard]] std::optional<bundle::Superseded> load(const std::string& job_id,
-                                                         const storage::Identifier& latest) const;
+    [[nodiscard]] std::optional<bundle::ExpandedBundle>
+    load(const std::string& job_id, const storage::Identifier& latest) const;
     // In place of any kept for the job. Throws std::runtime_error when it
     // cannot be written, and as BackupSecret::bytes() and
-    // Superseded::to_json() do.
-    void save(const std::string& job_id, const bundle::Superseded& expanded) const;
+    // ExpandedBundle::to_json() do.
+    void save(const std::string& job_id, const bundle::ExpandedBundle& expanded) const;
     // One that cannot be removed is logged, and left, since load() passes over
     // all but the latest.
     void remove(const std::string& job_id) const;

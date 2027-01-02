@@ -8,7 +8,7 @@
 #include "HashPrefix.hpp"
 #include "IDataSource.hpp"
 #include "Identifier.hpp"
-#include "Room.hpp"
+#include "StorageGate.hpp"
 
 namespace storage {
 
@@ -16,9 +16,10 @@ namespace storage {
 // waits for room to be put in, and is posted as data.stored once it is.
 class AnnouncingStore : public IDataSource {
 public:
-    // node is this node, which what is stored is posted as from. room must
-    // outlive this. Throws std::invalid_argument for no store.
-    AnnouncingStore(IDataSource::Ptr store, Identifier node, Room& room);
+    // own_id is this node's, which what is stored is posted as from.
+    // storage_gate must outlive this. Throws std::invalid_argument for no
+    // store.
+    AnnouncingStore(IDataSource::Ptr store, Identifier own_id, StorageGate& storage_gate);
 
     // Throws std::runtime_error once stopped.
     [[nodiscard]] bool has(const Identifier& identifier) const override;
@@ -34,7 +35,7 @@ public:
 
     // Has the next object asked about, read, or put refused, so that a build,
     // an export, or a backup ends there. It may be called from any thread. One waiting for
-    // room waits on, until room is stopped too.
+    // room waits on, until the storage gate is stopped too.
     void stop() noexcept;
 
     ~AnnouncingStore() override = default;
@@ -46,8 +47,8 @@ public:
 
 private:
     IDataSource::Ptr m_store;
-    Identifier m_node;
-    Room* m_room;
+    Identifier m_own_id;
+    StorageGate* m_storage_gate;
     std::atomic<bool> m_stopped{false};
 
     void _check_running() const;

@@ -9,8 +9,8 @@
 #include "logger/ILogOutput.hpp"
 #include "logger/Logger.hpp"
 #include "msg/Channel.hpp"
-#include "storage/Room.hpp"
 #include "storage/StorageFull.hpp"
+#include "storage/StorageGate.hpp"
 
 using logger::ILogOutput;
 using logger::Logger;
@@ -26,8 +26,8 @@ using std::runtime_error;
 using std::string;
 using std::string_view;
 using std::chrono::steady_clock;
-using storage::Room;
 using storage::StorageFull;
+using storage::StorageGate;
 using namespace std::chrono_literals;
 
 namespace {
@@ -43,14 +43,14 @@ void post_full(bool full) {
 }
 
 // Waits for room on a thread of its own.
-future<void> await_on(Room& room) {
-    return async(launch::async, [&room] { room.await(); });
+future<void> wait_on(StorageGate& gate) {
+    return async(launch::async, [&gate] { gate.wait_for_room(); });
 }
 
-// Why room lets a caller go without room, or nothing when there is room.
-string refusal(Room& room) {
+// Why gate lets a caller go without room, or nothing when there is room.
+string refusal(StorageGate& gate) {
     try {
-        room.await();
+        gate.wait_for_room();
     } catch (const runtime_error& error) {
         return error.what();
     }
@@ -75,14 +75,14 @@ private:
 };
 
 // Waits for room on a thread of its own, and returns once that waits.
-future<void> await_until_waiting(Room& room) {
+future<void> wait_until_waiting(StorageGate& gate) {
     promise<void> waiting;
 
     Logger::remove_all_outputs();
     Logger::add_output(make_unique<WaitingOutput>(waiting));
     Logger::reset_levels(Logger::Level::Debug);
 
-    auto done = await_on(room);
+    auto done = wait_on(gate);
 
     waiting.get_future().wait();
     Logger::remove_all_outputs();
@@ -92,9 +92,9 @@ future<void> await_until_waiting(Room& room) {
 
 } // namespace
 
-TEST(RoomTest, WaitsUntilFirstToldThereIsRoom) {
-    Room room;
-    auto done = await_on(room);
+TEST(StorageGateTest, WaitsUntilFirstToldThereIsRoom) {
+    StorageGate gate;
+    auto done = wait_on(gate);
 
     EXPECT_EQ(done.wait_for(brief), future_status::timeout);
 
@@ -102,25 +102,25 @@ TEST(RoomTest, WaitsUntilFirstToldThereIsRoom) {
     EXPECT_NO_THROW(done.get());
 }
 
-TEST(RoomTest, WaitsWhileStorageIsFull) {
-    Room room;
+TEST(StorageGateTest, WaitsWhileStorageIsFull) {
+    StorageGate gate;
 
     post_full(true);
 
-    auto done = await_on(room);
+    auto done = wait_on(gate);
 
     EXPECT_EQ(done.wait_for(brief), future_status::timeout);
 
     post_full(false);
     EXPECT_NO_THROW(done.get());
     // It is not waited for again while there is room.
-    EXPECT_NO_THROW(room.await());
+    EXPECT_NO_THROW(gate.wait_for_room());
 }
 
-TEST(RoomTest, EachCallerWaitingIsLetGo) {
-    Room room;
-    auto first = await_until_waiting(room);
-    auto second = await_until_waiting(room);
+TEST(StorageGateTest, EachCallerWaitingIsLetGo) {
+    StorageGate gate;
+    auto first = wait_until_waiting(gate);
+    auto second = wait_until_waiting(gate);
 
     post_full(false);
 
@@ -128,8 +128,8 @@ TEST(RoomTest, EachCallerWaitingIsLetGo) {
     EXPECT_NO_THROW(second.get());
 }
 
-TEST(RoomTest, WaitsAgainOnceStorageIsFullAgain) {
-    Room room(brief);
+TEST(StorageGateTest, WaitsAgainOnceStorageIsFullAgain) {
+    StorageGate gate(brief);
     const auto deadline = steady_clock::now() + patience;
     string refused;
 
@@ -138,57 +138,57 @@ TEST(RoomTest, WaitsAgainOnceStorageIsFullAgain) {
 
     // Until both are heard, there may be room.
     while (refused.find("stayed full") == string::npos && steady_clock::now() < deadline) {
-        refused = refusal(room);
+        refused = refusal(gate);
     }
 
     EXPECT_NE(refused.find("stayed full"), string::npos) << refused;
 }
 
-TEST(RoomTest, GivesUpOnceStorageStaysFullTooLong) {
-    Room room(brief);
+TEST(StorageGateTest, GivesUpOnceStorageStaysFullTooLong) {
+    StorageGate gate(brief);
     const auto start = steady_clock::now();
 
-    EXPECT_THROW(room.await(), runtime_error);
+    EXPECT_THROW(gate.wait_for_room(), runtime_error);
     EXPECT_GE(steady_clock::now() - start, brief);
 }
 
-TEST(RoomTest, SaysWhenItWasNeverToldWhetherStorageIsFull) {
-    Room room(brief);
+TEST(StorageGateTest, SaysWhenItWasNeverToldWhetherStorageIsFull) {
+    StorageGate gate(brief);
 
-    EXPECT_NE(refusal(room).find("not known"), string::npos);
+    EXPECT_NE(refusal(gate).find("not known"), string::npos);
 }
 
-TEST(RoomTest, StoppingLetsCallersGo) {
-    Room room;
-    auto done = await_until_waiting(room);
+TEST(StorageGateTest, StoppingLetsCallersGo) {
+    StorageGate gate;
+    auto done = wait_until_waiting(gate);
 
-    room.stop();
+    gate.stop();
 
     ASSERT_EQ(done.wait_for(patience), future_status::ready);
     EXPECT_THROW(done.get(), runtime_error);
 }
 
-TEST(RoomTest, OnceStoppedNoCallerWaitsOrIsToldThereIsRoom) {
-    Room room;
+TEST(StorageGateTest, OnceStoppedNoCallerWaitsOrIsToldThereIsRoom) {
+    StorageGate gate;
 
     post_full(false);
-    room.await();
-    room.stop();
+    gate.wait_for_room();
+    gate.stop();
 
-    EXPECT_NE(refusal(room).find("stopping"), string::npos);
+    EXPECT_NE(refusal(gate).find("stopping"), string::npos);
 }
 
-TEST(RoomTest, DestroyingLetsCallersGo) {
-    auto room = make_unique<Room>();
-    auto done = await_until_waiting(*room);
+TEST(StorageGateTest, DestroyingLetsCallersGo) {
+    auto gate = make_unique<StorageGate>();
+    auto done = wait_until_waiting(*gate);
 
-    room.reset();
+    gate.reset();
 
     ASSERT_EQ(done.wait_for(patience), future_status::ready);
     EXPECT_THROW(done.get(), runtime_error);
 }
 
-TEST(RoomTest, NoTimeToWaitIsRefused) {
-    EXPECT_THROW((void)make_unique<Room>(0ms), invalid_argument);
-    EXPECT_THROW((void)make_unique<Room>(-1ms), invalid_argument);
+TEST(StorageGateTest, NoTimeToWaitIsRefused) {
+    EXPECT_THROW((void)make_unique<StorageGate>(0ms), invalid_argument);
+    EXPECT_THROW((void)make_unique<StorageGate>(-1ms), invalid_argument);
 }

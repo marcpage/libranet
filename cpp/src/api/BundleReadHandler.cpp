@@ -391,8 +391,9 @@ void answer_request(BundlePaths& paths, const Request& request, Response& respon
 namespace api {
 
 BundleReadHandler::BundleReadHandler(IDataSource::Ptr store, Arrivals& arrivals,
-                                     Reader::Limits limits, const FileReader::Settings& parts)
-    : m_paths(std::move(store), arrivals, limits, parts) {}
+                                     Reader::Limits limits,
+                                     const FileReader::Settings& part_settings)
+    : m_paths(std::move(store), arrivals, limits, part_settings) {}
 
 void BundleReadHandler::operator()(const Request& request, Response& response,
                                    ConnectionInfo& connection) {
