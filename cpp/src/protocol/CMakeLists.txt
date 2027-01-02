@@ -2,6 +2,7 @@ add_library(libranet_protocol STATIC
     BackupRequest.cpp
     Body.cpp
     BuildRequest.cpp
+    Credentials.cpp
     DialRequest.cpp
     ExportRequest.cpp
     HostName.cpp
@@ -29,6 +30,7 @@ if(BUILD_TESTING)
         tests/TestBackupRequest.cpp
         tests/TestBody.cpp
         tests/TestBuildRequest.cpp
+        tests/TestCredentials.cpp
         tests/TestDialRequest.cpp
         tests/TestExportRequest.cpp
         tests/TestHostName.cpp
@@ -51,6 +53,7 @@ endif()
 if(LIBRANET_FUZZERS)
     libranet_add_fuzzer(backup_request_fuzzer fuzz/FuzzBackupRequest.cpp libranet::protocol)
     libranet_add_fuzzer(build_request_fuzzer fuzz/FuzzBuildRequest.cpp libranet::protocol)
+    libranet_add_fuzzer(credentials_fuzzer fuzz/FuzzCredentials.cpp libranet::protocol)
     libranet_add_fuzzer(dial_request_fuzzer fuzz/FuzzDialRequest.cpp libranet::protocol)
     libranet_add_fuzzer(export_request_fuzzer fuzz/FuzzExportRequest.cpp libranet::protocol)
     libranet_add_fuzzer(local_path_fuzzer fuzz/FuzzLocalPath.cpp libranet::protocol)
