@@ -34,6 +34,7 @@
 #include "storage/DataDeleted.hpp"
 #include "storage/DataNotFound.hpp"
 #include "storage/DataRequested.hpp"
+#include "storage/DataShunned.hpp"
 #include "storage/DataStored.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
@@ -68,6 +69,7 @@ using std::runtime_error;
 using std::scoped_lock;
 using std::shared_ptr;
 using std::size_t;
+using std::sort;
 using std::string;
 using std::string_view;
 using std::to_string;
@@ -81,6 +83,7 @@ using std::this_thread::sleep_for;
 using storage::DataDeleted;
 using storage::DataNotFound;
 using storage::DataRequested;
+using storage::DataShunned;
 using storage::DataStored;
 using storage::HashPrefix;
 using storage::Identifier;
@@ -328,9 +331,17 @@ protected:
     [[nodiscard]] optional<ContentUses::Uses> uses_of(char digit) const;
     // Whether the database comes to say that the content of digit is held.
     [[nodiscard]] bool committed(char digit) const;
+    // Whether the database comes to say that the content of digit is shunned.
+    [[nodiscard]] bool shunning_committed(char digit) const;
+    // The content a recorder made next would find shunned, in order.
+    [[nodiscard]] Texts shunned() const;
     [[nodiscard]] const CountingSource& store() const noexcept;
 
 private:
+    // Whether the database comes to say of the content of digit what is_so
+    // looks for.
+    [[nodiscard]] bool _eventually(char digit, bool (*is_so)(const ContentUses::Uses&)) const;
+
     ScratchDirectory m_directory;
     shared_ptr<CountingSource> m_store = make_shared<CountingSource>();
     Channel m_nodes{NodesUpdated::name};
@@ -431,9 +442,25 @@ optional<ContentUses::Uses> RecorderTest::uses_of(char digit) const {
 }
 
 bool RecorderTest::committed(char digit) const {
+    return _eventually(digit, [](const ContentUses::Uses& uses) { return uses.size.has_value(); });
+}
+
+bool RecorderTest::shunning_committed(char digit) const {
+    return _eventually(digit,
+                       [](const ContentUses::Uses& uses) { return uses.shunned_at.has_value(); });
+}
+
+Texts RecorderTest::shunned() const {
+    auto texts = texts_of(Recorder::shunned_in(m_directory.database()));
+
+    sort(texts.begin(), texts.end());
+    return texts;
+}
+
+bool RecorderTest::_eventually(char digit, bool (*is_so)(const ContentUses::Uses&)) const {
     const auto deadline = steady_clock::now() + post_timeout;
 
-    while (!uses_of(digit).value_or(ContentUses::Uses()).size) {
+    while (!is_so(uses_of(digit).value_or(ContentUses::Uses()))) {
         if (steady_clock::now() > deadline) {
             return false;
         }
@@ -883,6 +910,69 @@ TEST_F(StartedRecorderTest, WhatIsSoughtIsRememberedAfterARestart) {
     const auto seek = next_seek();
 
     EXPECT_EQ(texts_of(seek.seek_list.data()), Texts{content('a').to_string()});
+}
+
+// A crash does not undo it, though what is recorded with it may wait.
+TEST_F(RecorderTest, AShunningIsCommittedAtOnce) {
+    auto settings = test_settings();
+
+    settings.derive_interval_ms = 1h;
+    start_recording(settings);
+    (void)next_seek();
+    Channel::post(DataShunned::name, DataShunned{content('a')});
+    // Answered once the shunning before it is recorded.
+    (void)answer_to({1, {}});
+
+    EXPECT_EQ(uses_of('a').value_or(ContentUses::Uses()).shunned_at, start);
+}
+
+TEST_F(StartedRecorderTest, AShunningThatCannotBeCommittedIsTriedAgain) {
+    ASSERT_TRUE(store().compared(1));
+
+    {
+        const NoWrites full_disk;
+
+        Channel::post(DataShunned::name, DataShunned{content('a')});
+        EXPECT_TRUE(store().compared(2));
+    }
+
+    EXPECT_TRUE(shunning_committed('a'));
+}
+
+TEST_F(StartedRecorderTest, ContentShunnedIsNoLongerSought) {
+    Channel::post(DataNotFound::name, DataNotFound{content('a')});
+    Channel::post(DataNotFound::name, DataNotFound{content('b')});
+    (void)next_seek();
+    (void)next_seek();
+    Channel::post(DataShunned::name, DataShunned{content('a')});
+
+    const auto seek = next_seek();
+
+    EXPECT_EQ(texts_of(seek.seek_list.data()), Texts{content('b').to_string()});
+}
+
+TEST_F(StartedRecorderTest, ShunnedContentAskedForIsNotSought) {
+    Channel::post(DataShunned::name, DataShunned{content('a')});
+    Channel::post(DataNotFound::name, DataNotFound{content('a')});
+    Channel::post(DataNotFound::name, DataNotFound{content('b')});
+
+    const auto seek = next_seek();
+
+    EXPECT_EQ(texts_of(seek.seek_list.data()), Texts{content('b').to_string()});
+}
+
+TEST_F(StartedRecorderTest, WhatIsShunnedIsReadOnceItHasStopped) {
+    Channel::post(DataShunned::name, DataShunned{content('b')});
+    Channel::post(DataShunned::name, DataShunned{content('a')});
+    Channel::post(DataStored::name, DataStored{content('c'), nullopt, stored_size});
+    (void)answer_to({1, {}});
+    stop_recording();
+
+    EXPECT_EQ(shunned(), (Texts{content('a').to_string(), content('b').to_string()}));
+}
+
+TEST_F(RecorderTest, NothingIsShunnedInANewDatabase) {
+    EXPECT_TRUE(shunned().empty());
 }
 
 TEST(RecorderSettingsTest, WhatItCannotUseIsRefused) {

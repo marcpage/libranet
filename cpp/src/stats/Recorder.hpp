@@ -133,6 +133,13 @@ public:
              storage::Identifier own_id, std::vector<std::string> own_endpoints, Settings settings,
              ClockFunction clock = &Clock::now);
 
+    // What the database at database_path says is shunned, in no particular
+    // order, for before a Recorder is made on it. Opens the database as the
+    // constructor does, and closes it. Throws db::SqliteError when it cannot be
+    // read.
+    [[nodiscard]] static std::vector<storage::Identifier>
+    shunned_in(const std::filesystem::path& database_path);
+
     // Commits what it has recorded. The events it has not are let go.
     ~Recorder() = default;
 
@@ -173,6 +180,7 @@ private:
     bool m_derived = false;
     // The batch's losses() when the store was last compared, if it was.
     std::optional<std::size_t> m_compared_losses;
+    std::vector<storage::Identifier> m_shunned; // Not yet committed
     protocol::NodeList m_node_list;
     std::vector<NodeAddresses::Candidate> m_candidates;
     protocol::SeekList m_seek_list;
@@ -182,6 +190,7 @@ private:
     msg::Timer m_timer;
 
     void _receive(const msg::IMessage::Ptr& message);
+    void _commit_shunned();
     void _handle(const msg::IMessage::Ptr& message);
     void _derive();
     void _post_seek_list();

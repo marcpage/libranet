@@ -29,6 +29,7 @@
 #include "storage/DataDeleted.hpp"
 #include "storage/DataNotFound.hpp"
 #include "storage/DataRequested.hpp"
+#include "storage/DataShunned.hpp"
 #include "storage/DataStored.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/IDataSource.hpp"
@@ -68,6 +69,7 @@ using std::filesystem::path;
 using storage::DataDeleted;
 using storage::DataNotFound;
 using storage::DataRequested;
+using storage::DataShunned;
 using storage::DataStored;
 using storage::HashPrefix;
 using storage::IDataSource;
@@ -82,6 +84,7 @@ using types::max_candidates_setting;
 template class msg::Message<DataDeleted>;
 template class msg::Message<DataNotFound>;
 template class msg::Message<DataRequested>;
+template class msg::Message<DataShunned>;
 template class msg::Message<DataStored>;
 template class msg::Message<Evictor::CandidatesRequested>;
 template class msg::Message<Recorder::ConnectionFailed>;
@@ -277,6 +280,11 @@ void compare(const IDataSource& store, ContentUses& content_uses) {
     }
 }
 
+// Whether content_uses says that identifier is shunned.
+bool is_shunned(const ContentUses& content_uses, const Identifier& identifier) {
+    return content_uses.uses(identifier).value_or(Uses()).shunned_at.has_value();
+}
+
 } // namespace
 
 namespace stats {
@@ -340,6 +348,7 @@ Recorder::Recorder(IDataSource::Ptr store, const path& database_path, Identifier
                     DataDeleted::name,
                     DataNotFound::name,
                     DataRequested::name,
+                    DataShunned::name,
                     DataStored::name,
                     NodesReceived::name,
                     SearchRequested::name,
@@ -350,7 +359,19 @@ Recorder::Recorder(IDataSource::Ptr store, const path& database_path, Identifier
     Channel::post(derive_due, Timer::Tick{derive_due, 0});
 }
 
+vector<Identifier> Recorder::shunned_in(const path& database_path) {
+    auto database = Database::open_or_replace(database_path, schema());
+
+    return ContentUses(database).shunned();
+}
+
 void Recorder::_receive(const IMessage::Ptr& message) {
+    if (const auto* const shunned = value_of<DataShunned>(message)) {
+        m_shunned.push_back(shunned->identifier);
+        _commit_shunned();
+        return;
+    }
+
     const auto is_tick = nullptr != value_of<Timer::Tick>(message);
 
     if (is_tick) {
@@ -359,12 +380,39 @@ void Recorder::_receive(const IMessage::Ptr& message) {
 
     m_batch.record([this, &message] { _handle(message); });
 
+    if (is_tick && !m_shunned.empty()) {
+        _commit_shunned();
+    }
+
     // After the lists are posted, as reading a large store takes a while. One
     // that fails, or whose own changes are lost, is tried again at the next
     // tick.
     if (is_tick && m_compared_losses != m_batch.losses()) {
         m_batch.record([this] { compare(*m_store, m_content_uses); });
         m_compared_losses = m_batch.losses();
+    }
+}
+
+// Those that cannot be committed, as on a full disk, wait for the next tick.
+void Recorder::_commit_shunned() {
+    const auto losses = m_batch.losses();
+
+    m_batch.record([this] {
+        auto was_sought = false;
+
+        for (const auto& identifier : m_shunned) {
+            m_content_uses.record_shunned(identifier);
+            was_sought = m_sought.record_found(identifier) || was_sought;
+        }
+
+        if (was_sought) {
+            _post_seek_list();
+        }
+    });
+    m_batch.commit();
+
+    if (m_batch.losses() == losses) {
+        m_shunned.clear();
     }
 }
 
@@ -378,7 +426,8 @@ void Recorder::_handle(const IMessage::Ptr& message) {
     } else if (const auto* const requested = value_of<DataRequested>(message)) {
         m_content_uses.record_requested(requested->identifier);
     } else if (const auto* const lacked = value_of<DataNotFound>(message)) {
-        if (m_sought.record_sought(lacked->identifier)) {
+        if (!is_shunned(m_content_uses, lacked->identifier)
+            && m_sought.record_sought(lacked->identifier)) {
             _post_seek_list();
         }
     } else if (const auto* const search = value_of<SearchRequested>(message)) {
