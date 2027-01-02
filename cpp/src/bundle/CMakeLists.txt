@@ -12,6 +12,7 @@ add_library(libranet_bundle STATIC
     PartPath.cpp
     PartWriter.cpp
     PathWalk.cpp
+    PersonProtection.cpp
     Protection.cpp
     Reader.cpp
     SignedBundle.cpp
@@ -47,6 +48,7 @@ if(BUILD_TESTING)
         tests/TestPartPath.cpp
         tests/TestPartWriter.cpp
         tests/TestPathWalk.cpp
+        tests/TestPersonProtection.cpp
         tests/TestProtection.cpp
         tests/TestReader.cpp
         tests/TestSignedBundle.cpp
@@ -61,6 +63,7 @@ if(LIBRANET_FUZZERS)
     libranet_add_fuzzer(bundle_fuzzer fuzz/FuzzBundle.cpp libranet::bundle)
     libranet_add_fuzzer(entry_path_fuzzer fuzz/FuzzEntryPath.cpp libranet::bundle)
     libranet_add_fuzzer(part_path_fuzzer fuzz/FuzzPartPath.cpp libranet::bundle)
+    libranet_add_fuzzer(person_protection_fuzzer fuzz/FuzzPersonProtection.cpp libranet::bundle)
     libranet_add_fuzzer(protection_fuzzer fuzz/FuzzProtection.cpp libranet::bundle)
     libranet_add_fuzzer(signed_bundle_fuzzer fuzz/FuzzSignedBundle.cpp libranet::bundle)
 endif()
