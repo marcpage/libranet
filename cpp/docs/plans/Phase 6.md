@@ -6,39 +6,35 @@ Version 0.1 • November 2026
 
 ## 1. Purpose
 
-This document plans user accounts. A person makes an identity on a C++ node,
-or signs in there with one made on any node, and uses the applications that
-need someone signed in: mail, and the user directory.
+This document plans adding content from the pages. A person signed in on a C++
+node, in a browser on its machine, puts their own files into the network
+through the applications it serves, as on a Python node: importing a movie
+from a folder, adding photos, and keeping a series to watch offline.
 
-It is shown on a network of Python nodes and a C++ node. A person made on a
-Python node signs in on the C++ node with the same username and password,
-and sends mail from there that arrives at the Python node. The user
-directory on each node lists people made on the other.
+It is shown on a network of Python nodes and a C++ node. A video on the C++
+node's machine is imported from the C++ node's `/movie`, and then plays on a
+Python node.
 
 What it takes:
 
-- Making an identity, its fallback, and signing in and out, `/data/users`,
-  `/data/fallback`, and `/data/session`
-  ([HTTP API §11.3](../../../docs/specs/HttpApi.md#113-a-persons-identity)
-  and [§11.4](../../../docs/specs/HttpApi.md#114-signing-in)), with the
-  costly derivation of a key from a password.
-- Signing as a person, `POST /data/signed`
-  ([§11.5](../../../docs/specs/HttpApi.md#115-signing-as-a-person)).
-  Checking signed content, `GET /data/signed`, comes in
-  [Phase 3](Phase%203.md).
-- Encrypted blocks, `/data/encrypted`
-  ([§11.6](../../../docs/specs/HttpApi.md#116-encrypting-a-block) and
-  [Bundle Specification §8](../../../docs/specs/BundleSpecification.md#8-encryption-for-a-person)).
-- Drops: making one from a page, and searching one by its target, here and
-  across the peers, `/data/drop`
-  ([§9](../../../docs/specs/HttpApi.md#9-drops)).
-- Shunning content, `DELETE` of `/data/{algorithm}/{hash}`
-  ([§5.5](../../../docs/specs/HttpApi.md#55-shunned-content)).
-- Creating a user from `/config`, `/config/api/users`.
+- The folders offered to local clients, set in the node's settings, and
+  importing a file from them, `/data/directory` and `/data/imports`
+  ([HTTP API §12.2](../../../docs/specs/HttpApi.md#122-local-files)). Only a
+  trusted application reaches them, so this needs the trust that
+  [Phase 4](Phase%204.md) lets an operator give.
+- Making and changing bundles, `/data/bundles`
+  ([§12.3](../../../docs/specs/HttpApi.md#123-making-and-changing-bundles)).
+  Storing one whose JSON a page wrote comes in [Phase 5](Phase%205.md).
+- Keeping content offline, `/data/archives`
+  ([§12.4](../../../docs/specs/HttpApi.md#124-keeping-content-offline)).
 
-Trust in what people say and sign comes in [Phase 7](Phase%207.md), and
-paying and staking as a person in [Phase 8](Phase%208.md).
+The pages offer all of this only to someone signed in, which comes before it,
+in [Phase 5](Phase%205.md). Making a bundle of a zip, which §12.3 describes
+too, comes in [Phase 10](Phase%2010.md), since only the Chaos page sends one.
+An application's store, `/data/store`, comes in [Phase 3](Phase%203.md),
+since the movie application lists the collections it names.
 
-The Python node built the same in its
-[Phase 4](../../../python/docs/plans/Phase%204.md). Its issues are in the
-GitHub **C++ Phase 6 - User accounts** milestone.
+The Python node built the same in
+[Phase 3](../../../python/docs/plans/Phase%203.md) Steps 68, 69, and 72,
+and kept content offline outside its plans, from #422. Its issues are in the
+GitHub **C++ Phase 6 - Adding content from the pages** milestone.

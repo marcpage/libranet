@@ -54,8 +54,8 @@ movie is found.
 Here the node serves only the applications it ships, and what is already on
 the network. Registering others, and building folders into bundles, come
 with the rest of `/config` in [Phase 4](Phase%204.md). The rest of adding
-content from the pages comes in [Phase 5](Phase%205.md), and whatever needs
-someone signed in comes in [Phase 6](Phase%206.md).
+content from the pages comes in [Phase 6](Phase%206.md), and whatever needs
+someone signed in comes in [Phase 5](Phase%205.md).
 
 The Python node built the same in
 [Phase 1](../../../python/docs/plans/Phase%201.md) Steps 13–14, 34–35, and
@@ -683,7 +683,7 @@ key, that the node lacks is asked for, and is `503` with `Retry-After`. Content
 that is not a signed bundle is `400` `unusable-bundle`, and one that does not
 check, or whose signer is no key it takes, `400`
 `invalid-bundle-signature`. `POST /data/signed` comes with people in
-[Phase 6](Phase%206.md). `api::Service` serves it.
+[Phase 5](Phase%205.md). `api::Service` serves it.
 
 **Issue:** not yet created. **Depends on:** 7.5 ✅. **Python:** Phase 4
 Step 80; `webserver/signed_handlers.py`.
@@ -705,7 +705,7 @@ Step 80; `webserver/signed_handlers.py`.
 - **Writing bundles**, beyond building those the node ships, comes in
   [Phase 4](Phase%204.md).
 - **Signing as a person**, `POST /data/signed`, comes in
-  [Phase 6](Phase%206.md), and with shunning there, the `404` for content
+  [Phase 5](Phase%205.md), and with shunning there, the `404` for content
   the node has shunned.
 - **Ranges of a block**, `/data/{algorithm}/{hash}`, are ignored, as
   [§19](../../../docs/specs/HttpApi.md#19-range-requests) allows.
@@ -715,9 +715,9 @@ Step 80; `webserver/signed_handlers.py`.
 ## 5. Open Items
 
 - **What the pages show.** The TV, music, and photos pages say no one is
-  signed in, so no library is kept, until [Phase 6](Phase%206.md). The
+  signed in, so no library is kept, until [Phase 5](Phase%205.md). The
   directory, mail, nodes, and Karma pages show the `404` of each endpoint
-  they call until the phase that brings it, [Phase 6](Phase%206.md) through
+  they call until the phase that brings it, [Phase 5](Phase%205.md) through
   [Phase 9](Phase%209.md).
 - **A part that never comes.** Once an answer has begun, a part that does
   not come in time, or does not check, can only cut it short, and its

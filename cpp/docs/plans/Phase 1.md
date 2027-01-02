@@ -53,7 +53,7 @@ comes in [Phase 2](Phase%202.md).
 
 The rest waits for later phases: `/config` for [Phase 2](Phase%202.md),
 applications for [Phase 3](Phase%203.md), people for
-[Phase 6](Phase%206.md), and Karma for [Phase 8](Phase%208.md). A node is
+[Phase 5](Phase%205.md), and Karma for [Phase 8](Phase%208.md). A node is
 never refused a connection for holding little Karma
 ([Handshake Protocol §5](../../../docs/specs/HandshakeProtocol.md#5-karma-and-connection-management)),
 so a C++ node can join without any.
@@ -793,7 +793,7 @@ Step 15; Phase 2 Steps 46 and 53; Phase 3 Step 75.
 - **Karma.** `/data/karma/head` is answered `404` for either method until
   [Phase 8](Phase%208.md), and no client is kept or let go by its Karma.
 - **Trust** comes in [Phase 7](Phase%207.md), and **shunning** in
-  [Phase 6](Phase%206.md).
+  [Phase 5](Phase%205.md).
 - **A settings file** comes in [Phase 2](Phase%202.md).
 - **Local discovery** (mDNS) is in the Python node's
   [Phase 11](../../../python/docs/plans/Phase%2011.md), not yet built.

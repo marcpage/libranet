@@ -32,7 +32,7 @@ What it takes:
 
 The page's other sections come with what they administer: applications,
 builds, and backups in [Phase 4](Phase%204.md); people in
-[Phase 6](Phase%206.md); the node's metadata, its trust, and whom it
+[Phase 5](Phase%205.md); the node's metadata, its trust, and whom it
 connects to in [Phase 7](Phase%207.md); and Karma in
 [Phase 8](Phase%208.md) and [Phase 9](Phase%209.md). Until then, each of
 those sections shows the problem detail the node answers with, which says
@@ -312,7 +312,7 @@ Python node says it: `node_id`, the `listen_address` and `listen_port` of
 the main port, and the `advertised_endpoint`, the first endpoint its node
 list names it at (`api::Service::own_endpoints()`). The sizes of a person's
 key and the limits on finding a person's drop, which the Python node adds,
-come with people in [Phase 6](Phase%206.md). `config::Service` serves it.
+come with people in [Phase 5](Phase%205.md). `config::Service` serves it.
 
 **Issue:** not yet created. **Depends on:** 2.5. **Python:** Phase 1
 Step 36; `NodeDescription` in `webserver/config_handlers.py`.
