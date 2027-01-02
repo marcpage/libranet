@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "app/OwnPages.hpp"
+#include "app/PageChecks.hpp"
 #include "app/Store.hpp"
 #include "http/ApiPaths.hpp"
 #include "http/HeaderNames.hpp"
@@ -25,9 +26,9 @@
 #include "types/Json.hpp"
 #include "web/ConnectionInfo.hpp"
 #include "web/Refusals.hpp"
-#include "web/SiteChecks.hpp"
 
 using app::OwnPages;
+using app::PageChecks;
 using app::Store;
 using http::cache_control_header;
 using http::delete_method;
@@ -55,7 +56,6 @@ using types::Converter;
 using types::Json;
 using web::ConnectionInfo;
 using web::Refusals;
-using web::SiteChecks;
 
 namespace {
 
@@ -120,51 +120,17 @@ bool is_change(const Request& request) {
     return put_method == request.method() || delete_method == request.method();
 }
 
-// Why a change is not made for request, on connection, as from a client
-// elsewhere or, as checks say, from another site's page (HttpApi §2.4); or
-// nothing when it may be. A page of another site can send a form's types
-// without asking this node first, and JSON it cannot.
-optional<Problem> change_refusal(const SiteChecks& checks, const Request& request,
-                                 const ConnectionInfo& connection) {
-    if (!connection.has_local_client()) {
-        lDebug << "Refused" << Refusals::description_of(request, connection)
-               << "not a client on this machine";
-        return Problem(Status::Forbidden,
-                       string(changing) + " is served only to clients on this machine.");
-    }
-
-    if (const auto refused = checks.refusal(request, connection)) {
-        lWarn << "Refused" << Refusals::description_of(request, connection) << refused->reason;
-        return Problem(Status::Forbidden, refused->reason);
-    }
-
-    if (!request.body().empty() && !request.carries_json()) {
-        lDebug << "Refused" << Refusals::description_of(request, connection)
-               << "its body is not said to be JSON";
-        return Problem(Status::UnsupportedMediaType, "A request body's Content-Type must be "
-                                                         + string(json_content_type) + ".");
-    }
-
-    return nullopt;
-}
-
 // Why request, on connection, for application's store, is not served; or
 // nothing when it is.
-optional<Problem> refusal(const SiteChecks& checks, const OwnPages& pages,
-                          const string& application, const Request& request,
-                          const ConnectionInfo& connection) {
+optional<Problem> refusal(const PageChecks& checks, const string& application,
+                          const Request& request, const ConnectionInfo& connection) {
     if (is_change(request)) {
-        if (auto refused = change_refusal(checks, request, connection)) {
+        if (auto refused = checks.local_refusal(request, connection)) {
             return refused;
         }
     }
 
-    if (const auto refused = pages.application_refusal(request, application)) {
-        lWarn << "Refused" << Refusals::description_of(request, connection) << *refused;
-        return Problem(Status::Forbidden, *refused);
-    }
-
-    return nullopt;
+    return checks.application_refusal(request, connection, application);
 }
 
 // The tags If-Match lists, or nothing when request sends none (RFC 9110
@@ -280,8 +246,7 @@ namespace api {
 
 StoreHandler::StoreHandler(Store& store, OwnPages pages, vector<string> hosts)
     : m_store(&store)
-    , m_pages(pages)
-    , m_checks(std::move(hosts), changing) {}
+    , m_checks(pages, std::move(hosts), changing) {}
 
 void StoreHandler::operator()(const Request& request, Response& response,
                               const ConnectionInfo& connection) const {
@@ -292,8 +257,7 @@ void StoreHandler::operator()(const Request& request, Response& response,
         return;
     }
 
-    if (const auto refused =
-            refusal(m_checks, m_pages, target->application, request, connection)) {
+    if (const auto refused = refusal(m_checks, target->application, request, connection)) {
         refused->answer(response);
         return;
     }

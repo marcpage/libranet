@@ -4,11 +4,11 @@
 #include <vector>
 
 #include "app/OwnPages.hpp"
+#include "app/PageChecks.hpp"
 #include "app/Store.hpp"
 #include "http/Request.hpp"
 #include "http/Response.hpp"
 #include "web/ConnectionInfo.hpp"
-#include "web/SiteChecks.hpp"
 
 namespace api {
 
@@ -18,7 +18,7 @@ namespace api {
 class StoreHandler {
 public:
     // store must outlive this. hosts are those a change may be asked for at
-    // (network.config_hosts, §2.4). Throws as web::SiteChecks does.
+    // (network.config_hosts, §2.4). Throws as app::PageChecks does.
     StoreHandler(app::Store& store, app::OwnPages pages, std::vector<std::string> hosts);
 
     void operator()(const http::Request& request, http::Response& response,
@@ -26,8 +26,7 @@ public:
 
 private:
     app::Store* m_store;
-    app::OwnPages m_pages;
-    web::SiteChecks m_checks;
+    app::PageChecks m_checks;
 };
 
 } // namespace api

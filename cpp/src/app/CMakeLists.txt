@@ -20,6 +20,7 @@ configure_file(ShippedFiles.cpp.in ShippedFiles.cpp @ONLY)
 add_library(libranet_app STATIC
     Handler.cpp
     OwnPages.cpp
+    PageChecks.cpp
     Registry.cpp
     Shipped.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/ShippedFiles.cpp
@@ -43,6 +44,7 @@ if(BUILD_TESTING)
     add_executable(app_tests
         tests/TestHandler.cpp
         tests/TestOwnPages.cpp
+        tests/TestPageChecks.cpp
         tests/TestRegistry.cpp
         tests/TestShipped.cpp
         tests/TestStore.cpp
