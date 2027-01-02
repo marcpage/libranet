@@ -1,4 +1,5 @@
 add_library(libranet_drop STATIC
+    NonceSearch.cpp
     Target.cpp
 )
 add_library(libranet::drop ALIAS libranet_drop)
@@ -11,6 +12,7 @@ target_link_libraries(libranet_drop PUBLIC
 
 if(BUILD_TESTING)
     add_executable(drop_tests
+        tests/TestNonceSearch.cpp
         tests/TestTarget.cpp
     )
     target_link_libraries(drop_tests PRIVATE libranet::drop GTest::gtest_main)

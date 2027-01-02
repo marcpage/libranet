@@ -23,6 +23,14 @@ void start(EVP_MD_CTX* context) {
     }
 }
 
+// As start(), for a context started before. Given no algorithm, OpenSSL keeps
+// the one it has, rather than look it up under a lock every thread shares.
+void restart(EVP_MD_CTX* context) {
+    if (EVP_DigestInit_ex(context, nullptr, nullptr) != 1) {
+        throw OpenSslError("Failed to start SHA-256");
+    }
+}
+
 void add(EVP_MD_CTX* context, const unsigned char* bytes, size_t size) {
     if (EVP_DigestUpdate(context, bytes, size) != 1) {
         throw OpenSslError("SHA-256 failed");
@@ -60,7 +68,7 @@ IHasher::Data Sha256OpenSsl::digest(const Data& data) {
         throw OpenSslError("SHA-256 failed");
     }
 
-    start(m_context.get());
+    restart(m_context.get());
     return result;
 }
 
@@ -80,6 +88,14 @@ IHasher::Ptr Sha256OpenSsl::clone() const {
     }
 
     return cloned;
+}
+
+void Sha256OpenSsl::copy_from(const IHasher& other) {
+    const auto& begun = dynamic_cast<const Sha256OpenSsl&>(other);
+
+    if (EVP_MD_CTX_copy_ex(m_context.get(), begun.m_context.get()) != 1) {
+        throw OpenSslError("Failed to copy SHA-256");
+    }
 }
 
 void Sha256OpenSsl::reset() {

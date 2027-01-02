@@ -21,6 +21,7 @@ public:
     [[nodiscard]] std::size_t digest_size() const noexcept override;
     [[nodiscard]] std::size_t block_size() const noexcept override;
     [[nodiscard]] Ptr clone() const override;
+    void copy_from(const IHasher& other) override;
     void reset() override;
 
     ~Sha256OpenSsl() override = default;
