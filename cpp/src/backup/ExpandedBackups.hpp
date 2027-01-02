@@ -11,12 +11,10 @@
 
 namespace backup {
 
-// The latest bundle of each folder kept backed up, expanded, so that the next
-// backup need not read it back. Each is in a file of its own in backup_jobs/,
-// in the data directory, protected as the bundle is, since it holds the names
-// the bundle hides. The Python node reads and writes them too.
-//
-// Each job_id is a BackupRequest::job_id(), which is safe as a file's name.
+// The latest bundle of each backup job, expanded, so that the next backup need
+// not read it back. Each has a file in backup_jobs/, in the data directory,
+// protected as the bundle is. The Python node shares them. A job_id is a
+// BackupRequest::job_id(), which is safe as a file's name.
 class ExpandedBackups {
 public:
     // Throws std::invalid_argument for no secret.
@@ -25,18 +23,15 @@ public:
 
     [[nodiscard]] std::filesystem::path file(const std::string& job_id) const;
 
-    // The job's latest bundle, which latest must name. None when nothing is
-    // kept, and, once logged, when what is kept cannot be read, is not opened
-    // by the secret, or is another bundle, as one is after a crash before the
-    // job was saved. Throws as BackupSecret::bytes() does.
+    // The bundle kept for the job. None when there is none, and, once logged,
+    // when it cannot be read, is not opened by the secret, or is not latest.
+    // Throws as BackupSecret::bytes() does.
     [[nodiscard]] std::optional<bundle::ExpandedBundle>
     load(const std::string& job_id, const storage::Identifier& latest) const;
-    // In place of any kept for the job. Throws std::runtime_error when it
-    // cannot be written, and as BackupSecret::bytes() and
-    // ExpandedBundle::to_json() do.
+    // Throws std::runtime_error when it cannot be written, and as
+    // BackupSecret::bytes() and ExpandedBundle::to_json() do.
     void save(const std::string& job_id, const bundle::ExpandedBundle& expanded) const;
-    // One that cannot be removed is logged, and left, since load() passes over
-    // all but the latest.
+    // One that cannot be removed is logged and left, as load() passes over it.
     void remove(const std::string& job_id) const;
 
 private:

@@ -29,8 +29,8 @@ using storage::Identifier;
 
 namespace {
 
-// 1980-01-01 at midnight, the earliest a zip can say. It is that in local time,
-// as miniz writes it, so that it is written the same in every time zone.
+// 1980-01-01 at midnight, the earliest a zip can say. It is that in local
+// time, as miniz writes it, so that it is written the same in every time zone.
 time_t member_time() {
     constexpr int year_since_1900 = 80;
     tm earliest{};

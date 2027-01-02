@@ -177,7 +177,7 @@ JobsFile::Jobs Schedule::_load_jobs() {
         lInfo << "Keeping" << jobs.size() << "folders backed up";
         return jobs;
     } catch (const JobsFile::Unreadable& error) {
-        lErr << "Nothing is backed up until the node is restarted:" << error;
+        lErr << "Nothing is backed up until the node is restarted:" << error.what();
         m_load_error = error.what();
     }
 

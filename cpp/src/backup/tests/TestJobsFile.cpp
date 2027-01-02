@@ -86,7 +86,8 @@ JobsFile::Jobs two_jobs(const JobsFile::Latest& latest = latest_backup()) {
     };
 }
 
-// The latest backup of the one job of two_jobs() that has one, or an empty one.
+// The latest backup of the one job of two_jobs() that has one, or an empty
+// one.
 JobsFile::Latest latest_in(const JobsFile::Jobs& jobs) {
     return jobs.at(backed_up_id).latest.value_or(JobsFile::Latest{});
 }

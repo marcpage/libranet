@@ -31,8 +31,8 @@ public:
 
     // Throws std::invalid_argument for input that is not JSON.
     [[nodiscard]] static Json parse(std::string_view input);
-    // As parse(), which takes any bytes in a string, but also throws, naming
-    // input as what, for input that is not UTF-8, as no answer could show it.
+    // As parse(), but also throws, naming input as what, for input that is not
+    // UTF-8, as no answer could show it.
     [[nodiscard]] static Json parse_utf8(std::string_view input, const std::string& what);
     [[nodiscard]] static std::optional<Json> try_parse(std::string_view input);
 

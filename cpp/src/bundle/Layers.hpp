@@ -19,9 +19,8 @@ public:
     // is not held. What it throws, resolve() lets through.
     using Load = std::function<std::optional<Bundle>(const std::string& path)>;
 
-    // As many as the Python node follows. A directory may reach more, as one
-    // updated for years does if each version extends the last, and is refused
-    // too, since the work a bundle can ask for must have a bound.
+    // As many as the Python node follows: the work that a bundle can ask for
+    // must have a bound.
     static constexpr std::size_t max_extensions = 1024;
 
     // Throws std::invalid_argument for an extension that is not a directory
@@ -30,13 +29,13 @@ public:
 
     // entries without the paths they hide.
     [[nodiscard]] static Entries visible(const Bundle::Entries& entries);
-    // entries, which hide no path. Throws std::invalid_argument, naming them
-    // as what, when they hide one.
+    // Gives back entries. Throws std::invalid_argument, naming them as what,
+    // when they hide a path.
     [[nodiscard]] static Entries all_visible(const Bundle::Entries& entries,
                                              const std::string& what);
 
-    // The first of entries that may be beneath directory, the root being
-    // empty. Those that are come together, from there on.
+    // Where the entries beneath directory, empty for the root, would start.
+    // They come together.
     [[nodiscard]] static Entries::const_iterator first_beneath(const Entries& entries,
                                                                const std::string& directory);
 

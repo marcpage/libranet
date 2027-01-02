@@ -297,6 +297,21 @@ int nanoseconds_of(string digits) {
     return stoi(digits) * nanoseconds_per_microsecond;
 }
 
+// When date is, in UTC, or nothing for one that there is not, as February 30.
+optional<time_t> unix_time_of(const std::tm& date) {
+    // timegm() makes a date that there is of one that there is not, as March
+    // 1 of February 29 in most years.
+    auto real = date;
+    const auto unix_time = ::timegm(&real);
+
+    if (tie(date.tm_mon, date.tm_mday, date.tm_hour, date.tm_min, date.tm_sec)
+        != tie(real.tm_mon, real.tm_mday, real.tm_hour, real.tm_min, real.tm_sec)) {
+        return nullopt;
+    }
+
+    return unix_time;
+}
+
 // When text says, as RFC 3339 §5.6 has it, or without a zone, as the Python
 // node allows. None for any other text.
 optional<timespec> parse_time(const string& text) {
@@ -329,19 +344,15 @@ optional<timespec> parse_time(const string& text) {
     date.tm_year -= tm_first_year;
     --date.tm_mon;
 
-    // timegm() makes a date that there is of one that there is not, as March
-    // 1 of February 29 in most years.
-    auto real = date;
-    const auto seconds = ::timegm(&real);
+    const auto unix_time = unix_time_of(date);
 
-    if (tie(date.tm_mon, date.tm_mday, date.tm_hour, date.tm_min, date.tm_sec)
-        != tie(real.tm_mon, real.tm_mday, real.tm_hour, real.tm_min, real.tm_sec)) {
+    if (!unix_time) {
         return nullopt;
     }
 
     timespec when{};
 
-    when.tv_sec = seconds - seconds_ahead(match.str(static_cast<size_t>(field) + 2));
+    when.tv_sec = *unix_time - seconds_ahead(match.str(static_cast<size_t>(field) + 2));
     when.tv_nsec = nanoseconds_of(match.str(static_cast<size_t>(field) + 1));
     return when;
 }

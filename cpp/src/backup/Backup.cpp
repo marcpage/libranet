@@ -102,6 +102,22 @@ optional<ExpandedBundle> reused_bundle(const JobsFile::Latest& latest,
     return reused;
 }
 
+// What a look that publishes nothing gives. reused is the latest bundle, to be
+// kept in place of kept unless both hold back the same.
+Backup::Result unpublished_result(const JobsFile::Latest& latest, ExpandedBundle reused,
+                                  const optional<ExpandedBundle>& kept,
+                                  DirectoryBuilder::ReasonsByPath skipped) {
+    Backup::Result result{latest, nullopt, std::move(skipped)};
+
+    result.latest.skipped_count = result.skipped.size();
+
+    if (!kept || kept->held_back() != reused.held_back()) {
+        result.expanded = std::move(reused);
+    }
+
+    return result;
+}
+
 } // namespace
 
 namespace backup {
@@ -115,6 +131,8 @@ Backup::Backup(JobsFile::Job job, optional<ExpandedBundle> expanded)
     }
 }
 
+// A latest bundle that was not kept is read back from store. Where it cannot
+// be, every file is read, and any change is published.
 Backup::Result Backup::run(const IDataSource::Ptr& store, string_view secret,
                            const Settings& settings, JobsFile::Time looked_at,
                            Publish publish) const {
@@ -136,15 +154,8 @@ Backup::Result Backup::run(const IDataSource::Ptr& store, string_view secret,
         auto reused = reused_bundle(*latest, earlier, build.entries, version, publish);
 
         if (reused) {
-            Result result{*latest, nullopt, std::move(build.skipped)};
-
-            result.latest.skipped_count = skipped_count;
-
-            if (!m_expanded || m_expanded->held_back() != reused->held_back()) {
-                result.expanded = std::move(reused);
-            }
-
-            return result;
+            return unpublished_result(*latest, *std::move(reused), m_expanded,
+                                      std::move(build.skipped));
         }
     }
 

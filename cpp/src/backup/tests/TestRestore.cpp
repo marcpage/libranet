@@ -65,6 +65,7 @@ using std::size_t;
 using std::string;
 using std::string_view;
 using std::system_error;
+using std::to_string;
 using std::vector;
 using std::chrono::milliseconds;
 using std::filesystem::create_directories;
@@ -199,7 +200,9 @@ protected:
         m_entries.insert_or_assign(EntryPath::parse(item), std::move(entry));
     }
 
-    void add_link(string_view item, const string& leads_to) { add(item, Bundle::Symlink(leads_to)); }
+    void add_link(string_view item, const string& leads_to) {
+        add(item, Bundle::Symlink(leads_to));
+    }
 
     // A bundle of all that was added, each of its objects at most max_bytes.
     [[nodiscard]] Identifier plain(size_t max_bytes = max_object_bytes) const {
@@ -242,8 +245,8 @@ protected:
         const auto body = m_store->get(identifier);
 
         EXPECT_TRUE(body && m_store->remove(identifier));
-        // Named anew, as what is captured from a const is const, and so is copied
-        // where it could be moved.
+        // Named anew, as what is captured from a const is const, and so is
+        // copied where it could be moved.
         return [store = m_store, identifier = identifier, body = body] {
             store->put(identifier, body.value());
         };
@@ -334,7 +337,7 @@ TEST_F(RestoreTest, ABackupInManyObjectsIsRestored) {
     constexpr size_t small_bundle_bytes = 2048;
 
     for (auto number = 0; number < files; ++number) {
-        add("file-" + std::to_string(number), file(std::to_string(number)));
+        add("file-" + to_string(number), file(to_string(number)));
     }
 
     const auto bundle = protect(small_bundle_bytes);

@@ -9,17 +9,16 @@
 
 namespace config {
 
-// What is asked of one backup job, which its path names: DELETE removes it,
-// and POST to run beneath it backs its folder up now. Each is answered with
-// the job's id before it is begun, and a job the node does not have is
-// accepted like any other, as the Python node does: which there are is for
-// the backup work to know.
+// What is asked of one backup job: DELETE of its path removes it, and POST to
+// run beneath that backs its folder up now. Each answers with the job's id
+// before it is begun, even for a job the node does not have, as the Python
+// node does.
 class BackupJobHandler {
 public:
     // Where every job's path starts.
     static constexpr std::string_view path = "/config/api/backups/";
-    // As a person reads them. A job's id is a BackupRequest::job_id(), in
-    // either case.
+    // For a person to read. A job's id is a BackupRequest::job_id(), in either
+    // case.
     static constexpr std::string_view job_path = "/config/api/backups/{job_id}";
     static constexpr std::string_view run_path = "/config/api/backups/{job_id}/run";
 

@@ -436,8 +436,8 @@ TEST(BundleTest, FileChecksItsOwnValues) {
 
 // NOLINTEND(bugprone-unchecked-optional-access)
 
-// Written by encode_bundle() in the Python node's bundle/serialization.py, from
-// a directory of each kind of entry, holding every field there is.
+// Written by encode_bundle() in the Python node's bundle/serialization.py,
+// from a directory of each kind of entry, holding every field there is.
 TEST(BundleTest, WritesWhatThePythonNodeDoes) {
     constexpr string_view text =
         R"({"contents":{"a":{"contents":"b"},"b":{"metadata":{"created":"c","writable":true,)"

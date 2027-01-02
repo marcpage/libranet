@@ -4,8 +4,8 @@
 
 namespace storage {
 
-// Whether one more object, as large as one may be, would take the node over
-// one of its storage limits (HighLevelDesign §4.5).
+// Whether one more object, as large as one may be, would take the node over a
+// storage limit (HighLevelDesign §4.5).
 struct StorageFull {
     static constexpr auto name = "storage.full";
 

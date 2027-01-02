@@ -23,6 +23,7 @@ using std::future_status;
 using std::invalid_argument;
 using std::launch;
 using std::make_unique;
+using std::mutex;
 using std::promise;
 using std::runtime_error;
 using std::scoped_lock;
@@ -95,7 +96,7 @@ public:
 
 private:
     Worker::Due m_due;
-    std::mutex m_mutex;
+    mutex m_mutex;
     deque<Worker::Work> m_work; // Guarded by m_mutex
     atomic<int> m_asked{0};
 };

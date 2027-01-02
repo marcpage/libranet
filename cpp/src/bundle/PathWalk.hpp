@@ -9,14 +9,12 @@
 
 namespace bundle {
 
-// Follows a path through a directory bundle's entries as POSIX does: a
-// symlink's target is from the directory the link is in, and ".." climbs from
-// wherever the path has got to (BundleSpecification §3.1). Nothing is followed
-// on disk.
+// Follows a path through a directory bundle's entries, and not on disk, as
+// POSIX does: a symlink's target is from the directory the link is in, and
+// ".." climbs from wherever the path has got to (BundleSpecification §3.1).
 class PathWalk {
 public:
-    // Why a path leads to no file or directory. A walk ends at the first of
-    // these it meets.
+    // Why a path leads to no file or directory. A walk ends at the first.
     enum class DeadEnd : std::uint8_t {
         Outside,       // It climbs out of the bundle
         TooManyLinks,  // As a loop does
@@ -25,21 +23,20 @@ public:
         NotFound,      // Nothing is at a step of it, or beneath that
     };
 
-    // What a step that no entry is at, or beneath, is taken for. A directory
-    // restored into may hold what its bundle does not, so whether a symlink
-    // may ever lead out of it is known only by taking such a step for a
-    // directory.
+    // What a step that is not in the bundle is taken for. A directory restored
+    // into may hold more than its bundle, so to know whether a symlink could
+    // ever lead out of it, take such a step for a directory.
     enum class Unlisted : std::uint8_t {
         Nothing,
         Directory,
     };
 
-    // The path of the file or directory reached, by way of no symlink, the
-    // root's being empty; or why none was.
+    // The path of the file or directory reached, free of symlinks and empty
+    // for the root, or why none was.
     using Result = std::variant<std::string, DeadEnd>;
 
-    // Follows path, empty for the root, from the root. Throws
-    // std::invalid_argument for a path with a NUL.
+    // From the root, which an empty path names. Throws std::invalid_argument
+    // for a path with a NUL.
     [[nodiscard]] static Result follow(const Layers::Entries& entries, std::string_view path,
                                        Unlisted unlisted = Unlisted::Nothing);
 

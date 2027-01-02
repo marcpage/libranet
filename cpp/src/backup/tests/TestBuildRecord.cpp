@@ -43,8 +43,8 @@ namespace {
 
 constexpr auto hash_digits = 64;
 
-// What the Python node's BuildRecord.save() writes for record(true), its members
-// sorted.
+// What the Python node's BuildRecord.save() writes for record(true), its
+// members sorted.
 constexpr auto python_text = R"({
   "beneath": [
     "sha256/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"

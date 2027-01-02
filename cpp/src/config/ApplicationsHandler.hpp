@@ -9,14 +9,13 @@
 
 namespace config {
 
-// The applications the node serves (HttpApi §13.5): GET of
-// /config/api/applications lists them, and POST of {"name", "bundle"}
-// registers one. PATCH of {"trusted": true} or false to one's own path trusts
-// it or not, and DELETE removes it.
+// The applications the node serves (HttpApi §13.5). GET lists them, and POST
+// of {"name", "bundle"} registers one. At one's own path, PATCH of {"trusted":
+// true} or false trusts it or not, and DELETE removes it.
 class ApplicationsHandler {
 public:
     static constexpr std::string_view path = "/config/api/applications";
-    // An application's own path, as a person reads it. Its name is
+    // An application's own path, for a person to read. Its name is
     // percent-encoded as one segment, so the root application's is %2F.
     static constexpr std::string_view application_path = "/config/api/applications/{name}";
 

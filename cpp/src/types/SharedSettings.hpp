@@ -53,8 +53,8 @@ constexpr std::size_t default_max_update_layers = 32;
 // Of peers.check_interval_seconds, which the Python node does not have.
 constexpr std::chrono::milliseconds default_check_interval_ms = std::chrono::seconds(1);
 
-// The longest a duration may be: far longer than any setting needs, and short
-// enough that no clock overflows reaching it.
+// Far longer than any setting needs, and short enough that no clock overflows
+// reaching it.
 constexpr std::chrono::seconds longest_duration(1'000'000'000);
 
 } // namespace types

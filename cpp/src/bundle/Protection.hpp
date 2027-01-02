@@ -62,10 +62,9 @@ public:
         std::vector<std::byte> m_key; // Empty once moved from
     };
 
-    // What a bundle's JSON, or anything else, is stored as, protected with
-    // Derivation::Sha256, which is safe only for a password too random to be
-    // guessed. The same each time, and the same as the Python node gives, so
-    // that it is stored once.
+    // Protects content, as a bundle's JSON, with Derivation::Sha256, which is
+    // safe only for a password too random to be guessed. The same each time,
+    // and as the Python node's, so that it is stored once.
     [[nodiscard]] static std::string protect(std::string_view content, std::string_view password);
 
     // Reads one as it is stored, with or without the nonce that ends a drop.

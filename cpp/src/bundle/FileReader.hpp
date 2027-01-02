@@ -53,7 +53,7 @@ public:
         std::size_t max_part_bytes = types::max_decompressed_content_size;
     };
 
-    // settings as they are. Throws std::invalid_argument for a negative time.
+    // Gives back settings. Throws std::invalid_argument for a negative time.
     [[nodiscard]] static Settings checked(const Settings& settings);
 
     // Reads the whole file, unless given a span. arrivals must outlive this.
@@ -68,7 +68,7 @@ public:
     // How many bytes there are to read in all, where the file records it.
     [[nodiscard]] std::optional<std::uint64_t> size() const noexcept;
 
-    // Those the store lacks of the parts still to be read, each once.
+    // What the store lacks of the parts still to be read, each once.
     [[nodiscard]] storage::IDataSource::Identifiers missing_parts() const;
 
     // Whether the first part is here by deadline, or there is none to wait

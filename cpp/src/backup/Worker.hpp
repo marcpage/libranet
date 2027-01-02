@@ -15,20 +15,20 @@ class Worker {
 public:
     using Clock = std::chrono::steady_clock;
     using Work = std::function<void()>;
-    // When to ask for work again, or none for only once woken.
+    // When to ask for work again. None waits to be woken.
     using Due = std::optional<Clock::time_point>;
     using Next = std::variant<Work, Due>;
-    // Called from the worker's thread, whenever it has nothing to do.
+    // Called on the worker's thread, whenever it has nothing to do.
     using FindNext = std::function<Next()>;
 
     // Calls find_next at once, so what it uses must be ready. Work that throws
-    // is logged. A find_next that throws is too, and is not called again until
-    // the worker is woken.
+    // is logged. So is a find_next that throws, which is then called again
+    // only once woken.
     explicit Worker(FindNext find_next);
     ~Worker();
 
-    // Has find_next called again without waiting for what is due. Any thread
-    // may call it, the worker's too.
+    // Has find_next called again at once. Any thread may call it, even the
+    // worker's.
     void wake();
     // Waits for the work under way, so work must not call it.
     void stop();

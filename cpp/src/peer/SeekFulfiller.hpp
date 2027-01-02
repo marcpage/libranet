@@ -44,7 +44,7 @@ public:
         // The fewest leading bits what is named shares with a prefix that has
         // as many.
         std::size_t search_min_bits = storage::SearchAnswers::default_min_bits;
-        // The most that is named of what matches a prefix.
+        // The most named of what matches a prefix.
         std::size_t max_search_results = storage::SearchAnswers::default_max_identifiers;
         // How many requests are sent at once, each holding its content until
         // it is answered.

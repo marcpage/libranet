@@ -11,8 +11,7 @@
 namespace storage {
 
 // A new content archive, as ArchiveSource reads one. The same objects, put in
-// the same order, always make the same bytes. Without commit(), no archive is
-// left.
+// the same order, make the same bytes. Without commit(), no archive is left.
 class ArchiveWriter {
 public:
     // Makes the directories file is to be in. Throws std::runtime_error when
@@ -20,15 +19,15 @@ public:
     explicit ArchiveWriter(std::filesystem::path file);
     ~ArchiveWriter();
 
-    // Whether body was written: not when identifier's already is. It is kept as
-    // it is, and not checked against identifier. Throws std::logic_error once
-    // committed, and std::runtime_error, after which nothing more can be
-    // written or committed, when it cannot be written.
+    // False when identifier's is already written. body is not checked against
+    // identifier. Throws std::logic_error once committed, and
+    // std::runtime_error, after which nothing more can be written or
+    // committed, when it cannot be written.
     [[nodiscard]] bool put(const Identifier& identifier, const IDataSource::Data& body);
 
-    // Finishes the archive, and moves it into place, over any file there.
-    // Throws std::logic_error when it is already committed, and
-    // std::runtime_error when it cannot be.
+    // Moves the archive into place, over any file there. Throws
+    // std::logic_error when already committed, and std::runtime_error when it
+    // cannot be.
     void commit();
 
     ArchiveWriter(const ArchiveWriter&) = delete;
@@ -37,8 +36,7 @@ public:
     ArchiveWriter& operator=(ArchiveWriter&&) = delete;
 
 private:
-    // The zip, as miniz writes it. Defined in ArchiveWriter.cpp, where miniz is
-    // included.
+    // Defined where miniz is included.
     class Zip;
 
     std::filesystem::path m_path;

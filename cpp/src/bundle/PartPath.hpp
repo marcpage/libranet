@@ -18,9 +18,10 @@ public:
 
     struct Encrypted;
 
-    // content under its own SHA-256, compressed first when that is smaller, so
-    // that the same content always has the same path (BundleSpecification
-    // §7.2, §7.3). The ciphertext is up to an AES block longer than content.
+    // Encrypts content under its own SHA-256, compressed first when that is
+    // smaller, so the same content always has the same path
+    // (BundleSpecification §7.2, §7.3). The ciphertext is up to an AES block
+    // longer than content.
     [[nodiscard]] static Encrypted encrypt(const Data& content);
 
     // Throws std::invalid_argument, saying why, for text that is not one, as

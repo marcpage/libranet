@@ -43,6 +43,7 @@ using std::size_t;
 using std::string;
 using std::string_view;
 using std::system_error;
+using std::to_string;
 using std::filesystem::create_directories;
 using std::filesystem::create_symlink;
 using std::filesystem::path;
@@ -100,7 +101,7 @@ string text_of(size_t size) {
     string text;
 
     while (text.size() < size) {
-        text += std::to_string(text.size()) + " ";
+        text += to_string(text.size()) + " ";
     }
 
     return text.substr(0, size);

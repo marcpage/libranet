@@ -8,9 +8,8 @@
 
 namespace io {
 
-// A path that can be asked about what it names, whatever the platform. What
-// is found is kept, so one must not be asked by two threads at once, even
-// where it is const.
+// Says what a path names, whatever the platform. What is found is kept, so two
+// threads must not ask one at once, even where it is const.
 class PathInfo {
 public:
     // To the microsecond, as a bundle records it.
@@ -36,8 +35,8 @@ public:
         bool executable = false;
     };
 
-    // What descriptor has open, whatever file has come to name since. Throws
-    // std::system_error when it cannot be looked at.
+    // Of what descriptor has open, whatever file has come to name since.
+    // Throws std::system_error when it cannot be looked at.
     [[nodiscard]] static PathInfo of_open(std::filesystem::path file, int descriptor);
 
     explicit PathInfo(std::filesystem::path file);
@@ -50,14 +49,13 @@ public:
 
     [[nodiscard]] const std::filesystem::path& path() const noexcept;
 
-    // Whether both name one file or directory, under whatever names. A
-    // symlink is itself, not what it leads to, and a path that names nothing
-    // is the same as none. Throws std::system_error when either cannot be
-    // looked at.
+    // Whether both name one file or directory. A symlink is itself, not what
+    // it leads to, and a path that names nothing is the same as none. Throws
+    // std::system_error when either cannot be looked at.
     [[nodiscard]] bool same_as(const PathInfo& other) const;
 
-    // Those of a symlink are its own. None when the path names nothing.
-    // Throws std::system_error when it cannot be looked at.
+    // A symlink's are its own. None when the path names nothing. Throws
+    // std::system_error when it cannot be looked at.
     [[nodiscard]] std::optional<Details> details() const;
 
 private:

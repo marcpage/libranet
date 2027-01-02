@@ -71,8 +71,8 @@ using Status = ResponseCode::Status;
 // Those each path takes, as Allow names them.
 constexpr initializer_list<string_view> methods{get_method, post_method};
 
-// What state, the last there was of the node's backup work, reports as entries,
-// or none when there was none.
+// What state, the last there was of the node's backup work, reports as
+// entries, or none when there was none.
 template<typename Report, typename State>
 optional<Report> entries_of(optional<State> state, Json::Array State::* entries) {
     if (!state) {
@@ -110,8 +110,8 @@ void answer_list(string_view list_key, optional<Json::Array> entries,
     response.answer(Status::Ok, json_content_type, listed.to_string());
 }
 
-// With 202 once post has posted what request asks for, and its id as id_key, or
-// 400 when it cannot be used.
+// With 202 once post has posted what request asks for, and its id as id_key,
+// or 400 when it cannot be used.
 void answer_post(string_view id_key, const function<string(string_view)>& post,
                  const Request& request, Response& response, const ConnectionInfo& connection) {
     try {

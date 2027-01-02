@@ -9,13 +9,13 @@
 
 namespace config {
 
-// The last report of each kind on the node's backup work. It hears only those
-// posted once it is made, so it is made before what posts them.
+// The last report of each kind on the node's backup work. Make it before what
+// posts them, as it hears only what is posted after.
 class BackupReports {
 public:
     BackupReports();
 
-    // Nothing before the first report.
+    // None before the first report.
     [[nodiscard]] std::optional<protocol::TasksState> tasks() const;
     [[nodiscard]] std::optional<protocol::JobsState> jobs() const;
 

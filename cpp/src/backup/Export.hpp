@@ -17,8 +17,8 @@
 
 namespace backup {
 
-// A bundle written, with all it needs, into a content archive, as a request
-// asked. One thread may ask how it is going while another runs it.
+// A bundle being written, with all it needs, into a content archive, as a
+// request asked.
 // Mistaken: cppcheck loses the constructor in files `using` the class.
 // cppcheck-suppress noConstructor
 class Export {
@@ -36,20 +36,18 @@ public:
 
     // Has it reported as running, before it is run.
     void mark_running();
-    // Writes the archive from what store holds, each object as it is held and
-    // in order, so that the same bundle makes the same archive. What fails is
-    // logged and reported, not thrown, and leaves what was at the archive's
-    // path. Content that store lacks is posted as data.not_found, so that the
-    // export can succeed when asked for again.
+    // The same bundle makes the same archive. What fails is logged and
+    // reported, not thrown, and leaves what was at the archive's path. Content
+    // that store lacks is posted as data.not_found, so that the export can
+    // succeed when asked for again.
     void run(const storage::IDataSource::Ptr& store, const Settings& settings);
 
-    // As GET /config/api/exports serves it, with no sign of the password.
+    // As GET /config/api/exports serves it. Any thread may ask, even during
+    // run().
     [[nodiscard]] types::Json report() const;
 
     ~Export() = default;
 
-    // It is reported on from another thread than runs it, so it is neither
-    // copied nor moved.
     Export(const Export&) = delete;
     Export& operator=(const Export&) = delete;
     Export(Export&&) = delete;
@@ -64,6 +62,7 @@ private:
     };
 
     struct Progress {
+        // As above.
         // cppcheck-suppress uninitMemberVarNoCtor
         Status status = Status::Waiting;
         std::optional<std::string> error;
@@ -71,6 +70,7 @@ private:
         std::size_t object_count = 0;
     };
 
+    // As above.
     // cppcheck-suppress uninitMemberVarNoCtor
     protocol::ExportRequest m_request;
     Time m_requested_at;
