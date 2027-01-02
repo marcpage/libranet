@@ -750,7 +750,7 @@ it, and `GET` and `POST` of `/config/api/backups` with `config::BackupHandler`.
 **Issue:** not yet created. **Depends on:** 2.18 ✅, 5.2 ✅. **Python:** Phase 1
 Step 18; `BackupJobEventHandler` in `webserver/config_handlers.py`.
 
-### 5.8 `node::Node` backs folders up ⚡
+### 5.8 `node::Node` backs folders up ✅
 
 **Using classes.** It makes `backup::Schedule` last of all, sharing
 `storage::Room` and `identity::BackupSecret` with `backup::Tasks`, and reads
@@ -827,7 +827,7 @@ refused.
 **Python:** Phase 1 Step 20, Phase 2 Steps 48, 51, 52, and 59;
 `backup/restores.py`.
 
-### 6.5 `backup::Tasks` restores
+### 6.5 `backup::Tasks` restores ⚡
 
 **Class modification.** It also takes `backup.restore_requested`, and does a
 restore's pass that is due ahead of any build or export. What a restore lacks,
@@ -843,7 +843,7 @@ the two settings and shares `identity::BackupSecret` with it.
 of a file. The file under way is not put in place, no more entries are written,
 and none of them is logged as left out.
 
-**Issue:** not yet created. **Depends on:** 4.7 ✅, 5.8 ⚡, 6.4 ✅. **Python:**
+**Issue:** not yet created. **Depends on:** 4.7 ✅, 5.8 ✅, 6.4 ✅. **Python:**
 Phase 1 Step 20, Phase 2 Step 51; `backup/module.py`.
 
 ---
