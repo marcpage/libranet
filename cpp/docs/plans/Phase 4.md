@@ -39,7 +39,8 @@ An application whose bundle is password-protected is still not served. It is
 `500`, as on the Python node, which does not ask for a password either.
 
 The sections of `/config` for people, trust, and Karma come with those, in
-[Phase 6](Phase%206.md) through [Phase 9](Phase%209.md).
+[Phase 5](Phase%205.md) and [Phase 7](Phase%207.md) through
+[Phase 9](Phase%209.md).
 
 The Python node built the same in
 [Phase 1](../../../python/docs/plans/Phase%201.md) Steps 17–20, 34–35, and 38, in
@@ -854,7 +855,7 @@ Phase 1 Step 20, Phase 2 Step 51; `backup/module.py`.
   ([HTTP API §13.1](../../../docs/specs/HttpApi.md#131-password-protected-apps)), are in no
   phase. The Python node does not serve them either.
 - **Importing files, changing bundles, and keeping content offline**, which
-  the Python node does in the same module, come in [Phase 5](Phase%205.md),
+  the Python node does in the same module, come in [Phase 6](Phase%206.md),
   as more tasks of `backup::Tasks`. Keeping content offline writes archives
   with 4.2.
 - **A folder in a bundle as a zip**, `/data/zip`, comes in
