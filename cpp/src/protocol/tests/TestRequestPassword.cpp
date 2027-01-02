@@ -39,3 +39,24 @@ TEST(RequestPasswordTest, EmptyPasswordIsRefused) {
     EXPECT_EQ(RequestPassword::not_empty("correct horse"), "correct horse");
     EXPECT_THROW((void)RequestPassword::not_empty(""), invalid_argument);
 }
+
+TEST(RequestPasswordTest, NewPasswordOfEightCharactersIsTaken) {
+    EXPECT_NO_THROW(RequestPassword::check_new("12345678"));
+    EXPECT_NO_THROW(RequestPassword::check_new("\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"));
+}
+
+TEST(RequestPasswordTest, ShorterNewPasswordIsRefused) {
+    EXPECT_THROW(RequestPassword::check_new(""), invalid_argument);
+    EXPECT_THROW(RequestPassword::check_new("1234567"), invalid_argument);
+    // Eight bytes, but four characters.
+    EXPECT_THROW(RequestPassword::check_new("\u00e9\u00e9\u00e9\u00e9"), invalid_argument);
+}
+
+// Eight characters as given, but seven once composed.
+TEST(RequestPasswordTest, NewPasswordIsMeasuredInNfc) {
+    EXPECT_THROW(RequestPassword::check_new("e\u0301xxxxxx"), invalid_argument);
+}
+
+TEST(RequestPasswordTest, NewPasswordThatIsNotUtf8IsRefused) {
+    EXPECT_THROW(RequestPassword::check_new("12345678\xff"), invalid_argument);
+}
