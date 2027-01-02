@@ -5,6 +5,7 @@
 #include <string_view>
 #include <utility>
 
+#include "BackupMembers.hpp"
 #include "LocalPath.hpp"
 #include "OnConflict.hpp"
 #include "storage/Identifier.hpp"
@@ -20,8 +21,8 @@ namespace protocol {
 
 RestoreRequest RestoreRequest::parse(string_view text) {
     const auto request = Json::parse_utf8(text, "A restore");
-    const auto* const bundle = request.find("bundle");
-    const auto* const directory = request.find("directory");
+    const auto* const bundle = request.find(bundle_member);
+    const auto* const directory = request.find(directory_member);
 
     if (nullptr == bundle || !bundle->is_string() || nullptr == directory
         || !directory->is_string()) {

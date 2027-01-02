@@ -16,10 +16,12 @@
 
 #include "io/Directories.hpp"
 #include "node/Node.hpp"
+#include "node/SeedReader.hpp"
 #include "node/SettingsFile.hpp"
 
 using io::Directories;
 using node::Node;
+using node::SeedReader;
 using node::SettingsFile;
 using std::cerr;
 using std::cout;
@@ -94,7 +96,7 @@ CommandLine command_line(const vector<string_view>& arguments) {
     for (size_t option = 0; option < arguments.size(); option += 2) {
         const auto name = arguments.at(option);
         const auto is_config = "--config" == name || "-c" == name;
-        const auto is_seed = "--seed" == name;
+        const auto is_seed = SeedReader::option == name;
 
         if ((!is_config && !is_seed) || option + 1 == arguments.size()
             || (is_config && has_config)) {

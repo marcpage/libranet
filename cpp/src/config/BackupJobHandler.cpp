@@ -13,6 +13,7 @@
 #include "http/ResponseCode.hpp"
 #include "logger/Logger.hpp"
 #include "msg/Channel.hpp"
+#include "protocol/BackupMembers.hpp"
 #include "protocol/JobRemoved.hpp"
 #include "protocol/LocalPath.hpp"
 #include "protocol/RunRequested.hpp"
@@ -30,6 +31,7 @@ using http::Request;
 using http::Response;
 using http::ResponseCode;
 using msg::Channel;
+using protocol::job_id_member;
 using protocol::JobRemoved;
 using protocol::LocalPath;
 using protocol::RunRequested;
@@ -94,7 +96,7 @@ void BackupJobHandler::operator()(const Request& request, Response& response,
     }
 
     response.answer(Status::Accepted, json_content_type,
-                    Json(Json::Object{{"job_id", Json(*job_id)}}).to_string());
+                    Json(Json::Object{{job_id_member, Json(*job_id)}}).to_string());
 }
 
 } // namespace config

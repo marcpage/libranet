@@ -49,6 +49,7 @@ using http::head_method;
 using http::immutable_cache_control;
 using http::json_content_type;
 using http::MediaTypes;
+using http::nosniff_option;
 using http::Problem;
 using http::Request;
 using http::Response;
@@ -402,7 +403,7 @@ void BundleReadHandler::operator()(const Request& request, Response& response,
     // Anyone may name a bundle, and it may hold a page, whose scripts must not
     // run as the node's own pages' do (HttpApi §12.1).
     headers.set(content_security_policy_header, "sandbox");
-    headers.set(x_content_type_options_header, "nosniff");
+    headers.set(x_content_type_options_header, nosniff_option);
 
     // What an id names never changes (HttpApi §20).
     if (!response.code().is_error()) {

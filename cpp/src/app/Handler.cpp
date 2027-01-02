@@ -15,6 +15,7 @@
 #include "bundle/Layers.hpp"
 #include "bundle/Reader.hpp"
 #include "http/HeaderNames.hpp"
+#include "http/HeaderValues.hpp"
 #include "http/Methods.hpp"
 #include "http/Problem.hpp"
 #include "http/Request.hpp"
@@ -40,6 +41,7 @@ using bundle::Reader;
 using http::content_security_policy_header;
 using http::get_method;
 using http::head_method;
+using http::nosniff_option;
 using http::Problem;
 using http::Request;
 using http::Response;
@@ -273,7 +275,7 @@ void Handler::operator()(const Request& request, Response& response, ConnectionI
     // The /config application is never trusted, nor sandboxed.
     if (Serves::Applications == m_serves && !place->application.is_trusted) {
         response.headers().set(content_security_policy_header, untrusted_policy);
-        response.headers().set(x_content_type_options_header, "nosniff");
+        response.headers().set(x_content_type_options_header, nosniff_option);
     }
 }
 

@@ -7,6 +7,7 @@ namespace types {
 
 // The settings that more than one file names, as the Python node names them.
 // Each other is named where it is read.
+constexpr auto backup_interval_setting = "backup.interval_seconds";
 constexpr auto storage_stall_setting = "backup.storage_stall_seconds";
 constexpr auto provisional_trust_attempts_setting = "identity.provisional_trust_attempts";
 constexpr auto signature_clock_skew_setting = "identity.signature_clock_skew_seconds";
@@ -48,7 +49,12 @@ constexpr auto stored_grace_setting = "storage.stored_grace_seconds";
 constexpr std::chrono::milliseconds default_retry_after_ms = std::chrono::seconds(5);
 constexpr std::size_t default_search_passes = 3;
 constexpr std::size_t default_pipeline_depth = 8;
+constexpr std::size_t default_max_update_layers = 32;
 // Of peers.check_interval_seconds, which the Python node does not have.
 constexpr std::chrono::milliseconds default_check_interval_ms = std::chrono::seconds(1);
+
+// The longest a duration may be: far longer than any setting needs, and short
+// enough that no clock overflows reaching it.
+constexpr std::chrono::seconds longest_duration(1'000'000'000);
 
 } // namespace types

@@ -54,6 +54,7 @@ using std::filesystem::path;
 using storage::Identifier;
 using types::Converter;
 using types::Megabyte;
+using types::tm_first_year;
 
 namespace {
 
@@ -62,7 +63,6 @@ namespace {
 // When, as the Python node writes it: in UTC, with microseconds only where
 // there are any.
 string timestamp_of(const PathInfo::Time& when) {
-    constexpr int first_year = 1900;
     constexpr int fraction_digits = 6;
     const auto since_epoch = when.time_since_epoch();
     const auto whole = std::chrono::floor<seconds>(since_epoch);
@@ -72,7 +72,7 @@ string timestamp_of(const PathInfo::Time& when) {
     ostringstream text;
 
     (void)::gmtime_r(&unix_time, &time);
-    text << setfill('0') << setw(4) << time.tm_year + first_year << '-' << setw(2)
+    text << setfill('0') << setw(4) << time.tm_year + tm_first_year << '-' << setw(2)
          << time.tm_mon + 1 << '-' << setw(2) << time.tm_mday << 'T' << setw(2) << time.tm_hour
          << ':' << setw(2) << time.tm_min << ':' << setw(2) << time.tm_sec;
 

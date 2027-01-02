@@ -12,17 +12,22 @@
 #include <string_view>
 #include <utility>
 
+#include "bundle/Superseded.hpp"
 #include "io/FileReader.hpp"
 #include "io/SafeWriteFile.hpp"
+#include "protocol/BackupMembers.hpp"
 #include "protocol/BackupRequest.hpp"
 #include "storage/Identifier.hpp"
+#include "types/Constants.hpp"
 #include "types/Converter.hpp"
 #include "types/Json.hpp"
 
 using backup::JobsFile;
+using bundle::Superseded;
 using io::FileReader;
 using io::SafeWriteFile;
 using protocol::BackupRequest;
+using protocol::job_id_member;
 using std::abs;
 using std::int64_t;
 using std::invalid_argument;
@@ -40,6 +45,7 @@ using std::filesystem::path;
 using storage::Identifier;
 using types::Converter;
 using types::Json;
+using types::start_of_year_10000;
 
 namespace {
 
@@ -51,16 +57,12 @@ constexpr string_view file_name = "backup_jobs.json";
 // The members of the objects the file holds.
 constexpr auto jobs_member = "jobs";
 constexpr auto latest_member = "latest";
-constexpr auto bundle_member = "bundle";
 constexpr auto made_at_member = "made_at";
 constexpr auto digest_member = "entries_digest";
 constexpr auto skipped_member = "skipped";
-constexpr auto layering_member = "layering";
-constexpr auto layers_member = "layers";
-constexpr auto extensions_member = "extensions";
 
 // The year 10000, which no backup is made in, and which Time can hold.
-constexpr Seconds end_of_time(253'402'300'800.0);
+constexpr Seconds end_of_time(static_cast<double>(start_of_year_10000));
 
 // MARK: Reading JSON
 
@@ -107,15 +109,15 @@ const Json* optional_in(const Json& object, string_view key) {
 }
 
 optional<JobsFile::Layering> layering_of(const Json& latest) {
-    const auto* const value = optional_in(latest, layering_member);
+    const auto* const value = optional_in(latest, Superseded::layering_member);
 
     if (nullptr == value) {
         return nullopt;
     }
 
     const JobsFile::Layering layering{
-        count_in(*value, layers_member),
-        count_in(*value, extensions_member),
+        count_in(*value, Superseded::layers_member),
+        count_in(*value, Superseded::extension_count_member),
     };
 
     if (layering.extension_count < layering.layer_count) {
@@ -133,7 +135,7 @@ optional<JobsFile::Latest> latest_of(const Json& job) {
     }
 
     return JobsFile::Latest{
-        Identifier::parse(text_in(*value, bundle_member)),
+        Identifier::parse(text_in(*value, Superseded::bundle_member)),
         time_in(*value, made_at_member),
         text_in(*value, digest_member),
         count_in(*value, skipped_member),
@@ -172,8 +174,8 @@ Json json_of(const optional<JobsFile::Layering>& layering) {
     }
 
     return Json::Object{
-        {layers_member, static_cast<int64_t>(layering->layer_count)},
-        {extensions_member, static_cast<int64_t>(layering->extension_count)},
+        {Superseded::layers_member, static_cast<int64_t>(layering->layer_count)},
+        {Superseded::extension_count_member, static_cast<int64_t>(layering->extension_count)},
     };
 }
 
@@ -183,11 +185,11 @@ Json json_of(const optional<JobsFile::Latest>& latest) {
     }
 
     return Json::Object{
-        {bundle_member, latest->bundle.to_string()},
+        {Superseded::bundle_member, latest->bundle.to_string()},
         {made_at_member, Converter::unix_seconds(latest->made_at)},
         {digest_member, latest->entries_digest},
         {skipped_member, static_cast<int64_t>(latest->skipped_count)},
-        {layering_member, json_of(latest->layering)},
+        {Superseded::layering_member, json_of(latest->layering)},
     };
 }
 
@@ -206,7 +208,7 @@ string text_of(const JobsFile::Jobs& jobs) {
         auto value = job->request.to_json();
 
         // The folder gives it.
-        value.object().erase("job_id");
+        value.object().erase(job_id_member);
         value[latest_member] = json_of(job->latest);
         listed.push_back(std::move(value));
     }

@@ -6,6 +6,7 @@
 #include <string_view>
 #include <utility>
 
+#include "BackupMembers.hpp"
 #include "LocalPath.hpp"
 #include "OnConflict.hpp"
 #include "RequestPassword.hpp"
@@ -26,8 +27,8 @@ namespace protocol {
 
 ExportRequest ExportRequest::parse(string_view text) {
     const auto request = Json::parse_utf8(text, "An export");
-    const auto* const bundle = request.find("bundle");
-    const auto* const archive = request.find("archive");
+    const auto* const bundle = request.find(bundle_member);
+    const auto* const archive = request.find(archive_member);
 
     if (nullptr == bundle || !bundle->is_string() || nullptr == archive
         || !archive->is_string()) {

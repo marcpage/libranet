@@ -3,6 +3,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "BackupMembers.hpp"
 #include "types/Json.hpp"
 
 using std::invalid_argument;
@@ -12,7 +13,7 @@ using types::Json;
 namespace protocol {
 
 OnConflict::Behavior OnConflict::behavior_in(const Json& request) {
-    const auto* const on_conflict = request.find("on_conflict");
+    const auto* const on_conflict = request.find(on_conflict_member);
 
     if (nullptr == on_conflict || Json("refuse") == *on_conflict) {
         return Behavior::Refuse;

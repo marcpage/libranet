@@ -10,5 +10,7 @@ constexpr std::string_view immutable_cache_control = "public, max-age=31536000, 
 constexpr std::string_view connection_close_option = "close";
 // Of Content-Encoding.
 constexpr std::string_view deflate_encoding = "deflate";
+// Of X-Content-Type-Options.
+constexpr std::string_view nosniff_option = "nosniff";
 
 } // namespace http

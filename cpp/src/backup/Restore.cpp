@@ -33,6 +33,7 @@
 #include "identity/BackupSecret.hpp"
 #include "io/IgnoredPaths.hpp"
 #include "logger/Logger.hpp"
+#include "protocol/BackupMembers.hpp"
 #include "protocol/OnConflict.hpp"
 #include "protocol/RestoreRequest.hpp"
 #include "storage/Arrivals.hpp"
@@ -54,8 +55,21 @@ using bundle::Reader;
 using bundle::Superseded;
 using identity::BackupSecret;
 using io::IgnoredPaths;
+using protocol::bundle_member;
+using protocol::directory_member;
+using protocol::done_status;
+using protocol::error_member;
+using protocol::failed_status;
+using protocol::finished_at_member;
+using protocol::on_conflict_member;
 using protocol::OnConflict;
+using protocol::requested_at_member;
+using protocol::restore_id_member;
 using protocol::RestoreRequest;
+using protocol::running_status;
+using protocol::skipped_member;
+using protocol::status_member;
+using protocol::waiting_status;
 using std::any_of;
 using std::atomic;
 using std::back_inserter;
@@ -344,27 +358,27 @@ Json Restore::report() const {
     const scoped_lock lock(m_mutex);
 
     return Json::Object{
-        {"restore_id", m_request.restore_id()},
-        {"bundle", m_request.bundle().to_string()},
-        {"directory", m_request.directory().to_string()},
-        {"on_conflict", OnConflict::to_string(m_request.on_conflict())},
-        {"status", Json(_name_of(m_status))},
-        {"error", m_error ? Json(*m_error) : Json()},
-        {"requested_at", Converter::unix_seconds(m_requested_at)},
-        {"finished_at", m_finished_at ? Converter::unix_seconds(*m_finished_at) : Json()},
+        {restore_id_member, m_request.restore_id()},
+        {bundle_member, m_request.bundle().to_string()},
+        {directory_member, m_request.directory().to_string()},
+        {on_conflict_member, OnConflict::to_string(m_request.on_conflict())},
+        {status_member, Json(_name_of(m_status))},
+        {error_member, m_error ? Json(*m_error) : Json()},
+        {requested_at_member, Converter::unix_seconds(m_requested_at)},
+        {finished_at_member, m_finished_at ? Converter::unix_seconds(*m_finished_at) : Json()},
         {"restored", static_cast<int64_t>(m_restored)},
-        {"skipped", static_cast<int64_t>(m_skipped)},
+        {skipped_member, static_cast<int64_t>(m_skipped)},
         {"missing", static_cast<int64_t>(m_missing.size())},
     };
 }
 
 string_view Restore::_name_of(Status status) {
     switch (status) {
-        case Status::Waiting: return "waiting";
-        case Status::Running: return "running";
-        case Status::Done: return "done";
+        case Status::Waiting: return waiting_status;
+        case Status::Running: return running_status;
+        case Status::Done: return done_status;
         case Status::Failed:
-        case Status::GaveUp: return "failed";
+        case Status::GaveUp: return failed_status;
     }
 
     throw logic_error("A restore has a status with no name");

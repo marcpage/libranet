@@ -16,6 +16,11 @@ namespace bundle {
 // A bundle, told apart by its shape (BundleSpecification §1).
 class Bundle {
 public:
+    // The members that what is not a Bundle looks for too.
+    static constexpr auto contents_member = "contents";
+    static constexpr auto extensions_member = "extensions";
+    static constexpr auto signature_member = "signature";
+
     // Text, as "sha256/9f86d0…", its algorithm and hash in lower case (HttpApi
     // §5.4). Checked no further until it is followed, so that one the node
     // cannot read makes only its own content unreadable.

@@ -105,6 +105,7 @@ using storage::Departures;
 using storage::IDataSource;
 using storage::Identifier;
 using types::app_wait_setting;
+using types::backup_interval_setting;
 using types::broadcast_hold_setting;
 using types::bucket_prefix_bits_setting;
 using types::candidates_timeout_setting;
@@ -174,7 +175,11 @@ constexpr auto default_log_level = "INFO";
 // The hosts /config is served as when the settings name none, as the Python
 // node's: those a browser on this machine reaches it by. It is served as the
 // name this machine gives itself too, whatever they name (web::SiteChecks).
-constexpr array default_config_hosts{"localhost", Address::ipv4_loopback, Address::ipv6_loopback};
+constexpr array default_config_hosts{
+    Address::localhost,
+    Address::ipv4_loopback,
+    Address::ipv6_loopback,
+};
 
 // The extended attributes builds and backups leave out when the settings name
 // none, as the Python node's: on macOS, those that describe the copy on this
@@ -846,7 +851,7 @@ Node::PartSettings Node::_settings_of(SettingsReader& settings, const vector<str
         patterns(settings, "backup.excluded_xattrs",
                  {default_excluded_xattrs.begin(), default_excluded_xattrs.end()}, "a pattern");
     parts.backup_interval_ms =
-        settings.seconds("backup.interval_seconds", parts.backup_interval_ms);
+        settings.seconds(backup_interval_setting, parts.backup_interval_ms);
     return parts;
 }
 

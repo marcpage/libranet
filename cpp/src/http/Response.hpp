@@ -7,6 +7,7 @@
 
 #include "Headers.hpp"
 #include "ResponseCode.hpp"
+#include "Version.hpp"
 #include "io/MeteredReader.hpp"
 
 namespace http {
@@ -44,7 +45,7 @@ public:
     Response() = default;
 
 private:
-    std::string m_version = "HTTP/1.1";
+    std::string m_version = http_version;
     ResponseCode m_status{ResponseCode::Status::Ok};
     Headers m_headers;
     std::string m_body;

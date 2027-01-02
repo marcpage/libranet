@@ -18,7 +18,7 @@ using std::size_t;
 using std::chrono::duration;
 using storage::HashPrefix;
 using storage::Identifier;
-using types::Megabyte;
+using types::max_block_size;
 
 namespace {
 
@@ -70,7 +70,7 @@ double Scorer::score(const Identifier& identifier,
                                   - share(static_cast<double>(requests),
                                           static_cast<double>(m_extremes.most_requests));
     const auto small = 1.0
-                       - share(static_cast<double>(size), static_cast<double>(Megabyte));
+                       - share(static_cast<double>(size), static_cast<double>(max_block_size));
     const auto far = 1.0
                      - share(static_cast<double>(m_node.matching_bits(identifier)),
                              static_cast<double>(m_extremes.most_matching_bits));

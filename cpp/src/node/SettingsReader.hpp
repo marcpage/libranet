@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "SettingsFile.hpp"
+#include "types/SharedSettings.hpp"
 
 namespace node {
 
@@ -26,9 +27,8 @@ public:
         Refused,
     };
 
-    // The longest a duration may be: far longer than any setting needs, and
-    // short enough that no clock overflows reaching it.
-    static constexpr std::uintmax_t max_seconds = 1'000'000'000;
+    static constexpr std::uintmax_t max_seconds =
+        static_cast<std::uintmax_t>(types::longest_duration.count());
 
     explicit SettingsReader(SettingsFile settings);
 

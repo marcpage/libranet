@@ -7,6 +7,7 @@
 
 #include "LocalPath.hpp"
 #include "types/Json.hpp"
+#include "types/SharedSettings.hpp"
 
 namespace protocol {
 
@@ -19,9 +20,7 @@ public:
 
     using Milliseconds = std::chrono::milliseconds;
 
-    // As long as a setting's duration may be: short enough that no clock
-    // overflows reaching it.
-    static constexpr Milliseconds max_interval_ms = std::chrono::seconds(1'000'000'000);
+    static constexpr Milliseconds max_interval_ms = types::longest_duration;
 
     // Throws std::invalid_argument, saying why, for text that is not a JSON
     // object whose "directory" LocalPath takes, and whose "interval_seconds",

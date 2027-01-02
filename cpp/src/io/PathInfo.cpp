@@ -11,6 +11,8 @@
 #include <system_error>
 #include <utility>
 
+#include "types/Constants.hpp"
+
 #if __APPLE__
 #include <cmath>
 #endif
@@ -29,6 +31,7 @@ using std::chrono::microseconds;
 using std::chrono::nanoseconds;
 using std::chrono::seconds;
 using std::filesystem::path;
+using types::start_of_year_10000;
 
 namespace {
 
@@ -65,7 +68,6 @@ PathInfo::Kind kind_of(const struct stat& status) {
 // be given a time so far outside them that its microseconds overflow.
 bool can_be_written(const timespec& when) {
     constexpr int64_t start_of_year_1 = -62'135'596'800;
-    constexpr int64_t start_of_year_10000 = 253'402'300'800;
 
     return when.tv_sec >= start_of_year_1 && when.tv_sec < start_of_year_10000;
 }

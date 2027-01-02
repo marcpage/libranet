@@ -15,6 +15,14 @@ namespace bundle {
 // next version needs neither it nor its extensions read back.
 class Superseded {
 public:
+    // The members that say where a bundle sits, here and in the other records
+    // kept of backups: its Layering, which counts the other two.
+    static constexpr auto layering_member = "layering";
+    static constexpr auto layers_member = "layers";
+    static constexpr auto extension_count_member = "extensions";
+    // The path of the bundle, here and in those records.
+    static constexpr auto bundle_member = "bundle";
+
     // Where a bundle sits among update layers (BundleSpecification §4).
     struct Layering {
         // The layers beneath it, newest first, down to the last bundle stored

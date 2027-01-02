@@ -277,7 +277,7 @@ Bundle::Metadata file_metadata(const Json& object) {
 
 // The file, symlink, or marker object describes.
 Bundle::Entry read_entry(const Json& object) {
-    const auto* contents = object.find("contents");
+    const auto* contents = object.find(Bundle::contents_member);
 
     if (nullptr == contents) {
         return Bundle::DirectoryMarker{readable_properties(object)};
@@ -305,11 +305,11 @@ optional<Bundle::Entry> read_directory_entry(const Json& value) {
         throw invalid_argument("A directory entry must be a JSON object or null");
     }
 
-    if (value.has("signature")) {
+    if (value.has(Bundle::signature_member)) {
         throw invalid_argument("A directory entry cannot be a signed bundle");
     }
 
-    const auto* const contents = value.find("contents");
+    const auto* const contents = value.find(Bundle::contents_member);
 
     if (nullptr != contents && contents->is_object()) {
         throw invalid_argument("A directory entry cannot itself be a directory bundle");
@@ -321,7 +321,7 @@ optional<Bundle::Entry> read_directory_entry(const Json& value) {
 Bundle::Directory read_directory(const Json& object) {
     Bundle::Directory directory;
 
-    for (const auto& [path, value] : object.at("contents").object()) {
+    for (const auto& [path, value] : object.at(Bundle::contents_member).object()) {
         auto entry_path = EntryPath::parse(path);
 
         try {
@@ -332,7 +332,7 @@ Bundle::Directory read_directory(const Json& object) {
     }
 
     directory.versions = optional_cas_paths(object, "versions");
-    directory.extensions = optional_cas_paths(object, "extensions");
+    directory.extensions = optional_cas_paths(object, Bundle::extensions_member);
     directory.properties = readable_properties(object);
     return directory;
 }
@@ -342,11 +342,11 @@ Bundle::Contents read_contents(const Json& value) {
         throw invalid_argument("A bundle must be a JSON object");
     }
 
-    if (value.has("signature")) {
+    if (value.has(Bundle::signature_member)) {
         return Bundle::Signed{};
     }
 
-    const auto* const contents = value.find("contents");
+    const auto* const contents = value.find(Bundle::contents_member);
 
     if (nullptr != contents && contents->is_object()) {
         return read_directory(value);
@@ -463,7 +463,7 @@ Json json_of(const Bundle::File& file) {
 }
 
 Json json_of(const Bundle::Symlink& link) {
-    return Json::Object{{"contents", link.target()}};
+    return Json::Object{{Bundle::contents_member, link.target()}};
 }
 
 Json json_of(const Bundle::DirectoryMarker& marker) {
@@ -486,10 +486,10 @@ Json json_of(const Bundle::Directory& directory) {
         contents.emplace(path.to_string(), json_of(entry));
     }
 
-    object.emplace("contents", std::move(contents));
+    object.emplace(Bundle::contents_member, std::move(contents));
     add_unless_empty(object, "metadata", members_of(directory.properties));
     add_unless_empty(object, "versions", json_of(directory.versions).array());
-    add_unless_empty(object, "extensions", json_of(directory.extensions).array());
+    add_unless_empty(object, Bundle::extensions_member, json_of(directory.extensions).array());
     return object;
 }
 
@@ -586,7 +586,7 @@ Json Bundle::File::to_json() const {
         recorded.emplace("content_type", *m_metadata.content_type);
     }
 
-    object.emplace("contents", json_of(m_parts));
+    object.emplace(Bundle::contents_member, json_of(m_parts));
     add_unless_empty(object, "metadata", std::move(recorded));
 
     if (m_sizes) {

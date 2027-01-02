@@ -114,7 +114,7 @@ size_t count_of(const Json& layering, const string& key) {
 }
 
 Reader::Name name_of(const Json& value) {
-    const auto& path = member(value, "bundle");
+    const auto& path = member(value, Superseded::bundle_member);
 
     if (!path.is_string()) {
         throw invalid_argument("\"bundle\" must be a string");
@@ -135,7 +135,7 @@ Bundle::Entries held_back_of(const Json& value) {
         throw invalid_argument("\"held_back\" must be an object");
     }
 
-    const auto bundle = Bundle::from_json(Json::Object{{"contents", *held_back}});
+    const auto bundle = Bundle::from_json(Json::Object{{Bundle::contents_member, *held_back}});
 
     return get<Bundle::Directory>(bundle.contents()).entries;
 }
@@ -143,7 +143,7 @@ Bundle::Entries held_back_of(const Json& value) {
 // The directory bundle with the entries value keeps, which extends the layers
 // beneath it, so that both are read as any bundle's are.
 Bundle::Directory directory_of(const Json& value) {
-    const auto& contents = member(value, "contents");
+    const auto& contents = member(value, Bundle::contents_member);
     const auto& beneath = member(value, "beneath");
 
     if (!contents.is_object()) {
@@ -157,16 +157,19 @@ Bundle::Directory directory_of(const Json& value) {
     }
 
     const auto bundle =
-        Bundle::from_json(Json::Object{{"contents", contents}, {"extensions", beneath}});
+        Bundle::from_json(Json::Object{
+            {Bundle::contents_member, contents},
+            {Bundle::extensions_member, beneath},
+        });
 
     return get<Bundle::Directory>(bundle.contents());
 }
 
 // None when value has null for it, or nothing.
 optional<Layering> layering_of(const Json& value, Bundle::CasPaths beneath) {
-    const auto* const recorded = value.find("layering");
+    const auto* const recorded = value.find(Superseded::layering_member);
     const auto is_known = nullptr != recorded && !recorded->is_null();
-    const auto layer_count = is_known ? count_of(*recorded, "layers") : 0;
+    const auto layer_count = is_known ? count_of(*recorded, Superseded::layers_member) : 0;
 
     if (layer_count != beneath.size()) {
         throw invalid_argument("\"beneath\" must list a bundle for each of the "
@@ -178,7 +181,7 @@ optional<Layering> layering_of(const Json& value, Bundle::CasPaths beneath) {
         return nullopt;
     }
 
-    return Layering{std::move(beneath), count_of(*recorded, "extensions")};
+    return Layering{std::move(beneath), count_of(*recorded, Superseded::extension_count_member)};
 }
 
 // MARK: Reading from the store
@@ -339,23 +342,23 @@ Json Superseded::to_json() const {
     auto json = Bundle(std::move(directory)).to_json();
     const auto beneath = m_layering ? m_layering->beneath : Bundle::CasPaths();
 
-    json["bundle"] = visit([](const auto& named) { return named.to_string(); }, m_name);
+    json[bundle_member] = visit([](const auto& named) { return named.to_string(); }, m_name);
     json["beneath"] = Json::Array(beneath.begin(), beneath.end());
-    json["layering"] = Json();
+    json[layering_member] = Json();
 
     if (m_layering) {
         Json::Object counts;
 
-        counts.emplace("layers", static_cast<int64_t>(beneath.size()));
-        counts.emplace("extensions", static_cast<int64_t>(m_layering->extension_count));
-        json["layering"] = std::move(counts);
+        counts.emplace(layers_member, static_cast<int64_t>(beneath.size()));
+        counts.emplace(extension_count_member, static_cast<int64_t>(m_layering->extension_count));
+        json[layering_member] = std::move(counts);
     }
 
     if (!m_held_back.empty()) {
         Bundle::Directory changed;
 
         changed.entries = m_held_back;
-        json["held_back"] = Bundle(std::move(changed)).to_json().at("contents");
+        json["held_back"] = Bundle(std::move(changed)).to_json().at(Bundle::contents_member);
     }
 
     return json;
