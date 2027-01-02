@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "crypto/ISignKey.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 
@@ -28,6 +29,10 @@ public:
     // saying why, for what is not a signed bundle, or is one the node cannot
     // check.
     [[nodiscard]] static SignedBundle parse(std::string_view data);
+    // The signer is key's public half, which a reader needs to check this.
+    // Throws std::invalid_argument for contents that are not UTF-8, and
+    // std::runtime_error for a key without its private half.
+    [[nodiscard]] static SignedBundle sign(std::string contents, const crypto::ISignKey& key);
 
     // Whose content is the public key. It is only what the bundle says until
     // contents() has checked it.
@@ -36,6 +41,8 @@ public:
     // when store does not hold the signer's key. Throws Unverified, saying
     // why, when either does not check.
     [[nodiscard]] std::optional<std::string> contents(const storage::IDataSource& store) const;
+    // As JSON, byte for byte what the Python node writes.
+    [[nodiscard]] std::string to_string() const;
 
 private:
     storage::Identifier m_signer;

@@ -48,6 +48,11 @@ namespace {
 // The one algorithm contents are hashed with (BundleSpecification §5).
 constexpr auto hash_algorithm = Identifier::sha256;
 
+// The members of a signed bundle that Bundle does not name.
+constexpr auto algorithm_member = "algorithm";
+constexpr auto hash_member = "hash";
+constexpr auto signer_member = "signer";
+
 // A person's key has at least this many bits (HttpApi §11.3).
 constexpr int min_rsa_bits = 2'048;
 
@@ -62,9 +67,9 @@ string text_field(const Json& object, const string& key) {
 }
 
 Identifier signer_of(const Json& object) {
-    (void)text_field(object, "signer");
+    (void)text_field(object, signer_member);
 
-    auto signer = Identifier::try_from_json(object.at("signer"));
+    auto signer = Identifier::try_from_json(object.at(signer_member));
 
     if (!signer) {
         throw invalid_argument("A signed bundle's \"signer\" must be the path of a key, under a "
@@ -146,13 +151,26 @@ SignedBundle SignedBundle::parse(string_view data) {
         throw invalid_argument("A signed bundle must be a JSON object with a \"signature\"");
     }
 
-    if (text_field(object, "algorithm") != hash_algorithm) {
+    if (text_field(object, algorithm_member) != hash_algorithm) {
         throw invalid_argument("A signed bundle must be hashed with sha256, not "
-                               + text_field(object, "algorithm"));
+                               + text_field(object, algorithm_member));
     }
 
     return SignedBundle(signer_of(object), text_field(object, Bundle::contents_member),
-                        text_field(object, "hash"), signature_of(object));
+                        text_field(object, hash_member), signature_of(object));
+}
+
+SignedBundle SignedBundle::sign(string contents, const ISignKey& key) {
+    if (!Converter::is_utf8(contents)) {
+        throw invalid_argument("What a signed bundle signs must be UTF-8");
+    }
+
+    // An RSA key hashes what it is given, so that it signs the hash.
+    auto signature = key.sign(contents);
+    auto hash = Identifier::of(Converter::bytes_of(contents)).hash();
+
+    return SignedBundle(Identifier::of(Converter::bytes_of(key.public_pem())),
+                        std::move(contents), std::move(hash), std::move(signature));
 }
 
 const Identifier& SignedBundle::signer() const noexcept {
@@ -179,6 +197,18 @@ optional<string> SignedBundle::contents(const IDataSource& store) const {
     }
 
     return m_contents;
+}
+
+string SignedBundle::to_string() const {
+    const Json object(Json::Object{
+        {algorithm_member, string(hash_algorithm)},
+        {Bundle::contents_member, m_contents},
+        {hash_member, m_hash},
+        {Bundle::signature_member, Base64::encode(m_signature)},
+        {signer_member, m_signer.to_string()},
+    });
+
+    return object.to_ascii_string();
 }
 
 SignedBundle::SignedBundle(Identifier signer, string contents, string hash, vector<byte> signature)
