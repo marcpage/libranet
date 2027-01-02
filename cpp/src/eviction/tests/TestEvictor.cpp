@@ -25,6 +25,7 @@
 #include "storage/DataAlreadyHeld.hpp"
 #include "storage/DataDeleted.hpp"
 #include "storage/DataNotStored.hpp"
+#include "storage/DataShunned.hpp"
 #include "storage/DataStored.hpp"
 #include "storage/Departures.hpp"
 #include "storage/HashPrefix.hpp"
@@ -71,6 +72,7 @@ using std::this_thread::sleep_for;
 using storage::DataAlreadyHeld;
 using storage::DataDeleted;
 using storage::DataNotStored;
+using storage::DataShunned;
 using storage::DataStored;
 using storage::Departures;
 using storage::HashPrefix;
@@ -380,6 +382,8 @@ protected:
     void store(char digit, size_t size);
     // Posts the content of digit as what could not be stored.
     static void fail_to_store(char digit);
+    // Posts the content of digit as shunned.
+    static void shun(char digit);
     // Starts the evictor with settings, holding the content of a, 3 MiB,
     // which it counts as it starts; then stores the content of b, 1 MiB,
     // which is 1 MiB over what the test settings hold, with the headroom.
@@ -447,6 +451,10 @@ void EvictorTest::store(char digit, size_t size) {
 
 void EvictorTest::fail_to_store(char digit) {
     Channel::post(DataNotStored{named(digit)});
+}
+
+void EvictorTest::shun(char digit) {
+    Channel::post(DataShunned{named(digit)});
 }
 
 void EvictorTest::go_over(const Settings& settings) {
@@ -995,6 +1003,117 @@ TEST_F(EvictorTest, WhatIsNoLongerHeldIsPostedAsDeleted) {
     EXPECT_EQ(deleted.identifier.to_string(), named('c').to_string());
     EXPECT_EQ(deleted.size, mebibyte);
     EXPECT_TRUE(stand_in().offered().empty());
+}
+
+// Even within its limits, and its grace.
+TEST_F(EvictorTest, WhatIsShunnedIsDeletedAtOnceAndOfferedToNoPeer) {
+    start_evicting();
+    store('a', 1);
+    shun('a');
+
+    const auto deleted = next_deleted();
+
+    EXPECT_EQ(deleted.identifier.to_string(), named('a').to_string());
+    EXPECT_EQ(deleted.size, 1U);
+    EXPECT_FALSE(store().has(named('a')));
+    EXPECT_TRUE(stand_in().offered().empty());
+}
+
+TEST_F(EvictorTest, WhatIsShunnedButNotHeldIsNotPostedAsDeleted) {
+    start_evicting();
+    hold('b');
+    shun('a');
+    shun('b');
+
+    EXPECT_EQ(next_deleted().identifier.to_string(), named('b').to_string());
+    EXPECT_TRUE(none_deleted());
+}
+
+TEST_F(EvictorTest, KeysAreKeptThoughShunned) {
+    stand_in().set_connected({named('9')});
+    store().put(own_id(), Converter::bytes_of("key"));
+    hold('9');
+    hold('a');
+    start_evicting();
+    shun('0');
+    shun('9');
+    shun('a');
+
+    EXPECT_EQ(next_deleted().identifier.to_string(), named('a').to_string());
+    EXPECT_TRUE(none_deleted());
+    EXPECT_TRUE(store().has(own_id()));
+    EXPECT_TRUE(store().has(named('9')));
+}
+
+TEST_F(EvictorTest, StorageIsNoLongerFullOnceEnoughIsShunned) {
+    go_over();
+
+    EXPECT_FALSE(next_full());
+    EXPECT_TRUE(next_full());
+
+    shun('a');
+
+    EXPECT_FALSE(next_full());
+}
+
+// What comes of its hand-off neither deletes it nor counts it again.
+TEST_F(EvictorTest, WhatIsShunnedWhileHandedOffIsDeletedOnlyOnce) {
+    stand_in().set_taker(named('9'));
+    stand_in().hold();
+    go_over();
+    (void)next_request();
+    hold('c');
+    Channel::post(Candidates{{{named('c'), mebibyte}}});
+    (void)stand_in().offered(1);
+    shun('c');
+
+    EXPECT_EQ(next_deleted().size, 1U);
+    EXPECT_TRUE(stays('c'));
+    EXPECT_EQ(next_request().bytes, Megabyte - 1);
+
+    stand_in().let_go();
+    (void)next_handed_off();
+
+    EXPECT_TRUE(none_deleted());
+
+    answer({});
+    store('d', 1);
+
+    EXPECT_EQ(next_request().bytes, Megabyte);
+}
+
+TEST_F(EvictorTest, WhatIsShunnedIsTakenOffTheList) {
+    stand_in().set_taker(named('9'));
+    stand_in().hold();
+    go_over();
+    (void)next_request();
+    hold('c');
+    hold('d');
+    Channel::post(Candidates{{{named('c'), 1}, {named('d'), mebibyte}}});
+    (void)stand_in().offered(1);
+    shun('d');
+
+    EXPECT_EQ(next_deleted().identifier.to_string(), named('d').to_string());
+
+    stand_in().let_go();
+
+    EXPECT_EQ(next_deleted().identifier.to_string(), named('c').to_string());
+    EXPECT_EQ(next_request().bytes, Megabyte - 2);
+    EXPECT_TRUE(none_deleted());
+    EXPECT_EQ(stand_in().offered(), texts_of("c"));
+}
+
+// The list may have been made before the deletion was heard of.
+TEST_F(EvictorTest, WhatIsShunnedWhileAListIsAwaitedIsPassedOverInIt) {
+    go_over();
+    (void)next_request();
+    hold('c');
+    shun('c');
+    (void)next_deleted();
+    Channel::post(Candidates{{{named('c'), mebibyte}}});
+
+    EXPECT_EQ(next_request().bytes, Megabyte - 1);
+    EXPECT_TRUE(none_deleted());
 }
 
 TEST_F(EvictorTest, AnEventOfAnotherKindUnderItsNamesIsLetGo) {
