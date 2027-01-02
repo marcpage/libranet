@@ -39,6 +39,14 @@ using Uses = ContentUses::Uses;
 // open.
 constexpr string_view in_memory = ":memory:";
 
+// The table as it was before it said what is shunned.
+constexpr string_view schema_before_shunning = "CREATE TABLE content_uses ("
+                                               "identifier TEXT NOT NULL PRIMARY KEY, "
+                                               "size INTEGER, "
+                                               "last_stored INTEGER, "
+                                               "last_requested INTEGER, "
+                                               "requests INTEGER NOT NULL DEFAULT 0)";
+
 // When the tests' clock starts, in whole seconds, as the table keeps times
 // to the millisecond.
 constexpr auto start = Clock::time_point(1'700'000'000s);
@@ -64,6 +72,17 @@ bool refused(Database& database, const ContentUses::ClockFunction& clock) {
     }
 
     return false;
+}
+
+// Each identifier content_uses lists as shunned, sorted.
+vector<string> shunned_in(const ContentUses& content_uses) {
+    const auto identifiers = content_uses.shunned();
+    vector<string> shunned;
+
+    transform(identifiers.begin(), identifiers.end(), back_inserter(shunned),
+              [](const Identifier& identifier) { return identifier.to_string(); });
+    sort(shunned.begin(), shunned.end());
+    return shunned;
 }
 
 // The uses, in a database in memory, with a clock that stands still until a
@@ -245,6 +264,86 @@ TEST_F(ContentUsesTest, WhatIsHeldIsListedWithWhatIsKnownOfIt) {
     EXPECT_EQ(held.at(0).uses.requests, 1);
 }
 
+TEST_F(ContentUsesTest, ContentNeverHeardOfCanBeShunned) {
+    content_uses().record_shunned(content('a'));
+
+    const auto uses = uses_of('a');
+
+    EXPECT_EQ(uses.shunned_at, start);
+    EXPECT_FALSE(uses.size.has_value());
+    EXPECT_FALSE(uses.last_stored.has_value());
+    EXPECT_FALSE(uses.last_requested.has_value());
+    EXPECT_EQ(uses.requests, 0);
+    EXPECT_TRUE(held().empty());
+}
+
+TEST_F(ContentUsesTest, ContentShunnedKeepsWhatIsKnownOfIt) {
+    content_uses().record_stored(content('a'), small);
+    content_uses().record_requested(content('a'));
+    advance(1s);
+    content_uses().record_shunned(content('a'));
+
+    const auto uses = uses_of('a');
+
+    EXPECT_EQ(uses.shunned_at, start + 1s);
+    EXPECT_EQ(uses.size, small);
+    EXPECT_EQ(uses.last_stored, start);
+    EXPECT_EQ(uses.last_requested, start);
+    EXPECT_EQ(uses.requests, 1);
+}
+
+TEST_F(ContentUsesTest, ContentShunnedAgainKeepsTheFirstTime) {
+    content_uses().record_shunned(content('a'));
+    advance(1s);
+    content_uses().record_shunned(content('a'));
+
+    EXPECT_EQ(uses_of('a').shunned_at, start);
+    EXPECT_EQ(shunned_in(content_uses()), vector<string>{content('a').to_string()});
+}
+
+TEST_F(ContentUsesTest, AShunningOutlivesWhatElseIsRecorded) {
+    content_uses().record_shunned(content('a'));
+    advance(1s);
+    content_uses().record_requested(content('a'));
+    content_uses().record_stored(content('a'), small);
+    content_uses().record_deleted(content('a'));
+
+    EXPECT_EQ(uses_of('a').shunned_at, start);
+    EXPECT_EQ(shunned_in(content_uses()), vector<string>{content('a').to_string()});
+}
+
+TEST_F(ContentUsesTest, OnlyWhatIsShunnedIsListedAsShunned) {
+    content_uses().record_stored(content('a'), small);
+    content_uses().record_shunned(content('a'));
+    content_uses().record_shunned(content('b'));
+    content_uses().record_stored(content('c'), small);
+    content_uses().record_requested(content('d'));
+
+    EXPECT_EQ(shunned_in(content_uses()),
+              (vector<string>{content('a').to_string(), content('b').to_string()}));
+    EXPECT_FALSE(uses_of('c').shunned_at.has_value());
+}
+
+// A node's database outlives the release that made it.
+TEST_F(ContentUsesTest, ATableFromBeforeShunningKeepsItsRowsAndCanShun) {
+    Database older(in_memory, schema_before_shunning);
+
+    older.execute("INSERT INTO content_uses (identifier, size, requests) VALUES ('"
+                  + content('a').to_string() + "', 5, 3)");
+
+    ContentUses upgraded(older);
+    const auto uses = upgraded.uses(content('a')).value_or(Uses());
+
+    EXPECT_EQ(uses.size, small);
+    EXPECT_EQ(uses.requests, 3);
+    EXPECT_FALSE(uses.shunned_at.has_value());
+
+    upgraded.record_shunned(content('b'));
+
+    // Opened again, it has the column already.
+    EXPECT_EQ(shunned_in(ContentUses(older)), vector<string>{content('b').to_string()});
+}
+
 TEST_F(ContentUsesTest, EachObjectIsKeptApart) {
     content_uses().record_stored(content('a'), small);
     content_uses().record_requested(content('b'));
@@ -285,6 +384,8 @@ TEST_F(ContentUsesTest, TheTableIsNeeded) {
     EXPECT_THROW((void)elsewhere.uses(content('a')), SqliteError);
     EXPECT_THROW(elsewhere.record_deleted(content('a')), SqliteError);
     EXPECT_THROW((void)elsewhere.held(), SqliteError);
+    EXPECT_THROW(elsewhere.record_shunned(content('a')), SqliteError);
+    EXPECT_THROW((void)elsewhere.shunned(), SqliteError);
 }
 
 TEST_F(ContentUsesTest, LastUsedIsTheLaterOfStoredAndRequested) {

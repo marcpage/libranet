@@ -39,6 +39,7 @@ enum class Column : uint8_t {
     LastStored,
     LastRequested,
     Requests,
+    ShunnedAt,
     Identifier,
 };
 
@@ -58,12 +59,32 @@ constexpr string_view requested_sql =
 constexpr string_view deleted_sql = "UPDATE content_uses SET size = NULL WHERE identifier = ?1";
 
 // What is known of the content ?1.
-constexpr string_view uses_sql = "SELECT size, last_stored, last_requested, requests "
+constexpr string_view uses_sql = "SELECT size, last_stored, last_requested, requests, shunned_at "
                                  "FROM content_uses WHERE identifier = ?1";
 
 // What is known of each object held, and its identifier.
-constexpr string_view held_sql = "SELECT size, last_stored, last_requested, requests, identifier "
+constexpr string_view held_sql = "SELECT size, last_stored, last_requested, requests, "
+                                 "shunned_at, identifier "
                                  "FROM content_uses WHERE size IS NOT NULL";
+
+// Records content shunned, unless it was already: ?1 is its identifier, and ?2
+// when.
+constexpr string_view shun_sql =
+    "INSERT INTO content_uses (identifier, shunned_at) VALUES (?1, ?2) "
+    "ON CONFLICT (identifier) DO UPDATE SET shunned_at = excluded.shunned_at "
+    "WHERE shunned_at IS NULL";
+
+// The identifier of each object shunned.
+constexpr string_view shunned_sql =
+    "SELECT identifier FROM content_uses WHERE shunned_at IS NOT NULL";
+
+// A row if the table is there, but was made before it had shunned_at.
+constexpr string_view lacks_shunned_at_sql =
+    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'content_uses' "
+    "AND NOT EXISTS (SELECT 1 FROM pragma_table_info('content_uses') WHERE name = 'shunned_at')";
+
+constexpr string_view add_shunned_at_sql =
+    "ALTER TABLE content_uses ADD COLUMN shunned_at INTEGER";
 
 // Where column is in the row uses_sql reads, as Statement numbers columns.
 int place_of(Column column) {
@@ -86,7 +107,13 @@ Uses uses_in(const Statement& statement) {
         statement.optional_time(place_of(Column::LastStored)),
         statement.optional_time(place_of(Column::LastRequested)),
         statement.integer(place_of(Column::Requests)),
+        statement.optional_time(place_of(Column::ShunnedAt)),
     };
+}
+
+// Whether the table in database was made before it had shunned_at.
+bool lacks_shunned_at(Database& database) {
+    return Statement(database, lacks_shunned_at_sql).step();
 }
 
 } // namespace
@@ -103,7 +130,12 @@ optional<ContentUses::Clock::time_point> ContentUses::Uses::last_used() const {
 
 ContentUses::ContentUses(Database& database, ClockFunction clock)
     : m_database(&database)
-    , m_clock(Check::present(std::move(clock), "The clock of ContentUses")) {}
+    , m_clock(Check::present(std::move(clock), "The clock of ContentUses")) {
+    // The schema leaves a table that is there already as it is.
+    if (lacks_shunned_at(*m_database)) {
+        m_database->execute(add_shunned_at_sql);
+    }
+}
 
 void ContentUses::record_stored(const Identifier& identifier, size_t size) {
     Statement statement(*m_database, stored_sql);
@@ -124,6 +156,13 @@ void ContentUses::record_deleted(const Identifier& identifier) {
     Statement statement(*m_database, deleted_sql);
 
     statement.bind(identifier.to_string());
+    statement.run();
+}
+
+void ContentUses::record_shunned(const Identifier& identifier) {
+    Statement statement(*m_database, shun_sql);
+
+    statement.bind(identifier.to_string()).bind(m_clock());
     statement.run();
 }
 
@@ -150,6 +189,17 @@ vector<Held> ContentUses::held() const {
     }
 
     return held;
+}
+
+vector<Identifier> ContentUses::shunned() const {
+    Statement statement(*m_database, shunned_sql);
+    vector<Identifier> shunned;
+
+    while (statement.step()) {
+        shunned.push_back(Identifier::parse(statement.text(0)));
+    }
+
+    return shunned;
 }
 
 } // namespace stats
