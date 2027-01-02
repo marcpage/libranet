@@ -10,6 +10,7 @@
 
 #include "HashPrefix.hpp"
 #include "Identifier.hpp"
+#include "ShunnedContent.hpp"
 #include "types/Check.hpp"
 #include "types/SharedSettings.hpp"
 
@@ -27,6 +28,7 @@ using std::vector;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::SearchAnswers;
+using storage::ShunnedContent;
 using types::Check;
 using types::search_cache_ttl_setting;
 
@@ -76,6 +78,19 @@ vector<Identifier> matching(const HashPrefix& prefix,
     return identifiers;
 }
 
+// Takes out of identifiers each that shunned names, if there is a list.
+void leave_out_shunned(vector<Identifier>& identifiers, const ShunnedContent::Ptr& shunned) {
+    if (!shunned) {
+        return;
+    }
+
+    identifiers.erase(remove_if(identifiers.begin(), identifiers.end(),
+                                [&shunned](const Identifier& identifier) {
+        return shunned->includes(identifier);
+    }),
+                      identifiers.end());
+}
+
 // What the node holds, as find_held lists it, that shares min_bits_shared
 // leading bits with prefix.
 vector<Identifier> find_held_matching(const SearchAnswers::FindHeld& find_held,
@@ -98,12 +113,14 @@ vector<Identifier> find_held_matching(const SearchAnswers::FindHeld& find_held,
 namespace storage {
 
 SearchAnswers::SearchAnswers(FindHeld find_held, size_t min_bits, Milliseconds ttl_ms,
-                             ClockFunction clock, size_t max_identifiers)
+                             ClockFunction clock, size_t max_identifiers,
+                             ShunnedContent::Ptr shunned)
     : m_find_held(Check::present(std::move(find_held), "The search of what the node holds"))
     , m_min_bits(min_bits)
     , m_ttl_ms(Check::positive(ttl_ms, search_cache_ttl_setting))
     , m_clock(Check::present(std::move(clock), "The clock of SearchAnswers"))
-    , m_max_identifiers(max_identifiers) {}
+    , m_max_identifiers(max_identifiers)
+    , m_shunned(std::move(shunned)) {}
 
 vector<Identifier> SearchAnswers::answer(const HashPrefix& prefix) {
     auto kept = _find_kept(prefix);
@@ -126,7 +143,8 @@ void SearchAnswers::add(const HashPrefix& prefix, const vector<Identifier>& name
     (void)_merge(prefix, matching(prefix, named, min_matching_bits(prefix, m_min_bits)));
 }
 
-// The answer kept for prefix, if it is still fresh.
+// The answer kept for prefix, if it is still fresh, less what has been
+// shunned since.
 optional<vector<Identifier>> SearchAnswers::_find_kept(const HashPrefix& prefix) {
     const auto now = m_clock();
     const scoped_lock lock(m_mutex);
@@ -136,14 +154,18 @@ optional<vector<Identifier>> SearchAnswers::_find_kept(const HashPrefix& prefix)
         return nullopt;
     }
 
+    leave_out_shunned(kept->second.identifiers, m_shunned);
     return kept->second.identifiers;
 }
 
 // Adds found, which all match prefix, to the answer kept for prefix, or
 // keeps them as its answer when none is fresh, and gives the answer. It
-// changes, and is kept from now, only when it names more or better.
+// changes, and is kept from now, only when it names more or better. What is
+// shunned is left out of both first, so that losing it is no such change.
 vector<Identifier> SearchAnswers::_merge(const HashPrefix& prefix,
                                          vector<Identifier> found) {
+    leave_out_shunned(found, m_shunned);
+
     const auto now = m_clock();
     const scoped_lock lock(m_mutex);
 
@@ -155,6 +177,7 @@ vector<Identifier> SearchAnswers::_merge(const HashPrefix& prefix,
         kept != m_answers.end() && is_fresh(kept->second.changed_at, now, m_ttl_ms);
 
     if (is_kept) {
+        leave_out_shunned(kept->second.identifiers, m_shunned);
         found.insert(found.end(), kept->second.identifiers.begin(),
                      kept->second.identifiers.end());
     }

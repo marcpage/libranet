@@ -5,6 +5,7 @@
 #include <iomanip>
 #include <ios>
 #include <iterator>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -15,10 +16,12 @@
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/SearchAnswers.hpp"
+#include "storage/ShunnedContent.hpp"
 
 using std::back_inserter;
 using std::copy_if;
 using std::invalid_argument;
+using std::make_shared;
 using std::ostringstream;
 using std::setfill;
 using std::setw;
@@ -29,6 +32,7 @@ using std::vector;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::SearchAnswers;
+using storage::ShunnedContent;
 using namespace std::chrono_literals;
 
 namespace {
@@ -130,6 +134,14 @@ void StoppedClock::advance(SearchAnswers::Clock::duration duration) {
 // The answers to searches of store, at the time clock says.
 SearchAnswers answers_of(Store& store, const StoppedClock& clock, size_t bits = min_bits) {
     return {store.lister(), bits, ttl, clock.function()};
+}
+
+// The answers to searches of store, at the time clock says, less what shunned
+// names.
+SearchAnswers answers_without(const ShunnedContent::Ptr& shunned, Store& store,
+                              const StoppedClock& clock,
+                              size_t most = SearchAnswers::default_max_identifiers) {
+    return {store.lister(), min_bits, ttl, clock.function(), most, shunned};
 }
 
 // Whether SearchAnswers refuses held, ttl, and clock as invalid.
@@ -416,6 +428,73 @@ TEST(SearchAnswersTest, KeepsNoMoreThanItIsGiven) {
 
     EXPECT_EQ(answers.answer(HashPrefix::parse("ab")),
               (vector{identifier_of("ab0"), identifier_of("ab1")}));
+}
+
+// Whether the node holds it, or a peer names it (HttpApi §5.5).
+TEST(SearchAnswersTest, ShunnedContentIsLeftOut) {
+    Store store({identifier_of("abcdef"), identifier_of("abcdef1")});
+    const StoppedClock clock;
+    const auto shunned = make_shared<ShunnedContent>(
+        vector{identifier_of("abcdef1"), identifier_of("abcdef2")});
+    auto answers = answers_without(shunned, store, clock);
+    const auto prefix = HashPrefix::parse("abcdef");
+
+    const auto held = answers.answer(prefix);
+    answers.add(prefix, {identifier_of("abcdef2"), identifier_of("abcdef3")});
+    const auto added = answers.answer(prefix);
+    const auto afresh = answers.answer_afresh(prefix);
+
+    EXPECT_EQ(hashes(held), (vector<string>{hash_of("abcdef")}));
+    EXPECT_EQ(hashes(added), (vector<string>{hash_of("abcdef"), hash_of("abcdef3")}));
+    EXPECT_EQ(afresh, added);
+}
+
+// An answer kept from before content was shunned names it no more.
+TEST(SearchAnswersTest, ContentShunnedSinceIsLeftOutOfAnAnswerKept) {
+    Store store({identifier_of("abcdef"), identifier_of("abcdef1")});
+    const StoppedClock clock;
+    const auto shunned = make_shared<ShunnedContent>();
+    auto answers = answers_without(shunned, store, clock);
+    const auto prefix = HashPrefix::parse("abcdef");
+
+    answers.add(prefix, {identifier_of("abcdef2")});
+    shunned->shun(identifier_of("abcdef1"));
+    const auto kept = answers.answer(prefix);
+    shunned->shun(identifier_of("abcdef2"));
+    const auto afresh = answers.answer_afresh(prefix);
+
+    EXPECT_EQ(hashes(kept), (vector<string>{hash_of("abcdef"), hash_of("abcdef2")}));
+    EXPECT_EQ(hashes(afresh), (vector<string>{hash_of("abcdef")}));
+}
+
+// Leaving it out is no change that keeps an answer longer.
+TEST(SearchAnswersTest, ShunningKeepsAnAnswerNoLonger) {
+    Store store({identifier_of("abcdef"), identifier_of("abcdef1")});
+    StoppedClock clock;
+    const auto shunned = make_shared<ShunnedContent>();
+    auto answers = answers_without(shunned, store, clock);
+    const auto prefix = HashPrefix::parse("abcdef");
+
+    (void)answers.answer(prefix);
+    clock.advance(ttl - 1ms);
+    shunned->shun(identifier_of("abcdef1"));
+    answers.add(prefix, {identifier_of("abcdef1")});
+    clock.advance(1ms);
+    (void)answers.answer(prefix);
+
+    EXPECT_EQ(store.asked().size(), 2U);
+}
+
+// It takes the place of nothing else an answer could name.
+TEST(SearchAnswersTest, ShunnedContentDoesNotCountTowardsTheMost) {
+    Store store({identifier_of("abcdef"), identifier_of("abcdef1"), identifier_of("abcdef2")});
+    const StoppedClock clock;
+    const auto shunned = make_shared<ShunnedContent>(vector{identifier_of("abcdef")});
+    auto answers = answers_without(shunned, store, clock, 2);
+
+    const auto found = answers.answer(HashPrefix::parse("abcdef"));
+
+    EXPECT_EQ(hashes(found), (vector<string>{hash_of("abcdef1"), hash_of("abcdef2")}));
 }
 
 // Several threads searching and adding at once, which ThreadSanitizer

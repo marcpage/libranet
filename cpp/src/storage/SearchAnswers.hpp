@@ -11,6 +11,7 @@
 
 #include "HashPrefix.hpp"
 #include "Identifier.hpp"
+#include "ShunnedContent.hpp"
 
 namespace storage {
 
@@ -33,10 +34,12 @@ public:
 
     // Throws std::invalid_argument for a ttl_ms not more than zero, or a
     // function missing. An answer names no more than max_identifiers, the
-    // best.
+    // best, and nothing that is in shunned when it is given (HttpApi §5.5).
+    // With no shunned, nothing is left out.
     SearchAnswers(FindHeld find_held, std::size_t min_bits, Milliseconds ttl_ms,
                   ClockFunction clock = &Clock::now,
-                  std::size_t max_identifiers = default_max_identifiers);
+                  std::size_t max_identifiers = default_max_identifiers,
+                  ShunnedContent::Ptr shunned = nullptr);
 
     // The one kept, or else a new one, of what the node holds.
     [[nodiscard]] std::vector<Identifier> answer(const HashPrefix& prefix);
@@ -71,6 +74,7 @@ private:
     // Mistaken: cppcheck loses the constructors in files `using` the class.
     // cppcheck-suppress uninitMemberVarNoCtor
     std::size_t m_max_identifiers;
+    ShunnedContent::Ptr m_shunned;
     std::mutex m_mutex;
     std::map<std::string, Answer> m_answers; // By prefix; guarded by m_mutex
     Clock::time_point m_last_sweep;          // Guarded by m_mutex

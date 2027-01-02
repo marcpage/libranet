@@ -31,6 +31,7 @@
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/SearchAnswered.hpp"
+#include "storage/ShunnedContent.hpp"
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
 
@@ -75,6 +76,7 @@ using storage::DataNotFound;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::SearchAnswered;
+using storage::ShunnedContent;
 using testing::Test;
 using types::Converter;
 
@@ -505,6 +507,23 @@ TEST_F(ServiceTest, AddsWhatPeersNameToItsSearches) {
                   });
 
     EXPECT_EQ(served_eventually(address(), "/data/search/2cf24d", expected), expected);
+}
+
+// Content the node shunned is left out of a search (HttpApi §5.5).
+TEST_F(ServiceTest, LeavesShunnedContentOutOfItsSearches) {
+    const ScratchDirectory directory;
+    const auto store = make_shared<MemorySource>();
+    const NodeIdentity identity(directory.path() / "node-key.pem", *store);
+    Settings settings;
+
+    store->put(hello_id(), Converter::bytes_of(hello));
+    settings.shunned = make_shared<ShunnedContent>(vector{hello_id()});
+
+    const Service shunning(identity, registry(), store, directory.path(), loopback(), settings);
+    const auto answer = answer_to(shunning.local_address(), get("/data/search/2cf24d"));
+
+    EXPECT_TRUE(has_status(answer, "200 OK")) << answer;
+    EXPECT_EQ(body_of(answer), R"({"results":[]})");
 }
 
 // A client asking for content the node will look for is told to retry after

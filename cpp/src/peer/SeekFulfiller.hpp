@@ -18,6 +18,7 @@
 #include "storage/IDataSource.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/SearchAnswers.hpp"
+#include "storage/ShunnedContent.hpp"
 #include "types/Constants.hpp"
 #include "types/SharedSettings.hpp"
 
@@ -46,6 +47,9 @@ public:
         std::size_t search_min_bits = storage::SearchAnswers::default_min_bits;
         // The most named of what matches a prefix.
         std::size_t max_search_results = storage::SearchAnswers::default_max_identifiers;
+        // Left out of what is named as matching a prefix. With none, nothing
+        // is.
+        storage::ShunnedContent::Ptr shunned = nullptr;
         // How many requests are sent at once, each holding its content until
         // it is answered.
         std::size_t pipeline_depth = default_pipeline_depth;

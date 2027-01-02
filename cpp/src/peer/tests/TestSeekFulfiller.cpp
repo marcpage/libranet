@@ -33,6 +33,7 @@
 #include "protocol/SeekList.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
+#include "storage/ShunnedContent.hpp"
 #include "storage/Zlib.hpp"
 #include "storage/tests/Fixtures.hpp"
 #include "types/Converter.hpp"
@@ -81,6 +82,7 @@ using std::chrono::milliseconds;
 using std::chrono::seconds;
 using storage::HashPrefix;
 using storage::Identifier;
+using storage::ShunnedContent;
 using storage::Zlib;
 using testing::Test;
 using types::Converter;
@@ -453,6 +455,27 @@ TEST_F(SeekFulfillerTest, SearchEntryIsAnsweredWithWhatMatchesBestFirst) {
     EXPECT_TRUE(signed_by_this_node(posts.at(0)));
     EXPECT_EQ(named_in(posts.at(0)),
               (vector<string>{closer.to_string(), close.to_string()}));
+}
+
+// Content the node shunned is not named to a peer (HttpApi §5.5).
+TEST_F(SeekFulfillerTest, ShunnedMatchIsNotNamed) {
+    const auto kept = id_of(matching_digits, 1);
+    const auto shunned = id_of(matching_digits, 2);
+    SeekFulfiller::Settings settings;
+
+    hold(kept);
+    hold(shunned);
+    settings.shunned = make_shared<ShunnedContent>(vector{shunned});
+
+    const StandInNode node(first_signer());
+    const auto session = first_at(node.address());
+
+    fulfiller(settings)->fulfill(*session, seeking({}, {searched}));
+
+    const auto posts = node.requests_of("POST");
+
+    ASSERT_EQ(posts.size(), 1U);
+    EXPECT_EQ(named_in(posts.at(0)), (vector<string>{kept.to_string()}));
 }
 
 TEST_F(SeekFulfillerTest, SearchEntryNothingMatchesIsPostedNothing) {
