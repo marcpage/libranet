@@ -10,6 +10,7 @@
 
 #include "ApplicationsHandler.hpp"
 #include "BundleReadHandler.hpp"
+#include "BundlesHandler.hpp"
 #include "ClientHandler.hpp"
 #include "DataHandler.hpp"
 #include "NodesHandler.hpp"
@@ -82,8 +83,11 @@ public:
         std::size_t max_served_list_bytes = protocol::Body::max_size;
         // storage.max_application_store_bytes
         std::size_t max_application_store_bytes = 1 * types::Megabyte;
-        // Those a page may change its application's store at, besides this
-        // machine's name and the address reached (network.config_hosts).
+        // network.max_bundles_request_bytes
+        std::size_t max_bundles_request_bytes = BundlesHandler::default_max_body_bytes;
+        // Those a page may change its application's store, or make a bundle,
+        // at, besides this machine's name and the address reached
+        // (network.config_hosts).
         std::vector<std::string> hosts;
         // network.max_incoming_connections
         std::size_t max_connections = web::Server::default_max_connections;
@@ -144,11 +148,12 @@ private:
     ClientHandler m_client_handler;
     app::Store m_application_store;
     StoreHandler m_store_handler;
+    BundlesHandler m_bundles_handler;
     // Mistaken: cppcheck loses the constructors in files `using` the class.
     // cppcheck-suppress uninitMemberVarNoCtor
     SignatureGuard m_guard;
-    // For what m_guard is not in front of: applications' stores, and what is
-    // answered beneath /config.
+    // For what m_guard is not in front of: applications' stores, the making of
+    // bundles, and what is answered beneath /config.
     identity::MessageSigner m_signer;
     std::atomic<net::Address::Port> m_config_port{0}; // 0 until set_config_port()
     web::ServerThread m_server;

@@ -110,6 +110,17 @@ TEST_F(AnnouncingStoreTest, WhatIsPutWaitsForRoom) {
     EXPECT_EQ(posted_to(stored()).size(), 1U);
 }
 
+TEST_F(AnnouncingStoreTest, WhatIsPutWithNoStorageGateIsStoredAndPostedAtOnce) {
+    const AnnouncingStore store(kept(), node());
+
+    post_full(true);
+    store.put(identifier(), body());
+
+    EXPECT_EQ(kept()->get(identifier()), body());
+    EXPECT_EQ(posted_to(stored()),
+              vector<string>{string(DataStored{identifier(), node(), body().size()})});
+}
+
 TEST_F(AnnouncingStoreTest, WhatThereIsNoRoomForIsNeitherStoredNorPosted) {
     StorageGate full(brief);
     const AnnouncingStore store(kept(), node(), full);
