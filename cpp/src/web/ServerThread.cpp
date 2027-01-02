@@ -1,6 +1,8 @@
 #include "ServerThread.hpp"
 
+#include <cstddef>
 #include <exception>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -12,6 +14,8 @@
 
 using net::Address;
 using std::exception;
+using std::optional;
+using std::size_t;
 using std::string;
 using std::string_view;
 using std::thread;
@@ -41,8 +45,9 @@ ServerThread::~ServerThread() {
     stop();
 }
 
-void ServerThread::register_handler(string_view path, Server::RequestHandler handler) {
-    m_server.register_handler(path, std::move(handler));
+void ServerThread::register_handler(string_view path, Server::RequestHandler handler,
+                                    optional<size_t> max_body_bytes) {
+    m_server.register_handler(path, std::move(handler), max_body_bytes);
 }
 
 void ServerThread::set_header_on_every_answer(string name, string value) {

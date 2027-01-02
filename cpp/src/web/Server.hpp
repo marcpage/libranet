@@ -76,14 +76,22 @@ public:
         std::size_t max_body_bytes{default_max_body_bytes};
     };
 
+    struct Registered {
+        RequestHandler handler;
+        std::size_t max_body_bytes{default_max_body_bytes};
+    };
+
     explicit Server(net::Address address);
     // Throws std::invalid_argument if limits allows no connection, or a client
     // no time.
     Server(net::Address address, const Limits& limits);
 
     // Before start(). Handlers are called from the threads serving
-    // connections, several at once.
-    void register_handler(std::string_view path, RequestHandler handler);
+    // connections, several at once. A request the handler is for may have a
+    // body of max_body_bytes, more or less than the limits', which stand where
+    // it is not given.
+    void register_handler(std::string_view path, RequestHandler handler,
+                          std::optional<std::size_t> max_body_bytes = std::nullopt);
     // Before start(). Every answer carries the header, in place of any its
     // handler gave, the server's own among them.
     void set_header_on_every_answer(std::string name, std::string value);
@@ -123,7 +131,7 @@ private:
     bool m_listening{false};           // Guarded by m_mutex
     bool m_resting{false};             // Since accept() last failed; start()'s thread's own
     std::list<Client> m_connections;   // Guarded by m_mutex, but for each thread's own socket
-    std::unordered_map<std::string, RequestHandler> m_handlers;
+    std::unordered_map<std::string, Registered> m_handlers;
     std::vector<std::pair<std::string, std::string>> m_every_answer_headers;
 
     [[nodiscard]] bool _listen(int backlog);
