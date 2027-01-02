@@ -29,6 +29,10 @@ AnnouncingStore::AnnouncingStore(IDataSource::Ptr store, Identifier own_id,
     , m_own_id(std::move(own_id))
     , m_storage_gate(&storage_gate) {}
 
+AnnouncingStore::AnnouncingStore(IDataSource::Ptr store, Identifier own_id)
+    : m_store(Check::present(std::move(store), "An announcing store's store"))
+    , m_own_id(std::move(own_id)) {}
+
 bool AnnouncingStore::has(const Identifier& identifier) const {
     _check_running();
     return m_store->has(identifier);
@@ -41,7 +45,11 @@ optional<IDataSource::Data> AnnouncingStore::get(const Identifier& identifier) c
 
 void AnnouncingStore::put(const Identifier& identifier, const Data& body) const {
     _check_running();
-    m_storage_gate->wait_for_room();
+
+    if (nullptr != m_storage_gate) {
+        m_storage_gate->wait_for_room();
+    }
+
     m_store->put(identifier, body);
     Channel::post(DataStored{identifier, m_own_id, body.size()});
 }

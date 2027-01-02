@@ -349,6 +349,7 @@ constexpr array unusable_settings{
     pair{"storage.max_object_bytes", "0"},
     pair{"storage.max_object_bytes", "1048577"},
     pair{"storage.max_application_store_bytes", "0"},
+    pair{"network.max_bundles_request_bytes", "0"},
     pair{"storage.max_cached_bundles", "0"},
     pair{"identity.provisional_trust_attempts", "1"},
     pair{"identity.max_tracked_signers", "0"},
@@ -673,6 +674,15 @@ string store_put(const string& host, const string& body) {
     return "PUT /data/store/movie/last HTTP/1.1\r\nHost: " + host + "\r\nReferer: http://" + host
            + "/movie/\r\nContent-Type: application/json\r\nConnection: close\r\n"
              "Content-Length: "
+           + to_string(body.size()) + "\r\n\r\n" + body;
+}
+
+// A POST of body to /data/bundles, from movie's page, on a connection the node
+// closes once it answers.
+string bundle_post(const string& body) {
+    return "POST /data/bundles HTTP/1.1\r\nHost: localhost:8080\r\n"
+           "Referer: http://localhost:8080/movie/\r\nContent-Type: application/json\r\n"
+           "Connection: close\r\nContent-Length: "
            + to_string(body.size()) + "\r\n\r\n" + body;
 }
 
@@ -1175,6 +1185,20 @@ TEST_F(NodeTest, KeepsApplicationsValuesAsItsSettingsSay) {
     EXPECT_EQ(too_large.rfind("HTTP/1.1 413 Payload Too Large\r\n", 0), 0U) << too_large;
     EXPECT_EQ(refused.rfind("HTTP/1.1 403 Forbidden\r\n", 0), 0U) << refused;
     EXPECT_TRUE(logged("storage.max_application_store_bytes = 43"));
+}
+
+TEST_F(NodeTest, TakesBundlesFromPagesAsItsSettingSays) {
+    const string bundle = R"({"bundle":{"contents":{}}})";
+    auto values = loopback(data_dir());
+
+    values["network.max_bundles_request_bytes"] = to_string(bundle.size());
+
+    const auto node = node_of(settings_of(values));
+    const auto made = answer_to(node->local_address(), bundle_post(bundle));
+    const auto refused = answer_to(node->local_address(), bundle_post(bundle + " "));
+
+    EXPECT_EQ(made.rfind("HTTP/1.1 201 Created\r\n", 0), 0U) << made;
+    EXPECT_EQ(refused.rfind("HTTP/1.1 413 Payload Too Large\r\n", 0), 0U) << refused;
 }
 
 // Registered before the node starts, or while it runs.

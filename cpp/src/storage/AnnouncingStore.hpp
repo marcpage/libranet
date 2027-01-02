@@ -12,13 +12,17 @@
 
 namespace storage {
 
-// Where the node stores what it makes itself. Each object waits for room, goes
-// into another store, and is then posted as data.stored.
+// Where the node stores what it makes itself. Each object waits for room, where
+// it is given a storage gate, goes into another store, and is then posted as
+// data.stored.
 class AnnouncingStore : public IDataSource {
 public:
     // own_id is this node's. storage_gate must outlive this. Throws
     // std::invalid_argument for no store.
     AnnouncingStore(IDataSource::Ptr store, Identifier own_id, StorageGate& storage_gate);
+    // For what a page waits for, which is stored even while storage is full, as
+    // an upload is. Throws as above.
+    AnnouncingStore(IDataSource::Ptr store, Identifier own_id);
 
     // Throws std::runtime_error once stopped.
     [[nodiscard]] bool has(const Identifier& identifier) const override;
@@ -47,7 +51,7 @@ public:
 private:
     IDataSource::Ptr m_store;
     Identifier m_own_id;
-    StorageGate* m_storage_gate;
+    StorageGate* m_storage_gate = nullptr; // Null where nothing waits for room
     std::atomic<bool> m_stopped{false};
 
     void _check_running() const;

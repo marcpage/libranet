@@ -28,6 +28,7 @@
 #include "protocol/SeekList.hpp"
 #include "stats/Recorder.hpp"
 #include "storage/DataNotFound.hpp"
+#include "storage/DataStored.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/SearchAnswered.hpp"
@@ -72,16 +73,18 @@ using std::chrono::seconds;
 using std::chrono::steady_clock;
 using std::this_thread::sleep_for;
 using storage::DataNotFound;
+using storage::DataStored;
 using storage::HashPrefix;
 using storage::Identifier;
 using storage::SearchAnswered;
 using testing::Test;
 using types::Converter;
 
-// The tests only take this, which the service posts from another file, so
-// nothing here would make its message's virtual to_string(), which next<>()
+// The tests only take these, which the service posts from other files, so
+// nothing here would make their messages' virtual to_string(), which next<>()
 // casts to.
 template class msg::Message<DataNotFound>;
+template class msg::Message<DataStored>;
 
 namespace {
 
@@ -164,6 +167,15 @@ string store_put(string_view host, string_view body) {
            + "\r\nReferer: http://" + string(host)
            + "/movie/\r\nContent-Type: application/json\r\nConnection: close\r\n"
              "Content-Length: "
+           + to_string(body.size()) + "\r\n\r\n" + string(body);
+}
+
+// A POST of a bundle body gives, from movie's page, unsigned, on a connection
+// the service closes once it answers.
+string bundle_post(string_view body) {
+    return "POST /data/bundles HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n"
+           "Referer: http://127.0.0.1:8080/movie/\r\nContent-Type: application/json\r\n"
+           "Connection: close\r\nContent-Length: "
            + to_string(body.size()) + "\r\n\r\n" + string(body);
 }
 
@@ -484,6 +496,48 @@ TEST_F(ServiceTest, KeepsApplicationsValuesAsItsSettingsSay) {
                            "413 Payload Too Large"));
     EXPECT_TRUE(has_status(answer_to(service_address, store_put("node.elsewhere", "1")),
                            "403 Forbidden"));
+}
+
+// It is posted as this node's own, so that it is pushed (HttpApi §12.3).
+TEST_F(ServiceTest, StoresABundleAPageWrote) {
+    const string bundle = R"({"contents":{}})";
+    const auto identifier = Identifier::of(Converter::bytes_of(bundle));
+    Channel stored(DataStored::name);
+
+    const auto made = answer_to(address(), bundle_post(R"({"bundle": {"contents": {}}})"));
+
+    EXPECT_TRUE(has_status(made, "201 Created")) << made;
+    EXPECT_TRUE(is_signed_by_node(made)) << made;
+    EXPECT_EQ(body_of(made), R"({"bundle":")" + identifier.to_string() + R"("})");
+    EXPECT_EQ(body_of(answer_to(address(), get("/data/" + identifier.to_string()))), bundle);
+
+    const auto posted = stored.next<DataStored>(wait_timeout);
+
+    EXPECT_EQ(posted ? string(*posted) : "",
+              string(DataStored{identifier, own_id(), bundle.size()}));
+}
+
+// A request to make a bundle may be larger than an object, up to a limit of
+// its own, and the bundle stored no larger than one (HttpApi §21).
+TEST_F(ServiceTest, MakesBundlesAsItsSettingsSay) {
+    const ScratchDirectory directory;
+    const auto store = make_shared<MemorySource>();
+    const NodeIdentity identity(directory.path() / "node-key.pem", *store);
+    const string largest = R"({"bundle": {"contents": {}}})";
+    const string too_large_an_object = R"({"bundle":{"contents":"abcdefgh"}})";
+    Settings settings;
+
+    settings.max_object_bytes = string_view(R"({"contents":{}})").size();
+    settings.max_bundles_request_bytes = too_large_an_object.size();
+
+    const Service service(identity, registry(), store, directory.path(), loopback(), settings);
+    const auto& service_address = service.local_address();
+
+    EXPECT_TRUE(has_status(answer_to(service_address, bundle_post(largest)), "201 Created"));
+    EXPECT_TRUE(has_status(answer_to(service_address, bundle_post(too_large_an_object)),
+                           "400 Bad Request"));
+    EXPECT_TRUE(has_status(answer_to(service_address, bundle_post(too_large_an_object + " ")),
+                           "413 Payload Too Large"));
 }
 
 // What a peer names for a search, as it answers one or names what it holds

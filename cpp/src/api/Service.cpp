@@ -31,6 +31,7 @@
 #include "msg/Message.hpp"
 #include "net/Address.hpp"
 #include "stats/Recorder.hpp"
+#include "storage/AnnouncingStore.hpp"
 #include "storage/HashPrefix.hpp"
 #include "storage/IDataSource.hpp"
 #include "storage/SearchAnswered.hpp"
@@ -49,6 +50,7 @@ using app::Registry;
 using bundle::FileReader;
 using bundle::Reader;
 using http::applications_path;
+using http::bundles_path;
 using http::client_path;
 using http::config_api_path;
 using http::config_listen_host;
@@ -80,6 +82,7 @@ using std::string_view;
 using std::to_string;
 using std::vector;
 using std::filesystem::path;
+using storage::AnnouncingStore;
 using storage::HashPrefix;
 using storage::IDataSource;
 using storage::SearchAnswered;
@@ -250,7 +253,10 @@ Service::Service(const NodeIdentity& identity, const Registry& registry,
     , m_applications_handler(registry)
     , m_client_handler(OwnPages(registry))
     , m_application_store(data_dir, settings.max_application_store_bytes)
-    , m_store_handler(m_application_store, OwnPages(registry), std::move(settings.hosts))
+    , m_store_handler(m_application_store, OwnPages(registry), settings.hosts)
+    , m_bundles_handler(make_shared<AnnouncingStore>(store, identity.id()),
+                        settings.max_object_bytes, OwnPages(registry),
+                        std::move(settings.hosts))
     , m_guard(MessageVerifier(make_shared<KnownKeys>(store), settings.window),
               MessageSigner(identity), settings.provisional_trust_attempts,
               settings.max_tracked_signers)
@@ -307,6 +313,13 @@ Service::Service(const NodeIdentity& identity, const Registry& registry,
         m_store_handler(request, response, connection);
         m_signer.sign_answer(request, response);
     });
+    // Not behind m_guard either, for the same reason.
+    const auto make_bundle = [this](const Request& request, Response& response,
+                                    ConnectionInfo& connection) {
+        m_bundles_handler(request, response, connection);
+        m_signer.sign_answer(request, response);
+    };
+    m_server.register_handler(bundles_path, make_bundle, settings.max_bundles_request_bytes);
     // Not behind m_guard: anything beneath /config is answered so, whatever
     // signature it carries, or none.
     m_server.register_handler(config_path,

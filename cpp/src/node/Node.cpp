@@ -490,6 +490,8 @@ Service::Settings service_settings(SettingsReader& settings) {
                               max_list_bytes);
     service.max_application_store_bytes = settings.whole_number(
         "storage.max_application_store_bytes", service.max_application_store_bytes, 1);
+    service.max_bundles_request_bytes = settings.whole_number(
+        "network.max_bundles_request_bytes", service.max_bundles_request_bytes, 1);
     // A page changes its application's store as /config is served.
     service.hosts = config_hosts(settings);
     return with_connection_limits(settings, std::move(service));
