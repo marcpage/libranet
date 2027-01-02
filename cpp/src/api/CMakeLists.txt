@@ -10,6 +10,7 @@ add_library(libranet_api STATIC
     ServedBody.cpp
     Service.cpp
     SignatureGuard.cpp
+    SignedContent.cpp
     SignedHandler.cpp
     StoreHandler.cpp
 )
@@ -44,6 +45,7 @@ if(BUILD_TESTING)
         tests/TestServedBody.cpp
         tests/TestService.cpp
         tests/TestSignatureGuard.cpp
+        tests/TestSignedContent.cpp
         tests/TestSignedHandler.cpp
         tests/TestStoreHandler.cpp
     )
