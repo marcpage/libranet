@@ -110,7 +110,8 @@ constexpr string_view data_path = "/data";
 // handler does, and finds none beneath a reserved name (HttpApi §2).
 constexpr string_view root_path = "/";
 
-// The answers to searches of what store holds, kept as settings says.
+// The answers to searches of what store holds, kept as settings says, less
+// what it says is shunned.
 // Throws invalid_argument for a search_cache_ttl_ms that is not more than
 // zero.
 shared_ptr<SearchAnswers> answers_of(const IDataSource::Ptr& store,
@@ -118,7 +119,7 @@ shared_ptr<SearchAnswers> answers_of(const IDataSource::Ptr& store,
     return make_shared<SearchAnswers>(
         [store](const HashPrefix& prefix) { return store->starting_with(prefix); },
         settings.search_min_bits, settings.search_cache_ttl_ms, &SearchAnswers::Clock::now,
-        settings.max_search_results);
+        settings.max_search_results, settings.shunned);
 }
 
 // How bundles are read, as settings says.

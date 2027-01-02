@@ -252,15 +252,24 @@ void check_outlasts_searches(const char* setting, Milliseconds hold_ms, size_t p
 }
 
 // The settings with the web server asking fetch whether it looks for content
-// it does not hold, and departures what the node is handing off.
+// it does not hold, departures what the node is handing off, and shunned what
+// its searches leave out.
 Service::Settings with_functions(Service::Settings settings, const Fetch& fetch,
-                                 const Departures::Ptr& departures) {
+                                 const Departures::Ptr& departures,
+                                 ShunnedContent::Ptr shunned) {
     settings.is_held_off = [&fetch](const Identifier& identifier) {
         return fetch.is_held_off(identifier);
     };
     settings.is_departing = [departures](const Identifier& identifier) {
         return departures->includes(identifier);
     };
+    settings.shunned = std::move(shunned);
+    return settings;
+}
+
+// The settings with what shunned names left out of what peers are told.
+Connections::Settings with_shunned(Connections::Settings settings, ShunnedContent::Ptr shunned) {
+    settings.fulfiller.shunned = std::move(shunned);
     return settings;
 }
 
@@ -789,10 +798,10 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
     , m_departures(make_shared<Departures>())
     , m_registry(m_data_dir, m_shipped.bundles())
     , m_service(m_identity, m_registry, m_store, m_data_dir, m_listen_address,
-                with_functions(m_settings.service, m_fetch, m_departures))
+                with_functions(m_settings.service, m_fetch, m_departures, m_shunned))
     , m_connections(m_identity, m_service.own_endpoints(), m_store,
                     MessageVerifier(make_shared<KnownKeys>(m_store), m_settings.service.window),
-                    m_settings.connections)
+                    with_shunned(m_settings.connections, m_shunned))
     , m_config(m_identity, m_registry, m_store, m_data_dir,
                Address(m_listen_address.host(), m_service.local_address().port()),
                m_service.own_endpoints(),

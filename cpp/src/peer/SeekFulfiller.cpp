@@ -152,7 +152,7 @@ SeekFulfiller::SeekFulfiller(IDataSource::Ptr store, const Settings& settings, C
     , m_settings(checked(settings))
     , m_clock(Check::present(std::move(clock), "A seek fulfiller's clock"))
     , m_held_matches(held_in(m_store), m_settings.search_min_bits, m_settings.refresh_ms,
-                     m_clock, m_settings.max_search_results) {}
+                     m_clock, m_settings.max_search_results, m_settings.shunned) {}
 
 optional<SeekList> SeekFulfiller::seek_list_in(const Response& answer,
                                                const PeerSession& session) const {
