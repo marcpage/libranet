@@ -51,3 +51,8 @@ if(BUILD_TESTING)
     target_compile_definitions(app_tests PRIVATE "LIBRANET_APPLICATIONS=\"${applications}\"")
     gtest_discover_tests(app_tests)
 endif()
+
+if(LIBRANET_FUZZERS)
+    libranet_add_fuzzer(registry_fuzzer fuzz/FuzzRegistry.cpp libranet::app)
+    libranet_add_fuzzer(store_fuzzer fuzz/FuzzStore.cpp libranet::app)
+endif()

@@ -45,4 +45,5 @@ endif()
 
 if(LIBRANET_FUZZERS)
     libranet_add_fuzzer(build_record_fuzzer fuzz/FuzzBuildRecord.cpp libranet::backup)
+    libranet_add_fuzzer(jobs_file_fuzzer fuzz/FuzzJobsFile.cpp libranet::backup)
 endif()

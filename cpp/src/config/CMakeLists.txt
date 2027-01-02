@@ -48,3 +48,7 @@ if(BUILD_TESTING)
     target_link_libraries(config_tests PRIVATE libranet::config GTest::gtest_main)
     gtest_discover_tests(config_tests)
 endif()
+
+if(LIBRANET_FUZZERS)
+    libranet_add_fuzzer(applications_handler_fuzzer fuzz/FuzzApplicationsHandler.cpp libranet::config)
+endif()

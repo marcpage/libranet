@@ -50,5 +50,6 @@ if(BUILD_TESTING)
 endif()
 
 if(LIBRANET_FUZZERS)
+    libranet_add_fuzzer(seed_reader_fuzzer fuzz/FuzzSeedReader.cpp libranet::node)
     libranet_add_fuzzer(settings_file_fuzzer fuzz/FuzzSettingsFile.cpp libranet::node)
 endif()
