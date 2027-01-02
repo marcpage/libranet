@@ -9,11 +9,13 @@
 #include <vector>
 
 #include <openssl/crypto.h>
+#include <openssl/rand.h>
 
 #include "Cipher.hpp"
 #include "crypto/IEncryptKey.hpp"
 #include "crypto/IHasher.hpp"
 #include "crypto/IPasswordHasher.hpp"
+#include "crypto/OpenSsl.hpp"
 #include "logger/Logger.hpp"
 #include "storage/Zlib.hpp"
 #include "types/Converter.hpp"
@@ -25,6 +27,8 @@ using bundle::Protection;
 using crypto::IEncryptKey;
 using crypto::IHasher;
 using crypto::IPasswordHasher;
+using crypto::OpenSslBytes;
+using crypto::OpenSslError;
 using std::byte;
 using std::invalid_argument;
 using std::logic_error;
@@ -60,11 +64,10 @@ constexpr auto initialization_vector_prefix = Cipher::initialization_vector_pref
 constexpr auto block_size = IEncryptKey::aes_block_size;
 constexpr auto key_size = IEncryptKey::aes_256_key_size;
 
-// Wipes a password, or a key, from memory as it goes out of scope.
-template<typename Bytes>
+// Wipes a password from memory as it goes out of scope.
 class Wiper {
 public:
-    explicit Wiper(Bytes& secret) noexcept
+    explicit Wiper(string& secret) noexcept
         : m_secret(&secret) {}
     ~Wiper() { OPENSSL_cleanse(m_secret->data(), m_secret->size()); }
 
@@ -74,7 +77,7 @@ public:
     Wiper& operator=(Wiper&&) = delete;
 
 private:
-    Bytes* m_secret;
+    string* m_secret;
 };
 
 // MARK: Descriptors
@@ -93,6 +96,15 @@ string_view without_nonce(string_view data) {
     }
 
     return data.substr(0, last);
+}
+
+string_view scheme_of(Derivation derivation) {
+    switch (derivation) {
+        case Derivation::Sha256: return sha256_scheme;
+        case Derivation::Argon2id: return argon2id_scheme;
+    }
+
+    throw logic_error("A bundle cannot be protected in an unknown way");
 }
 
 // Throws invalid_argument for a scheme the node does not know. It is not
@@ -149,6 +161,18 @@ Data key_of(Derivation derivation, const Credentials& credentials) {
 
 // MARK: Contents
 
+Data random_initialization_vector() {
+    Data initialization_vector(block_size);
+
+    if (RAND_bytes(OpenSslBytes::of(initialization_vector),
+                   static_cast<int>(initialization_vector.size()))
+        != 1) {
+        throw OpenSslError("Failed to make a random IV");
+    }
+
+    return initialization_vector;
+}
+
 // Throws invalid_argument when key does not decrypt ciphertext to what is
 // padded as it should be, as nearly no wrong key does.
 string decrypted(const Data& ciphertext, const Data& key, const Data& initialization_vector) {
@@ -180,16 +204,58 @@ bool is_json(string_view text) {
 
 namespace bundle {
 
-string Protection::protect(string_view content, string_view password) {
-    auto key = sha256_key({"", password});
-    const Wiper wiper(key);
+Protection::Key::Key(Derivation derivation, const Credentials& credentials)
+    : m_derivation(derivation), m_key(key_of(derivation, credentials)) {}
+
+Protection::Key::~Key() {
+    OPENSSL_cleanse(m_key.data(), m_key.size());
+}
+
+string Protection::Key::protect(string_view content,
+                                InitializationVector initialization_vector) const {
+    auto descriptor = string(scheme_of(m_derivation));
+    Data vector(block_size);
+
+    if (InitializationVector::Random == initialization_vector) {
+        vector = random_initialization_vector();
+        descriptor += string(initialization_vector_prefix) + Converter::hex_of(vector);
+    }
+
     // At a level that never changes, or the same content would not encrypt to
     // the same bytes.
     const auto compressed = Zlib::compress(Converter::bytes_of(content), Zlib::max_level);
     const auto ciphertext =
-        Cipher::with_key(key)->encrypt(Converter::text_of(compressed), Data(block_size));
+        Cipher::with_key(m_key)->encrypt(Converter::text_of(compressed), vector);
 
-    return Converter::text_of(ciphertext) + separator + string(sha256_scheme);
+    return Converter::text_of(ciphertext) + separator + descriptor;
+}
+
+string Protection::Key::open(const Protection& protection, size_t limit) const {
+    if (protection.m_derivation != m_derivation) {
+        throw invalid_argument("The bundle needs a key derived another way");
+    }
+
+    auto content = decrypted(protection.m_ciphertext, m_key, protection.m_initialization_vector);
+
+    // Read as it is from an encoder that did not compress it
+    // (BundleSpecification §6.5).
+    if (is_json(content)) {
+        return content;
+    }
+
+    const auto decompressed = Zlib::decompress(Converter::bytes_of(content), limit);
+
+    if (!decompressed) {
+        throw invalid_argument("The username or password does not open the bundle, or it holds "
+                               "over "
+                               + to_string(limit) + " bytes");
+    }
+
+    return Converter::text_of(*decompressed);
+}
+
+string Protection::protect(string_view content, string_view password) {
+    return Key(Derivation::Sha256, {"", password}).protect(content);
 }
 
 Protection Protection::parse(string_view data) {
@@ -216,25 +282,7 @@ Protection Protection::parse(string_view data) {
 }
 
 string Protection::open(const Credentials& credentials, size_t limit) const {
-    auto key = key_of(m_derivation, credentials);
-    const Wiper wiper(key);
-    auto content = decrypted(m_ciphertext, key, m_initialization_vector);
-
-    // Read as it is from an encoder that did not compress it
-    // (BundleSpecification §6.5).
-    if (is_json(content)) {
-        return content;
-    }
-
-    const auto decompressed = Zlib::decompress(Converter::bytes_of(content), limit);
-
-    if (!decompressed) {
-        throw invalid_argument("The username or password does not open the bundle, or it holds "
-                               "over "
-                               + to_string(limit) + " bytes");
-    }
-
-    return Converter::text_of(*decompressed);
+    return Key(m_derivation, credentials).open(*this, limit);
 }
 
 Protection::Protection(Derivation derivation, Data initialization_vector, Data ciphertext)

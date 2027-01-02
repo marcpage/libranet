@@ -1,8 +1,10 @@
 #include <gtest/gtest.h>
 #include <cstddef>
+#include <regex>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "bundle/Protection.hpp"
@@ -16,6 +18,8 @@ using crypto::IEncryptKey;
 using crypto::IHasher;
 using std::byte;
 using std::invalid_argument;
+using std::regex;
+using std::regex_match;
 using std::size_t;
 using std::string;
 using std::string_view;
@@ -93,6 +97,10 @@ string opened(string_view data, const Protection::Credentials& credentials) {
     return Protection::parse(data).open(credentials, enough);
 }
 
+string opened(string_view data, const Protection::Key& key) {
+    return key.open(Protection::parse(data), enough);
+}
+
 // Whether Protection::parse() turns down data, giving reason among its why.
 bool refused(string_view data, const string& reason) {
     try {
@@ -117,6 +125,20 @@ bool not_opened(string_view data, const Protection::Credentials& credentials,
 
         return why.find(reason) != string::npos
                && string::npos == why.find(credentials.password);
+    }
+
+    return false;
+}
+
+// Whether key is refused, giving reason among its why.
+bool not_opened(string_view data, const Protection::Key& key, const string& reason,
+                size_t limit = enough) {
+    const auto protection = Protection::parse(data);
+
+    try {
+        (void)key.open(protection, limit);
+    } catch (const invalid_argument& error) {
+        return string(error.what()).find(reason) != string::npos;
     }
 
     return false;
@@ -183,6 +205,75 @@ TEST(ProtectionTest, IvIsReadInEitherCase) {
     EXPECT_EQ(opened(encrypted("{}", scheme + "-IV:A0B1C2D3E4F5A0B1C2D3E4F5A0B1C2D3", vector),
                      {"", password}),
               "{}");
+}
+
+// As one tried on every block found at a drop is (BundleSpecification §6.2.1).
+TEST(ProtectionTest, KeyDerivedOnceOpensManyBlocks) {
+    const Protection::Key key(Protection::Derivation::Argon2id, user);
+    const auto descriptor = string(argon2id_scheme) + string(vector_option);
+
+    EXPECT_EQ(opened(stored(bytes(user_ciphertext), argon2id_scheme), key), bundle_json);
+    EXPECT_EQ(opened(stored(bytes(vector_ciphertext), descriptor), key), bundle_json);
+}
+
+TEST(ProtectionTest, MovedKeyStillOpens) {
+    Protection::Key key(Protection::Derivation::Sha256, {"", password});
+    const auto moved = std::move(key);
+
+    EXPECT_EQ(opened(stored(bytes(password_ciphertext), sha256_scheme), moved), bundle_json);
+}
+
+TEST(ProtectionTest, KeyProtectsAsThePythonNodeDoes) {
+    const Protection::Key password_key(Protection::Derivation::Sha256, {"", password});
+    const Protection::Key user_key(Protection::Derivation::Argon2id, user);
+
+    EXPECT_EQ(password_key.protect(bundle_json),
+              stored(bytes(password_ciphertext), sha256_scheme));
+    EXPECT_EQ(user_key.protect(bundle_json), stored(bytes(user_ciphertext), argon2id_scheme));
+}
+
+TEST(ProtectionTest, KeyProtectsWithARandomIv) {
+    const Protection::Key key(Protection::Derivation::Sha256, {"", password});
+    const auto first = key.protect(bundle_json, Protection::InitializationVector::Random);
+    const auto second = key.protect(bundle_json, Protection::InitializationVector::Random);
+    const auto ciphertext_size = bytes(password_ciphertext).size();
+
+    // The IV is named as it was used, or the first block would not decrypt.
+    EXPECT_EQ(opened(first, key), bundle_json);
+    EXPECT_EQ(opened(second, key), bundle_json);
+    EXPECT_NE(first.substr(0, ciphertext_size), second.substr(0, ciphertext_size));
+    // In lower case (BundleSpecification §6.1).
+    EXPECT_TRUE(regex_match(first.substr(ciphertext_size + 1),
+                            regex(string(sha256_scheme) + "-IV:[0-9a-f]{32}")));
+}
+
+TEST(ProtectionTest, KeyOfAnotherDerivationIsRefused) {
+    const Protection::Key key(Protection::Derivation::Sha256, {"", password});
+    const auto data = stored(bytes(user_ciphertext), argon2id_scheme);
+
+    EXPECT_TRUE(not_opened(data, key, "needs a key derived another way"));
+}
+
+TEST(ProtectionTest, WrongKeyIsRefused) {
+    const Protection::Key key(Protection::Derivation::Sha256, {"", "wrong password"});
+    const auto data = stored(bytes(password_ciphertext), sha256_scheme);
+
+    EXPECT_TRUE(not_opened(data, key, "does not open"));
+}
+
+TEST(ProtectionTest, KeyOpensOnlyWithinTheLimit) {
+    const Protection::Key key(Protection::Derivation::Sha256, {"", password});
+    const auto data = stored(bytes(password_ciphertext), sha256_scheme);
+
+    EXPECT_EQ(key.open(Protection::parse(data), bundle_json.size()), bundle_json);
+    EXPECT_TRUE(not_opened(data, key, "over 110 bytes", bundle_json.size() - 1));
+}
+
+TEST(ProtectionTest, KeyOfAUserMustBeOfUtf8) {
+    EXPECT_THROW(Protection::Key(Protection::Derivation::Argon2id, {"\xff", user.password}),
+                 invalid_argument);
+    EXPECT_THROW(Protection::Key(Protection::Derivation::Argon2id, {user.username, "\xff"}),
+                 invalid_argument);
 }
 
 TEST(ProtectionTest, NonceOfADropIsStripped) {
