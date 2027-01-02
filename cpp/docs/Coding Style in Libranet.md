@@ -37,7 +37,9 @@ next:
 - **`cpp-sanitizers`**, on Ubuntu and on macOS, builds with AddressSanitizer
   and UndefinedBehaviorSanitizer, and with ThreadSanitizer, and runs the
   tests in both builds, each test program a few times, each time a share of
-  its tests.
+  its tests. ThreadSanitizer passes over what
+  [`tsan-suppressions.txt`](../tsan-suppressions.txt) lists, and on macOS
+  AddressSanitizer is run with `detect_container_overflow=0`.
 - **`cpp-fuzzers`**, on Ubuntu, builds the fuzzers with Clang,
   AddressSanitizer, and UndefinedBehaviorSanitizer, runs them all at once
   for two minutes, and uploads the input of any fault one finds.
@@ -56,7 +58,8 @@ the check a pull request must pass.
 Each lint run sees only what its platform builds: the code under
 `#if __APPLE__`, which is the Apple classes in `crypto/` (the `*Macos` files,
 `CFObject.hpp`, and the `CFBytes` files), `unicode/NfcMacos.cpp`, and the macOS
-branches of `net/SocketPosix.cpp` and `io/Directories.cpp`, only on macOS, and
+branches of `net/SocketPosix.cpp`, and of `Directories.cpp`, `PathInfo.cpp`,
+and `ExtendedAttributes.cpp` in `io/`, only on macOS, and
 `unicode/NfcUtf8proc.cpp` and the Linux branches only on Ubuntu. `cppcheck` is
 given `-D__linux__` on Ubuntu and `-D__APPLE__` on macOS. It reads less of the
 code both platforms build on macOS, without the fuzzers and with Apple's
@@ -86,25 +89,28 @@ line it is for (§2.1).
 
 - **Libraries (§3.1).** `types`, `net`, `crypto`, `unicode`, `logger`, `db`,
   `msg`, `io`, `http`, `storage`, `bundle`, `identity`, `protocol`, `web`,
-  `app`, `api`, `eviction`, `stats`, `peer`, `config`, and `node`, each in the
-  namespace of its name, with the target `libranet_<name>` and the alias
-  `libranet::<name>`, a test program `<name>_tests`, and fuzzers named
+  `app`, `api`, `eviction`, `stats`, `peer`, `backup`, `config`, and `node`,
+  each in the namespace of its name, with the target `libranet_<name>` and the
+  alias `libranet::<name>`, a test program `<name>_tests`, and fuzzers named
   `<parser>_fuzzer`, made by `libranet_add_fuzzer()` in the top
   `CMakeLists.txt`. Every one is `STATIC`. The program, `libranet`, is
   `main.cpp`, linked to `libranet::node`. One source file is made by the build:
   `app/CMakeLists.txt` writes the files of each application in `applications/`
   into `ShippedFiles.cpp`, in the build directory, from
-  `app/ShippedFiles.cpp.in`, 4 KiB to a string, so that no string is longer
-  than a compiler takes.
+  `app/ShippedFiles.cpp.in`, 4 KiB to a string, so that no string is longer than
+  a compiler takes.
 - **Headers alone (§3.1).** Templates: `types::BlockingQueue`,
   `types::ExpiringSet`, `types::Check`, `msg::Message`, `msg::AsyncChannelOf`,
   `msg::Handler`, `peer::Batches`, `peer::Parallel`, and `crypto::CFObject`.
   Interfaces with no factory: `storage::IDataSource`, `msg::IMessage`,
   `logger::ILogOutput`, and `logger::ILogFormatter`. Messages:
-  `storage::DataStored` and the others about content. Constants:
-  `Constants.hpp` and `SharedSettings.hpp` in `types/`, and `ApiPaths.hpp`,
-  `HeaderNames.hpp`, `HeaderValues.hpp`, and `Methods.hpp` in `http/`. And one
-  small class, `http::Tokens`. `db::Statement` has a `.cpp` file, and only its
+  `storage::DataStored` and the others about content, among them
+  `storage::StorageFull`; and `protocol::JobRemoved`, `protocol::RunRequested`,
+  `protocol::TasksState`, and `protocol::JobsState`. Constants: `Constants.hpp`
+  and `SharedSettings.hpp` in `types/`; `ApiPaths.hpp`, `HeaderNames.hpp`,
+  `HeaderValues.hpp`, `Methods.hpp`, and `Version.hpp` in `http/`;
+  `io/OpenFlags.hpp`; and `protocol/BackupMembers.hpp`. And one small class,
+  `http::Tokens`. `db::Statement` has a `.cpp` file, and only its
   template member is defined in its header, as is `api::PostedList`'s.
 - **Implementations (§6.2).** In `crypto/`, `*Macos` is built on Apple's
   CommonCrypto and Security frameworks, and `*OpenSsl` on OpenSSL. The
@@ -120,30 +126,40 @@ line it is for (§2.1).
   macOS.
 - **Resources (§6.6).** `OpenSslObject<Type, free>`, and `OpenSslKey` for
   `EVP_PKEY`, in `crypto/OpenSsl.hpp`, hold OpenSSL's objects.
-  `CFObject<CFType>`, in `crypto/CFObject.hpp`, holds Core Foundation's, and
-  its constructor takes `Policy::Retain` or `Policy::TakeOwnership`.
-  `AddrInfoPtr`, in `net/LookupPosix.hpp`, holds what `getaddrinfo()` returns,
-  and `Cryptor`, in `crypto/AesMacos.cpp`, a CommonCrypto cryptor. `AesOpenSsl`
-  wipes its key with `OPENSSL_cleanse()`, and `Wiper`, in
-  `bundle/Protection.cpp`, a password and the key made from it.
+  `CFObject<CFType>`, in `crypto/CFObject.hpp`, holds Core Foundation's, and its
+  constructor takes `Policy::Retain` or `Policy::TakeOwnership`. `AddrInfoPtr`,
+  in `net/LookupPosix.hpp`, holds what `getaddrinfo()` returns, and `Cryptor`,
+  in `crypto/AesMacos.cpp`, a CommonCrypto cryptor. `AesOpenSsl` wipes its key
+  with `OPENSSL_cleanse()`; `Wiper`, in `bundle/Protection.cpp`, a password and
+  the key made from it; and `identity::BackupSecret` its secret.
   `AsyncChannel`'s destructor stops and joins its worker, and ends the program
   if stopping throws. `msg::Jobs` waits for the jobs it runs in the background,
   and `web::ServerThread` stops its server and joins its thread, ending the
   program if it cannot. `db::Database` holds SQLite's connection, and a
-  `Database::Transaction` rolls back what it was not told to commit.
-  `db::Statement` finalizes the SQLite statement it prepared.
-  `io::SafeWriteFile` removes what was written to it unless it was committed,
-  and with `Access::Owner` makes it at once, so that only its owner may ever
-  read it; `storage::DataDir`, `app::Store`, `identity::NodeIdentity`, and
-  `config::Credential` write with it, the last with `write_if_absent()`.
-  `io::FileReader` closes the file it opened as it goes, and every file the
-  node reads itself, SQLite's aside, is read with it. `http::BasicCredentials`
-  wipes its password as it goes. `config::DialOutcomes` and `storage::Arrivals`
-  let each request waiting on them go as they go, and wait for each to leave.
-  `peer::PeerConnection`'s destructor closes its connection, failing the
-  requests still waiting, and joins its two threads, ending the program if
-  closing throws. `node::StopSignals` holds back SIGINT and SIGTERM from the
-  threads the node starts, and lets them through again when it goes.
+  `Database::Transaction` rolls back what it was not told to commit, where a
+  `db::Batch` commits what it holds as it goes. `db::Statement` finalizes the
+  SQLite statement it prepared. `io::SafeWriteFile` removes what was written to
+  it unless it was committed, and with `Access::Owner` makes it at once, so that
+  only its owner may ever read it; `storage::DataDir`, `storage::ArchiveWriter`,
+  `app::Store`, `app::Registry`, `identity::NodeIdentity`,
+  `backup::BuildRecord`, `backup::JobsFile`, and `backup::ExpandedBackups` write
+  with it, and `identity::BackupSecret` and `config::Credential` with
+  `write_if_absent()`. `io::FileReader` closes the file it opened as it goes,
+  and every file the node reads itself is read with it, but for SQLite's, the
+  content archives miniz reads, and the files of a folder to build, which
+  `io::DirectoryWalk::open()` opens so that it follows no symlink.
+  `io::Descriptor` closes each folder and file a walk or a restore opens by its
+  descriptor. `ArchiveSource::Zip` and `ArchiveWriter::Zip`, in `storage/`, hold
+  miniz's archives. `http::BasicCredentials` wipes its password as it goes.
+  `config::DialOutcomes` and `storage::Arrivals` let each request waiting on
+  them go as they go, and wait for each to leave, as `storage::StorageGate` does
+  what waits for room. A `storage::Departures::Departure` counts its content as
+  being handed off for as long as it lasts. `backup::Worker` joins its thread
+  once the work it is doing is done. `peer::PeerConnection`'s destructor closes
+  its connection, failing the requests still waiting, and joins its two threads,
+  ending the program if closing throws. `node::StopSignals` holds back SIGINT
+  and SIGTERM from the threads the node starts, and lets them through again when
+  it goes.
 - **Casts (§10.4).** `OpenSslBytes::of()` is where bytes held as `std::byte` or
   `char` become the `unsigned char*` OpenSSL takes, and `OpenSslDer` is where
   OpenSSL's `d2i_*` and `i2d_*` functions are called. `crypto::CFBytes` is
@@ -181,7 +197,10 @@ line it is for (§2.1).
   `Zlib::decompress()` stops just past the limit it is given, making room
   64 KiB at a time, and a `StructuredField` holds no more members, inner
   list items, or parameters than RFC 9651 asks a parser to take.
-  `config::Credential` reads no more than 1 KiB of its file, and
+  `bundle::Layers` follows no more than 1,024 extensions, and
+  `bundle::AttributeTransfer` takes no extended attribute over 64 MiB.
+  `storage::ArchiveSource` refuses an archive holding anything not named as
+  content is. `config::Credential` reads no more than 1 KiB of its file, and
   `config::Guard` reads nothing of a request past its headers until the
   credential is checked.
 - **Comments (§8).** What a class's comment leaves out is in the
@@ -203,13 +222,13 @@ line it is for (§2.1).
 
 ## 4. Where the Code Departs
 
-These are in the code as of 2026-12-28. Paths are relative to `src/`. The
+These are in the code as of 2027-01-01. Paths are relative to `src/`. The
 checks `.clang-tidy` lists as not yet met are not repeated here.
 
 | Where | Departure |
 | --- | --- |
-| Durations in the tests, as `patience` in `config/tests/TestDialOutcomes.cpp` and `timeout` in `net/tests/TestISocket.cpp` | A duration whose name leaves out its unit (§4) |
-| `types/Integer.cpp` `divide_modulo_magnitudes()` and `execute_long_division_loop()`; `crypto/AesMacos.cpp` `process_cbc()`, `process_ctr()`, and `process_ctr_part()` | A result written to a parameter (§6.5) |
+| Durations in the tests, as `patience` in `config/tests/TestDialOutcomes.cpp` and `timeout` in `net/tests/TestISocket.cpp`; `web/PacedSocket.hpp` `_start()`, which takes a `time` | A duration whose name leaves out its unit (§4) |
+| `types/Integer.cpp` `divide_modulo_magnitudes()` and `execute_long_division_loop()`; `crypto/AesMacos.cpp` `process_cbc()`, `process_ctr()`, and `process_ctr_part()`; `io/DirectoryWalk.cpp` `DirectoryWalk::_look_at()` | A result written to a parameter (§6.5) |
 | Every library that logs through `logger`, whose outputs, formatter, and levels are the whole program's | Library code with a global logger, where a class would be given a function to report with (§9.3) |
-| `http/ResponseCode.cpp` `default_reason_phrase(Status)`, with 56 lines of code; `api/Service.cpp` `Service`'s constructor, with 53 | A function over 50 lines of code (§6.8) |
-| `node/Node.cpp` `service_settings()` (38); `stats/Recorder.cpp` `Recorder::_handle()` (35); `crypto/RsaPemMacos.cpp` `create_sec_key_from_data()` (35); `types/Json.cpp` `Parser::_parse_number()` (34); `config/Service.cpp` `Service`'s constructor (33); `http/Url.cpp` `_read_authority()` (33); `crypto/AesOpenSsl.cpp` `_process()` (32); `peer/Connections.cpp` `Connections::_add_peer()` (31); tests: `IntegerTest.BitwiseNegativeOperands` (45), `BlockingQueueTest.MultipleProducersConsumers` (39), `ConfigServiceTest.SaysWhatTheNodeDoesNotOfferYet` (33), `NotOfferedTest.HasEachFeatureThePageUsesThatALaterPhaseBrings` (33), `JsonTest.ConstructorsAndTypes` (32), `SettingsReaderTest.RecordsWhatItIsAskedFor` (32), `GuardTest.RefusesTheApiToWhatIsNoPageOfConfig` (32), and `BlockingQueueTest.ProducerConsumer` (31) | A function over 30 lines of code, the most it should generally have (§6.8) |
+| `config/Service.cpp` `Service`'s constructor, with 57 lines of code; `http/ResponseCode.cpp` `default_reason_phrase(Status)`, with 56; `api/Service.cpp` `Service`'s constructor, with 53 | A function over 50 lines of code (§6.8) |
+| `node/Node.cpp` `service_settings()` (48); `bundle/NeededObjects.cpp` `NeededObjects::of()` (48); `backup/Build.cpp` `build_folder()` (46); `backup/Backup.cpp` `Backup::run()` (44); `bundle/DirectoryBuilder.cpp` `EntryCollector::_add_file()` (40); `backup/Restore.cpp` `Restore::_restore_available()` (36); `crypto/RsaPemMacos.cpp` `create_sec_key_from_data()` (35); `types/Json.cpp` `Parser::_parse_number()` (35); `http/Url.cpp` `_read_authority()` (33); `backup/DirectoryWriter.cpp` `parse_time()` (32); `backup/Restore.cpp` `Restore::_wait_for()` (32); `crypto/AesOpenSsl.cpp` `_process()` (32); `peer/Fetch.cpp` `Fetch::_search()` (32); `api/SignedHandler.cpp` `operator()` (31); `http/Request.cpp` `Request::read()` (31); `peer/Connections.cpp` `Connections::_add_peer()` (31); `stats/Recorder.cpp` `Recorder::_handle()` (31); tests: `IntegerTest.BitwiseNegativeOperands` (45), `BlockingQueueTest.MultipleProducersConsumers` (39), `NodeTest.ReadsItsArchivesInOrderBetweenWhatItKeepsAndWhatItShips` (33), `GuardTest.RefusesTheApiToWhatIsNoPageOfConfig` (32), `JsonTest.ConstructorsAndTypes` (32), `SettingsReaderTest.RecordsWhatItIsAskedFor` (32), `TasksTest.LogsWhatIsAskedFor` (32), and `BlockingQueueTest.ProducerConsumer` (31) | A function over 30 lines of code, the most it should generally have (§6.8) |

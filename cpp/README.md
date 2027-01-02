@@ -3,9 +3,11 @@
 A reference node of [Libranet](../README.md), written in C++17. It stores and
 serves content, connects to other nodes, finds what it lacks among them, keeps
 within the storage it is given, and serves the applications every node ships.
-It does not yet do all that the Python node does: the [plans](docs/plans/) say
-what comes next, and the [Overview](docs/Overview.md) is a map of the code.
-What every node must do is in the specifications, in
+It builds folders into bundles, keeps folders backed up, restores bundles into
+folders, exports them as content archives, and reads the content archives its
+settings name. It does not yet do all that the Python node does: the
+[plans](docs/plans/) say what comes next, and the [Overview](docs/Overview.md)
+is a map of the code. What every node must do is in the specifications, in
 [`docs/specs/`](../docs/specs/).
 
 ---
@@ -39,18 +41,31 @@ in [`src/node/Node.cpp`](src/node/Node.cpp) and named there, in
 [`src/types/SharedSettings.hpp`](src/types/SharedSettings.hpp). It logs a
 warning for each setting it does not use.
 
-Six settings are the C++ node's own. The Python node refuses to start with a
+These settings are the C++ node's own. The Python node refuses to start with a
 setting it does not know, so a file that uses one of these cannot be shared
 with it:
 
-| Setting | Default | What it limits |
-| ------- | ------- | -------------- |
+| Setting | Default | What it sets |
+| ------- | ------- | ------------ |
 | `network.max_incoming_connections` | 128 | The connections the main port serves at once |
+| `network.max_connections_per_address` | 32 | The connections the main port serves at once from one address, or from one IPv6 /64, but for this machine's own |
 | `network.idle_timeout_seconds` | 60 | How long a connection to the main port may sit idle |
+| `network.header_timeout_seconds` | 20 | How long a request's line and headers may take to come, on the main port |
+| `network.min_bytes_per_second` | 1024 | The slowest a client of the main port may send a body or take an answer, on average |
+| `network.slow_grace_seconds` | 20 | How long a client may take before it is held to `network.min_bytes_per_second` |
 | `network.max_header_bytes` | 65536 | The size of a request's line and headers, on the main port |
 | `network.listen_backlog` | 128 | The connections waiting to be accepted, on the main port |
+| `network.dial_report_seconds` | 5 | How long past a dial's own time `/config` waits to hear what came of it |
 | `identity.max_tracked_signers` | 4096 | The signers whose keys are not held yet that are kept count of |
 | `peers.check_interval_seconds` | 1 | How often the node checks for peers to dial and searches that are due |
+| `peers.next_peer_delay_seconds` | 2 | How long the peers asked for content may send nothing useful before the next is asked too |
+| `peers.max_peer_wait_seconds` | 10 | The longest a peer sending content may keep the next from being asked |
+| `storage.check_interval_seconds` | 30 | How often the storage limits are checked, whether or not anything is stored |
+| `storage.max_search_results` | 65536 | The most content ids named in answer to a search |
+| `storage.eviction_factor_floor` | 0.01 | The least each factor but size counts for, from 0 to 1, in what is evicted first |
+| `storage.eviction_size_factor_floor` | 0.1 | The least an object's size counts for, from 0 to 1, in what is evicted first |
+| `logging.info_files` | none | The source files whose lines at INFO are logged, whatever `logging.level` is, each by a part of its path, or left out with a `-` before it |
+| `logging.debug_files` | none | The same, for lines at DEBUG |
 
 Conan needs a default profile, which names your compiler and its settings.
 `conan profile detect` writes one the first time, and with `--exist-ok`
@@ -91,21 +106,22 @@ parsers in `fuzz/`:
 | [`src/crypto/`](src/crypto/) | `libranet::crypto` | Hashing, encrypting, and signing: SHA-256, AES, RSA, Ed25519, and Argon2id with OpenSSL; on macOS, SHA-256, AES, and RSA with Apple's frameworks instead |
 | [`src/unicode/`](src/unicode/) | `libranet::unicode` | Unicode Normalization Form C, with utf8proc; on macOS, with Core Foundation |
 | [`src/logger/`](src/logger/) | `libranet::logger` | The log: lines at levels, from any thread, to stderr, stdout, a file, or the system log |
-| [`src/db/`](src/db/) | `libranet::db` | A connection to an SQLite database, which makes its tables, its transactions, and the statements of SQL prepared on it |
+| [`src/db/`](src/db/) | `libranet::db` | A connection to an SQLite database, which makes its tables, its transactions, records committed in batches, and the statements of SQL prepared on it |
 | [`src/msg/`](src/msg/) | `libranet::msg` | Messages, the channels that carry them, timers, and jobs run in the background |
-| [`src/io/`](src/io/) | `libranet::io` | Reading from files and sockets within limits, writing files whole, and where the user's data and settings are kept |
+| [`src/io/`](src/io/) | `libranet::io` | Reading from files and sockets within limits, writing files whole, walking folders, files' extended attributes, and where the user's data and settings are kept |
 | [`src/http/`](src/http/) | `libranet::http` | Reading and writing HTTP: URLs, queries, headers, structured fields, requests, responses, byte ranges, media types, and problem details |
-| [`src/storage/`](src/storage/) | `libranet::storage` | Content: its identifiers, the store that keeps it, on disk or in memory, searches by prefix, and waiting for what is not held yet |
-| [`src/bundle/`](src/bundle/) | `libranet::bundle` | Bundles: reading files and directories from their parts, with extensions, signatures, passwords, and encrypted parts; and building them |
-| [`src/identity/`](src/identity/) | `libranet::identity` | The node's identity, and the signatures on what nodes send each other, as RFC 9421 has them |
-| [`src/protocol/`](src/protocol/) | `libranet::protocol` | What nodes send each other: node lists, seek lists, and search answers, read from JSON as sent, compressed or not, and written within 1 MiB |
+| [`src/storage/`](src/storage/) | `libranet::storage` | Content: its identifiers, the store that keeps it, on disk or in memory, content archives, read and written, with miniz, searches by prefix, and waiting for what is not held yet, or for room to store more |
+| [`src/bundle/`](src/bundle/) | `libranet::bundle` | Bundles: reading files and directories from their parts, with extensions, signatures, passwords, and encrypted parts; building them from files and folders, whole or as a layer over the version before; and naming every object one needs |
+| [`src/identity/`](src/identity/) | `libranet::identity` | The node's identity, the secret its backups are protected with, and the signatures on what nodes send each other, as RFC 9421 has them |
+| [`src/protocol/`](src/protocol/) | `libranet::protocol` | What nodes send each other: node lists, seek lists, and search answers, read from JSON as sent, compressed or not, and written within 1 MiB; and what `/config` is asked for: dials, builds, exports, backups, and restores |
 | [`src/web/`](src/web/) | `libranet::web` | An HTTP/1.1 server, the checks that keep other sites' pages out, and serving files from bundles |
-| [`src/app/`](src/app/) | `libranet::app` | The applications every node ships, built into the program from [`applications/`](../applications/); serving them at their paths; and the values each keeps on this node |
+| [`src/app/`](src/app/) | `libranet::app` | The applications every node ships, built into the program from [`applications/`](../applications/); serving them, and any others registered, at their paths; and the values each keeps on this node |
 | [`src/api/`](src/api/) | `libranet::api` | What the main port serves: the endpoints beneath `/data`, and the applications |
 | [`src/eviction/`](src/eviction/) | `libranet::eviction` | Keeping storage within its limits |
 | [`src/stats/`](src/stats/) | `libranet::stats` | What the node remembers of the network, in SQLite: other nodes' addresses, how content is used, and what is sought |
 | [`src/peer/`](src/peer/) | `libranet::peer` | The node's connections to the nodes it dials, and what it does over them: first contact, fetching, searching, pushing, and handing off content |
-| [`src/config/`](src/config/) | `libranet::config` | `/config`, on a port of its own: whom it serves, and what it answers |
+| [`src/backup/`](src/backup/) | `libranet::backup` | Building folders into bundles, keeping folders backed up on a schedule, exporting bundles as content archives, and restoring them into folders |
+| [`src/config/`](src/config/) | `libranet::config` | `/config`, on a port of its own: whom it serves, and what it answers, as to register an application, or to ask for a build, an export, a backup, or a restore |
 | [`src/node/`](src/node/) | `libranet::node` | The node, which makes its parts and runs them, and its settings file, in YAML, read with yaml-cpp |
 
 Headers are included from `src/`, as in `#include "types/BlockingQueue.hpp"`.
@@ -230,14 +246,21 @@ cmake -S . -B build/thread -G Ninja -DCMAKE_BUILD_TYPE=Debug \
   --toolchain "$PWD/build/Debug/generators/conan_toolchain.cmake" \
   -DLIBRANET_SANITIZERS=thread
 cmake --build build/thread
-ctest --test-dir build/thread --output-on-failure
+TSAN_OPTIONS="suppressions=$PWD/tsan-suppressions.txt" \
+  ctest --test-dir build/thread --output-on-failure
 ```
 
 `detect_stack_use_after_return=1` has AddressSanitizer also find a pointer
 to a function's local variable used after the function returns. The build
 stops a test at the first undefined behavior, as AddressSanitizer does at
 its first finding; ThreadSanitizer reports every race it sees, then fails
-the test.
+the test. [`tsan-suppressions.txt`](tsan-suppressions.txt) names the races it
+is not to report, as they are not in the node's code, and says why each is
+mistaken.
+
+On macOS, add `:detect_container_overflow=0` to `ASAN_OPTIONS`, as CI does.
+Conan's packages are built without AddressSanitizer, which would then take a
+vector that one of them grows for an overflow.
 
 UndefinedBehaviorSanitizer runs with AddressSanitizer, not with
 ThreadSanitizer. With GCC, its checks of an object's type probe memory
@@ -300,6 +323,7 @@ cannot read:
 | `basic_credentials_fuzzer` | `BasicCredentials::try_parse` | an empty `optional` |
 | `byte_range_fuzzer` | `ByteRange::try_parse` | an empty `optional` |
 | `zlib_fuzzer` | `Zlib::decompress` | an empty `optional` |
+| `archive_source_fuzzer` | `ArchiveSource::create` and `get` | `std::runtime_error`, or an empty `optional` from `get` for a damaged member |
 | `bundle_fuzzer` | `Bundle::parse` | `std::invalid_argument` |
 | `entry_path_fuzzer` | `EntryPath::parse` | `std::invalid_argument` |
 | `part_path_fuzzer` | `PartPath::parse` and `open` | `std::invalid_argument` |
@@ -310,6 +334,12 @@ cannot read:
 | `seek_list_fuzzer` | `SeekList::from_body` | `std::invalid_argument` |
 | `search_results_fuzzer` | `SearchResults::from_body` | `std::invalid_argument` |
 | `dial_request_fuzzer` | `DialRequest::parse` | `std::invalid_argument` |
+| `local_path_fuzzer` | `LocalPath::parse` | `std::invalid_argument` |
+| `build_request_fuzzer` | `BuildRequest::parse` | `std::invalid_argument` |
+| `export_request_fuzzer` | `ExportRequest::parse` | `std::invalid_argument` |
+| `backup_request_fuzzer` | `BackupRequest::parse` | `std::invalid_argument` |
+| `restore_request_fuzzer` | `RestoreRequest::parse` | `std::invalid_argument` |
+| `build_record_fuzzer` | `BuildRecord::parse` | `std::invalid_argument` |
 | `settings_file_fuzzer` | `SettingsFile::parse` | `std::invalid_argument` |
 
 Anything else a parser does with an input is a fault: crashing, hanging,
