@@ -24,6 +24,10 @@ public:
     [[nodiscard]] virtual std::size_t digest_size() const noexcept = 0;
     [[nodiscard]] virtual std::size_t block_size() const noexcept = 0;
     [[nodiscard]] virtual Ptr clone() const = 0;
+    // Goes on from where other is, in place of what was added here. Quicker
+    // than clone(), for a caller that does so many times. Throws
+    // std::bad_cast for another implementation's.
+    virtual void copy_from(const IHasher& other) = 0;
     virtual void reset() = 0;
 
     virtual ~IHasher() = default;

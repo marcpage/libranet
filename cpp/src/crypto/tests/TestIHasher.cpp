@@ -6,6 +6,8 @@
 #include "crypto/IHasher.hpp"
 
 #if __APPLE__
+#include <typeinfo>
+
 #include "crypto/Sha256OpenSsl.hpp"
 #endif
 
@@ -110,6 +112,34 @@ TEST_P(IHasherTest, Clone) {
     EXPECT_EQ(hasher2->hex_digest(),
               "12998c017066eb0d2a70b94e6ed3192985855ce390f321bbdb832022888bd251");
 }
+
+TEST_P(IHasherTest, CopyFromReplacesWhatWasAdded) {
+    const auto begun = GetParam()();
+    const auto hasher = GetParam()();
+
+    begun->update("hello");
+    hasher->update("garbage data");
+
+    hasher->copy_from(*begun);
+    hasher->update(" world");
+    EXPECT_EQ(hasher->hex_digest(),
+              "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9");
+
+    // Again, from what the first time left as it was.
+    hasher->copy_from(*begun);
+    hasher->update(" there");
+    EXPECT_EQ(hasher->hex_digest(),
+              "12998c017066eb0d2a70b94e6ed3192985855ce390f321bbdb832022888bd251");
+}
+
+#if __APPLE__
+TEST(Sha256Test, CopyFromAnotherImplementationIsRefused) {
+    const auto hasher = IHasher::Sha256();
+
+    EXPECT_THROW(hasher->copy_from(*make_open_ssl()), std::bad_cast);
+    EXPECT_THROW(make_open_ssl()->copy_from(*hasher), std::bad_cast);
+}
+#endif
 
 INSTANTIATE_TEST_SUITE_P(Factory, IHasherTest, Values(&IHasher::Sha256));
 #if __APPLE__

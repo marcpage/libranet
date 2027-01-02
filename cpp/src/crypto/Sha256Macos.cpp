@@ -70,6 +70,10 @@ IHasher::Ptr Sha256Macos::clone() const {
     return cloned;
 }
 
+void Sha256Macos::copy_from(const IHasher& other) {
+    m_context = dynamic_cast<const Sha256Macos&>(other).m_context;
+}
+
 void Sha256Macos::reset() {
     start(m_context);
 }
