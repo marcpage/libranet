@@ -47,7 +47,7 @@ public:
     // std::invalid_argument for a setting or seed it cannot use, before it
     // makes anything; std::system_error or std::runtime_error when it cannot
     // lay out its data directory, keep its key, or listen; and db::SqliteError
-    // when it cannot open its database.
+    // when it cannot open its database, or read what is shunned from it.
     explicit Node(const SettingsFile& settings, const std::vector<std::string>& seeds = {});
 
     // With the port the system picked when the settings left that to it.

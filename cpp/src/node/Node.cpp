@@ -671,6 +671,15 @@ CombinedSource::Ptr open_data_store(const path& directory) {
     return store;
 }
 
+// What the database in file says is shunned. Read before the recorder is made,
+// as the parts made first must leave it out.
+ShunnedContent::Ptr shunned_content(const path& file) {
+    const auto identifiers = Recorder::shunned_in(file);
+
+    lInfo << "Shunned content:" << identifiers.size();
+    return make_shared<ShunnedContent>(identifiers);
+}
+
 // How folders are built: into objects no larger than the node takes, and
 // without the node's own directories, each named as it may be a symlink to
 // one outside directory.
@@ -784,7 +793,7 @@ Node::Node(SettingsReader settings, const vector<string>& seeds)
     , m_data_store(open_data_store(m_data_dir))
     , m_store(with_read_only_content(m_data_store, m_archives, m_shipped))
     , m_identity(m_data_dir / key_file_name, *m_store)
-    , m_shunned(make_shared<ShunnedContent>())
+    , m_shunned(shunned_content(m_data_dir / database_file_name))
     , m_fetch(m_store, sessions_of(m_connections), m_settings.fetch)
     , m_departures(make_shared<Departures>())
     , m_registry(m_data_dir, m_shipped.bundles())

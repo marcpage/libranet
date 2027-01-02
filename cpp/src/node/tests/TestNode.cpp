@@ -50,6 +50,7 @@
 #include "peer/tests/Fixtures.hpp"
 #include "storage/ArchiveSource.hpp"
 #include "storage/DataNotFound.hpp"
+#include "storage/DataShunned.hpp"
 #include "storage/DataStored.hpp"
 #include "storage/Identifier.hpp"
 #include "storage/Zlib.hpp"
@@ -129,6 +130,7 @@ using std::filesystem::temp_directory_path;
 using std::this_thread::sleep_for;
 using storage::ArchiveSource;
 using storage::DataNotFound;
+using storage::DataShunned;
 using storage::DataStored;
 using storage::Identifier;
 using storage::Zlib;
@@ -839,7 +841,19 @@ TEST_F(NodeTest, KeepsItsDatabase) {
     EXPECT_TRUE(is_regular_file(data_dir() / "libranet.sqlite3"));
 }
 
-// It holds nothing the node cannot learn again.
+TEST_F(NodeTest, ReadsWhatItShunnedBeforeWhenItStarts) {
+    auto node = node_of(settings_of(loopback(data_dir())));
+
+    EXPECT_TRUE(logged("Shunned content: 0"));
+
+    Channel::post(DataShunned::name, DataShunned{Identifier("sha256", hello_hash)});
+    node.reset();
+    node = node_of(settings_of(loopback(data_dir())));
+
+    EXPECT_TRUE(logged("Shunned content: 1"));
+}
+
+// It holds nothing the node cannot learn again, but for what it shunned.
 TEST_F(NodeTest, StartsWithANewDatabaseWhenItsOwnIsDamaged) {
     const auto database = data_dir() / "libranet.sqlite3";
     const auto damaged = data_dir() / "libranet.sqlite3.damaged";
