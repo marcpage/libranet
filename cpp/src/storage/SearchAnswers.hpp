@@ -41,6 +41,10 @@ public:
     // The one kept, or else a new one, of what the node holds.
     [[nodiscard]] std::vector<Identifier> answer(const HashPrefix& prefix);
 
+    // Of what the node holds now, with what the one kept names besides, so
+    // that content just stored is found at once (HttpApi §9.7).
+    [[nodiscard]] std::vector<Identifier> answer_afresh(const HashPrefix& prefix);
+
     // Less what does not match prefix, as a peer may hold its answers to fewer
     // bits.
     void add(const HashPrefix& prefix, const std::vector<Identifier>& named);

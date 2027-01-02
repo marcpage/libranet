@@ -334,6 +334,57 @@ TEST(SearchAnswersTest, AddingNothingNewKeepsItNoLonger) {
     EXPECT_EQ(store.asked().size(), 2U);
 }
 
+// A drop just stored is found at once, though an answer is kept (HttpApi
+// §9.7), and later searches are given it too.
+TEST(SearchAnswersTest, AfreshFindsWhatWasJustStored) {
+    Store store({identifier_of("abcdef")});
+    const StoppedClock clock;
+    auto answers = answers_of(store, clock);
+    const auto prefix = HashPrefix::parse("abcdef");
+
+    (void)answers.answer(prefix);
+    store.put(identifier_of("abcdef1"));
+    const auto afresh = answers.answer_afresh(prefix);
+    const auto kept = answers.answer(prefix);
+
+    EXPECT_EQ(hashes(afresh), (vector<string>{hash_of("abcdef"), hash_of("abcdef1")}));
+    EXPECT_EQ(kept, afresh);
+    EXPECT_EQ(store.asked().size(), 2U);
+}
+
+// What peers named, which the node does not hold, stays in the answer.
+TEST(SearchAnswersTest, AfreshKeepsWhatPeersNamed) {
+    Store store({identifier_of("abcdef")});
+    const StoppedClock clock;
+    auto answers = answers_of(store, clock);
+    const auto prefix = HashPrefix::parse("abcdef");
+
+    answers.add(prefix, {identifier_of("abcdef8")});
+    store.put(identifier_of("abcdef1"));
+    const auto afresh = answers.answer_afresh(prefix);
+
+    EXPECT_EQ(hashes(afresh),
+              (vector<string>{hash_of("abcdef"), hash_of("abcdef1"), hash_of("abcdef8")}));
+}
+
+// Looking again is no change by itself, so what peers named is still let go
+// once the answer has gone ttl unchanged.
+TEST(SearchAnswersTest, AfreshFindingNothingNewKeepsItNoLonger) {
+    Store store({identifier_of("abcdef")});
+    StoppedClock clock;
+    auto answers = answers_of(store, clock);
+    const auto prefix = HashPrefix::parse("abcdef");
+
+    answers.add(prefix, {identifier_of("abcdef8")});
+    clock.advance(ttl - 1ms);
+    const auto unchanged = answers.answer_afresh(prefix);
+    clock.advance(1ms);
+    const auto made_again = answers.answer_afresh(prefix);
+
+    EXPECT_EQ(hashes(unchanged), (vector<string>{hash_of("abcdef"), hash_of("abcdef8")}));
+    EXPECT_EQ(hashes(made_again), (vector<string>{hash_of("abcdef")}));
+}
+
 // What is named past the most an answer keeps is left out, the worst
 // first: all share the prefix's four bits, so the last in order goes.
 TEST(SearchAnswersTest, KeepsNoMoreThanItsMost) {

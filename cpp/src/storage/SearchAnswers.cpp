@@ -112,6 +112,10 @@ vector<Identifier> SearchAnswers::answer(const HashPrefix& prefix) {
         return std::move(*kept);
     }
 
+    return answer_afresh(prefix);
+}
+
+vector<Identifier> SearchAnswers::answer_afresh(const HashPrefix& prefix) {
     return _merge(prefix,
                   find_held_matching(m_find_held, prefix, min_matching_bits(prefix, m_min_bits)));
 }
