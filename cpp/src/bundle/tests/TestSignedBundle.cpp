@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "bundle/SignedBundle.hpp"
+#include "crypto/IMultiKey.hpp"
 #include "crypto/ISignKey.hpp"
 #include "crypto/Pem.hpp"
 #include "storage/Identifier.hpp"
@@ -15,12 +16,14 @@
 #include "types/Json.hpp"
 
 using bundle::SignedBundle;
+using crypto::IMultiKey;
 using crypto::ISignKey;
 using crypto::Pem;
 using std::invalid_argument;
 using std::nullopt;
 using std::optional;
 using std::pair;
+using std::runtime_error;
 using std::string;
 using std::string_view;
 using storage::Identifier;
@@ -159,6 +162,12 @@ bool unverified(string_view bundle, string_view pem, const string& reason) {
     return false;
 }
 
+// What a reader makes of text signed with key, once it is written, and read
+// under the key's public half.
+optional<string> read_back(const string& text, const ISignKey& key) {
+    return contents_under(SignedBundle::sign(text, key).to_string(), key.public_pem());
+}
+
 } // namespace
 
 TEST(SignedBundleTest, ChecksWhatAPersonSigned) {
@@ -270,4 +279,35 @@ TEST(SignedBundleTest, KeyHeldMustBeTheSigners) {
 
     EXPECT_THROW((void)SignedBundle::parse(node_bundle).contents(store),
                  SignedBundle::Unverified);
+}
+
+TEST(SignedBundleTest, IsWrittenAsThePythonNodeWritesIt) {
+    EXPECT_EQ(SignedBundle::parse(person_bundle).to_string(), person_bundle);
+    EXPECT_EQ(SignedBundle::parse(node_bundle).to_string(), node_bundle);
+}
+
+TEST(SignedBundleTest, SignsAsAPerson) {
+    constexpr auto bits = 2'048;
+    const auto key = IMultiKey::Rsa(bits)->RsaPssSha256();
+
+    EXPECT_EQ(read_back(string(person_contents), *key), person_contents);
+}
+
+TEST(SignedBundleTest, SignsAsANode) {
+    EXPECT_EQ(read_back(string(node_contents), *ISignKey::Ed25519()), node_contents);
+}
+
+TEST(SignedBundleTest, SignerIsTheIdOfTheKeyThatSigned) {
+    const auto key = ISignKey::Ed25519();
+
+    EXPECT_EQ(SignedBundle::sign("{}", *key).signer(),
+              Identifier::of(Converter::bytes_of(key->public_pem())));
+}
+
+TEST(SignedBundleTest, OnlyUtf8IsSigned) {
+    EXPECT_THROW((void)SignedBundle::sign("\xff", *ISignKey::Ed25519()), invalid_argument);
+}
+
+TEST(SignedBundleTest, PublicKeySignsNothing) {
+    EXPECT_THROW((void)SignedBundle::sign("{}", *ISignKey::from_pem(person_pem)), runtime_error);
 }
