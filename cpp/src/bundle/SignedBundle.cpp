@@ -42,6 +42,7 @@ using storage::Identifier;
 using types::Converter;
 using types::Json;
 using types::max_public_key_size;
+using types::min_person_key_bits;
 
 namespace {
 
@@ -52,9 +53,6 @@ constexpr auto hash_algorithm = Identifier::sha256;
 constexpr auto algorithm_member = "algorithm";
 constexpr auto hash_member = "hash";
 constexpr auto signer_member = "signer";
-
-// A person's key has at least this many bits (HttpApi §11.3).
-constexpr int min_rsa_bits = 2'048;
 
 // MARK: Fields
 
@@ -103,8 +101,9 @@ void check_public_key(string_view pem) {
 
     const auto key = OpenSslDer::read_public_key(der);
 
-    if (1 == EVP_PKEY_is_a(key.get(), "RSA") && EVP_PKEY_get_bits(key.get()) < min_rsa_bits) {
-        throw invalid_argument("An RSA key of under " + to_string(min_rsa_bits) + " bits");
+    if (1 == EVP_PKEY_is_a(key.get(), "RSA")
+        && EVP_PKEY_get_bits(key.get()) < min_person_key_bits) {
+        throw invalid_argument("An RSA key of under " + to_string(min_person_key_bits) + " bits");
     }
 }
 

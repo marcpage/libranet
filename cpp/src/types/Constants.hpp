@@ -36,6 +36,9 @@ constexpr std::size_t max_block_size = 1 * Megabyte;
 // As the Python node allows: far more than the PEM of any key it takes.
 constexpr std::size_t max_public_key_size = 64 * Kilobyte;
 
+// The fewest bits a person's RSA key may have (HttpApi §11.3).
+constexpr int min_person_key_bits = 2'048;
+
 // Safeguards, as the protocol sets no limit (HttpApi §21): a list as large as
 // the Python node's storage.max_decompressed_list_bytes allows, and content as
 // large as it reads a bundle.
