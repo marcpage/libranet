@@ -38,9 +38,9 @@ public:
         peer::PeerConnection::Limits dial_limits;
         // How long past a dial's own time to wait for what came of it.
         DialOutcomes::Milliseconds dial_report_time_ms = DialOutcomes::default_report_time_ms;
-        // How the /config application's bundle, and its files, are read.
-        // part_settings.retry_after_ms is also how long a client asking for
-        // what is not reported yet is told to wait.
+        // How the /config application's bundle, and its files, are read. A
+        // client asking for what is not reported yet is told to wait
+        // part_settings.retry_after_ms too.
         bundle::Reader::Limits bundle_limits;
         bundle::FileReader::Settings part_settings;
     };

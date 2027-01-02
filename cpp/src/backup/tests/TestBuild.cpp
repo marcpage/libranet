@@ -244,8 +244,9 @@ protected:
             .value();
     }
 
-    // That bundle, the last built, with password or with none, is no layer over
-    // earlier, and is protected, encrypted, and recorded as the password says.
+    // That bundle, the last built, with password or with none, is no layer
+    // over earlier, and is protected, encrypted, and recorded as the password
+    // says.
     void expect_whole(const string& bundle, const optional<string>& password,
                       const string& earlier) const {
         const auto directory = top(bundle, password.value_or(""));

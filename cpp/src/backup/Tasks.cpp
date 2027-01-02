@@ -86,8 +86,8 @@ Tasks::~Tasks() {
 
         m_stopping = true;
 
-        // Before source_store is, so that it takes nothing refused for an entry
-        // that cannot be restored.
+        // Before source_store is, so that it takes nothing refused for an
+        // entry that cannot be restored.
         for (const auto& task : m_restores) {
             task.restore->stop();
         }

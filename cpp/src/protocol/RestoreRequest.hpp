@@ -30,8 +30,8 @@ public:
     [[nodiscard]] const storage::Identifier& bundle() const noexcept;
     [[nodiscard]] const LocalPath& directory() const noexcept;
     [[nodiscard]] OnConflict::Behavior on_conflict() const noexcept;
-    // The bundle and the directory alone decide it, so that asking again for
-    // a restore names the same one.
+    // From the bundle and directory alone, so that asking again names the same
+    // restore.
     [[nodiscard]] std::string restore_id() const;
 
     explicit operator std::string() const;
@@ -39,6 +39,7 @@ public:
 private:
     storage::Identifier m_bundle;
     LocalPath m_directory;
+    // As above.
     // cppcheck-suppress uninitMemberVarNoCtor
     OnConflict::Behavior m_on_conflict;
 };

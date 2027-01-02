@@ -45,17 +45,17 @@ public:
         std::size_t max_cached_bundles = default_max_cached_bundles;
     };
 
-    // What a path a bundle holds, of an extension or a part, names. Throws
-    // std::invalid_argument for one that names nothing the node can read,
-    // without showing it, since that of what is stored encrypted has its key.
+    // What the path of an extension or a part names. Throws
+    // std::invalid_argument for one the node cannot read, without showing it,
+    // as it may hold a key.
     [[nodiscard]] static Name parse_name(std::string_view path);
     // Of what is stored, which for a bundle stored encrypted is its
     // ciphertext. name must outlive what comes back.
     [[nodiscard]] static const storage::Identifier& identifier_of(const Name& name);
-    // What body, stored under name, holds, decrypted if it is encrypted. What
-    // is stored as it is comes back whatever its size. Throws
-    // std::invalid_argument, naming it without its key, when body is not what
-    // name names, or holds more than limit bytes once decompressed.
+    // What body, stored under name, holds: decrypted if it is encrypted, and
+    // otherwise body itself, whatever its size. Throws std::invalid_argument,
+    // showing no key, when body is not what name names, or holds more than
+    // limit bytes once decompressed.
     [[nodiscard]] static storage::IDataSource::Data
     content_of(const Name& name, const storage::IDataSource::Data& body, std::size_t limit);
 
@@ -72,10 +72,9 @@ public:
     read(const Name& name,
          const std::optional<Protection::Credentials>& credentials = std::nullopt);
 
-    // The bundle itself, opened as read() opens it, or none when the store
-    // lacks it. A directory lists the versions and extensions it names, which
-    // are not read, and a null for each path it hides. It is not kept, so each
-    // call reads the store. Throws as read() does.
+    // The bundle itself, or none when the store lacks it. The versions and
+    // extensions of a directory are not read, and a path it hides is null.
+    // Each call reads the store. Throws as read() does.
     [[nodiscard]] std::optional<Bundle>
     read_stored(const Name& name,
                 const std::optional<Protection::Credentials>& credentials = std::nullopt) const;

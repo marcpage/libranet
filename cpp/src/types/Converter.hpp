@@ -38,8 +38,8 @@ public:
     // std::out_of_range for a number too large for Number.
     template<typename Number>
     [[nodiscard]] static Number parse_decimal(std::string_view text);
-    // Since 1970, with a fraction, as the Python node gives a time. To the
-    // microsecond, as a double tells today's apart, but not its nanoseconds.
+    // With a fraction, as the Python node gives a time, to the microsecond: a
+    // double cannot hold today's nanoseconds.
     template<typename Duration>
     [[nodiscard]] static double
     unix_seconds(std::chrono::time_point<std::chrono::system_clock, Duration> time);

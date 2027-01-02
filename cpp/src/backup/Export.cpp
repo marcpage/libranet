@@ -50,6 +50,7 @@ using protocol::waiting_status;
 using std::exception;
 using std::int64_t;
 using std::logic_error;
+using std::max;
 using std::nullopt;
 using std::optional;
 using std::runtime_error;
@@ -57,6 +58,7 @@ using std::scoped_lock;
 using std::size_t;
 using std::string;
 using std::string_view;
+using std::to_string;
 using std::chrono::system_clock;
 using std::filesystem::exists;
 using std::filesystem::path;
@@ -104,7 +106,7 @@ Outcome write_archive(const ExportRequest& request, const IDataSource::Ptr& stor
     }
 
     // A bundle may be let be larger than other content.
-    const auto limit = std::max(settings.max_bundle_bytes, max_decompressed_content_size);
+    const auto limit = max(settings.max_bundle_bytes, max_decompressed_content_size);
     ArchiveWriter writer(archive);
 
     for (const auto& identifier : needed.identifiers()) {
@@ -155,7 +157,7 @@ void Export::run(const IDataSource::Ptr& store, const Settings& settings) {
                 Channel::post(DataNotFound{identifier});
             }
 
-            throw runtime_error("Lacks " + std::to_string(missing.size())
+            throw runtime_error("Lacks " + to_string(missing.size())
                                 + " of the objects it needs");
         }
 

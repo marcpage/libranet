@@ -161,6 +161,31 @@ void save_record(const path& file, ExpandedBundle bundle, bool is_protected) {
     BuildRecord(std::move(bundle), is_protected).save(file);
 }
 
+// Stores entries as the next version of previous, when there is one: as a
+// layer over earlier, where that is protected alike, and otherwise whole.
+StoredVersion store_version(Bundle::Entries entries, const optional<Identifier>& previous,
+                            const optional<Earlier>& earlier, const PartWriter& writer,
+                            size_t max_layers, const Password& password) {
+    Bundle::Directory directory;
+
+    directory.entries = std::move(entries);
+
+    if (previous) {
+        directory.versions = {previous->to_string()};
+    }
+
+    return StoredVersion::store(
+        directory, earlier && earlier->is_protected_alike ? optional(earlier->bundle) : nullopt,
+        writer, max_layers, password);
+}
+
+// Warns of each path of folder that its build leaves out.
+void log_left_out(const DirectoryBuilder::ReasonsByPath& skipped, const string& folder) {
+    for (const auto& [path, reason] : skipped) {
+        lWarn << "Left" << path << "out of the build of" << folder + ":" << reason;
+    }
+}
+
 // The folder request names, built, stored, and recorded. Throws what looking
 // at the folder, the store, or the record does.
 Built build_folder(const BuildRequest& request, const IDataSource::Ptr& store,
@@ -188,9 +213,7 @@ Built build_folder(const BuildRequest& request, const IDataSource::Ptr& store,
 
     auto build = builder.build(folder, IgnoredPaths(settings.ignored), previous);
 
-    for (const auto& [path, reason] : build.skipped) {
-        lWarn << "Left" << path << "out of the build of" << folder + ":" << reason;
-    }
+    log_left_out(build.skipped, folder);
 
     auto version = Layers::visible(build.entries);
     Built built;
@@ -213,17 +236,8 @@ Built build_folder(const BuildRequest& request, const IDataSource::Ptr& store,
         return built;
     }
 
-    Bundle::Directory directory;
-
-    directory.entries = std::move(build.entries);
-
-    if (built.previous) {
-        directory.versions = {built.previous->to_string()};
-    }
-
-    const auto stored = StoredVersion::store(
-        directory, earlier && earlier->is_protected_alike ? optional(earlier->bundle) : nullopt,
-        writer, settings.max_layers, password);
+    const auto stored = store_version(std::move(build.entries), built.previous, earlier, writer,
+                                      settings.max_layers, password);
 
     save_record(*record_file, stored.expanded(std::move(version)), password.has_value());
     built.bundle = stored.identifier();

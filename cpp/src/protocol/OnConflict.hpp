@@ -19,7 +19,6 @@ public:
     // Refuse, when request does not say. Throws std::invalid_argument for
     // anything other than "refuse" and "overwrite".
     [[nodiscard]] static Behavior behavior_in(const types::Json& request);
-    // As a request says it.
     [[nodiscard]] static std::string to_string(Behavior behavior);
 
     OnConflict() = delete;

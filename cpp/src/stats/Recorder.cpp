@@ -245,10 +245,10 @@ Evictor::Candidates candidates_for(const ContentUses& content_uses, const Identi
     return candidates;
 }
 
-// Records in content_uses what store holds that it lacks, or give another size,
-// as stored now, and what they say is held that it does not hold as deleted.
-// What is stored or deleted while it is read is posted too, and so is put
-// right by the events that wait behind this.
+// Records in content_uses what store holds that it lacks, or give another
+// size, as stored now, and what they say is held that it does not hold as
+// deleted. What is stored or deleted while it is read is posted too, and so is
+// put right by the events that wait behind this.
 void compare(const IDataSource& store, ContentUses& content_uses) {
     auto unseen = sizes_by_name(content_uses.held());
     size_t added = 0;

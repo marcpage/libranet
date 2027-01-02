@@ -431,6 +431,27 @@ MessageVerifier::Window window_settings(SettingsReader& settings) {
     return window;
 }
 
+// service with how many clients the web server serves at once, and how long
+// and how much of a request it takes from each.
+Service::Settings with_connection_limits(SettingsReader& settings, Service::Settings service) {
+    service.max_connections =
+        settings.whole_number("network.max_incoming_connections", service.max_connections, 1);
+    service.idle_timeout_ms =
+        settings.seconds("network.idle_timeout_seconds", service.idle_timeout_ms);
+    service.max_connections_per_address = settings.whole_number(
+        "network.max_connections_per_address", service.max_connections_per_address, 1);
+    service.head_timeout_ms =
+        settings.seconds("network.header_timeout_seconds", service.head_timeout_ms);
+    service.min_bytes_per_second =
+        settings.whole_number("network.min_bytes_per_second", service.min_bytes_per_second, 1);
+    service.slow_grace_ms =
+        settings.seconds("network.slow_grace_seconds", service.slow_grace_ms);
+    service.max_head_bytes =
+        settings.whole_number("network.max_header_bytes", service.max_head_bytes, 1);
+    service.backlog = settings.whole_number("network.listen_backlog", service.backlog, 1);
+    return service;
+}
+
 // How the web server answers, and what it holds and takes.
 Service::Settings service_settings(SettingsReader& settings) {
     Service::Settings service;
@@ -469,22 +490,7 @@ Service::Settings service_settings(SettingsReader& settings) {
         "storage.max_application_store_bytes", service.max_application_store_bytes, 1);
     // A page changes its application's store as /config is served.
     service.hosts = config_hosts(settings);
-    service.max_connections =
-        settings.whole_number("network.max_incoming_connections", service.max_connections, 1);
-    service.idle_timeout_ms =
-        settings.seconds("network.idle_timeout_seconds", service.idle_timeout_ms);
-    service.max_connections_per_address = settings.whole_number(
-        "network.max_connections_per_address", service.max_connections_per_address, 1);
-    service.head_timeout_ms =
-        settings.seconds("network.header_timeout_seconds", service.head_timeout_ms);
-    service.min_bytes_per_second =
-        settings.whole_number("network.min_bytes_per_second", service.min_bytes_per_second, 1);
-    service.slow_grace_ms =
-        settings.seconds("network.slow_grace_seconds", service.slow_grace_ms);
-    service.max_head_bytes =
-        settings.whole_number("network.max_header_bytes", service.max_head_bytes, 1);
-    service.backlog = settings.whole_number("network.listen_backlog", service.backlog, 1);
-    return service;
+    return with_connection_limits(settings, std::move(service));
 }
 
 // The searches of the peers for content, waiting and holding as much as

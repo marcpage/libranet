@@ -11,29 +11,26 @@
 
 namespace io {
 
-// Every path beneath a folder, one at a time, each folder before what is in it
-// and otherwise by name. No symlink is followed but the folder itself, and no
-// file is held open between two paths.
+// Every path beneath a folder, each folder before what is in it, and otherwise
+// by name. No symlink is followed but the folder itself.
 class DirectoryWalk {
 public:
     struct Item {
-        // From the folder, with "/" between names, which may not be UTF-8.
+        // From the folder, with "/" between names. May not be UTF-8.
         std::string path;
         PathInfo info;
-        // Empty but for a symlink.
+        // Of a symlink.
         std::string target;
-        // Why it could not be looked at or, for a folder, listed. None when it
-        // was.
+        // Why it could not be looked at or, for a folder, listed.
         std::optional<std::string> problem;
     };
 
-    // Opens a file the walk gave. Throws std::system_error when it cannot, or
-    // when what is there now is not a regular file. Reading throws it too.
+    // Opens a file the walk gave. This, and reading, throw std::system_error
+    // when it cannot be read, or is no longer a regular file.
     [[nodiscard]] static IReader::Ptr open(const PathInfo& file);
 
-    // What is ignored is passed over, with all that is in it. Throws
-    // std::system_error when folder cannot be listed, or is or lies within
-    // what is ignored.
+    // Throws std::system_error when folder cannot be listed, or is or lies
+    // within what is ignored.
     DirectoryWalk(const std::filesystem::path& folder, IgnoredPaths ignored);
 
     // None once every path has been given.

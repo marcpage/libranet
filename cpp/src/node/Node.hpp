@@ -76,7 +76,7 @@ private:
         storage::StorageGate::Milliseconds storage_stall_ms =
             storage::StorageGate::default_stall_ms;
         std::size_t max_update_layers = backup::Build::Settings::default_max_layers;
-        // Those builds and backups leave out, as patterns.
+        // Patterns of those that builds and backups leave out.
         std::vector<std::string> excluded_xattrs;
         backup::Schedule::Milliseconds backup_interval_ms =
             backup::Schedule::Settings::default_interval_ms;
@@ -89,7 +89,7 @@ private:
     // Unset, /config takes the first port free above the main port.
     std::optional<net::Address::Port> m_config_port;
     std::vector<std::string> m_config_hosts;
-    std::vector<std::string> m_archives; // The files of the content archives to read, in order
+    std::vector<std::string> m_archives; // Content archives to read, in order
     PartSettings m_settings;
 
     app::Shipped m_shipped;
@@ -115,10 +115,9 @@ private:
     peer::Seeker m_seeker;
     peer::Pusher m_pusher;
     peer::HandOff m_hand_off;
-    storage::StorageGate m_storage_gate; // Hears from m_evictor whether storage is full
+    storage::StorageGate m_storage_gate; // Made first, to hear from m_evictor
     eviction::Evictor m_evictor;
-    // Made after the parts above, as the lists it posts as it starts are for
-    // them.
+    // Made after the parts above, which hear the lists it posts as it starts.
     stats::Recorder m_recorder;
     std::shared_ptr<identity::BackupSecret> m_backup_secret;
     // Each posts what it stores to the parts above, and its reports to

@@ -17,16 +17,16 @@ public:
 
     // The password may be left out, or null, for none. Throws
     // std::invalid_argument, saying why but never giving the password, for
-    // text that is not such an object in UTF-8, or whose "directory"
-    // LocalPath::parse() or the constructor refuses.
+    // text that is not such an object in UTF-8, or whose members cannot be
+    // used.
     [[nodiscard]] static BuildRequest parse(std::string_view text);
 
     // Throws std::invalid_argument for the root, which has nothing beside it
     // to record the build in, and for an empty password.
     explicit BuildRequest(LocalPath directory, std::optional<std::string> password = std::nullopt);
 
-    // From the directory alone, so that asking for it again, with a password
-    // or without, is the same build.
+    // From the directory alone, so that asking for it again, whatever the
+    // password, is the same build.
     [[nodiscard]] std::string build_id() const;
     [[nodiscard]] const LocalPath& directory() const noexcept;
     [[nodiscard]] const std::optional<std::string>& password() const noexcept;

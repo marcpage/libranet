@@ -69,8 +69,9 @@ constexpr string_view python_archive =
     "653162313631653563316661373432356537333034333336323933386239383234504b050600"
     "00000001000100750000006a0000000000";
 
-// Where a member's flags, way of being compressed, and name are in what the end
-// of a zip says of it, which starts with central_signature (APPNOTE §4.3.12).
+// Where a member's flags, way of being compressed, and name are in what the
+// end of a zip says of it, which starts with central_signature (APPNOTE
+// §4.3.12).
 constexpr string_view central_signature = "PK\x01\x02";
 constexpr size_t flags_offset = 8;
 constexpr size_t method_offset = 10;

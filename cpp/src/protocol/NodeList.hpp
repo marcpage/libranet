@@ -52,8 +52,8 @@ public:
     // The entries other does not have, in the order they are in here.
     [[nodiscard]] NodeList without(const NodeList& other) const;
 
-    // The endpoint of entry, in a list received from source_address, as
-    // resolved() has it: nothing when it names the sender's machine and
+    // The endpoint of entry, from a list received from source_address, as
+    // resolved() has it. None when it names the sender's machine and
     // source_address is no IP address.
     [[nodiscard]] static std::optional<std::string>
     resolved_endpoint(const Entry& entry, std::string_view source_address);

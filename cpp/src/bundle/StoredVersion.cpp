@@ -50,7 +50,10 @@ Layers::Entries entries_of(const Bundle::Directory& version) {
 
 // Where a layer over superseded sits when it is not split. It lists as its
 // extensions that bundle, then each beneath it, so that a node lacking them
-// can ask for them all at once. None where no layer may be written over it.
+// can ask for them all at once. None when superseded is stored encrypted or
+// sits where that is not known, and when the layer would lie more than
+// max_layers above the last bundle stored whole, or reach more extensions than
+// a reader follows.
 optional<Layering> layering_over(const ExpandedBundle& superseded, size_t max_layers) {
     const auto* const identifier = get_if<Identifier>(&superseded.name());
     const auto& below = superseded.layering();

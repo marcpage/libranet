@@ -22,11 +22,11 @@ public:
 
     static constexpr Milliseconds max_interval_ms = types::longest_duration;
 
-    // Throws std::invalid_argument, saying why, for text that is not a JSON
-    // object whose "directory" LocalPath takes, and whose "interval_seconds",
-    // which may be left out or null, the constructor takes.
+    // "interval_seconds" may be left out or null. Throws
+    // std::invalid_argument, saying why, for text that is no such JSON object,
+    // or a member that LocalPath or the constructor refuses.
     [[nodiscard]] static BackupRequest parse(std::string_view text);
-    // As parse() does, of JSON already parsed.
+    // As parse() does.
     [[nodiscard]] static BackupRequest from_json(const types::Json& json);
 
     // Throws std::invalid_argument for an interval that is not more than zero,
@@ -35,16 +35,14 @@ public:
                            std::optional<Milliseconds> interval_ms = std::nullopt);
 
     [[nodiscard]] const LocalPath& directory() const noexcept;
-    // Nothing leaves it to backup.interval_seconds.
+    // None leaves it to backup.interval_seconds.
     [[nodiscard]] const std::optional<Milliseconds>& interval_ms() const noexcept;
-    // From the folder alone, so that asking for a folder again changes its job
-    // rather than making another.
+    // From the folder alone, so that asking for it again changes its job.
     [[nodiscard]] std::string job_id() const;
-    // {"directory":"<path>","interval_seconds":<seconds or null>,"job_id":"<id>"}
+    // With job_id() as its "job_id" too.
     [[nodiscard]] types::Json to_json() const;
     [[nodiscard]] std::string to_string() const;
 
-    // For the log.
     explicit operator std::string() const;
 
 private:

@@ -61,11 +61,10 @@ public:
                                         Clock::time_point deadline);
 
     // A request waits up to part_settings.part_wait_ms in all for what the
-    // store lacks of the bundle, its extensions, and its file's first part, and
-    // a client answered 503 is told to ask again after
-    // part_settings.retry_after_ms. arrivals must outlive this, and each body
-    // it gives a connection to send. Throws std::invalid_argument for no store,
-    // a limit of zero, or a negative time.
+    // store lacks before its answer begins. One answered 503 is told to ask
+    // again after part_settings.retry_after_ms. arrivals must outlive this,
+    // and each body it gives a connection to send. Throws
+    // std::invalid_argument for no store, a limit of zero, or a negative time.
     BundlePaths(storage::IDataSource::Ptr store, storage::Arrivals& arrivals,
                 bundle::Reader::Limits limits,
                 const bundle::FileReader::Settings& part_settings);

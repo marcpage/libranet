@@ -38,6 +38,7 @@ using protocol::JobsState;
 using protocol::OnConflict;
 using protocol::RestoreRequest;
 using protocol::TasksState;
+using std::optional;
 using std::string;
 using std::string_view;
 using std::chrono::milliseconds;
@@ -143,7 +144,7 @@ protected:
         return m_asked.empty();
     }
 
-    [[nodiscard]] std::optional<BuildRequest> asked_for() {
+    [[nodiscard]] optional<BuildRequest> asked_for() {
         return m_asked.next<BuildRequest>(patience_ms);
     }
 
@@ -172,7 +173,7 @@ protected:
         return m_asked.empty();
     }
 
-    [[nodiscard]] std::optional<ExportRequest> asked_for() {
+    [[nodiscard]] optional<ExportRequest> asked_for() {
         return m_asked.next<ExportRequest>(patience_ms);
     }
 
@@ -201,7 +202,7 @@ protected:
         return m_asked.empty();
     }
 
-    [[nodiscard]] std::optional<RestoreRequest> asked_for() {
+    [[nodiscard]] optional<RestoreRequest> asked_for() {
         return m_asked.next<RestoreRequest>(patience_ms);
     }
 
@@ -230,7 +231,7 @@ protected:
         return m_asked.empty();
     }
 
-    [[nodiscard]] std::optional<BackupRequest> asked_for() {
+    [[nodiscard]] optional<BackupRequest> asked_for() {
         return m_asked.next<BackupRequest>(patience_ms);
     }
 

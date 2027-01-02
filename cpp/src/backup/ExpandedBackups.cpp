@@ -61,7 +61,7 @@ optional<string> contents_of(const path& file) {
 
         return FileReader(file).read_all();
     } catch (const runtime_error& error) {
-        lWarn << "The last backup is to be read back:" << error;
+        lWarn << "The last backup is to be read back:" << error.what();
         return nullopt;
     }
 }
@@ -111,7 +111,7 @@ optional<ExpandedBundle> ExpandedBackups::load(const string& job_id,
               << latest.to_string() << "in" << backup_file.string();
     } catch (const invalid_argument& error) {
         lWarn << "Passing over what is not a bundle kept with the backup secret in"
-              << backup_file.string() << "since:" << error;
+              << backup_file.string() << "since:" << error.what();
     }
 
     return nullopt;

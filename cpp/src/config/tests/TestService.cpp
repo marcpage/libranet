@@ -873,7 +873,8 @@ TEST_F(ConfigServiceTest, TakesARestoreAndListsThoseReported) {
     EXPECT_EQ(body_of(listed), R"({"restores":[]})") << listed;
 }
 
-// Nothing here keeps the jobs, and so nothing reports them until the test does.
+// Nothing here keeps the jobs, and so nothing reports them until the test
+// does.
 TEST_F(ConfigServiceTest, TakesABackupJobAndListsThoseReported) {
     Channel requests(BackupRequest::name);
     const auto unreported = answer_to(address(), get("/config/api/backups"));

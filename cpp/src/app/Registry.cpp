@@ -161,8 +161,8 @@ Registry::Applications untrusted_from(const Json& bundles) {
     return applications;
 }
 
-// Trusts each of applications that names lists. Throws invalid_argument when it
-// is not a list of the names of applications that can be.
+// Trusts each of applications that names lists. Throws invalid_argument when
+// it is not a list of the names of applications that can be.
 void trust_each(const Json& names, Registry::Applications& applications) {
     if (!names.is_array()) {
         throw invalid_argument("\"trusted\" must be a list");

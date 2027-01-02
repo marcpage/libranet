@@ -19,11 +19,11 @@ public:
 
     [[nodiscard]] const std::string& to_string() const noexcept;
 
-    // The path of the folder it is in, which is empty at the top.
+    // Of the folder it is in. Empty at the top.
     [[nodiscard]] std::string folder() const;
     // Its last segment.
     [[nodiscard]] std::string name() const;
-    // Each folder it is beneath, the top one first.
+    // Each folder it is in, the top one first.
     [[nodiscard]] std::vector<EntryPath> folders_above() const;
 
     // Byte for byte (BundleSpecification §1).

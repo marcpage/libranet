@@ -36,9 +36,8 @@ public:
     [[nodiscard]] const LocalPath& archive() const noexcept;
     // What to do about a file already where the archive goes.
     [[nodiscard]] OnConflict::Behavior on_conflict() const noexcept;
-    // What opens the bundle, if it is protected.
     [[nodiscard]] const std::optional<std::string>& password() const noexcept;
-    // What the export is known by, from its bundle and archive alone.
+    // From the bundle and archive alone.
     [[nodiscard]] std::string export_id() const;
 
     // For the log: says only whether there is a password.
@@ -47,6 +46,7 @@ public:
 private:
     storage::Identifier m_bundle;
     LocalPath m_archive;
+    // As above.
     // cppcheck-suppress uninitMemberVarNoCtor
     OnConflict::Behavior m_on_conflict;
     std::optional<std::string> m_password;

@@ -2,7 +2,7 @@
 
 namespace protocol {
 
-// The members of the requests for backup work, and of the reports on it, which
+// The members of requests for backup work, and of the reports on it that
 // /config answers with.
 constexpr auto archive_member = "archive";
 constexpr auto build_id_member = "build_id";

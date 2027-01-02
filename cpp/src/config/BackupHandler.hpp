@@ -14,10 +14,9 @@
 
 namespace config {
 
-// One kind of the node's backup work, at its path: GET lists every one last
-// reported, and POST asks for one, answered with its id before it is begun.
-// Whether what is asked for can be done, as whether a folder is there, is for
-// the work to report.
+// One kind of backup work, at its path: GET lists every one last reported, and
+// POST asks for one, and answers with its id before it is begun. Only the work
+// finds out whether it can be done.
 class BackupHandler {
 public:
     using Milliseconds = std::chrono::milliseconds;
@@ -38,8 +37,8 @@ public:
     // As for_builds(), but POST takes a protocol::RestoreRequest.
     [[nodiscard]] static BackupHandler for_restores(const BackupReports& reports,
                                                     Milliseconds retry_after_ms);
-    // As for_builds(), but POST takes a protocol::BackupRequest: a job to keep,
-    // or to change. What is asked of one job is BackupJobHandler's.
+    // As for_builds(), but POST takes a protocol::BackupRequest. What is asked
+    // of one job is BackupJobHandler's.
     [[nodiscard]] static BackupHandler for_jobs(const BackupReports& reports,
                                                 Milliseconds retry_after_ms);
 
@@ -48,7 +47,6 @@ public:
                     const web::ConnectionInfo& connection) const;
 
 private:
-    // A plain struct, whichever kind of work it is of.
     struct Report {
         types::Json::Array entries;
         std::optional<std::string> error; // In place of them
